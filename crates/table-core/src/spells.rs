@@ -1033,6 +1033,11 @@ mod tests {
             LightLevel::Bright,
             "outside it"
         );
+        assert_eq!(
+            light.get(CellPos::new(9, 5)),
+            LightLevel::Dark,
+            "nothing is seen through it, not even the torch's light"
+        );
     }
 
     #[test]
@@ -1150,6 +1155,11 @@ mod tests {
         assert_eq!(lasting("Огненный шар"), Lasting::Instant);
         let wall = SPELLS.iter().find(|s| s.name == "Стена огня").unwrap();
         assert!(matches!(wall.shape, Shape::Line { length_ft: 60, .. }));
+        assert_eq!(
+            wall.reach,
+            Reach::Sight,
+            "a wall stands where it is seen, not in stone"
+        );
     }
 
     #[test]
