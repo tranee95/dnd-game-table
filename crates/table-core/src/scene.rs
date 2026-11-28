@@ -8,6 +8,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::fog::Fog;
 use crate::grid::{CellPos, GridError, GridSize, MAX_SIDE};
 use crate::light::{LightLevel, LightSource};
 
@@ -208,6 +209,9 @@ pub struct Scene {
     pub ambient: LightLevel,
     #[serde(default)]
     lights: Vec<PlacedLight>,
+    /// Hidden and revealed cells. Missing in older files: everything starts hidden.
+    #[serde(default)]
+    fog: Fog,
 }
 
 impl Scene {
@@ -224,6 +228,7 @@ impl Scene {
             next_id: 1,
             ambient: LightLevel::Dark,
             lights: Vec::new(),
+            fog: Fog::default(),
         }
     }
 
@@ -376,6 +381,16 @@ impl Scene {
     }
 
     #[must_use]
+    pub const fn fog(&self) -> &Fog {
+        &self.fog
+    }
+
+    /// Fog methods take the grid: `let g = scene.grid(); scene.fog_mut().brush(g, ...)`.
+    pub fn fog_mut(&mut self) -> &mut Fog {
+        &mut self.fog
+    }
+
+    #[must_use]
     pub fn lights(&self) -> &[PlacedLight] {
         &self.lights
     }
@@ -399,6 +414,7 @@ impl Scene {
             return Ok(growth);
         }
         let grid = GridSize::new(cols, rows).map_err(SceneError::Grid)?;
+        self.fog.regrow(self.grid, grid, shift_x, shift_y);
         let mut cells = vec![Cell::default(); cell_count(grid)];
         let new_cols = cols as usize;
         for (row, line) in self.cells.chunks(self.grid.cols() as usize).enumerate() {
@@ -434,6 +450,7 @@ impl Scene {
         if !self.lights.iter().all(|l| self.grid.contains(l.source.pos)) {
             return corrupt("a light lies outside the scene");
         }
+        self.fog.validate(self.grid).map_err(SceneError::Corrupt)?;
         let mut ids: Vec<u32> = self
             .objects
             .iter()
@@ -724,6 +741,41 @@ mod tests {
         let note = s.add_note(CellPos::new(0, 0), "x").unwrap();
         s.add_light(LightSource::torch(CellPos::new(0, 0))).unwrap();
         s.lights[0].id = LightId(note.0);
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
+    }
+
+    #[test]
+    fn growth_keeps_fog_and_hides_new_cells() {
+        let mut s = scene(3, 3);
+        let g = s.grid();
+        s.fog_mut().set_all(g, true);
+        let area = s
+            .fog_mut()
+            .add_area(g, "Зал", [CellPos::new(0, 0)])
+            .unwrap();
+        s.grow_to_include(-1, 4).unwrap();
+        let g = s.grid();
+        assert!(
+            s.fog().is_revealed(g, CellPos::new(1, 0)),
+            "old cell moved right"
+        );
+        assert!(
+            !s.fog().is_revealed(g, CellPos::new(0, 0)),
+            "new column is hidden"
+        );
+        assert!(
+            !s.fog().is_revealed(g, CellPos::new(1, 4)),
+            "new rows are hidden"
+        );
+        assert_eq!(s.fog().area_at(CellPos::new(1, 0)), Some(area));
+        assert_eq!(s.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validation_catches_broken_fog() {
+        let mut s = scene(3, 3);
+        let g = GridSize::new(5, 5).unwrap();
+        s.fog_mut().set_all(g, true);
         assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
     }
 

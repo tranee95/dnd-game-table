@@ -57,7 +57,24 @@ struct MaskFile {
 
 impl From<RevealMask> for MaskFile {
     fn from(mask: RevealMask) -> Self {
-        unimplemented!()
+        let mut runs = Vec::new();
+        let mut start = None;
+        for (i, &bit) in mask.bits.iter().chain([&false]).enumerate() {
+            // Masks hold at most MAX_SIDE^2 cells, far below u32::MAX.
+            let i = u32::try_from(i).unwrap_or(u32::MAX);
+            match (bit, start) {
+                (true, None) => start = Some(i),
+                (false, Some(s)) => {
+                    runs.push((s, i - s));
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        Self {
+            len: u32::try_from(mask.bits.len()).unwrap_or(u32::MAX),
+            runs,
+        }
     }
 }
 
@@ -65,7 +82,21 @@ impl TryFrom<MaskFile> for RevealMask {
     type Error = String;
 
     fn try_from(file: MaskFile) -> Result<Self, String> {
-        unimplemented!()
+        let max = crate::grid::MAX_SIDE * crate::grid::MAX_SIDE;
+        if file.len > max {
+            return Err(format!("fog has {} cells, more than {max}", file.len));
+        }
+        let mut bits = vec![false; file.len as usize];
+        let mut next_free = 0u32;
+        for (start, count) in file.runs {
+            let end = start
+                .checked_add(count)
+                .filter(|&end| end <= file.len && count > 0 && start >= next_free)
+                .ok_or("fog runs overlap or go past the end")?;
+            bits[start as usize..end as usize].fill(true);
+            next_free = end;
+        }
+        Ok(Self { bits })
     }
 }
 
@@ -79,22 +110,57 @@ pub struct Fog {
 impl Fog {
     #[must_use]
     pub fn is_revealed(&self, grid: GridSize, pos: CellPos) -> bool {
-        unimplemented!()
+        index(grid, pos)
+            .and_then(|i| self.revealed.bits.get(i).copied())
+            .unwrap_or(false)
+    }
+
+    /// The mask sized for `grid`, allocated on first use.
+    fn bits_mut(&mut self, grid: GridSize) -> &mut Vec<bool> {
+        let len = cell_count(grid);
+        if self.revealed.bits.len() != len {
+            self.revealed.bits.resize(len, false);
+        }
+        &mut self.revealed.bits
     }
 
     /// Reveals or hides one cell. Cells outside the grid are ignored.
     pub fn set_revealed(&mut self, grid: GridSize, pos: CellPos, reveal: bool) {
-        unimplemented!()
+        if let Some(i) = index(grid, pos) {
+            self.bits_mut(grid)[i] = reveal;
+        }
     }
 
     /// Reveals or hides every cell whose center is within `radius` cells of `center`'s center.
     /// Returns how many cells changed.
     pub fn brush(&mut self, grid: GridSize, center: CellPos, radius: u32, reveal: bool) -> usize {
-        unimplemented!()
+        let r2 = u64::from(radius) * u64::from(radius);
+        let bits = self.bits_mut(grid);
+        let mut changed = 0;
+        let ys =
+            center.y.saturating_sub(radius)..=center.y.saturating_add(radius).min(grid.rows() - 1);
+        for y in ys {
+            let xs = center.x.saturating_sub(radius)
+                ..=center.x.saturating_add(radius).min(grid.cols() - 1);
+            for x in xs {
+                let d2 =
+                    u64::from(x.abs_diff(center.x)).pow(2) + u64::from(y.abs_diff(center.y)).pow(2);
+                if d2 > r2 {
+                    continue;
+                }
+                if let Some(i) = index(grid, CellPos::new(x, y))
+                    && bits[i] != reveal
+                {
+                    bits[i] = reveal;
+                    changed += 1;
+                }
+            }
+        }
+        changed
     }
 
     pub fn set_all(&mut self, grid: GridSize, reveal: bool) {
-        unimplemented!()
+        self.bits_mut(grid).fill(reveal);
     }
 
     /// # Errors
@@ -105,28 +171,65 @@ impl Fog {
         name: impl Into<String>,
         cells: impl IntoIterator<Item = CellPos>,
     ) -> Result<FogAreaId, FogError> {
-        unimplemented!()
+        let mut cells: Vec<CellPos> = cells.into_iter().collect();
+        if let Some(&outside) = cells.iter().find(|&&c| !grid.contains(c)) {
+            return Err(FogError::OutOfBounds(outside));
+        }
+        cells.sort_unstable_by_key(|c| (c.y, c.x));
+        cells.dedup();
+        if cells.is_empty() {
+            return Err(FogError::EmptyArea);
+        }
+        let id = FogAreaId(self.next_area);
+        self.next_area += 1;
+        self.areas.push(FogArea {
+            id,
+            name: name.into(),
+            cells,
+        });
+        Ok(id)
     }
 
     pub fn remove_area(&mut self, id: FogAreaId) -> bool {
-        unimplemented!()
+        let before = self.areas.len();
+        self.areas.retain(|a| a.id != id);
+        self.areas.len() != before
     }
 
     /// Reveals or hides a whole area. Returns false if there is no such area.
     pub fn set_area(&mut self, grid: GridSize, id: FogAreaId, reveal: bool) -> bool {
-        unimplemented!()
+        let Some(cells) = self
+            .areas
+            .iter()
+            .find(|a| a.id == id)
+            .map(|a| a.cells.clone())
+        else {
+            return false;
+        };
+        for cell in cells {
+            self.set_revealed(grid, cell, reveal);
+        }
+        true
     }
 
     /// Whether every cell of the area is revealed; `None` if there is no such area.
     #[must_use]
     pub fn area_revealed(&self, grid: GridSize, id: FogAreaId) -> Option<bool> {
-        unimplemented!()
+        let area = self.areas.iter().find(|a| a.id == id)?;
+        Some(area.cells.iter().all(|&c| self.is_revealed(grid, c)))
     }
 
     /// The first area containing the cell, for a click on the map.
     #[must_use]
     pub fn area_at(&self, pos: CellPos) -> Option<FogAreaId> {
-        unimplemented!()
+        self.areas
+            .iter()
+            .find(|a| {
+                a.cells
+                    .binary_search_by_key(&(pos.y, pos.x), |c| (c.y, c.x))
+                    .is_ok()
+            })
+            .map(|a| a.id)
     }
 
     #[must_use]
@@ -136,13 +239,62 @@ impl Fog {
 
     /// Moves the fog to a bigger grid. Old cells keep their state, new cells are hidden.
     pub(crate) fn regrow(&mut self, old: GridSize, new: GridSize, shift_x: u32, shift_y: u32) {
-        unimplemented!()
+        if !self.revealed.bits.is_empty() {
+            let mut bits = vec![false; cell_count(new)];
+            let new_cols = new.cols() as usize;
+            for (row, line) in self.revealed.bits.chunks(old.cols() as usize).enumerate() {
+                let start = (row + shift_y as usize) * new_cols + shift_x as usize;
+                bits[start..start + line.len()].copy_from_slice(line);
+            }
+            self.revealed.bits = bits;
+        }
+        for area in &mut self.areas {
+            for c in &mut area.cells {
+                *c = CellPos::new(c.x + shift_x, c.y + shift_y);
+            }
+        }
     }
 
     /// Checks fog that came from a file.
     pub(crate) fn validate(&self, grid: GridSize) -> Result<(), String> {
-        unimplemented!()
+        let len = self.revealed.bits.len();
+        if len != 0 && len != cell_count(grid) {
+            return Err("fog size does not match the grid".into());
+        }
+        for area in &self.areas {
+            if area.cells.is_empty() || !area.cells.iter().all(|&c| grid.contains(c)) {
+                return Err(format!(
+                    "fog area «{}» is empty or outside the scene",
+                    area.name
+                ));
+            }
+            if area.id.0 >= self.next_area {
+                return Err("next fog area id is not above the used ids".into());
+            }
+            if !area
+                .cells
+                .windows(2)
+                .all(|w| (w[0].y, w[0].x) < (w[1].y, w[1].x))
+            {
+                return Err(format!("fog area «{}» cells are not sorted", area.name));
+            }
+        }
+        let mut ids: Vec<u32> = self.areas.iter().map(|a| a.id.0).collect();
+        ids.sort_unstable();
+        if ids.windows(2).any(|w| w[0] == w[1]) {
+            return Err("two fog areas share an id".into());
+        }
+        Ok(())
     }
+}
+
+fn cell_count(grid: GridSize) -> usize {
+    grid.cols() as usize * grid.rows() as usize
+}
+
+fn index(grid: GridSize, pos: CellPos) -> Option<usize> {
+    grid.contains(pos)
+        .then(|| pos.y as usize * grid.cols() as usize + pos.x as usize)
 }
 
 #[cfg(test)]
@@ -240,7 +392,7 @@ mod tests {
             fog.add_area(grid, "x", [p(0, 0), p(3, 0)]),
             Err(FogError::OutOfBounds(p(3, 0)))
         );
-        assert!(fog.areas().is_empty());
+        assert_eq!(fog.areas(), &[]);
     }
 
     #[test]
