@@ -44,7 +44,27 @@ impl GridLines {
     /// One rectangle per line, ready to draw: vertical lines first, then horizontal.
     #[must_use]
     pub fn rects(&self) -> Vec<PixelRect> {
-        unimplemented!()
+        let (Some(&left), Some(&right), Some(&top), Some(&bottom)) = (
+            self.xs.first(),
+            self.xs.last(),
+            self.ys.first(),
+            self.ys.last(),
+        ) else {
+            return Vec::new();
+        };
+        let vertical = self.xs.iter().map(|&x| PixelRect {
+            x,
+            y: top,
+            width: 1,
+            height: bottom - top + 1,
+        });
+        let horizontal = self.ys.iter().map(|&y| PixelRect {
+            x: left,
+            y,
+            width: right - left + 1,
+            height: 1,
+        });
+        vertical.chain(horizontal).collect()
     }
 }
 
