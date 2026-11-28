@@ -1,0 +1,270 @@
+//! What part of the scene the table screen shows, and where the grid lines go.
+//!
+//! All numbers are physical pixels of the table screen, origin at the top-left corner.
+//! The table has no zoom: the cell size comes only from [`Calibration`], so a miniature
+//! base always matches one cell. The GM moves the view by whole cells.
+
+use crate::calibration::Calibration;
+use crate::grid::{CellPos, GridSize};
+
+/// Size of the table screen in physical pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ScreenSize {
+    pub width_px: u32,
+    pub height_px: u32,
+}
+
+/// Cells currently on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellRect {
+    pub first: CellPos,
+    pub cols: u32,
+    pub rows: u32,
+}
+
+/// Pixel columns and rows of the grid lines, plus the drawn area.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GridLines {
+    /// x of every vertical line, left to right.
+    pub xs: Vec<u32>,
+    /// y of every horizontal line, top to bottom.
+    pub ys: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Viewport {
+    screen: ScreenSize,
+    calibration: Calibration,
+    pan: CellPos,
+}
+
+impl Viewport {
+    #[must_use]
+    pub const fn new(screen: ScreenSize, calibration: Calibration) -> Self {
+        Self {
+            screen,
+            calibration,
+            pan: CellPos::new(0, 0),
+        }
+    }
+
+    #[must_use]
+    pub const fn screen(&self) -> ScreenSize {
+        self.screen
+    }
+
+    #[must_use]
+    pub const fn calibration(&self) -> Calibration {
+        self.calibration
+    }
+
+    /// Top-left cell of the view.
+    #[must_use]
+    pub const fn pan(&self) -> CellPos {
+        self.pan
+    }
+
+    /// Whole cells that fit on the screen.
+    #[must_use]
+    pub fn visible_cols(&self) -> u32 {
+        unimplemented!()
+    }
+
+    #[must_use]
+    pub fn visible_rows(&self) -> u32 {
+        unimplemented!()
+    }
+
+    /// Moves the view by whole cells, never past the scene edges.
+    pub fn pan_by(&mut self, dx: i32, dy: i32, grid: GridSize) {
+        unimplemented!()
+    }
+
+    /// Changes the cell size and keeps the view inside the scene.
+    pub fn set_calibration(&mut self, calibration: Calibration, grid: GridSize) {
+        unimplemented!()
+    }
+
+    /// Changes the screen size (the table window moved to another monitor).
+    pub fn set_screen(&mut self, screen: ScreenSize, grid: GridSize) {
+        unimplemented!()
+    }
+
+    /// Cells of `grid` that are on screen.
+    #[must_use]
+    pub fn shown(&self, grid: GridSize) -> CellRect {
+        unimplemented!()
+    }
+
+    /// Top-left pixel of the shown cells. Leftover pixels are split evenly on both sides,
+    /// and a scene smaller than the screen is centered.
+    #[must_use]
+    pub fn origin_px(&self, grid: GridSize) -> (u32, u32) {
+        unimplemented!()
+    }
+
+    /// Grid lines of the shown cells, one pixel wide, always on whole pixels.
+    #[must_use]
+    pub fn grid_lines(&self, grid: GridSize) -> GridLines {
+        unimplemented!()
+    }
+
+    /// The scene cell under a screen pixel, if any.
+    #[must_use]
+    pub fn cell_at(&self, x_px: u32, y_px: u32, grid: GridSize) -> Option<CellPos> {
+        unimplemented!()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    const QHD: ScreenSize = ScreenSize {
+        width_px: 2560,
+        height_px: 1440,
+    };
+
+    fn cal(cell_px: u32) -> Calibration {
+        #[allow(clippy::cast_precision_loss)]
+        Calibration::from_measured_px(cell_px as f32).unwrap()
+    }
+
+    fn grid(cols: u32, rows: u32) -> GridSize {
+        GridSize::new(cols, rows).unwrap()
+    }
+
+    #[test]
+    fn counts_whole_visible_cells() {
+        let v = Viewport::new(QHD, cal(64));
+        assert_eq!((v.visible_cols(), v.visible_rows()), (40, 22));
+    }
+
+    #[test]
+    fn centers_leftover_pixels() {
+        let v = Viewport::new(QHD, cal(64));
+        // 1440 - 22 * 64 = 32 leftover rows of pixels, 16 on each side.
+        assert_eq!(v.origin_px(grid(100, 100)), (0, 16));
+    }
+
+    #[test]
+    fn centers_small_scene() {
+        let v = Viewport::new(QHD, cal(64));
+        let g = grid(10, 5);
+        assert_eq!(
+            v.shown(g),
+            CellRect {
+                first: CellPos::new(0, 0),
+                cols: 10,
+                rows: 5
+            }
+        );
+        assert_eq!(v.origin_px(g), ((2560 - 640) / 2, (1440 - 320) / 2));
+    }
+
+    #[test]
+    fn pan_is_clamped_to_scene() {
+        let g = grid(100, 30);
+        let mut v = Viewport::new(QHD, cal(64));
+        v.pan_by(-5, -5, g);
+        assert_eq!(v.pan(), CellPos::new(0, 0));
+        v.pan_by(1000, 1000, g);
+        assert_eq!(v.pan(), CellPos::new(100 - 40, 30 - 22));
+        v.pan_by(-3, -1, g);
+        assert_eq!(v.pan(), CellPos::new(57, 7));
+    }
+
+    #[test]
+    fn small_scene_cannot_pan() {
+        let g = grid(10, 5);
+        let mut v = Viewport::new(QHD, cal(64));
+        v.pan_by(3, 3, g);
+        assert_eq!(v.pan(), CellPos::new(0, 0));
+    }
+
+    #[test]
+    fn bigger_cells_reclamp_pan() {
+        let g = grid(100, 30);
+        let mut v = Viewport::new(QHD, cal(32));
+        v.pan_by(1000, 1000, g);
+        v.set_calibration(cal(16), g);
+        assert_eq!(v.pan(), CellPos::new(0, 0));
+        v.set_calibration(cal(64), g);
+        v.pan_by(1000, 1000, g);
+        v.set_calibration(cal(128), g);
+        assert_eq!(v.pan(), CellPos::new(100 - 20, 30 - 11));
+    }
+
+    #[test]
+    fn new_screen_reclamps_pan() {
+        let g = grid(100, 30);
+        let mut v = Viewport::new(QHD, cal(64));
+        v.pan_by(1000, 1000, g);
+        v.set_screen(
+            ScreenSize {
+                width_px: 3840,
+                height_px: 2160,
+            },
+            g,
+        );
+        assert_eq!(v.pan(), CellPos::new(100 - 60, 30 - 30));
+    }
+
+    #[test]
+    fn grid_lines_on_cell_borders() {
+        let v = Viewport::new(QHD, cal(64));
+        let lines = v.grid_lines(grid(3, 2));
+        let (ox, oy) = v.origin_px(grid(3, 2));
+        assert_eq!(lines.xs, vec![ox, ox + 64, ox + 128, ox + 192]);
+        assert_eq!(lines.ys, vec![oy, oy + 64, oy + 128]);
+    }
+
+    #[test]
+    fn last_line_stays_on_screen_when_cells_fit_exactly() {
+        let screen = ScreenSize {
+            width_px: 640,
+            height_px: 320,
+        };
+        let v = Viewport::new(screen, cal(64));
+        let lines = v.grid_lines(grid(100, 100));
+        assert_eq!(lines.xs.first(), Some(&0));
+        assert_eq!(lines.xs.last(), Some(&639));
+        assert_eq!(lines.ys.last(), Some(&319));
+    }
+
+    #[test]
+    fn finds_cell_under_pixel() {
+        let g = grid(100, 100);
+        let mut v = Viewport::new(QHD, cal(64));
+        v.pan_by(10, 2, g);
+        // origin is (0, 16)
+        assert_eq!(v.cell_at(0, 16, g), Some(CellPos::new(10, 2)));
+        assert_eq!(v.cell_at(65, 16 + 64, g), Some(CellPos::new(11, 3)));
+        assert_eq!(v.cell_at(0, 0, g), None, "inside the top margin");
+        assert_eq!(v.cell_at(5000, 20, g), None);
+    }
+
+    proptest! {
+        #[test]
+        fn shown_cells_always_inside_scene_and_screen(
+            cols in 1u32..=512, rows in 1u32..=512,
+            w in 16u32..=7680, h in 16u32..=4320,
+            px in 1.0f32..300.0, dx in -600i32..600, dy in -600i32..600,
+        ) {
+            let g = grid(cols, rows);
+            let mut v = Viewport::new(ScreenSize { width_px: w, height_px: h }, Calibration::from_measured_px(px).unwrap());
+            v.pan_by(dx, dy, g);
+            let s = v.shown(g);
+            prop_assert!(s.first.x + s.cols <= cols);
+            prop_assert!(s.first.y + s.rows <= rows);
+            let cell = v.calibration().cell_px();
+            let (ox, oy) = v.origin_px(g);
+            prop_assert!(ox + s.cols * cell <= w);
+            prop_assert!(oy + s.rows * cell <= h);
+            let lines = v.grid_lines(g);
+            prop_assert!(lines.xs.iter().all(|&x| x < w));
+            prop_assert!(lines.ys.iter().all(|&y| y < h));
+        }
+    }
+}
