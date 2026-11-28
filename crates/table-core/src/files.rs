@@ -49,12 +49,66 @@ impl fmt::Display for FileError {
 
 impl std::error::Error for FileError {}
 
+#[derive(Deserialize)]
+struct Header {
+    format: u32,
+}
+
+#[derive(Serialize)]
+struct SceneFileOut<'a> {
+    format: u32,
+    scene: &'a Scene,
+}
+
+#[derive(Deserialize)]
+struct SceneFileV1 {
+    scene: Scene,
+}
+
+#[derive(Serialize)]
+struct CampaignFileOut<'a> {
+    format: u32,
+    campaign: &'a Campaign,
+}
+
+#[derive(Deserialize)]
+struct CampaignFileV1 {
+    campaign: Campaign,
+}
+
+fn to_ron<T: Serialize>(value: &T) -> Result<String, FileError> {
+    ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
+        .map_err(|e| FileError::Parse(e.to_string()))
+}
+
+fn parse<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, FileError> {
+    ron::from_str(text).map_err(|e| FileError::Parse(e.to_string()))
+}
+
+/// Reads the format version, refusing oversized and newer files.
+fn read_format(text: &str, supported: u32) -> Result<u32, FileError> {
+    if text.len() > MAX_FILE_BYTES {
+        return Err(FileError::TooLarge { bytes: text.len() });
+    }
+    let Header { format } = parse(text)?;
+    if format > supported {
+        return Err(FileError::Newer {
+            found: format,
+            supported,
+        });
+    }
+    Ok(format)
+}
+
 /// Saves a scene as RON text.
 ///
 /// # Errors
 /// Only if serialization fails, which would be a bug.
 pub fn scene_to_ron(scene: &Scene) -> Result<String, FileError> {
-    unimplemented!()
+    to_ron(&SceneFileOut {
+        format: SCENE_FORMAT,
+        scene,
+    })
 }
 
 /// Loads a scene, migrating older formats.
@@ -62,7 +116,15 @@ pub fn scene_to_ron(scene: &Scene) -> Result<String, FileError> {
 /// # Errors
 /// See [`FileError`].
 pub fn scene_from_ron(text: &str) -> Result<Scene, FileError> {
-    unimplemented!()
+    // Each future format gets an arm that parses it and migrates to the current model.
+    let scene = match read_format(text, SCENE_FORMAT)? {
+        1 => parse::<SceneFileV1>(text)?.scene,
+        other => return Err(FileError::Invalid(format!("unknown format {other}"))),
+    };
+    scene
+        .validate()
+        .map_err(|e| FileError::Invalid(e.to_string()))?;
+    Ok(scene)
 }
 
 /// Saves a campaign as RON text.
@@ -70,7 +132,10 @@ pub fn scene_from_ron(text: &str) -> Result<Scene, FileError> {
 /// # Errors
 /// Only if serialization fails, which would be a bug.
 pub fn campaign_to_ron(campaign: &Campaign) -> Result<String, FileError> {
-    unimplemented!()
+    to_ron(&CampaignFileOut {
+        format: CAMPAIGN_FORMAT,
+        campaign,
+    })
 }
 
 /// Loads a campaign, migrating older formats.
@@ -78,7 +143,12 @@ pub fn campaign_to_ron(campaign: &Campaign) -> Result<String, FileError> {
 /// # Errors
 /// See [`FileError`].
 pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
-    unimplemented!()
+    let campaign = match read_format(text, CAMPAIGN_FORMAT)? {
+        1 => parse::<CampaignFileV1>(text)?.campaign,
+        other => return Err(FileError::Invalid(format!("unknown format {other}"))),
+    };
+    campaign.validate().map_err(FileError::Invalid)?;
+    Ok(campaign)
 }
 
 /// Writes a file so that a crash or power loss leaves either the old or the new content,
@@ -87,7 +157,24 @@ pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
 /// # Errors
 /// Any I/O error; the old file is then untouched.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    unimplemented!()
+    let mut tmp_name = path
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "path has no file name"))?
+        .to_os_string();
+    tmp_name.push(".tmp");
+    let tmp = path.with_file_name(tmp_name);
+    let result = (|| {
+        let mut file = std::fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        drop(file);
+        std::fs::rename(&tmp, path)
+    })();
+    if result.is_err() {
+        // Best effort: a leftover temporary file is harmless, the original is intact.
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 #[cfg(test)]

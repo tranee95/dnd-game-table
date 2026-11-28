@@ -40,12 +40,26 @@ pub struct Campaign {
 impl Campaign {
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
-        unimplemented!()
+        Self {
+            name: name.into(),
+            players: Vec::new(),
+            scenes: Vec::new(),
+            journal: Vec::new(),
+            current: None,
+            next_id: 1,
+        }
     }
 
     /// Adds an independent copy of `scene`. The same registry scene may be added many times.
     pub fn add_scene_copy(&mut self, scene: &Scene, source: Option<String>) -> CampaignSceneId {
-        unimplemented!()
+        let id = CampaignSceneId(self.next_id);
+        self.next_id += 1;
+        self.scenes.push(CampaignScene {
+            id,
+            source,
+            scene: scene.clone(),
+        });
+        id
     }
 
     #[must_use]
@@ -55,11 +69,14 @@ impl Campaign {
 
     #[must_use]
     pub fn scene(&self, id: CampaignSceneId) -> Option<&Scene> {
-        unimplemented!()
+        self.scenes.iter().find(|s| s.id == id).map(|s| &s.scene)
     }
 
     pub fn scene_mut(&mut self, id: CampaignSceneId) -> Option<&mut Scene> {
-        unimplemented!()
+        self.scenes
+            .iter_mut()
+            .find(|s| s.id == id)
+            .map(|s| &mut s.scene)
     }
 
     #[must_use]
@@ -70,12 +87,28 @@ impl Campaign {
     /// Opens a scene for play and records it in today's journal entry.
     /// Returns false if the campaign has no such scene.
     pub fn open_scene(&mut self, id: CampaignSceneId) -> bool {
-        unimplemented!()
+        let Some(name) = self.scene(id).map(|s| s.name.clone()) else {
+            return false;
+        };
+        self.current = Some(id);
+        if let Some(entry) = self.journal.last_mut()
+            && !entry.scenes.contains(&name)
+        {
+            entry.scenes.push(name);
+        }
+        true
     }
 
     /// Starts an evening. A second call with the same date continues that entry.
     pub fn start_session(&mut self, date: impl Into<String>) {
-        unimplemented!()
+        let date = date.into();
+        if self.journal.last().is_some_and(|e| e.date == date) {
+            return;
+        }
+        self.journal.push(JournalEntry {
+            date,
+            scenes: Vec::new(),
+        });
     }
 
     #[must_use]
@@ -88,7 +121,25 @@ impl Campaign {
     /// # Errors
     /// A message when ids repeat, the current scene is missing, or a scene is invalid.
     pub fn validate(&self) -> Result<(), String> {
-        unimplemented!()
+        let mut ids: Vec<u32> = self.scenes.iter().map(|s| s.id.0).collect();
+        ids.sort_unstable();
+        if ids.windows(2).any(|w| w[0] == w[1]) {
+            return Err("two campaign scenes share an id".into());
+        }
+        if ids.last().is_some_and(|&max| max >= self.next_id) {
+            return Err("next scene id is not above the used ids".into());
+        }
+        if let Some(current) = self.current
+            && self.scene(current).is_none()
+        {
+            return Err("current scene is missing".into());
+        }
+        for s in &self.scenes {
+            s.scene
+                .validate()
+                .map_err(|e| format!("scene «{}»: {e}", s.scene.name))?;
+        }
+        Ok(())
     }
 }
 
