@@ -362,35 +362,22 @@ impl Fx<'_> {
         match burst {
             Burst::None => {}
             Burst::Fire => {
-                self.push(
-                    Look::Glow,
-                    cx,
-                    cy,
-                    1.8 * (0.6 + 0.6 * a),
-                    0.9 * fade * pop,
-                    0.0,
-                    a,
-                );
-                for i in 0..2 {
-                    let (dx, _) = jitter(self, i);
-                    let size = 0.65 * (1.0 - a * 0.5) * pop;
-                    self.push(Look::Flame, cx + dx, cy - a * 0.6, size, fade, dx, a);
+                let glow = 2.6 * (0.5 + 0.7 * a);
+                self.push(Look::Glow, cx, cy, glow, fade * pop, 0.0, a);
+                for i in 0..3 {
+                    let (dx, dy) = jitter(self, i);
+                    let size = 0.95 * (1.0 - a * 0.5) * pop;
+                    let y = cy + dy - a * 0.8;
+                    self.push(Look::Flame, cx + dx * 1.4, y, size, fade, dx, a);
                 }
-                let (dx, _) = jitter(self, 2);
-                self.push(
-                    Look::Spark,
-                    cx + dx * 2.0,
-                    cy - 0.2 - a * 1.2,
-                    0.08,
-                    fade,
-                    0.0,
-                    a,
-                );
+                let (dx, _) = jitter(self, 3);
+                let y = cy - 0.2 - a * 1.6;
+                self.push(Look::Spark, cx + dx * 2.0, y, 0.1, fade, 0.0, a);
             }
             Burst::Frost => {
                 let (dx, dy) = jitter(self, 0);
                 let spin = self.rnd(0, 8) * 6.0 + a * 1.5;
-                self.push(Look::Frost, cx + dx, cy + dy, 0.55 * pop, fade, spin, a);
+                self.push(Look::Frost, cx + dx, cy + dy, 0.8 * pop, fade, spin, a);
                 let size = 0.8 + 0.6 * a;
                 self.push(Look::Puff, cx, cy, size, 0.35 * fade * pop, spin, a);
             }
@@ -402,12 +389,12 @@ impl Fx<'_> {
                     0.25
                 };
                 let turn = -angle + (self.rnd(0, 6) - 0.5) * 0.3;
-                self.push(Look::Bolt, cx, cy, 1.3, fade.sqrt() * on, turn, a);
+                self.push(Look::Bolt, cx, cy, 1.6, fade.sqrt() * on, turn, a);
                 let (dx, dy) = jitter(self, 1);
                 self.push(Look::Spark, cx + dx, cy + dy, 0.1, fade * on, 0.0, a);
             }
             Burst::Thunder => {
-                self.push(Look::Ring, cx, cy, 0.3 + 1.1 * a, 0.8 * fade, 0.0, a);
+                self.push(Look::Ring, cx, cy, 0.3 + 1.6 * a, fade, 0.0, a);
                 let (dx, dy) = jitter(self, 0);
                 self.push(
                     Look::Puff,
