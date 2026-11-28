@@ -180,9 +180,7 @@ struct Table {
 /// The map and its tools take the mouse and keys only while a scene is open, and not in
 /// the frame it opened: the click that opened it must not also draw on it.
 fn in_edit(screen: Res<Screen>, library: Option<Res<library::Library>>) -> bool {
-    *screen == Screen::Edit
-        && !screen.is_changed()
-        && library.is_none_or(|l| l.dialog.is_none())
+    *screen == Screen::Edit && !screen.is_changed() && library.is_none_or(|l| l.dialog.is_none())
 }
 
 /// The GM window's camera: it sees the map and its tools, or the menus before them.
