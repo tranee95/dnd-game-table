@@ -18,5 +18,6 @@ pub mod pack;
 pub mod particles;
 pub mod render;
 pub mod scene;
+pub mod toolbar;
 pub mod viewport;
 pub mod walls;
