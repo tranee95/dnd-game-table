@@ -48,7 +48,17 @@ impl Calibration {
     /// # Errors
     /// [`CalibrationError::InvalidMeasurement`] when `measured_px` is not a positive finite number.
     pub fn from_measured_px(measured_px: f32) -> Result<Self, CalibrationError> {
-        unimplemented!()
+        if !measured_px.is_finite() || measured_px <= 0.0 {
+            return Err(CalibrationError::InvalidMeasurement(measured_px));
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let ratio = (measured_px / TILE_PX as f32).round();
+        #[allow(clippy::cast_precision_loss)]
+        let clamped = ratio.clamp(1.0, MAX_SCALE as f32);
+        // Clamped to 1..=MAX_SCALE, so the cast is exact.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let scale = clamped as u32;
+        Ok(Self { scale })
     }
 
     /// Integer factor by which a tile is scaled.
@@ -60,19 +70,23 @@ impl Calibration {
     /// Side of a cell in physical pixels, always a multiple of [`TILE_PX`].
     #[must_use]
     pub const fn cell_px(self) -> u32 {
-        unimplemented!()
+        self.scale * TILE_PX
     }
 
     /// One step bigger, up to [`MAX_SCALE`].
     #[must_use]
     pub fn bigger(self) -> Self {
-        unimplemented!()
+        Self {
+            scale: (self.scale + 1).min(MAX_SCALE),
+        }
     }
 
     /// One step smaller, down to scale 1.
     #[must_use]
     pub fn smaller(self) -> Self {
-        unimplemented!()
+        Self {
+            scale: self.scale.saturating_sub(1).max(1),
+        }
     }
 }
 

@@ -27,7 +27,17 @@ pub enum TableMonitor {
 /// monitor, then the only monitor with a warning.
 #[must_use]
 pub fn choose_table_monitor(monitors: &[MonitorInfo], remembered: Option<&str>) -> TableMonitor {
-    unimplemented!()
+    if let [_] = monitors {
+        return TableMonitor::OnlyOne(0);
+    }
+    let by_name = remembered.and_then(|name| {
+        monitors
+            .iter()
+            .position(|m| !m.is_primary && m.name == name)
+    });
+    by_name
+        .or_else(|| monitors.iter().position(|m| !m.is_primary))
+        .map_or(TableMonitor::NotFound, TableMonitor::Separate)
 }
 
 #[cfg(test)]

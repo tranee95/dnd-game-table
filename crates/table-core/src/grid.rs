@@ -53,7 +53,14 @@ impl GridSize {
     /// # Errors
     /// [`GridError::Empty`] if a side is zero, [`GridError::TooLarge`] if a side exceeds [`MAX_SIDE`].
     pub fn new(cols: u32, rows: u32) -> Result<Self, GridError> {
-        unimplemented!()
+        if cols == 0 || rows == 0 {
+            return Err(GridError::Empty);
+        }
+        let side = cols.max(rows);
+        if side > MAX_SIDE {
+            return Err(GridError::TooLarge { side });
+        }
+        Ok(Self { cols, rows })
     }
 
     #[must_use]
@@ -68,12 +75,12 @@ impl GridSize {
 
     #[must_use]
     pub fn contains(self, cell: CellPos) -> bool {
-        unimplemented!()
+        cell.x < self.cols && cell.y < self.rows
     }
 
     #[must_use]
     pub fn cell_count(self) -> u64 {
-        unimplemented!()
+        u64::from(self.cols) * u64::from(self.rows)
     }
 }
 
