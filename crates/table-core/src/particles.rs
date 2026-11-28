@@ -5,6 +5,7 @@
 //! Coordinates are in cells, from the scene's top-left corner; y grows downwards.
 
 use crate::effects::{EffectKind, PlacedEffect};
+use crate::scene::Rotation;
 
 /// What a particle looks like; the app has one small picture for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -85,8 +86,27 @@ pub fn particles(effect: &PlacedEffect, t: f32) -> Vec<Particle> {
         EffectKind::Birds => fx.birds(3),
         EffectKind::Wind => fx.wind(12, 4),
     }
+    turn(&mut out, effect.rotation, cx, cy);
     out.truncate(MAX_PARTICLES);
     out
+}
+
+/// Turns particles about the effect's middle by its rotation, clockwise on screen.
+fn turn(out: &mut [Particle], rotation: Rotation, cx: f32, cy: f32) {
+    let turns = rotation.quarter_turns();
+    if turns == 0 {
+        return;
+    }
+    for p in out {
+        let (mut dx, mut dy) = (p.x - cx, p.y - cy);
+        for _ in 0..turns {
+            // y grows downwards, so (dx, dy) -> (-dy, dx) is clockwise on screen.
+            (dx, dy) = (-dy, dx);
+        }
+        p.x = cx + dx;
+        p.y = cy + dy;
+        p.angle -= std::f32::consts::FRAC_PI_2 * f32::from(turns);
+    }
 }
 
 /// A number from 0 to 1 that depends only on the seed and the index.
@@ -335,7 +355,6 @@ mod tests {
     use super::*;
     use crate::effects::EffectId;
     use crate::grid::CellPos;
-    use crate::scene::Rotation;
 
     fn effect(kind: EffectKind) -> PlacedEffect {
         PlacedEffect {

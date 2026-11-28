@@ -476,14 +476,7 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
         }
         Command::NextProp => table.prop = (table.prop + 1) % props,
         Command::PrevProp => table.prop = (table.prop + props - 1) % props,
-        Command::TurnProp => {
-            table.rotation = match table.rotation {
-                Rotation::R0 => Rotation::R90,
-                Rotation::R90 => Rotation::R180,
-                Rotation::R180 => Rotation::R270,
-                Rotation::R270 => Rotation::R0,
-            };
-        }
+        Command::TurnProp => table.rotation = table.rotation.clockwise(),
         Command::PlacePropAt(cell) => {
             if let Some(prop) = pack.and_then(|p| p.def.props.get(table.prop)) {
                 // A prop that would stick out of the scene is not placed.
@@ -513,6 +506,17 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
         Command::PlaceEffectAt(cell, kind) => {
             // The cell came from the map, so it is inside the scene.
             let _ = table.scene.add_effect(kind, cell);
+        }
+        Command::TurnPropAt { cell, clockwise } => {
+            if let Some(id) = table.scene.object_at(cell).map(|o| o.id) {
+                // A prop that cannot stand turned here keeps its place.
+                let _ = table.scene.turn_object(id, clockwise);
+            }
+        }
+        Command::TurnEffectAt { cell, clockwise } => {
+            if let Some(id) = table.scene.effect_at(cell).map(|e| e.id) {
+                table.scene.turn_effect(id, clockwise);
+            }
         }
         Command::RemoveEffectAt(cell) => {
             if let Some(id) = table.scene.effect_at(cell).map(|e| e.id) {

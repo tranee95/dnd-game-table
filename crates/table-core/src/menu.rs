@@ -41,6 +41,16 @@ pub enum Command {
     /// Chooses which of the theme's textures the drawn cells show.
     SetLook(u8),
     PlaceEffectAt(CellPos, EffectKind),
+    /// Turns the prop already standing in the cell.
+    TurnPropAt {
+        cell: CellPos,
+        clockwise: bool,
+    },
+    /// Turns the effect in the cell: a fireplace to another wall.
+    TurnEffectAt {
+        cell: CellPos,
+        clockwise: bool,
+    },
     RemoveEffectAt(CellPos),
 }
 
@@ -234,7 +244,16 @@ impl Menu {
                 Command::PlaceEffectAt(cell, kind),
             );
         }
-        if scene.effect_at(cell).is_some() {
+        if let Some(effect) = scene.effect_at(cell) {
+            let name = effect.kind.name();
+            for (clockwise, way) in [(true, "по часовой"), (false, "против часовой")]
+            {
+                self.item(
+                    format!("Повернуть «{name}» {way}"),
+                    "",
+                    Command::TurnEffectAt { cell, clockwise },
+                );
+            }
             self.item("Убрать эффект отсюда", "", Command::RemoveEffectAt(cell));
         }
     }
@@ -250,6 +269,14 @@ impl Menu {
                 );
             }
             if scene.object_at(c).is_some() {
+                for (clockwise, way) in [(true, "по часовой"), (false, "против часовой")]
+                {
+                    self.item(
+                        format!("Повернуть этот предмет {way}"),
+                        "",
+                        Command::TurnPropAt { cell: c, clockwise },
+                    );
+                }
                 self.item(
                     "Убрать предмет отсюда",
                     "Shift+ПКМ",

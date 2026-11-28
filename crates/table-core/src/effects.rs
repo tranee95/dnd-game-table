@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::CellPos;
 use crate::light::LightSource;
+use crate::scene::Rotation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct EffectId(pub u32);
@@ -68,6 +69,9 @@ pub struct PlacedEffect {
     pub id: EffectId,
     pub kind: EffectKind,
     pub pos: CellPos,
+    /// Quarter turns clockwise; effects saved before turning existed stand upright.
+    #[serde(default)]
+    pub rotation: Rotation,
 }
 
 #[cfg(test)]

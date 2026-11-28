@@ -94,6 +94,40 @@ pub enum Rotation {
     R270,
 }
 
+impl Rotation {
+    /// A quarter turn clockwise on screen.
+    #[must_use]
+    pub const fn clockwise(self) -> Self {
+        match self {
+            Self::R0 => Self::R90,
+            Self::R90 => Self::R180,
+            Self::R180 => Self::R270,
+            Self::R270 => Self::R0,
+        }
+    }
+
+    #[must_use]
+    pub const fn counterclockwise(self) -> Self {
+        match self {
+            Self::R0 => Self::R270,
+            Self::R90 => Self::R0,
+            Self::R180 => Self::R90,
+            Self::R270 => Self::R180,
+        }
+    }
+
+    /// How many quarter turns clockwise from upright.
+    #[must_use]
+    pub const fn quarter_turns(self) -> u8 {
+        match self {
+            Self::R0 => 0,
+            Self::R90 => 1,
+            Self::R180 => 2,
+            Self::R270 => 3,
+        }
+    }
+}
+
 /// A prop on the map: a barrel, a table, a statue. `prop` names the art in a texture pack.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MapObject {
@@ -318,6 +352,43 @@ impl Scene {
         Ok(id)
     }
 
+    /// Turns a placed prop a quarter turn, keeping its middle where it was as far as the
+    /// scene allows.
+    ///
+    /// # Errors
+    /// [`SceneError::BadObject`] for an unknown prop or one that cannot stand turned in the
+    /// scene; it is then left as it was.
+    pub fn turn_object(&mut self, id: ObjectId, clockwise: bool) -> Result<(), SceneError> {
+        let grid = self.grid;
+        let object = self
+            .objects
+            .iter_mut()
+            .find(|o| o.id == id)
+            .ok_or(SceneError::BadObject)?;
+        let (w, h) = object.footprint();
+        let mut turned = object.clone();
+        turned.rotation = if clockwise {
+            object.rotation.clockwise()
+        } else {
+            object.rotation.counterclockwise()
+        };
+        let (new_w, new_h) = turned.footprint();
+        // The new corner that keeps the middle, measured in half cells, then kept inside.
+        let place = |pos: u32, old: u32, new: u32, side: u32| -> Option<u32> {
+            let room = side.checked_sub(new)?;
+            let corner = (i64::from(pos) * 2 + i64::from(old) - i64::from(new)).div_euclid(2);
+            u32::try_from(corner.clamp(0, i64::from(room))).ok()
+        };
+        let x = place(object.pos.x, w, new_w, grid.cols()).ok_or(SceneError::BadObject)?;
+        let y = place(object.pos.y, h, new_h, grid.rows()).ok_or(SceneError::BadObject)?;
+        turned.pos = CellPos::new(x, y);
+        if !turned.fits(grid) {
+            return Err(SceneError::BadObject);
+        }
+        *object = turned;
+        Ok(())
+    }
+
     pub fn remove_object(&mut self, id: ObjectId) -> Option<MapObject> {
         let i = self.objects.iter().position(|o| o.id == id)?;
         Some(self.objects.remove(i))
@@ -429,8 +500,27 @@ impl Scene {
             return Err(SceneError::OutOfBounds(pos));
         }
         let id = EffectId(self.take_id());
-        self.effects.push(PlacedEffect { id, kind, pos });
+        self.effects.push(PlacedEffect {
+            id,
+            kind,
+            pos,
+            rotation: Rotation::R0,
+        });
         Ok(id)
+    }
+
+    /// Turns a placed effect a quarter turn: a fireplace to another wall, wind to another
+    /// direction. Returns whether there was such an effect.
+    pub fn turn_effect(&mut self, id: EffectId, clockwise: bool) -> bool {
+        let Some(effect) = self.effects.iter_mut().find(|e| e.id == id) else {
+            return false;
+        };
+        effect.rotation = if clockwise {
+            effect.rotation.clockwise()
+        } else {
+            effect.rotation.counterclockwise()
+        };
+        true
     }
 
     /// Returns whether there was such an effect.
