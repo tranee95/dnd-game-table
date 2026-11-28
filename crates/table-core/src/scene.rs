@@ -9,6 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::grid::{CellPos, GridError, GridSize, MAX_SIDE};
+use crate::light::{LightLevel, LightSource};
 
 /// What a cell or object stops.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -142,6 +143,16 @@ pub struct NewObject {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct NoteId(pub u32);
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct LightId(pub u32);
+
+/// A light the GM placed on the map. It is saved with the scene.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlacedLight {
+    pub id: LightId,
+    pub source: LightSource,
+}
+
 /// A GM note: a dot on the map with text. Never shown on the table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
@@ -192,6 +203,11 @@ pub struct Scene {
     objects: Vec<MapObject>,
     notes: Vec<Note>,
     next_id: u32,
+    /// Light everywhere before torches: daylight, twilight or darkness.
+    #[serde(default)]
+    pub ambient: LightLevel,
+    #[serde(default)]
+    lights: Vec<PlacedLight>,
 }
 
 impl Scene {
@@ -206,6 +222,8 @@ impl Scene {
             objects: Vec::new(),
             notes: Vec::new(),
             next_id: 1,
+            ambient: LightLevel::Dark,
+            lights: Vec::new(),
         }
     }
 
@@ -337,6 +355,28 @@ impl Scene {
     #[must_use]
     pub fn notes(&self) -> &[Note] {
         &self.notes
+    }
+
+    /// # Errors
+    /// [`SceneError::OutOfBounds`] outside the grid.
+    pub fn add_light(&mut self, source: LightSource) -> Result<LightId, SceneError> {
+        unimplemented!()
+    }
+
+    /// Returns false if there is no such light.
+    pub fn remove_light(&mut self, id: LightId) -> bool {
+        unimplemented!()
+    }
+
+    #[must_use]
+    pub fn lights(&self) -> &[PlacedLight] {
+        &self.lights
+    }
+
+    /// The light sources alone, for [`crate::light::compute_lightmap`].
+    #[must_use]
+    pub fn light_sources(&self) -> Vec<LightSource> {
+        unimplemented!()
     }
 
     /// Grows the scene so that cell (`x`, `y`) exists. Negative coordinates grow it to the
@@ -632,6 +672,45 @@ mod tests {
             Err(SceneError::Grid(GridError::TooLarge { .. }))
         ));
         assert_eq!(s.grid(), GridSize::new(3, 3).unwrap(), "unchanged on error");
+    }
+
+    #[test]
+    fn lights_are_kept_with_the_scene() {
+        let mut s = scene(5, 5);
+        assert_eq!(s.ambient, LightLevel::Dark);
+        let torch = LightSource::torch(CellPos::new(2, 2));
+        let id = s.add_light(torch).unwrap();
+        assert_eq!(s.light_sources(), vec![torch]);
+        assert_eq!(
+            s.add_light(LightSource::torch(CellPos::new(9, 9))),
+            Err(SceneError::OutOfBounds(CellPos::new(9, 9)))
+        );
+        assert!(s.remove_light(id));
+        assert!(!s.remove_light(id));
+        assert!(s.lights().is_empty());
+    }
+
+    #[test]
+    fn growth_moves_lights() {
+        let mut s = scene(3, 3);
+        s.add_light(LightSource::torch(CellPos::new(1, 1))).unwrap();
+        s.grow_to_include(-1, -2).unwrap();
+        assert_eq!(s.lights()[0].source.pos, CellPos::new(2, 3));
+        assert_eq!(s.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validation_catches_broken_lights() {
+        let mut s = scene(4, 4);
+        s.add_light(LightSource::torch(CellPos::new(0, 0))).unwrap();
+        s.lights[0].source.pos = CellPos::new(4, 4);
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
+
+        let mut s = scene(4, 4);
+        let note = s.add_note(CellPos::new(0, 0), "x").unwrap();
+        s.add_light(LightSource::torch(CellPos::new(0, 0))).unwrap();
+        s.lights[0].id = LightId(note.0);
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
     }
 
     #[test]
