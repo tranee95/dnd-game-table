@@ -14,6 +14,7 @@ pub mod light;
 pub mod menu;
 pub mod outline;
 pub mod pack;
+pub mod particles;
 pub mod render;
 pub mod scene;
 pub mod viewport;
