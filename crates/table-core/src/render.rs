@@ -1,5 +1,8 @@
 //! What colour each cell gets on screen, before textures arrive. Kept in core so it is
 //! tested; the app only uploads the pixels.
+//!
+//! The table and the GM see different things: on the table hidden cells are solid fog and
+//! darkness is dark; the GM sees through fog (dimmed) and never loses the map in darkness.
 
 use crate::light::{LightLevel, LightMap};
 use crate::scene::{CellKind, Scene};
@@ -13,7 +16,20 @@ pub struct Palette {
     pub floor: Rgba,
     pub wall: Rgba,
     pub door: Rgba,
+    pub open_door: Rgba,
+    /// What players see over hidden cells.
+    pub fog: Rgba,
 }
+
+/// Who looks at the picture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Table,
+    Gm,
+}
+
+/// The GM never sees cells darker than this, out of 256, so dark rooms stay readable.
+pub const GM_MIN_FACTOR: u16 = 110;
 
 impl Default for Palette {
     fn default() -> Self {
@@ -22,6 +38,8 @@ impl Default for Palette {
             floor: [92, 84, 74, 255],
             wall: [150, 128, 100, 255],
             door: [120, 72, 36, 255],
+            open_door: [170, 120, 70, 255],
+            fog: [0, 0, 0, 255],
         }
     }
 }
@@ -38,7 +56,12 @@ pub const fn light_factor(level: LightLevel) -> u16 {
 
 /// One colour per cell, row by row. Void is never lit: it is outside the map.
 #[must_use]
-pub fn cell_colors(scene: &Scene, light: &LightMap, palette: &Palette) -> Vec<Rgba> {
+pub fn cell_colors(scene: &Scene, light: &LightMap, palette: &Palette, view: View) -> Vec<Rgba> {
+    unimplemented!()
+}
+
+#[allow(dead_code)]
+fn old_cell_colors(scene: &Scene, light: &LightMap, palette: &Palette) -> Vec<Rgba> {
     let grid = scene.grid();
     let mut out = Vec::with_capacity(grid.cols() as usize * grid.rows() as usize);
     for y in 0..grid.rows() {
@@ -86,14 +109,16 @@ mod tests {
 
     #[test]
     fn colours_follow_light_levels() {
-        let s = row_scene();
+        let mut s = row_scene();
+        let g = s.grid();
+        s.fog_mut().set_all(g, true);
         let light = compute_lightmap(
             &s,
             LightLevel::Dark,
             &[LightSource::torch(CellPos::new(0, 0))],
         );
         let palette = Palette::default();
-        let colours = cell_colors(&s, &light, &palette);
+        let colours = cell_colors(&s, &light, &palette, View::Table);
         assert_eq!(colours.len(), 20);
         let bright = colours[0];
         let dim = colours[6];
@@ -102,6 +127,65 @@ mod tests {
         assert!(dim[0] < bright[0] && dark[0] < dim[0]);
         assert!(colours.iter().all(|c| c[3] == 255));
         assert_eq!(colours[19], palette.void, "void is never lit");
+    }
+
+    #[test]
+    fn table_shows_solid_fog_over_hidden_cells() {
+        let mut s = row_scene();
+        let g = s.grid();
+        s.fog_mut().set_revealed(g, CellPos::new(0, 0), true);
+        let light = compute_lightmap(&s, LightLevel::Bright, &[]);
+        let palette = Palette::default();
+        let table = cell_colors(&s, &light, &palette, View::Table);
+        assert_eq!(table[0], palette.floor);
+        assert!(table[1..].iter().all(|&c| c == palette.fog));
+    }
+
+    #[test]
+    fn gm_sees_through_fog_and_darkness() {
+        let s = row_scene();
+        let palette = Palette::default();
+        let dark = compute_lightmap(&s, LightLevel::Dark, &[]);
+        let gm = cell_colors(&s, &dark, &palette, View::Gm);
+        assert_ne!(gm[0], palette.fog, "hidden, but the GM sees the floor");
+        assert!(gm[0][0] > 0);
+        let mut revealed = s.clone();
+        let g = revealed.grid();
+        revealed.fog_mut().set_all(g, true);
+        let gm_revealed = cell_colors(&revealed, &dark, &palette, View::Gm);
+        assert!(
+            gm_revealed[0][0] > gm[0][0],
+            "hidden cells look dimmer to the GM"
+        );
+        let table_dark = cell_colors(&revealed, &dark, &palette, View::Table);
+        assert!(
+            gm_revealed[0][0] > table_dark[0][0],
+            "GM is not blinded by darkness"
+        );
+    }
+
+    #[test]
+    fn open_doors_look_different() {
+        let mut s = row_scene();
+        let g = s.grid();
+        s.fog_mut().set_all(g, true);
+        let door = CellPos::new(1, 0);
+        s.set_cell(
+            door,
+            Cell {
+                kind: CellKind::Door { open: false },
+                theme: ThemeId(0),
+            },
+        )
+        .unwrap();
+        let light = compute_lightmap(&s, LightLevel::Bright, &[]);
+        let palette = Palette::default();
+        let closed = cell_colors(&s, &light, &palette, View::Table)[1];
+        s.toggle_door(door).unwrap();
+        let light = compute_lightmap(&s, LightLevel::Bright, &[]);
+        let open = cell_colors(&s, &light, &palette, View::Table)[1];
+        assert_eq!(closed, palette.door);
+        assert_eq!(open, palette.open_door);
     }
 
     #[test]

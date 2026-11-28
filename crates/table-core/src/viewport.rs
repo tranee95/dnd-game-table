@@ -191,6 +191,30 @@ impl Viewport {
     }
 }
 
+/// The map preview in the GM window: the whole scene fitted into a rectangle of the window.
+/// Coordinates are logical pixels of the GM window, origin at the top-left corner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GmMapView {
+    pub left: f32,
+    pub top: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl GmMapView {
+    /// Side of a cell and the top-left corner of the scene, fitted and centered.
+    #[must_use]
+    pub fn fit(&self, grid: GridSize) -> (f32, f32, f32) {
+        unimplemented!()
+    }
+
+    /// The scene cell under a point of the GM window, if any.
+    #[must_use]
+    pub fn cell_at(&self, x: f32, y: f32, grid: GridSize) -> Option<CellPos> {
+        unimplemented!()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,6 +396,45 @@ mod tests {
             ys: vec![],
         };
         assert_eq!(lines.rects(), Vec::new());
+    }
+
+    #[test]
+    fn gm_view_fits_and_centers_the_scene() {
+        let view = GmMapView {
+            left: 10.0,
+            top: 100.0,
+            width: 400.0,
+            height: 200.0,
+        };
+        // 20x5 cells: width limits, 20 px per cell, centered vertically.
+        let (cell, x, y) = view.fit(grid(20, 5));
+        assert!((cell - 20.0).abs() < 1e-4);
+        assert!((x - 10.0).abs() < 1e-4);
+        assert!((y - 150.0).abs() < 1e-4);
+        // 10x10 cells: height limits.
+        let (cell, x, _) = view.fit(grid(10, 10));
+        assert!((cell - 20.0).abs() < 1e-4);
+        assert!((x - 110.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn gm_view_finds_cells() {
+        let view = GmMapView {
+            left: 10.0,
+            top: 100.0,
+            width: 400.0,
+            height: 200.0,
+        };
+        let g = grid(20, 5);
+        assert_eq!(view.cell_at(10.5, 150.5, g), Some(CellPos::new(0, 0)));
+        assert_eq!(view.cell_at(409.0, 249.0, g), Some(CellPos::new(19, 4)));
+        assert_eq!(view.cell_at(5.0, 160.0, g), None);
+        assert_eq!(
+            view.cell_at(100.0, 120.0, g),
+            None,
+            "above the centered scene"
+        );
+        assert_eq!(view.cell_at(f32::NAN, 160.0, g), None);
     }
 
     proptest! {
