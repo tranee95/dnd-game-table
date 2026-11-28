@@ -120,13 +120,19 @@ pub fn fill_cells(scene: &Scene, start: CellPos) -> Vec<CellPos> {
 
 /// Paints the cells, keeping each cell's theme. Returns how many cells changed.
 pub fn paint(scene: &mut Scene, cells: &[CellPos], what: Paint) -> usize {
+    paint_look(scene, cells, what, 0)
+}
+
+/// Like [`paint`], also choosing which of the theme's textures the cells show.
+pub fn paint_look(scene: &mut Scene, cells: &[CellPos], what: Paint, look: u8) -> usize {
     let kind = what.kind();
     let mut changed = 0;
     for &pos in cells {
         if let Some(mut cell) = scene.cell(pos)
-            && cell.kind != kind
+            && (cell.kind != kind || cell.look != look)
         {
             cell.kind = kind;
+            cell.look = look;
             // Inside the grid: the cell was just read from it.
             let _ = scene.set_cell(pos, cell);
             changed += 1;
@@ -228,6 +234,7 @@ mod tests {
             Cell {
                 kind: CellKind::Floor,
                 theme: ThemeId(2),
+                look: 0,
             },
         )
         .unwrap();
@@ -237,7 +244,8 @@ mod tests {
             s.cell(p(1, 1)).unwrap(),
             Cell {
                 kind: CellKind::Wall,
-                theme: ThemeId(2)
+                theme: ThemeId(2),
+                look: 0,
             }
         );
         assert_eq!(paint(&mut s, &[p(1, 1)], Paint::Wall), 0, "already a wall");

@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use table_core::edit::{Paint, Tool, brush_cells, fill_cells, paint, paint_room, rect_cells};
+use table_core::edit::{Paint, Tool, brush_cells, fill_cells, paint_look, paint_room, rect_cells};
 
 use super::gm_menu::GmMenu;
 use super::{Table, gm_map_view};
@@ -32,7 +32,7 @@ pub(super) fn draw_scene(
     let cell = window
         .cursor_position()
         .and_then(|c| gm_map_view(window).cell_at(c.x, c.y, grid));
-    let (tool, what) = (table.tool, table.paint);
+    let (tool, what, look) = (table.tool, table.paint, table.look);
     match tool {
         Tool::Brush => {
             if let (true, Some(cell)) = (mouse.pressed(MouseButton::Left), cell) {
@@ -41,7 +41,13 @@ pub(super) fn draw_scene(
                 let cells = brush_cells(grid, cell, radius);
                 // Only mark the table changed when a cell really changed, so light is not
                 // recomputed on every frame while the button is held.
-                if paint(&mut table.bypass_change_detection().scene, &cells, what) > 0 {
+                if paint_look(
+                    &mut table.bypass_change_detection().scene,
+                    &cells,
+                    what,
+                    look,
+                ) > 0
+                {
                     table.set_changed();
                 }
             }
@@ -49,7 +55,7 @@ pub(super) fn draw_scene(
         Tool::Fill => {
             if let (true, Some(cell)) = (mouse.just_pressed(MouseButton::Left), cell) {
                 let cells = fill_cells(&table.scene, cell);
-                paint(&mut table.scene, &cells, what);
+                paint_look(&mut table.scene, &cells, what, look);
             }
         }
         Tool::Rect | Tool::Room => {
@@ -64,7 +70,7 @@ pub(super) fn draw_scene(
                     paint_room(&mut table.scene, start, end);
                 } else {
                     let cells = rect_cells(grid, start, end);
-                    paint(&mut table.scene, &cells, what);
+                    paint_look(&mut table.scene, &cells, what, look);
                 }
             }
         }

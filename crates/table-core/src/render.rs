@@ -147,6 +147,7 @@ mod tests {
                 Cell {
                     kind: CellKind::Floor,
                     theme: ThemeId(0),
+                    look: 0,
                 },
             )
             .unwrap();
@@ -222,6 +223,7 @@ mod tests {
             Cell {
                 kind: CellKind::Door { open: false },
                 theme: ThemeId(0),
+                look: 0,
             },
         )
         .unwrap();

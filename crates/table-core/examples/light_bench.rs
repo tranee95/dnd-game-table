@@ -28,6 +28,7 @@ fn main() {
                     Cell {
                         kind,
                         theme: ThemeId(0),
+                        look: 0,
                     },
                 );
             }

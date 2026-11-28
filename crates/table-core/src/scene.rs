@@ -77,6 +77,9 @@ impl CellKind {
 pub struct Cell {
     pub kind: CellKind,
     pub theme: ThemeId,
+    /// Which of its theme's textures for this kind of cell it shows; 0 is the default.
+    #[serde(default)]
+    pub look: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -566,6 +569,7 @@ mod tests {
         Cell {
             kind,
             theme: ThemeId(1),
+            look: 0,
         }
     }
 

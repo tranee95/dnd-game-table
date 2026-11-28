@@ -57,4 +57,12 @@ fn shipped_water_flows_and_floors_stand_still() {
     assert!(pack.material("water").unwrap().flow);
     assert!(pack.material("swamp").unwrap().flow);
     assert!(!pack.material("wood_warm").unwrap().flow);
+    // Water drawn inside a room is floor, so light falls on it and passes over it.
+    for theme in &pack.themes {
+        let flows = theme
+            .floor
+            .iter()
+            .any(|id| pack.material(id).is_some_and(|m| m.flow));
+        assert!(flows, "{} has no water to draw on the floor", theme.name);
+    }
 }

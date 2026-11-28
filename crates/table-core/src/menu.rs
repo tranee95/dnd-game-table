@@ -38,6 +38,8 @@ pub enum Command {
     ToggleEditor,
     SetTool(Tool),
     SetPaint(Paint),
+    /// Chooses which of the theme's textures the drawn cells show.
+    SetLook(u8),
     PlaceEffectAt(CellPos, EffectKind),
     RemoveEffectAt(CellPos),
 }
@@ -63,6 +65,9 @@ pub struct MenuInfo {
     pub editing: bool,
     pub tool: Tool,
     pub paint: Paint,
+    /// Names of the theme's textures for the chosen material, the default first.
+    pub looks: Vec<String>,
+    pub look: u8,
 }
 
 /// The menu for a right click on `cell` (`None` when the click missed the map).
@@ -137,6 +142,12 @@ impl Menu {
                 key,
                 Command::SetPaint(paint),
             );
+        }
+        if info.looks.len() > 1 {
+            for (i, name) in (0..=u8::MAX).zip(&info.looks) {
+                let label = format!("Текстура: {name}");
+                self.item(mark(info.look == i, &label), "", Command::SetLook(i));
+            }
         }
     }
 

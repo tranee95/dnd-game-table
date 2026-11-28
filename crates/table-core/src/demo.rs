@@ -17,6 +17,7 @@ pub fn demo_tavern() -> Scene {
     let cell = |kind| Cell {
         kind,
         theme: ThemeId(0),
+        look: 0,
     };
     for y in 0..ROWS {
         for x in 0..COLS {

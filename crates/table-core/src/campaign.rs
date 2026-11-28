@@ -161,6 +161,7 @@ mod tests {
         let wall = Cell {
             kind: CellKind::Wall,
             theme: ThemeId(3),
+            look: 0,
         };
         registry_scene.set_cell(CellPos::new(0, 0), wall).unwrap();
         assert_eq!(

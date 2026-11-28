@@ -5,8 +5,9 @@
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
+use table_core::grid::CellPos;
 use table_core::menu::{MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT, context_menu};
-use table_core::scene::Rotation;
+use table_core::scene::{Rotation, ThemeId};
 
 use super::{Table, apply, gm_map_view, ui_font};
 use crate::textures::Pack;
@@ -96,6 +97,18 @@ pub(super) fn handle_menu(
             editing: table.editing,
             tool: table.tool,
             paint: table.paint,
+            looks: pack.as_ref().map_or_else(Vec::new, |p| {
+                let theme = table
+                    .scene
+                    .cell(CellPos::new(0, 0))
+                    .map_or(ThemeId(0), |c| c.theme);
+                p.def
+                    .choices(theme, table.paint.kind())
+                    .iter()
+                    .map(|m| m.name.clone())
+                    .collect()
+            }),
+            look: table.look,
         };
         let entries = context_menu(&table.scene, cell, &info);
         let layout = MenuLayout::place(

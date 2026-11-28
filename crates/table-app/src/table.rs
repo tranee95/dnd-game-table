@@ -20,6 +20,7 @@ use table_core::grid::CellPos;
 use table_core::light::{LightLevel, compute_lightmap};
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
+use table_core::particles::flow_offset;
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
 use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
 use table_core::viewport::{GmMapView, ScreenSize, Viewport};
@@ -82,6 +83,7 @@ impl Plugin for TablePlugin {
                         gm_menu::redraw_menu,
                         editor::redraw_stroke,
                         living::animate_effects,
+                        flow_water,
                     )
                         .chain()
                         .run_if(resource_exists::<Table>),
@@ -112,6 +114,9 @@ struct Table {
     editing: bool,
     tool: Tool,
     paint: Paint,
+    /// Which of the theme's textures drawn cells show: water instead of grass, a rug instead
+    /// of boards.
+    look: u8,
     /// Where a rectangle or room stroke started.
     stroke_start: Option<CellPos>,
     /// Prop placed by the right mouse button: index into the pack's props, and its turn.
@@ -128,6 +133,27 @@ struct GridLine;
 /// One textured cell (or door leaf) on the table, rebuilt when the view changes.
 #[derive(Component)]
 struct TileSprite;
+
+/// A cell of flowing water: its texture drifts from the corner it shows at rest.
+#[derive(Component)]
+struct Flowing {
+    rest: Vec2,
+    tile_px: u32,
+}
+
+/// Moves the texture of flowing cells. Tiles repeat, so the drift never shows a seam.
+fn flow_water(time: Res<Time>, mut cells: Query<(&Flowing, &mut Sprite)>) {
+    let t = time.elapsed_secs();
+    for (flow, mut sprite) in &mut cells {
+        let (dx, dy) = flow_offset(t, flow.tile_px);
+        if let Some(rect) = sprite.rect.as_mut() {
+            #[allow(clippy::cast_precision_loss)]
+            let corner = flow.rest + Vec2::new(dx as f32, dy as f32);
+            let size = rect.size();
+            *rect = Rect::from_corners(corner, corner + size);
+        }
+    }
+}
 
 /// A prop drawn in the GM map preview.
 #[derive(Component)]
@@ -190,6 +216,17 @@ fn smooth_cell_image(scene: &Scene) -> Image {
     image
 }
 
+fn monitor_infos(list: &[(Entity, &Monitor, bool)]) -> Vec<MonitorInfo> {
+    list.iter()
+        .map(|(_, m, primary)| MonitorInfo {
+            name: m.name.clone().unwrap_or_default(),
+            is_primary: *primary,
+            width_px: m.physical_width,
+            height_px: m.physical_height,
+        })
+        .collect()
+}
+
 fn open_table_window(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
@@ -199,15 +236,7 @@ fn open_table_window(
     if list.is_empty() {
         return;
     }
-    let infos: Vec<MonitorInfo> = list
-        .iter()
-        .map(|(_, m, primary)| MonitorInfo {
-            name: m.name.clone().unwrap_or_default(),
-            is_primary: *primary,
-            width_px: m.physical_width,
-            height_px: m.physical_height,
-        })
-        .collect();
+    let infos = monitor_infos(&list);
     // Remembering the TV by name comes with the settings file in a later step.
     let choice = choose_table_monitor(&infos, None);
     let (index, mode) = match choice {
@@ -294,6 +323,7 @@ fn open_table_window(
         editing: false,
         tool: Tool::Brush,
         paint: Paint::Floor,
+        look: 0,
         stroke_start: None,
         prop: 0,
         rotation: Rotation::R0,
@@ -463,7 +493,14 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
             table.stroke_start = None;
         }
         Command::SetPaint(paint) => {
+            if table.paint != paint {
+                table.look = 0;
+            }
             table.paint = paint;
+            table.editing = true;
+        }
+        Command::SetLook(look) => {
+            table.look = look;
             table.editing = true;
         }
         Command::PlaceEffectAt(cell, kind) => {
@@ -833,7 +870,7 @@ fn redraw_tiles(
             );
             #[allow(clippy::cast_precision_loss)]
             let rect = Rect::new(sx as f32, sy as f32, (sx + src) as f32, (sy + src) as f32);
-            commands.spawn((
+            let mut tile_sprite = commands.spawn((
                 TileSprite,
                 Sprite {
                     image: tile.image.clone(),
@@ -844,6 +881,12 @@ fn redraw_tiles(
                 Transform::from_xyz(cx, cy, Z_TILES),
                 RenderLayers::layer(TABLE_LAYER),
             ));
+            if material.flow {
+                tile_sprite.insert(Flowing {
+                    rest: rect.min,
+                    tile_px: tile.width.min(tile.height),
+                });
+            }
             if let CellKind::Door { open } = c.kind {
                 spawn_door(&mut commands, scene, pos, open, Vec2::new(cx, cy), cell);
             }

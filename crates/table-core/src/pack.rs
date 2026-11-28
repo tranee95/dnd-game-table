@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::grid::CellPos;
-use crate::scene::{Blocks, Cell, CellKind, NewObject, Rotation};
+use crate::scene::{Blocks, Cell, CellKind, NewObject, Rotation, ThemeId};
 
 /// Largest `pack.ron` we read.
 pub const MAX_PACK_BYTES: usize = 256 * 1024;
@@ -31,6 +31,9 @@ pub struct Material {
     pub kind: MaterialKind,
     /// PNG file name inside the pack's `textures` folder.
     pub file: String,
+    /// Water and the like: the texture drifts slowly across the cells.
+    #[serde(default)]
+    pub flow: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -225,25 +228,35 @@ impl TexturePack {
         self.materials.iter().find(|m| m.id == id)
     }
 
-    /// The material drawn under a cell: its theme's default for the cell kind. Unknown themes
-    /// fall back to the first one, so old scenes still draw.
-    #[must_use]
+    /// The material drawn under a cell: the one its look picks among its theme's materials
+    /// for the cell kind. Unknown themes and looks fall back to the first, so old scenes
+    /// still draw.
     ///
     /// # Panics
     /// Never for a pack that passed [`TexturePack::validate`].
+    #[must_use]
     pub fn material_for(&self, cell: Cell) -> &Material {
+        let choices = self.choices(cell.theme, cell.kind);
+        choices
+            .get(usize::from(cell.look))
+            .or_else(|| choices.first())
+            .copied()
+            .unwrap_or(&self.materials[0])
+    }
+
+    /// The materials a cell of this kind can show in this theme, the default first.
+    #[must_use]
+    pub fn choices(&self, theme: ThemeId, kind: CellKind) -> Vec<&Material> {
         let theme = self
             .themes
-            .get(usize::from(cell.theme.0))
+            .get(usize::from(theme.0))
             .unwrap_or(&self.themes[0]);
-        let ids = match cell.kind {
+        let ids = match kind {
             CellKind::Void => &theme.outside,
             CellKind::Wall => &theme.wall,
             CellKind::Floor | CellKind::Door { .. } => &theme.floor,
         };
-        #[allow(clippy::expect_used)]
-        self.material(&ids[0])
-            .expect("validated packs only name existing materials")
+        ids.iter().filter_map(|id| self.material(id)).collect()
     }
 
     /// Checks a decoded tile's size.
@@ -278,7 +291,6 @@ pub fn tile_offset(pos: CellPos, cell_px: u32, tile_width: u32, tile_height: u32
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::ThemeId;
 
     fn mat(id: &str, kind: MaterialKind) -> Material {
         Material {
@@ -286,6 +298,7 @@ mod tests {
             name: id.into(),
             kind,
             file: format!("{id}.png"),
+            flow: false,
         }
     }
 
@@ -351,6 +364,7 @@ mod tests {
         Cell {
             kind,
             theme: ThemeId(theme),
+            look: 0,
         }
     }
 
@@ -426,9 +440,10 @@ mod tests {
         let text = r#"(name: "p", credits: (author: "a", source: "s", terms: "t"), cell_px: 64,
             materials: [
                 (id: "wood", name: "w", kind: Floor, file: "wood.png"),
+                (id: "brick", name: "b", kind: Wall, file: "brick.png"),
                 (id: "water", name: "v", kind: Outside, file: "water.png", flow: true),
             ],
-            themes: [(name: "t", floor: ["wood"], wall: ["wood"], outside: ["water"])],
+            themes: [(name: "t", floor: ["wood"], wall: ["brick"], outside: ["water"])],
             props: [])"#;
         let p = pack_from_ron(text).unwrap();
         assert!(!p.material("wood").unwrap().flow);
