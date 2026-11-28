@@ -19,8 +19,14 @@ pub struct SceneEntry {
 impl SceneEntry {
     #[must_use]
     pub fn of(file: impl Into<String>, scene: &Scene) -> Self {
-        let _ = (file.into(), scene);
-        todo!()
+        Self {
+            file: file.into(),
+            name: scene.name.clone(),
+            tags: scene.tags.clone(),
+            theme: scene.theme,
+            cols: scene.grid().cols(),
+            rows: scene.grid().rows(),
+        }
     }
 }
 
@@ -28,8 +34,23 @@ impl SceneEntry {
 /// or its theme's name. A word starting with `#` must be a whole tag.
 #[must_use]
 pub fn matches(entry: &SceneEntry, text: &str, theme_names: &[String]) -> bool {
-    let _ = (entry, text, theme_names);
-    todo!()
+    let name = entry.name.to_lowercase();
+    let tags: Vec<String> = entry.tags.iter().map(|t| t.to_lowercase()).collect();
+    let theme = theme_names
+        .get(usize::from(entry.theme.0))
+        .map(|t| t.to_lowercase())
+        .unwrap_or_default();
+    text.split_whitespace().all(|word| {
+        let word = word.to_lowercase();
+        match word.strip_prefix('#') {
+            Some(tag) => tags.iter().any(|t| t == tag),
+            None => {
+                name.contains(&word)
+                    || theme.contains(&word)
+                    || tags.iter().any(|t| t.contains(&word))
+            }
+        }
+    })
 }
 
 /// The entries that match, sorted by name ignoring case.
@@ -39,23 +60,68 @@ pub fn filtered<'a>(
     text: &str,
     theme_names: &[String],
 ) -> Vec<&'a SceneEntry> {
-    let _ = (entries, text, theme_names);
-    todo!()
+    let mut found: Vec<&SceneEntry> = entries
+        .iter()
+        .filter(|e| matches(e, text, theme_names))
+        .collect();
+    found.sort_by_cached_key(|e| (e.name.to_lowercase(), e.file.clone()));
+    found
 }
 
 /// A file name for a scene called `name` that none of `taken` has (compared ignoring case,
 /// as Windows does): characters Windows forbids become `_`, and a number is added if needed.
 #[must_use]
 pub fn file_name_for(name: &str, taken: &[String]) -> String {
-    let _ = (name, taken);
-    todo!()
+    const MAX: usize = 60;
+    const RESERVED: [&str; 22] = [
+        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
+        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    ];
+    let cleaned: String = name
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(MAX)
+        .collect();
+    // Windows drops trailing dots and spaces; leading ones look odd in a folder.
+    let mut base = cleaned
+        .trim_matches(|c: char| c == '.' || c.is_whitespace())
+        .to_owned();
+    if base.is_empty() {
+        "Сцена".clone_into(&mut base);
+    }
+    if RESERVED.contains(&base.to_lowercase().as_str()) {
+        base.insert(0, '_');
+    }
+    let free = |candidate: &str| {
+        let lower = candidate.to_lowercase();
+        !taken.iter().any(|t| t.to_lowercase() == lower)
+    };
+    if free(&base) {
+        return base;
+    }
+    // `taken` is finite, so a free number is found within its length plus one.
+    (2..=taken.len() + 2)
+        .map(|n| format!("{base} ({n})"))
+        .find(|c| free(c))
+        .unwrap_or(base)
 }
 
 /// Tags typed by the GM, separated by commas: trimmed, without empty ones or repeats.
 #[must_use]
 pub fn parse_tags(text: &str) -> Vec<String> {
-    let _ = text;
-    todo!()
+    let mut tags: Vec<String> = Vec::new();
+    for tag in text.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+        if !tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
+            tags.push(tag.to_owned());
+        }
+    }
+    tags
 }
 
 /// Side of a tile's preview and the space under it for the name and tags.
@@ -87,34 +153,68 @@ impl TileLayout {
     /// How many tiles fit side by side; at least one.
     #[must_use]
     pub fn columns(&self) -> usize {
-        todo!()
+        // Whole tiles only; a narrow area still shows one column.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let fit = ((self.width + TILE_GAP) / (TILE_WIDTH + TILE_GAP))
+            .floor()
+            .max(1.0) as usize;
+        fit
+    }
+
+    fn rows(&self) -> usize {
+        self.count.div_ceil(self.columns())
     }
 
     /// Where tile `i` is on screen, after scrolling.
     #[must_use]
     pub fn rect(&self, i: usize) -> TileRect {
-        let _ = i;
-        todo!()
+        let cols = self.columns();
+        #[allow(clippy::cast_precision_loss)]
+        let (col, row) = ((i % cols) as f32, (i / cols) as f32);
+        TileRect {
+            x: self.left + col * (TILE_WIDTH + TILE_GAP),
+            y: self.top + row * (TILE_HEIGHT + TILE_GAP) - self.scroll,
+            w: TILE_WIDTH,
+            h: TILE_HEIGHT,
+        }
     }
 
     /// The tile under a point of the window, if it is on a tile and inside the area.
     #[must_use]
     pub fn at(&self, x: f32, y: f32) -> Option<usize> {
-        let _ = (x, y);
-        todo!()
+        let inside = x >= self.left
+            && x < self.left + self.width
+            && y >= self.top
+            && y < self.top + self.height;
+        if !inside {
+            return None;
+        }
+        let (fx, fy) = (x - self.left, y - self.top + self.scroll);
+        let (step_x, step_y) = (TILE_WIDTH + TILE_GAP, TILE_HEIGHT + TILE_GAP);
+        if fx % step_x >= TILE_WIDTH || fy % step_y >= TILE_HEIGHT {
+            return None;
+        }
+        // Both non-negative here.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let (col, row) = ((fx / step_x) as usize, (fy / step_y) as usize);
+        let i = row * self.columns() + col;
+        (col < self.columns() && i < self.count).then_some(i)
     }
 
     /// How far the tiles can scroll: zero when they all fit.
     #[must_use]
     pub fn max_scroll(&self) -> f32 {
-        todo!()
+        #[allow(clippy::cast_precision_loss)]
+        let rows = self.rows() as f32;
+        let content = (rows * (TILE_HEIGHT + TILE_GAP) - TILE_GAP).max(0.0);
+        (content - self.height).max(0.0)
     }
 
     /// The same layout scrolled by `delta` pixels, kept between the top and the last row.
     #[must_use]
     pub fn scrolled(self, delta: f32) -> Self {
-        let _ = delta;
-        todo!()
+        let scroll = (self.scroll + delta).clamp(0.0, self.max_scroll());
+        Self { scroll, ..self }
     }
 }
 
@@ -221,7 +321,7 @@ mod tests {
             parse_tags(" город, ночь ,, Город,бой "),
             vec!["город".to_owned(), "ночь".to_owned(), "бой".to_owned()]
         );
-        assert!(parse_tags(" , ").is_empty());
+        assert_eq!(parse_tags(" , "), Vec::<String>::new());
     }
 
     fn layout(count: usize) -> TileLayout {
