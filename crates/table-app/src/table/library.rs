@@ -497,16 +497,30 @@ pub(super) fn setup_library(mut commands: Commands) {
 #[derive(Component)]
 pub(super) struct TableCover;
 
-/// The GM camera sees the map or the menus, and the table is covered outside the editor.
+/// The GM camera sees the map or the menus, and the table is covered outside the editor
+/// and while the curtain is closed.
 pub(super) fn show_screen(
     screen: Res<Screen>,
+    table: Option<Res<Table>>,
     mut cameras: Query<&mut RenderLayers, With<GmCamera>>,
     mut covers: Query<&mut Visibility, With<TableCover>>,
 ) {
+    let edit = *screen == Screen::Edit;
+    // The curtain closes the table over an open map too.
+    let covered = table.as_ref().is_none_or(|t| t.curtain.covers(edit));
+    for mut visibility in &mut covers {
+        let wanted = if covered {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        if *visibility != wanted {
+            *visibility = wanted;
+        }
+    }
     if !screen.is_changed() {
         return;
     }
-    let edit = *screen == Screen::Edit;
     let layers = if edit {
         // Dialogs asked over the map are drawn on the menus' layer.
         RenderLayers::from_layers(&[0, SCREEN_LAYER])
@@ -515,13 +529,6 @@ pub(super) fn show_screen(
     };
     for mut camera in &mut cameras {
         *camera = layers.clone();
-    }
-    for mut visibility in &mut covers {
-        *visibility = if edit {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        };
     }
 }
 

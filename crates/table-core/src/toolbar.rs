@@ -165,6 +165,17 @@ const TABLE_BUTTONS: [(&str, &str, Command, bool, bool); 4] = [
     ),
 ];
 
+/// The curtain's button, lit while the table is closed.
+const fn curtain_row(closed: bool) -> (&'static str, &'static str, Command, bool, bool) {
+    (
+        "Шторка",
+        "Стол становится чёрным, игроки не видят карту; ещё раз открывает. Клавиша Пробел.",
+        Command::ToggleCurtain,
+        closed,
+        true,
+    )
+}
+
 /// The button row: what the left button does, drawing tools and materials, and the table.
 #[must_use]
 pub fn toolbar(info: &MenuInfo) -> Vec<Button> {
@@ -254,6 +265,7 @@ pub fn toolbar(info: &MenuInfo) -> Vec<Button> {
     ];
     rows.into_iter()
         .chain(TABLE_BUTTONS)
+        .chain([curtain_row(info.curtain)])
         .map(|(label, hint, command, active, group)| Button {
             label: label.to_owned(),
             hint: hint.to_owned(),

@@ -23,6 +23,7 @@ use table_core::pack::tile_offset;
 use table_core::particles::{effect_clock, flow_offset};
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
 use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
+use table_core::screens::Curtain;
 use table_core::viewport::{GmMapView, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
@@ -181,6 +182,8 @@ struct Table {
     spells: Vec<spells::PlacedSpell>,
     /// The spell the left button places while `placing` is a spell.
     armed_spell: Option<spells::Armed>,
+    /// The black cover over the table; closed when the program starts.
+    curtain: Curtain,
 }
 
 /// The map and its tools take the mouse and keys only while a scene is open, and not in
@@ -379,29 +382,25 @@ fn open_table_window(
             RenderLayers::layer(TABLE_LAYER),
         ))
         .id();
+    // Light shade and fog lie over the map, hidden until a texture pack needs them.
+    let mut overlay = |image: &Handle<Image>| {
+        commands
+            .spawn((
+                Sprite::from_image(image.clone()),
+                Transform::default(),
+                Visibility::Hidden,
+                RenderLayers::layer(TABLE_LAYER),
+            ))
+            .id()
+    };
     let shade_image = images.add(smooth_cell_image(&scene));
-    let shade = commands
-        .spawn((
-            Sprite::from_image(shade_image.clone()),
-            Transform::default(),
-            Visibility::Hidden,
-            RenderLayers::layer(TABLE_LAYER),
-        ))
-        .id();
+    let shade = overlay(&shade_image);
     let fog_image = images.add(cell_image(&scene));
-    let fog = commands
-        .spawn((
-            Sprite::from_image(fog_image.clone()),
-            Transform::default(),
-            Visibility::Hidden,
-            RenderLayers::layer(TABLE_LAYER),
-        ))
-        .id();
+    let fog = overlay(&fog_image);
     let gm_image = images.add(cell_image(&scene));
     let gm_map = commands
         .spawn((Sprite::from_image(gm_image.clone()), Transform::default()))
         .id();
-
     let screen = ScreenSize {
         width_px: width,
         height_px: height,
@@ -436,6 +435,7 @@ fn open_table_window(
         in_campaign: false,
         spells: Vec::new(),
         armed_spell: None,
+        curtain: Curtain::default(),
     });
 }
 
@@ -520,6 +520,7 @@ fn handle_keys(
         (KeyCode::KeyR, Command::TurnProp),
         (KeyCode::KeyN, Command::NextLight),
         (KeyCode::Tab, Command::ToggleEditor),
+        (KeyCode::Space, Command::ToggleCurtain),
         (KeyCode::KeyB, Command::SetTool(Tool::Brush)),
         (KeyCode::KeyU, Command::SetTool(Tool::Rect)),
         (KeyCode::KeyK, Command::SetTool(Tool::Room)),
@@ -624,6 +625,7 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
     let calibration = table.viewport.calibration();
     let props = pack.map_or(1, |p| p.def.props.len().max(1));
     match command {
+        Command::ToggleCurtain => table.curtain.toggle(),
         Command::TurnClockwise => table.viewport.turn_clockwise(grid),
         Command::TurnCounterclockwise => table.viewport.turn_counterclockwise(grid),
         Command::Pan { dx, dy } => table.viewport.pan_on_screen(dx, dy, grid),
@@ -1306,6 +1308,9 @@ fn update_gm_status(
     );
     if second.chars().count() + 30 <= fits {
         second.push_str(" Правая кнопка — меню клетки.");
+    }
+    if let Some(note) = table.curtain.note() {
+        second = format!("{note} {second}");
     }
     text.0 = format!("{first}\n{second}");
 }

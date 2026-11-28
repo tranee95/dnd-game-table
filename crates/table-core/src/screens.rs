@@ -404,6 +404,46 @@ pub fn registry_dir(documents: PathBuf) -> PathBuf {
     documents.join("DnD Table").join("Сцены")
 }
 
+/// The black cover the GM drops over the table so players see nothing: while the GM looks
+/// for something on the map, or before the game starts. The program starts with it closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Curtain {
+    closed: bool,
+}
+
+impl Default for Curtain {
+    fn default() -> Self {
+        Self { closed: true }
+    }
+}
+
+impl Curtain {
+    #[must_use]
+    pub const fn is_closed(self) -> bool {
+        self.closed
+    }
+
+    pub const fn toggle(&mut self) {
+        self.closed = !self.closed;
+    }
+
+    /// The table is black: the curtain is closed, or no map is open yet.
+    #[must_use]
+    pub const fn covers(self, map_open: bool) -> bool {
+        self.closed || !map_open
+    }
+
+    /// What the GM's status line says while the table is closed.
+    #[must_use]
+    pub const fn note(self) -> Option<&'static str> {
+        if self.closed {
+            Some("Шторка закрыта: игроки видят чёрный стол. Пробел открывает.")
+        } else {
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

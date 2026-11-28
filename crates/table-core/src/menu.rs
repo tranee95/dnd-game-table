@@ -74,6 +74,8 @@ pub enum Command {
     /// Takes off the spells that cover the cell.
     RemoveSpellAt(CellPos),
     ClearSpells,
+    /// Drops the black curtain over the table, or lifts it.
+    ToggleCurtain,
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -106,6 +108,8 @@ pub struct MenuInfo {
     pub in_campaign: bool,
     /// How many spells are on the map.
     pub spells: usize,
+    /// The table is closed by the curtain.
+    pub curtain: bool,
 }
 
 /// Something the left button puts on the map at every click.
@@ -123,7 +127,7 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Ve
     let here = cell.and_then(|c| scene.cell(c).map(|kind| (c, kind.kind)));
     let mut menu = Menu(Vec::new());
     menu.editor_section(info);
-    menu.table_section(here.map(|(c, _)| c));
+    menu.table_section(here.map(|(c, _)| c), info.curtain);
     menu.fog_section(scene, here.map(|(c, _)| c), info.brush);
     menu.scene_section(scene, here, info.in_campaign);
     menu.props_section(scene, here.map(|(c, _)| c), info);
@@ -204,8 +208,14 @@ impl Menu {
         }
     }
 
-    fn table_section(&mut self, cell: Option<CellPos>) {
+    fn table_section(&mut self, cell: Option<CellPos>, curtain: bool) {
         self.title("Карта на столе");
+        let label = if curtain {
+            "Открыть стол"
+        } else {
+            "Закрыть стол шторкой"
+        };
+        self.item(label, "Пробел", Command::ToggleCurtain);
         self.item("Повернуть по часовой", ">", Command::TurnClockwise);
         self.item(
             "Повернуть против часовой",
@@ -836,8 +846,8 @@ mod tests {
         let key = entries
             .iter()
             .find(|e| e.command == Some(Command::ToggleCurtain))
-            .map(|e| e.key.clone());
-        assert_eq!(key.as_deref(), Some("Пробел"));
+            .map(|e| e.key);
+        assert_eq!(key, Some("Пробел"));
         let closed = MenuInfo {
             curtain: true,
             ..info()

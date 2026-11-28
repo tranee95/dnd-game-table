@@ -102,6 +102,7 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
         placing: table.placing,
         in_campaign: table.in_campaign,
         spells: table.spells.len(),
+        curtain: table.curtain.is_closed(),
     }
 }
 
