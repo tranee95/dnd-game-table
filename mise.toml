@@ -1,0 +1,30 @@
+# One toolchain for developers, git hooks and CI: `mise install`, then `mise run check`.
+# Rust itself comes from rust-toolchain.toml through rustup.
+min_version = "2026.11.3"
+
+[tools]
+hk = "2.11.1"
+pkl = "0.33.0"
+typos = "1.52.2"
+cargo-deny = "0.22.2"
+betterleaks = "1.5.0"
+
+[tasks.setup]
+description = "Install the git hooks"
+run = "hk install"
+
+[tasks.check]
+description = "Run every check, the same set CI runs"
+run = "hk check --all"
+
+[tasks.fix]
+description = "Apply the automatic fixes"
+run = "hk fix --all"
+
+[tasks.test]
+description = "Run all tests"
+run = "cargo test --workspace --locked"
+
+[tasks.run]
+description = "Start the program"
+run = "cargo run --release --locked -p table-app"

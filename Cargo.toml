@@ -1,0 +1,42 @@
+[workspace]
+resolver = "3"
+members = ["crates/table-core", "crates/table-app"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97.1"
+repository = "https://github.com/tranee95/dnd-game-table"
+publish = false
+
+[workspace.dependencies]
+table-core = { path = "crates/table-core" }
+bevy = { version = "0.20.1", default-features = false, features = ["2d"] }
+proptest = "1"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "warn"
+dbg_macro = "deny"
+todo = "deny"
+print_stdout = "deny"
+# Bevy systems take many queries and resources by value.
+needless_pass_by_value = "allow"
+module_name_repetitions = "allow"
+
+# Bevy is slow without optimisation even in debug builds.
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.dev]
+opt-level = 1
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

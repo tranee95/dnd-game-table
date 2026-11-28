@@ -1,0 +1,44 @@
+amends "package://github.com/jdx/hk/releases/download/v2.11.1/hk@2.11.1#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.11.1/hk@2.11.1#/Builtins.pkl"
+
+// Fast steps run on every commit; `check`, pre-push and CI run everything.
+local fast = new Mapping<String, Step> {
+    ["cargo_fmt"] = Builtins.cargo_fmt
+    ["typos"] = Builtins.typos
+    ["betterleaks"] = Builtins.betterleaks
+}
+
+local all = (fast) {
+    ["clippy"] {
+        glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock", "clippy.toml")
+        check = "cargo clippy --workspace --all-targets --locked -- -D warnings"
+    }
+    ["test"] {
+        glob = List("**/*.rs", "**/Cargo.toml", "Cargo.lock")
+        check = "cargo test --workspace --locked"
+    }
+    ["cargo_deny"] = Builtins.cargo_deny
+    // table-core must never depend on Bevy, not even through another crate.
+    ["core_without_bevy"] {
+        glob = List("**/Cargo.toml", "Cargo.lock")
+        check = "! cargo tree --locked -p table-core -e normal,build --prefix none | grep -i '^bevy'"
+    }
+}
+
+hooks {
+    ["pre-commit"] {
+        fix = true
+        stash = "git"
+        steps = fast
+    }
+    ["pre-push"] {
+        steps = all
+    }
+    ["check"] {
+        steps = all
+    }
+    ["fix"] {
+        fix = true
+        steps = all
+    }
+}

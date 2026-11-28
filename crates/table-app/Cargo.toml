@@ -1,0 +1,19 @@
+[package]
+name = "table-app"
+description = "Bevy application: the GM window and the table window."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "dnd-table"
+path = "src/main.rs"
+
+[dependencies]
+table-core.workspace = true
+bevy.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,6 @@
+[files]
+extend-exclude = ["Cargo.lock", "target/"]
+
+[default]
+# Russian text in docs is checked by eye, typos only knows English.
+extend-ignore-re = ["[А-Яа-яЁё]+"]
