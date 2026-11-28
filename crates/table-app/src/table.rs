@@ -35,6 +35,7 @@ mod editor;
 mod gm_bar;
 mod gm_menu;
 mod living;
+mod pointer;
 
 /// Everything drawn for the table lives on this layer, so the GM camera does not see it twice.
 const TABLE_LAYER: usize = 1;
@@ -65,6 +66,7 @@ impl Plugin for TablePlugin {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .init_resource::<gm_menu::GmMenu>()
             .init_resource::<gm_bar::GmBar>()
+            .init_resource::<pointer::GmPointer>()
             .init_resource::<living::LightCache>()
             .add_systems(
                 Startup,
@@ -95,6 +97,7 @@ impl Plugin for TablePlugin {
                         gm_bar::redraw_bar,
                         gm_menu::redraw_menu,
                         editor::redraw_stroke,
+                        pointer::show_pointer,
                         living::animate_effects,
                         flow_water,
                     )

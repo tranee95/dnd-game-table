@@ -54,9 +54,129 @@ pub fn cursor_look(
     shift: bool,
     prop_size: Option<(u32, u32)>,
 ) -> CursorLook {
-    let _ = (scene, info, cell, shift, prop_size, brush_cells, fill_cells);
-    let _ = (Tool::Brush, Placing::Prop);
-    todo!()
+    let Some(cell) = cell else {
+        return CursorLook {
+            pointer: Pointer::Arrow,
+            mark: Mark::Reveal,
+            cells: Vec::new(),
+            tag: String::new(),
+        };
+    };
+    let grid = scene.grid();
+    match info.placing {
+        Some(Placing::Prop) => prop_look(grid, info, cell, prop_size),
+        Some(Placing::Effect(kind)) => look(
+            Pointer::Copy,
+            Mark::Place,
+            vec![cell],
+            format!("Ставить: {}", kind.name()),
+        ),
+        None if !info.editing => {
+            let cells = brush_cells(grid, cell, info.brush);
+            if shift {
+                look(
+                    Pointer::Crosshair,
+                    Mark::Hide,
+                    cells,
+                    "Скрыть туман".to_owned(),
+                )
+            } else {
+                look(
+                    Pointer::Crosshair,
+                    Mark::Reveal,
+                    cells,
+                    "Открыть туман".to_owned(),
+                )
+            }
+        }
+        None => drawing_look(scene, info, cell),
+    }
+}
+
+fn look(pointer: Pointer, mark: Mark, cells: Vec<CellPos>, tag: String) -> CursorLook {
+    CursorLook {
+        pointer,
+        mark,
+        cells,
+        tag,
+    }
+}
+
+/// The chosen prop's cells, turned, or the one cell under the pointer if it sticks out.
+fn prop_look(
+    grid: crate::grid::GridSize,
+    info: &MenuInfo,
+    cell: CellPos,
+    prop_size: Option<(u32, u32)>,
+) -> CursorLook {
+    let (w, h) = prop_size.unwrap_or((1, 1));
+    let (w, h) = if info.prop_turn % 180 == 90 {
+        (h, w)
+    } else {
+        (w, h)
+    };
+    let name = info.prop_name.clone().unwrap_or_default();
+    let cells: Vec<CellPos> = (cell.y..cell.y.saturating_add(h))
+        .flat_map(|y| (cell.x..cell.x.saturating_add(w)).map(move |x| CellPos::new(x, y)))
+        .collect();
+    if cells.iter().all(|&c| grid.contains(c)) {
+        look(
+            Pointer::Copy,
+            Mark::Place,
+            cells,
+            format!("Ставить: {name}"),
+        )
+    } else {
+        look(
+            Pointer::NotAllowed,
+            Mark::Blocked,
+            vec![cell],
+            format!("«{name}» не помещается"),
+        )
+    }
+}
+
+/// What the drawing tool would paint.
+fn drawing_look(scene: &Scene, info: &MenuInfo, cell: CellPos) -> CursorLook {
+    let grid = scene.grid();
+    let paint = match info.paint {
+        Paint::Floor => "пол",
+        Paint::Wall => "стена",
+        Paint::Door => "дверь",
+        Paint::Void => "пустота",
+    };
+    let mark = Mark::Paint(info.paint);
+    match info.tool {
+        Tool::Brush => {
+            // A door is always one cell, whatever the brush size.
+            let radius = if info.paint == Paint::Door {
+                0
+            } else {
+                info.brush
+            };
+            let cells = brush_cells(grid, cell, radius);
+            look(Pointer::Crosshair, mark, cells, format!("Кисть: {paint}"))
+        }
+        Tool::Rect => look(
+            Pointer::Crosshair,
+            mark,
+            vec![cell],
+            format!("Прямоугольник: {paint}"),
+        ),
+        Tool::Room => look(
+            Pointer::Crosshair,
+            Mark::Paint(Paint::Wall),
+            vec![cell],
+            "Комната: стены и пол".to_owned(),
+        ),
+        Tool::Fill => {
+            let mut cells = fill_cells(scene, cell);
+            if cells.len() > FILL_PREVIEW_MAX {
+                cells = vec![cell];
+            }
+            look(Pointer::Cell, mark, cells, format!("Заливка: {paint}"))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -77,6 +197,7 @@ mod tests {
         }
     }
 
+    #[allow(clippy::unnecessary_wraps)]
     fn at(x: u32, y: u32) -> Option<CellPos> {
         Some(CellPos::new(x, y))
     }
@@ -85,8 +206,8 @@ mod tests {
     fn off_the_map_the_pointer_is_a_plain_arrow() {
         let look = cursor_look(&scene(), &info(), None, false, Some((1, 1)));
         assert_eq!(look.pointer, Pointer::Arrow);
-        assert!(look.cells.is_empty());
-        assert!(look.tag.is_empty());
+        assert_eq!(look.cells, Vec::<CellPos>::new());
+        assert_eq!(look.tag, "");
     }
 
     #[test]
