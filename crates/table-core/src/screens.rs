@@ -37,7 +37,7 @@ impl StartItem {
         match self {
             Self::Editor => "Редактор сцен",
             Self::Import => "Импорт сцен",
-            Self::Session => "Загрузить сессию",
+            Self::Session => "Кампании и сессии",
         }
     }
 
@@ -47,14 +47,14 @@ impl StartItem {
         match self {
             Self::Editor => "реестр сцен: создать, найти, изменить",
             Self::Import => "сцены, сделанные другими мастерами",
-            Self::Session => "скоро: вместе с кампаниями",
+            Self::Session => "продолжить игру с места остановки",
         }
     }
 
     /// Loading a session comes with campaigns; until then its button is shown greyed.
     #[must_use]
     pub fn enabled(self) -> bool {
-        !matches!(self, Self::Session)
+        true
     }
 }
 
@@ -117,10 +117,7 @@ pub fn header_buttons(
 ) -> Vec<(RegistryButton, String, TileRect)> {
     let labels = match mode {
         RegistryMode::Trash => vec![(RegistryButton::Back, "← К сценам".to_owned())],
-        RegistryMode::Pick => {
-            let _ = trash_count;
-            unimplemented!()
-        }
+        RegistryMode::Pick => vec![(RegistryButton::Back, "← Отмена".to_owned())],
         RegistryMode::Browse => vec![
             (RegistryButton::NewScene, "+ Новая сцена".to_owned()),
             (RegistryButton::Import, "Импорт…".to_owned()),
@@ -175,21 +172,34 @@ pub enum CampaignButton {
 /// The buttons over the list of campaigns.
 #[must_use]
 pub fn campaign_list_buttons(width: f32) -> Vec<(CampaignButton, String, TileRect)> {
-    let _ = width;
-    unimplemented!()
+    right_buttons(
+        width,
+        vec![
+            (CampaignButton::NewCampaign, "+ Новая кампания".to_owned()),
+            (CampaignButton::Back, "← В меню".to_owned()),
+        ],
+    )
 }
 
 /// The buttons inside a campaign; "continue" only when play stopped on a scene.
 #[must_use]
 pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, String, TileRect)> {
-    let _ = (width, can_continue);
-    unimplemented!()
+    let mut labels = Vec::new();
+    if can_continue {
+        labels.push((CampaignButton::Continue, "▶ Продолжить игру".to_owned()));
+    }
+    labels.extend([
+        (CampaignButton::AddScene, "+ Сцена из реестра".to_owned()),
+        (CampaignButton::Players, "Игроки…".to_owned()),
+        (CampaignButton::Back, "← К кампаниям".to_owned()),
+    ]);
+    right_buttons(width, labels)
 }
 
 /// The tile menu of a campaign, or of a scene in one.
 #[must_use]
 pub fn campaign_tile_actions() -> Vec<TileAction> {
-    unimplemented!()
+    vec![TileAction::Open, TileAction::Rename, TileAction::Delete]
 }
 
 /// The search field under the buttons, across the window.
@@ -360,8 +370,7 @@ pub fn documents_candidates(windows: bool, var: impl Fn(&str) -> Option<String>)
 /// The campaigns folder inside Documents.
 #[must_use]
 pub fn campaigns_dir(documents: PathBuf) -> PathBuf {
-    let _ = documents;
-    unimplemented!()
+    documents.join("DnD Table").join("Кампании")
 }
 
 /// The registry folder inside Documents.
@@ -449,8 +458,8 @@ mod tests {
                 CampaignButton::Back
             ]
         );
-        let last = inside[3].2;
-        assert!((last.x + last.w - (1280.0 - MARGIN)).abs() < 1.0);
+        let back = inside[3].2;
+        assert!((back.x + back.w - (1280.0 - MARGIN)).abs() < 1.0);
         assert!(
             !campaign_buttons(1280.0, false)
                 .iter()

@@ -35,6 +35,7 @@ mod editor;
 mod gm_bar;
 mod gm_menu;
 mod library;
+mod library_actions;
 mod library_draw;
 mod living;
 mod pointer;
@@ -52,6 +53,9 @@ const GM_STATUS_FONT: f32 = 15.0;
 const GM_MARGIN: f32 = 16.0;
 const MAX_BRUSH: u32 = 6;
 const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
+/// A GM note's mark on the GM map, and its dark edge.
+const NOTE_COLOR: Color = Color::srgb(1.0, 0.82, 0.25);
+const NOTE_EDGE: Color = Color::srgb(0.12, 0.08, 0.02);
 // Draw order on the table, back to front.
 const Z_MAP: f32 = -1.0;
 const Z_TILES: f32 = -0.9;
@@ -87,9 +91,9 @@ impl Plugin for TablePlugin {
                 (
                     library::show_screen,
                     library::start_input.run_if(resource_equals(Screen::Start)),
-                    library::registry_input.run_if(resource_equals(Screen::Registry)),
+                    library::screen_input.run_if(not(resource_equals(Screen::Start))),
                     library::autosave
-                        .run_if(in_edit)
+                        .run_if(resource_equals(Screen::Edit))
                         .run_if(resource_exists::<Table>),
                     library_draw::draw_screens,
                 )
@@ -169,12 +173,16 @@ struct Table {
     wants: Option<Command>,
     /// Why the scene could not be written, shown in the status line until a save works.
     save_note: Option<String>,
+    /// The scene is a campaign's copy in play, not a registry scene.
+    in_campaign: bool,
 }
 
 /// The map and its tools take the mouse and keys only while a scene is open, and not in
 /// the frame it opened: the click that opened it must not also draw on it.
-fn in_edit(screen: Res<Screen>) -> bool {
-    *screen == Screen::Edit && !screen.is_changed()
+fn in_edit(screen: Res<Screen>, library: Option<Res<library::Library>>) -> bool {
+    *screen == Screen::Edit
+        && !screen.is_changed()
+        && library.is_none_or(|l| l.dialog.is_none())
 }
 
 /// The GM window's camera: it sees the map and its tools, or the menus before them.
@@ -418,6 +426,7 @@ fn open_table_window(
         monitor_name: info.name.clone(),
         wants: None,
         save_note: None,
+        in_campaign: false,
     });
 }
 
@@ -678,8 +687,16 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 table.scene.remove_object(id);
             }
         }
-        Command::SaveScene | Command::ToRegistry => table.wants = Some(command),
-        Command::AddNoteAt(_) | Command::EditNoteAt(_) | Command::RemoveNoteAt(_) => {}
+        // Saving, leaving and the note dialog need the registry: the autosave does them.
+        Command::SaveScene
+        | Command::ToRegistry
+        | Command::AddNoteAt(_)
+        | Command::EditNoteAt(_) => table.wants = Some(command),
+        Command::RemoveNoteAt(cell) => {
+            if let Some(id) = table.scene.note_at(cell).map(|n| n.id) {
+                table.scene.remove_note(id);
+            }
+        }
     }
 }
 
@@ -817,6 +834,35 @@ fn outline_size(prop_size: Vec2, tile: &Tile, outline: &Tile) -> Vec2 {
     Vec2::new(outline.width as f32 * scale, outline.height as f32 * scale)
 }
 
+/// The GM's notes as small marks in the top-right corner of their cells, on the GM map
+/// only: the table never shows them.
+fn spawn_note_marks(
+    commands: &mut Commands,
+    scene: &Scene,
+    window: &Window,
+    (cell, left, top): (f32, f32, f32),
+) {
+    let side = (cell * 0.36).clamp(6.0, 16.0);
+    for note in scene.notes() {
+        #[allow(clippy::cast_precision_loss)]
+        let (x, y) = (
+            left + (note.pos.x as f32 + 1.0) * cell - side * 0.7,
+            top + note.pos.y as f32 * cell + side * 0.7,
+        );
+        let at = Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
+        commands.spawn((
+            GmProp,
+            Sprite::from_color(NOTE_EDGE, Vec2::splat(side + 3.0)),
+            Transform::from_xyz(at.x, at.y, -0.3),
+        ));
+        commands.spawn((
+            GmProp,
+            Sprite::from_color(NOTE_COLOR, Vec2::splat(side)),
+            Transform::from_xyz(at.x, at.y, -0.29),
+        ));
+    }
+}
+
 /// Props in the GM map preview, so the GM sees what stands where.
 fn redraw_gm_props(
     mut commands: Commands,
@@ -831,10 +877,14 @@ fn redraw_gm_props(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    let (Some(pack), Ok(window)) = (pack, gm_windows.single()) else {
+    let Ok(window) = gm_windows.single() else {
         return;
     };
     let (cell, left, top) = gm_map_view(window).fit(table.scene.grid());
+    spawn_note_marks(&mut commands, &table.scene, window, (cell, left, top));
+    let Some(pack) = pack else {
+        return;
+    };
     for (i, object) in table.scene.objects().iter().enumerate() {
         let Some(tile) = pack.props.get(&object.prop) else {
             continue;

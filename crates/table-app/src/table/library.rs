@@ -1,11 +1,12 @@
-//! The start menu and the scene registry in the GM window: what they hold, the mouse and
-//! keys on them, opening a scene in the editor and saving it back. Layouts and rules come
-//! from `table-core`; `library_draw` draws them.
+//! The screens before the map in the GM window: the start menu, the scene registry, the
+//! campaigns and a campaign's scenes. This holds what they show, the mouse and keys on them
+//! and saving the open scene; `library_actions` does what their buttons ask and
+//! `library_draw` draws them. Layouts and rules come from `table-core`.
 
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::Receiver;
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::ButtonState;
@@ -15,29 +16,30 @@ use bevy::prelude::*;
 use bevy::window::{
     CursorIcon, FileDragAndDrop, PrimaryWindow, SystemCursorIcon, WindowCloseRequested,
 };
+use table_core::campaign::{Campaign, CampaignSceneId};
 use table_core::demo::demo_tavern;
-use table_core::grid::GridSize;
-use table_core::light::LightLevel;
+use table_core::grid::CellPos;
 use table_core::menu::Command;
-use table_core::registry::{SceneEntry, file_name_for, filtered, parse_tags};
-use table_core::scene::{Scene, ThemeId};
+use table_core::registry::{SceneEntry, TileRect, file_name_for, filtered};
+use table_core::scene::Scene;
 use table_core::screens::{
-    Autosave, RegistryButton, RegistryMode, StartItem, TileAction, dialog_rects,
+    Autosave, CampaignButton, RegistryButton, RegistryMode, StartItem, TileAction,
+    campaign_buttons, campaign_list_buttons, campaign_tile_actions, campaigns_dir, dialog_rects,
     documents_candidates, edit_text, header_buttons, hit, menu_rects, registry_dir, start_buttons,
     tile_actions, tiles_layout,
 };
-use table_core::store::{
-    TRASH, import_scene, load_registry, restore_scene, save_scene, trash_scene,
-};
+use table_core::store::{TRASH, load_campaigns, load_registry, save_scene};
 
-use super::{GmCamera, TABLE_LAYER, Table, open_scene};
+use super::library_actions::{
+    answer_dialog, button_pressed, import_files, poll_picker, start_picker, tile_pressed,
+    write_open_scene,
+};
+use super::{GmCamera, TABLE_LAYER, Table};
 use crate::textures::Pack;
 
-/// The start menu and the registry are drawn on this layer, which the GM camera sees only
-/// while no scene is open.
+/// The menus are drawn on this layer. The GM camera sees it instead of the map while no
+/// scene is open, and over the map while a dialog asks something there.
 pub(crate) const SCREEN_LAYER: usize = 2;
-/// Size of a new scene in cells: a room of 150 by 100 feet.
-const NEW_SCENE: (u32, u32) = (30, 20);
 /// Pixels scrolled by one notch of the mouse wheel.
 const WHEEL_LINE: f32 = 60.0;
 
@@ -47,61 +49,127 @@ pub(crate) enum Screen {
     #[default]
     Start,
     Registry,
+    Campaigns,
+    Campaign,
     Edit,
 }
 
-/// A question over the registry that waits for an answer.
+/// A question that waits for an answer: yes or no, or a line of text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Dialog {
-    Delete { file: String, name: String },
-    Rename { file: String, text: String },
+    DeleteScene { file: String, name: String },
+    RenameScene { file: String, text: String },
     Tags { file: String, text: String },
+    NewCampaign { text: String },
+    RenameCampaign { file: String, text: String },
+    DeleteCampaign { file: String, name: String },
+    Players { text: String },
+    RenameCopy { id: CampaignSceneId, text: String },
+    RemoveCopy { id: CampaignSceneId, name: String },
+    Note { cell: CellPos, text: String },
+}
+
+impl Dialog {
+    /// The line the GM types into, if the dialog has one.
+    pub fn text(&self) -> Option<&String> {
+        match self {
+            Self::RenameScene { text, .. }
+            | Self::Tags { text, .. }
+            | Self::NewCampaign { text }
+            | Self::RenameCampaign { text, .. }
+            | Self::Players { text }
+            | Self::RenameCopy { text, .. }
+            | Self::Note { text, .. } => Some(text),
+            Self::DeleteScene { .. } | Self::DeleteCampaign { .. } | Self::RemoveCopy { .. } => {
+                None
+            }
+        }
+    }
+
+    fn text_mut(&mut self) -> Option<&mut String> {
+        match self {
+            Self::RenameScene { text, .. }
+            | Self::Tags { text, .. }
+            | Self::NewCampaign { text }
+            | Self::RenameCampaign { text, .. }
+            | Self::Players { text }
+            | Self::RenameCopy { text, .. }
+            | Self::Note { text, .. } => Some(text),
+            Self::DeleteScene { .. } | Self::DeleteCampaign { .. } | Self::RemoveCopy { .. } => {
+                None
+            }
+        }
+    }
+}
+
+/// A button on top of a screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Button {
+    Registry(RegistryButton),
+    Campaign(CampaignButton),
 }
 
 /// What the mouse is over, so it can be lit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Hover {
     Start(StartItem),
-    Button(RegistryButton),
+    Button(Button),
     Tile(usize),
     MenuItem(usize),
     Answer(bool),
 }
 
-/// The registry's scenes and the state of its screen.
+/// The scene open on the map, and where it is saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Opened {
+    Registry(String),
+    Campaign { file: String, id: CampaignSceneId },
+}
+
+/// The scenes, campaigns and the state of their screens.
 #[derive(Resource)]
 pub(super) struct Library {
     pub dir: PathBuf,
+    pub campaigns_dir: PathBuf,
     pub scenes: Vec<(SceneEntry, Scene)>,
     pub trash: Vec<(SceneEntry, Scene)>,
+    pub campaigns: Vec<(String, Campaign)>,
+    /// The campaign whose screen is shown or whose scene is played.
+    pub campaign: Option<String>,
     pub search: String,
     pub scroll: f32,
     pub in_trash: bool,
-    /// The tile menu: which scene, and where it opened.
+    /// The registry is shown to choose a scene for the campaign.
+    pub picking: bool,
+    /// The tile menu: which tile, and where it opened.
     pub menu: Option<(String, Vec2)>,
     pub dialog: Option<Dialog>,
     pub hover: Option<Hover>,
     /// The last thing that happened, shown at the bottom: imports, errors.
     pub notice: Option<String>,
-    /// Scene pictures by file; trashed ones under `trash/file`.
+    /// Pictures by tile key, made when first drawn.
     pub previews: HashMap<String, Handle<Image>>,
-    /// The file of the scene open in the editor, and how it was last written.
-    pub open: Option<String>,
-    saved_copy: Option<Scene>,
-    autosave: Autosave,
+    pub open: Option<Opened>,
+    /// The open scene as last written.
+    pub saved_copy: Option<Scene>,
+    pub autosave: Autosave,
     /// Files chosen in the system's open dialog, which runs on its own thread.
-    picker: Option<Mutex<Receiver<Vec<PathBuf>>>>,
+    pub picker: Option<Mutex<Receiver<Vec<PathBuf>>>>,
 }
 
 impl Library {
-    fn new(dir: PathBuf) -> Self {
+    fn new(documents: PathBuf) -> Self {
         Self {
-            dir,
+            dir: registry_dir(documents.clone()),
+            campaigns_dir: campaigns_dir(documents),
             scenes: Vec::new(),
             trash: Vec::new(),
+            campaigns: Vec::new(),
+            campaign: None,
             search: String::new(),
             scroll: 0.0,
             in_trash: false,
+            picking: false,
             menu: None,
             dialog: None,
             hover: None,
@@ -114,55 +182,273 @@ impl Library {
         }
     }
 
-    /// Reads the folder and the trash again; pictures are made anew when drawn.
-    fn reload(&mut self) {
+    /// Reads the folders again; pictures are made anew when drawn.
+    pub fn reload(&mut self) {
         let (scenes, errors) = load_registry(&self.dir);
         let (trash, _) = load_registry(&self.dir.join(TRASH));
+        let (campaigns, campaign_errors) = load_campaigns(&self.campaigns_dir);
         self.scenes = scenes;
         self.trash = trash;
+        self.campaigns = campaigns;
         self.previews.clear();
         self.menu = None;
-        if !errors.is_empty() {
-            let list: Vec<String> = errors.iter().map(|(f, e)| format!("{f}: {e}")).collect();
+        let list: Vec<String> = errors
+            .iter()
+            .chain(&campaign_errors)
+            .map(|(f, e)| format!("{f}: {e}"))
+            .collect();
+        if !list.is_empty() {
             self.notice = Some(format!("Не прочитаны: {}", list.join("; ")));
         }
     }
 
-    /// The scenes the screen shows, in order: the registry filtered by the search, or the
-    /// trash.
-    pub fn shown(&self, theme_names: &[String]) -> Vec<(&SceneEntry, &Scene)> {
-        let list = if self.in_trash {
-            &self.trash
-        } else {
-            &self.scenes
-        };
-        let entries: Vec<SceneEntry> = list.iter().map(|(e, _)| e.clone()).collect();
-        let text = if self.in_trash { "" } else { &self.search };
-        filtered(&entries, text, theme_names)
-            .into_iter()
-            .filter_map(|e| list.iter().find(|(x, _)| x.file == e.file))
-            .map(|(e, s)| (e, s))
-            .collect()
-    }
-
     /// What the registry screen shows now.
     pub fn mode(&self) -> RegistryMode {
-        if self.in_trash {
+        if self.picking {
+            RegistryMode::Pick
+        } else if self.in_trash {
             RegistryMode::Trash
         } else {
             RegistryMode::Browse
         }
     }
 
-    fn scene(&self, file: &str) -> Option<&Scene> {
+    pub fn scene(&self, file: &str) -> Option<&Scene> {
         self.scenes
             .iter()
             .find(|(e, _)| e.file == file)
             .map(|(_, s)| s)
     }
 
-    fn taken(&self) -> Vec<String> {
+    pub fn taken(&self) -> Vec<String> {
         self.scenes.iter().map(|(e, _)| e.file.clone()).collect()
+    }
+
+    /// The campaign whose screen is open.
+    pub fn current_campaign(&self) -> Option<(&String, &Campaign)> {
+        let file = self.campaign.as_ref()?;
+        self.campaigns
+            .iter()
+            .find(|(f, _)| f == file)
+            .map(|(f, c)| (f, c))
+    }
+
+    pub fn campaign_mut(&mut self, file: &str) -> Option<&mut Campaign> {
+        self.campaigns
+            .iter_mut()
+            .find(|(f, _)| f == file)
+            .map(|(_, c)| c)
+    }
+}
+
+/// A tile of a screen: a scene, a trashed scene, a campaign or a campaign's scene.
+pub(super) struct TileItem<'a> {
+    /// What the tile stands for: a file name, or a campaign scene's id.
+    pub key: String,
+    pub name: String,
+    /// The small line under the name.
+    pub about: String,
+    /// What the picture shows; a campaign without scenes has none.
+    pub scene: Option<&'a Scene>,
+    /// Where play stopped.
+    pub marked: bool,
+}
+
+/// What a screen shows: its title, lines under it, buttons, tiles and the tile menu.
+pub(super) struct Page<'a> {
+    pub title: String,
+    /// Shown where the registry has its search field.
+    pub lines: Vec<String>,
+    pub search: bool,
+    pub buttons: Vec<(Button, String, TileRect)>,
+    pub tiles: Vec<TileItem<'a>>,
+    /// The right button's menu on a tile; empty for none.
+    pub actions: Vec<TileAction>,
+    /// Said when there are no tiles.
+    pub empty: &'static str,
+    /// Where a scroll of the picture key starts: the same file in the registry and in the
+    /// trash is not the same picture.
+    pub preview_prefix: String,
+}
+
+/// The size, tags and theme of a scene in one short line.
+fn about(entry: &SceneEntry, themes: &[String]) -> String {
+    let mut parts = vec![format!("{}×{}", entry.cols, entry.rows)];
+    if !entry.tags.is_empty() {
+        let tags: Vec<String> = entry.tags.iter().map(|t| format!("#{t}")).collect();
+        parts.push(tags.join(" "));
+    }
+    // The theme's short name: "Мрачная" of "Мрачная: склеп и пещера".
+    if let Some(short) = themes
+        .get(usize::from(entry.theme.0))
+        .and_then(|t| t.split(':').next())
+        .filter(|t| !t.is_empty())
+    {
+        parts.push(short.to_owned());
+    }
+    parts.join(" · ")
+}
+
+/// The page of the screen: the registry, the campaigns or a campaign.
+pub(super) fn page<'a>(
+    library: &'a Library,
+    screen: Screen,
+    width: f32,
+    themes: &[String],
+) -> Page<'a> {
+    match screen {
+        Screen::Campaigns => campaigns_page(library, width),
+        Screen::Campaign => campaign_page(library, width),
+        _ => registry_page(library, width, themes),
+    }
+}
+
+fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Page<'a> {
+    let mode = library.mode();
+    let list = if mode == RegistryMode::Trash {
+        &library.trash
+    } else {
+        &library.scenes
+    };
+    let entries: Vec<SceneEntry> = list.iter().map(|(e, _)| e.clone()).collect();
+    let text = if mode == RegistryMode::Trash {
+        ""
+    } else {
+        &library.search
+    };
+    let tiles = filtered(&entries, text, themes)
+        .into_iter()
+        .filter_map(|e| list.iter().find(|(x, _)| x.file == e.file))
+        .map(|(e, s)| TileItem {
+            key: e.file.clone(),
+            name: e.name.clone(),
+            about: about(e, themes),
+            scene: Some(s),
+            marked: false,
+        })
+        .collect();
+    let (title, actions, empty) = match mode {
+        RegistryMode::Trash => (
+            "Корзина: щелчок по сцене возвращает её",
+            tile_actions(true),
+            "Корзина пуста",
+        ),
+        RegistryMode::Pick => (
+            "Какую сцену взять в кампанию?",
+            Vec::new(),
+            "Ничего не нашлось: Esc очищает поиск",
+        ),
+        RegistryMode::Browse => (
+            "Реестр сцен",
+            tile_actions(false),
+            if library.search.is_empty() {
+                "Сцен пока нет: «+ Новая сцена» или перетащите файлы .ron в окно"
+            } else {
+                "Ничего не нашлось: Esc очищает поиск"
+            },
+        ),
+    };
+    let buttons = header_buttons(width, mode, library.trash.len())
+        .into_iter()
+        .map(|(b, l, r)| (Button::Registry(b), l, r))
+        .collect();
+    Page {
+        title: title.to_owned(),
+        lines: Vec::new(),
+        search: mode != RegistryMode::Trash,
+        buttons,
+        tiles,
+        actions,
+        empty,
+        preview_prefix: if mode == RegistryMode::Trash {
+            "trash/".to_owned()
+        } else {
+            String::new()
+        },
+    }
+}
+
+fn campaigns_page(library: &Library, width: f32) -> Page<'_> {
+    let tiles = library
+        .campaigns
+        .iter()
+        .map(|(file, c)| {
+            let shown = c
+                .current()
+                .and_then(|id| c.scene(id))
+                .or_else(|| c.scenes().first().map(|s| &s.scene));
+            let last = c.journal().last().map(|e| format!(" · {}", e.date));
+            TileItem {
+                key: file.clone(),
+                name: c.name.clone(),
+                about: format!(
+                    "сцен: {}, игроков: {}{}",
+                    c.scenes().len(),
+                    c.players.len(),
+                    last.unwrap_or_default()
+                ),
+                scene: shown,
+                marked: false,
+            }
+        })
+        .collect();
+    Page {
+        title: "Кампании".to_owned(),
+        lines: Vec::new(),
+        search: false,
+        buttons: campaign_list_buttons(width)
+            .into_iter()
+            .map(|(b, l, r)| (Button::Campaign(b), l, r))
+            .collect(),
+        tiles,
+        actions: campaign_tile_actions(),
+        empty: "Кампаний пока нет: «+ Новая кампания»",
+        preview_prefix: "campaigns/".to_owned(),
+    }
+}
+
+fn campaign_page(library: &Library, width: f32) -> Page<'_> {
+    let Some((file, campaign)) = library.current_campaign() else {
+        return campaigns_page(library, width);
+    };
+    let tiles = campaign
+        .scenes()
+        .iter()
+        .map(|s| TileItem {
+            key: s.id.0.to_string(),
+            name: s.scene.name.clone(),
+            about: format!("{}×{}", s.scene.grid().cols(), s.scene.grid().rows()),
+            scene: Some(&s.scene),
+            marked: campaign.current() == Some(s.id),
+        })
+        .collect();
+    let players = if campaign.players.is_empty() {
+        "Игроки: пока никого, «Игроки…» добавит".to_owned()
+    } else {
+        format!("Игроки: {}", campaign.players.join(", "))
+    };
+    let last = campaign.journal().last().map_or_else(
+        || "Сессий ещё не было".to_owned(),
+        |e| {
+            if e.scenes.is_empty() {
+                format!("Последний вечер {}", e.date)
+            } else {
+                format!("Последний вечер {}: {}", e.date, e.scenes.join(" → "))
+            }
+        },
+    );
+    Page {
+        title: campaign.name.clone(),
+        lines: vec![players, last],
+        search: false,
+        buttons: campaign_buttons(width, campaign.current().is_some())
+            .into_iter()
+            .map(|(b, l, r)| (Button::Campaign(b), l, r))
+            .collect(),
+        tiles,
+        actions: campaign_tile_actions(),
+        empty: "В кампании нет сцен: «+ Сцена из реестра»",
+        preview_prefix: format!("{file}/"),
     }
 }
 
@@ -183,10 +469,11 @@ fn documents() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Reads the registry at start. An empty one gets the demo tavern, so there is something to
-/// open. Also hangs the black cover over the table, shown until a scene is open.
+/// Reads the registry and campaigns at start. An empty registry gets the demo tavern, so
+/// there is something to open. Also hangs the black cover over the table, shown until a
+/// scene is open.
 pub(super) fn setup_library(mut commands: Commands) {
-    let mut library = Library::new(registry_dir(documents()));
+    let mut library = Library::new(documents());
     library.reload();
     if library.scenes.is_empty() && library.trash.is_empty() {
         let demo = demo_tavern();
@@ -219,16 +506,18 @@ pub(super) fn show_screen(
     if !screen.is_changed() {
         return;
     }
-    let layer = if *screen == Screen::Edit {
-        0
+    let edit = *screen == Screen::Edit;
+    let layers = if edit {
+        // Dialogs asked over the map are drawn on the menus' layer.
+        RenderLayers::from_layers(&[0, SCREEN_LAYER])
     } else {
-        SCREEN_LAYER
+        RenderLayers::layer(SCREEN_LAYER)
     };
-    for mut layers in &mut cameras {
-        *layers = RenderLayers::layer(layer);
+    for mut camera in &mut cameras {
+        *camera = layers.clone();
     }
     for mut visibility in &mut covers {
-        *visibility = if *screen == Screen::Edit {
+        *visibility = if edit {
             Visibility::Hidden
         } else {
             Visibility::Inherited
@@ -254,7 +543,7 @@ fn set_hover(library: &mut ResMut<Library>, hover: Option<Hover>) {
     }
 }
 
-/// The start menu: the editor opens the registry, import opens it with the file dialog.
+/// The start menu: each button leads to its screen; import opens the file dialog too.
 pub(super) fn start_input(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -279,68 +568,25 @@ pub(super) fn start_input(
         return;
     }
     match item {
-        Some(StartItem::Editor) => *screen = Screen::Registry,
+        Some(StartItem::Editor) => {
+            library.picking = false;
+            *screen = Screen::Registry;
+        }
         Some(StartItem::Import) => {
+            library.picking = false;
             *screen = Screen::Registry;
             start_picker(&mut library);
         }
-        Some(StartItem::Session) | None => {}
+        Some(StartItem::Session) => *screen = Screen::Campaigns,
+        None => {}
     }
-}
-
-/// Opens the system's dialog for choosing scene files, without stopping the window.
-fn start_picker(library: &mut Library) {
-    if library.picker.is_some() {
-        return;
-    }
-    let (send, receive) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let files = rfd::FileDialog::new()
-            .set_title("Импорт сцен")
-            .add_filter("Сцена", &["ron"])
-            .pick_files()
-            .unwrap_or_default();
-        let _ = send.send(files);
-    });
-    library.picker = Some(Mutex::new(receive));
-}
-
-/// Copies scene files into the registry after checking them, and says what came in.
-fn import_files(library: &mut Library, files: &[PathBuf]) {
-    if files.is_empty() {
-        return;
-    }
-    let mut added = Vec::new();
-    let mut refused = Vec::new();
-    for path in files {
-        match import_scene(&library.dir, path) {
-            Ok(name) => added.push(name),
-            Err(e) => refused.push(format!("{}: {e}", file_label(path))),
-        }
-    }
-    library.reload();
-    library.in_trash = false;
-    let mut notice = Vec::new();
-    if !added.is_empty() {
-        notice.push(format!("Добавлено: {}", added.join(", ")));
-    }
-    if !refused.is_empty() {
-        notice.push(format!("Не подошли: {}", refused.join("; ")));
-    }
-    library.notice = Some(notice.join(". "));
-}
-
-fn file_label(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |n| n.to_string_lossy().into_owned(),
-    )
 }
 
 /// The keys typed into the search or a dialog's field; Enter and Esc answer a dialog.
 fn type_keys(
     library: &mut ResMut<Library>,
     keys: &mut MessageReader<KeyboardInput>,
+    screen: &mut ResMut<Screen>,
 ) -> Option<bool> {
     let mut answer = None;
     for key in keys.read() {
@@ -352,31 +598,18 @@ fn type_keys(
             KeyCode::Enter | KeyCode::NumpadEnter if library.dialog.is_some() => {
                 answer = Some(true);
             }
-            KeyCode::Escape => {
-                if library.dialog.is_some() {
-                    answer = Some(false);
-                } else if library.menu.is_some() {
-                    library.menu = None;
-                } else if library.in_trash {
-                    library.in_trash = false;
-                } else if !library.search.is_empty() {
-                    library.search.clear();
-                }
-            }
+            KeyCode::Escape => escape(library, screen, &mut answer),
             _ => {
                 let typed = key.text.as_deref().unwrap_or("");
                 if typed.is_empty() && !backspace {
                     continue;
                 }
-                match library.dialog.as_mut() {
-                    Some(Dialog::Rename { text, .. } | Dialog::Tags { text, .. }) => {
-                        edit_text(text, typed, backspace);
-                    }
-                    Some(Dialog::Delete { .. }) => {}
-                    None => {
-                        edit_text(&mut library.search, typed, backspace);
-                        library.scroll = 0.0;
-                    }
+                let searching = **screen == Screen::Registry && !library.in_trash;
+                if let Some(text) = library.dialog.as_mut().and_then(Dialog::text_mut) {
+                    edit_text(text, typed, backspace);
+                } else if library.dialog.is_none() && searching {
+                    edit_text(&mut library.search, typed, backspace);
+                    library.scroll = 0.0;
                 }
             }
         }
@@ -384,171 +617,52 @@ fn type_keys(
     answer
 }
 
-/// Does what the dialog asked, if the answer is yes, and closes it.
-fn answer_dialog(library: &mut Library, yes: bool) {
-    let Some(dialog) = library.dialog.take() else {
-        return;
-    };
-    if !yes {
-        return;
-    }
-    let dir = library.dir.clone();
-    let result = match dialog {
-        Dialog::Delete { file, name } => {
-            trash_scene(&dir, &file).map(|()| format!("«{name}» в корзине; вернуть можно оттуда"))
-        }
-        Dialog::Rename { file, text } => {
-            let name = text.trim().to_owned();
-            match library.scene(&file).cloned() {
-                Some(mut scene) if !name.is_empty() => {
-                    scene.name.clone_from(&name);
-                    save_scene(&dir, &file, &scene).map(|()| format!("Теперь «{name}»"))
-                }
-                _ => return,
-            }
-        }
-        Dialog::Tags { file, text } => match library.scene(&file).cloned() {
-            Some(mut scene) => {
-                scene.tags = parse_tags(&text);
-                save_scene(&dir, &file, &scene).map(|()| "Теги сохранены".to_owned())
-            }
-            None => return,
-        },
-    };
-    library.reload();
-    library.notice = Some(result.unwrap_or_else(|e| format!("Не вышло: {e}")));
-}
-
-/// Opens a scene of the registry in the editor.
-fn open_in_editor(
-    library: &mut Library,
-    file: &str,
-    table: &mut Table,
-    images: &mut Assets<Image>,
-    screen: &mut Screen,
-) {
-    let Some(scene) = library.scene(file).cloned() else {
-        return;
-    };
-    library.open = Some(file.to_owned());
-    library.saved_copy = Some(scene.clone());
-    library.autosave = Autosave::default();
-    library.menu = None;
-    open_scene(table, images, scene);
-    *screen = Screen::Edit;
-}
-
-/// Makes an empty scene under a free name, saves it and opens it.
-fn new_scene(
-    library: &mut Library,
-    table: &mut Table,
-    images: &mut Assets<Image>,
-    screen: &mut Screen,
-) {
-    let Ok(grid) = GridSize::new(NEW_SCENE.0, NEW_SCENE.1) else {
-        return;
-    };
-    let file = file_name_for("Новая сцена", &library.taken());
-    let mut scene = Scene::new(file.clone(), grid, ThemeId(0));
-    // A new scene is built in the open; the GM hides parts of it for the players later.
-    scene.fog_mut().set_all(grid, true);
-    scene.ambient = LightLevel::Bright;
-    if let Err(e) = save_scene(&library.dir, &file, &scene) {
-        library.notice = Some(format!("Не вышло создать сцену: {e}"));
-        return;
-    }
-    library.reload();
-    open_in_editor(library, &file, table, images, screen);
-}
-
-/// Does a tile menu action on a scene.
-fn tile_action(
-    library: &mut Library,
-    action: TileAction,
-    file: &str,
-    table: Option<&mut Table>,
-    images: &mut Assets<Image>,
-    screen: &mut Screen,
-) {
-    library.menu = None;
-    let file = file.to_owned();
-    let scene = library.scene(&file).cloned();
-    match action {
-        TileAction::Open => {
-            if let Some(table) = table {
-                open_in_editor(library, &file, table, images, screen);
-            }
-        }
-        TileAction::Rename => {
-            if let Some(scene) = scene {
-                library.dialog = Some(Dialog::Rename {
-                    file,
-                    text: scene.name,
-                });
-            }
-        }
-        TileAction::Tags => {
-            if let Some(scene) = scene {
-                let text = scene.tags.join(", ");
-                library.dialog = Some(Dialog::Tags { file, text });
-            }
-        }
-        TileAction::Delete => {
-            if let Some(scene) = scene {
-                library.dialog = Some(Dialog::Delete {
-                    file,
-                    name: scene.name,
-                });
-            }
-        }
-        TileAction::Restore => {
-            library.notice = Some(match restore_scene(&library.dir, &file) {
-                Ok(name) => format!("«{name}» снова в реестре"),
-                Err(e) => format!("Не вышло вернуть: {e}"),
-            });
-            library.reload();
-            if library.trash.is_empty() {
-                library.in_trash = false;
-            }
-        }
+/// Esc closes what is on top: a dialog, a menu, the trash or the search, then the screen.
+fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &mut Option<bool>) {
+    if library.dialog.is_some() {
+        *answer = Some(false);
+    } else if library.menu.is_some() {
+        library.menu = None;
+    } else if library.in_trash {
+        library.in_trash = false;
+    } else if !library.search.is_empty() {
+        library.search.clear();
+    } else if library.picking {
+        library.picking = false;
+        **screen = Screen::Campaign;
     }
 }
 
-/// What lies under the mouse on the registry screen, top layer first.
-fn registry_hover(library: &Library, window: &Window, cursor: Vec2, count: usize) -> Option<Hover> {
+/// What lies under the mouse, top layer first.
+fn hover_at(library: &Library, page: &Page, window: &Window, cursor: Vec2) -> Option<Hover> {
     let (w, h) = (window.width(), window.height());
     if library.dialog.is_some() {
         let (_, answers) = dialog_rects(w, h);
         return hit(&answers, cursor.x, cursor.y).map(Hover::Answer);
     }
     if let Some((_, at)) = &library.menu {
-        let actions = tile_actions(library.in_trash);
-        let rects = menu_rects(at.x, at.y, actions.len(), w, h);
+        let rects = menu_rects(at.x, at.y, page.actions.len(), w, h);
         return rects
             .iter()
             .position(|r| r.contains(cursor.x, cursor.y))
             .map(Hover::MenuItem);
     }
-    let trash = library.trash.len();
-    let buttons: Vec<_> = header_buttons(w, library.mode(), trash)
-        .into_iter()
-        .map(|(b, _, r)| (b, r))
-        .collect();
+    let buttons: Vec<(Button, TileRect)> = page.buttons.iter().map(|(b, _, r)| (*b, *r)).collect();
     hit(&buttons, cursor.x, cursor.y)
         .map(Hover::Button)
         .or_else(|| {
-            tiles_layout(w, h, count, library.scroll)
+            tiles_layout(w, h, page.tiles.len(), library.scroll)
                 .at(cursor.x, cursor.y)
                 .map(Hover::Tile)
         })
 }
 
-/// The registry screen: typing searches, the wheel scrolls, a click opens a scene, the right
-/// button opens a tile's menu, files dropped on the window are imported.
+/// The registry and campaign screens: typing, the wheel, clicks on buttons and tiles, the
+/// right button's menu, and files dropped on the window.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn registry_input(
+pub(super) fn screen_input(
     mut commands: Commands,
-    mouse: Res<ButtonInput<MouseButton>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut keys: MessageReader<KeyboardInput>,
     mut wheel: MessageReader<MouseWheel>,
     mut dropped: MessageReader<FileDragAndDrop>,
@@ -575,18 +689,36 @@ pub(super) fn registry_input(
             _ => None,
         })
         .collect();
-    import_files(&mut library, &files);
-    poll_picker(&mut library);
-    if let Some(yes) = type_keys(&mut library, &mut keys) {
-        answer_dialog(&mut library, yes);
+    // Each of these borrows the library mutably, which redraws the screen: only when needed.
+    if !files.is_empty() && *screen == Screen::Registry && !library.picking {
+        import_files(&mut library, &files);
+    }
+    if library.picker.is_some() {
+        poll_picker(&mut library);
+    }
+    // The table is borrowed only when used: borrowing it mutably marks it changed.
+    if let Some(yes) = type_keys(&mut library, &mut keys, &mut screen) {
+        answer_dialog(
+            &mut library,
+            yes,
+            table.as_deref_mut(),
+            &mut images,
+            &mut screen,
+        );
+    }
+    // Over the map only a dialog takes the mouse.
+    if *screen == Screen::Edit && library.dialog.is_none() {
+        return;
     }
     let themes = theme_names(pack.as_deref());
-    let shown: Vec<String> = library
-        .shown(&themes)
-        .iter()
-        .map(|(e, _)| e.file.clone())
-        .collect();
     let (w, h) = (window.width(), window.height());
+    let snapshot = page(&library, *screen, w, &themes);
+    let keys_of: Vec<String> = snapshot.tiles.iter().map(|t| t.key.clone()).collect();
+    let actions = snapshot.actions.clone();
+    let hover = window
+        .cursor_position()
+        .and_then(|c| hover_at(&library, &snapshot, window, c));
+    drop(snapshot);
     let delta: f32 = wheel
         .read()
         .map(|m| match m.unit {
@@ -595,102 +727,82 @@ pub(super) fn registry_input(
         })
         .sum();
     if delta != 0.0 && library.dialog.is_none() {
-        let scroll = tiles_layout(w, h, shown.len(), library.scroll - delta).scroll;
+        let scroll = tiles_layout(w, h, keys_of.len(), library.scroll - delta).scroll;
         if (scroll - library.scroll).abs() > f32::EPSILON {
             library.scroll = scroll;
             library.menu = None;
         }
     }
-    let Some(cursor) = window.cursor_position() else {
-        set_hover(&mut library, None);
-        return;
-    };
-    let hover = registry_hover(&library, window, cursor, shown.len());
     set_hover(&mut library, hover);
     set_cursor(&mut commands, entity, icon, hover.is_some());
-    let table = table.as_deref_mut();
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
     if mouse.just_pressed(MouseButton::Right) && library.dialog.is_none() {
         library.menu = match hover {
-            Some(Hover::Tile(i)) => shown.get(i).map(|f| (f.clone(), cursor)),
+            Some(Hover::Tile(i)) if !actions.is_empty() => {
+                keys_of.get(i).map(|k| (k.clone(), cursor))
+            }
             _ => None,
         };
     } else if mouse.just_pressed(MouseButton::Left) {
-        registry_click(&mut library, hover, &shown, table, &mut images, &mut screen);
+        // A click on a dialog over the map must not also draw on the map under it.
+        if *screen == Screen::Edit {
+            mouse.reset(MouseButton::Left);
+        }
+        let mut ctx = Ctx {
+            library: &mut library,
+            table: table.as_deref_mut(),
+            images: &mut images,
+            screen: &mut screen,
+        };
+        click(&mut ctx, hover, &keys_of, &actions);
     }
 }
 
-/// A left click on the registry screen.
-fn registry_click(
-    library: &mut Library,
-    hover: Option<Hover>,
-    shown: &[String],
-    table: Option<&mut Table>,
-    images: &mut Assets<Image>,
-    screen: &mut Screen,
-) {
+/// What an action on a screen may change.
+pub(super) struct Ctx<'a, 'w> {
+    pub library: &'a mut ResMut<'w, Library>,
+    pub table: Option<&'a mut Table>,
+    pub images: &'a mut Assets<Image>,
+    pub screen: &'a mut Screen,
+}
+
+/// A left click on a screen.
+fn click(ctx: &mut Ctx, hover: Option<Hover>, keys: &[String], actions: &[TileAction]) {
     match hover {
-        Some(Hover::Answer(yes)) => answer_dialog(library, yes),
+        Some(Hover::Answer(yes)) => answer_dialog(
+            ctx.library,
+            yes,
+            ctx.table.as_deref_mut(),
+            ctx.images,
+            ctx.screen,
+        ),
         Some(Hover::MenuItem(i)) => {
-            let action = tile_actions(library.in_trash).get(i).copied();
-            if let (Some(action), Some((file, _))) = (action, library.menu.clone()) {
-                tile_action(library, action, &file, table, images, screen);
+            if let (Some(action), Some((key, _))) = (actions.get(i), ctx.library.menu.clone()) {
+                ctx.library.menu = None;
+                tile_pressed(ctx, *action, &key);
             }
         }
-        Some(Hover::Button(button)) => match button {
-            RegistryButton::NewScene => {
-                if let Some(table) = table {
-                    new_scene(library, table, images, screen);
-                }
-            }
-            RegistryButton::Import => start_picker(library),
-            RegistryButton::Trash => {
-                library.in_trash = true;
-                library.scroll = 0.0;
-            }
-            RegistryButton::Back => {
-                if library.in_trash {
-                    library.in_trash = false;
-                    library.scroll = 0.0;
-                } else {
-                    *screen = Screen::Start;
-                }
-            }
-        },
+        Some(Hover::Button(button)) => button_pressed(ctx, button),
         Some(Hover::Tile(i)) => {
-            if let Some(file) = shown.get(i) {
-                let action = if library.in_trash {
+            if let Some(key) = keys.get(i) {
+                let action = if ctx.library.in_trash && *ctx.screen == Screen::Registry {
                     TileAction::Restore
                 } else {
                     TileAction::Open
                 };
-                tile_action(library, action, file, table, images, screen);
+                tile_pressed(ctx, action, key);
             }
         }
         Some(Hover::Start(_)) => {}
         // A click beside the menu closes it; one beside a dialog leaves it open.
-        None => library.menu = None,
+        None => ctx.library.menu = None,
     }
 }
 
-/// Imports what the file dialog chose, once it is closed.
-fn poll_picker(library: &mut Library) {
-    let got = match library
-        .picker
-        .as_ref()
-        .map(|p| p.lock().map(|r| r.try_recv()))
-    {
-        Some(Ok(Ok(files))) => Some(files),
-        Some(Ok(Err(TryRecvError::Empty))) | None => return,
-        Some(Ok(Err(TryRecvError::Disconnected)) | Err(_)) => Some(Vec::new()),
-    };
-    library.picker = None;
-    if let Some(files) = got {
-        import_files(library, &files);
-    }
-}
-
-/// Writes the open scene a while after it changed, at once on Ctrl+S, before going back to
-/// the registry and when the window is closed.
+/// Writes the open scene a while after it changed, at once on Ctrl+S, before leaving it and
+/// when the window is closed; opens the note dialog a menu command asked for.
 pub(super) fn autosave(
     time: Res<Time>,
     mut closing: MessageReader<WindowCloseRequested>,
@@ -703,6 +815,15 @@ pub(super) fn autosave(
         library.autosave.changed(now);
     }
     let wants = table.bypass_change_detection().wants.take();
+    if let Some(Command::AddNoteAt(cell) | Command::EditNoteAt(cell)) = wants {
+        let text = table
+            .scene
+            .note_at(cell)
+            .map(|n| n.text.clone())
+            .unwrap_or_default();
+        library.dialog = Some(Dialog::Note { cell, text });
+        return;
+    }
     let closing = closing.read().count() > 0;
     let now_please = wants.is_some() || closing;
     let mut written = true;
@@ -711,35 +832,12 @@ pub(super) fn autosave(
     }
     // A scene that could not be written stays open, with the reason in the status line.
     if wants == Some(Command::ToRegistry) && written {
-        library.open = None;
+        let back = match library.open.take() {
+            Some(Opened::Campaign { .. }) => Screen::Campaign,
+            _ => Screen::Registry,
+        };
         library.saved_copy = None;
         library.reload();
-        *screen = Screen::Registry;
-    }
-}
-
-/// Writes the open scene to its file; false when that failed.
-fn write_open_scene(library: &mut Library, table: &mut Table) -> bool {
-    let Some(file) = library.open.clone() else {
-        library.autosave.saved();
-        return true;
-    };
-    match save_scene(&library.dir, &file, &table.scene) {
-        Ok(()) => {
-            library.saved_copy = Some(table.scene.clone());
-            library.autosave.saved();
-            library.previews.remove(&file);
-            if table.save_note.is_some() {
-                table.save_note = None;
-            }
-            true
-        }
-        Err(e) => {
-            warn!("scene not saved: {e}");
-            // Tried again after the next change, or the next Ctrl+S.
-            library.autosave.saved();
-            table.save_note = Some(e.to_string());
-            false
-        }
+        *screen = back;
     }
 }

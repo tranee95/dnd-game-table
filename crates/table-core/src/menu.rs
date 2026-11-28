@@ -116,7 +116,7 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Ve
     menu.editor_section(info);
     menu.table_section(here.map(|(c, _)| c));
     menu.fog_section(scene, here.map(|(c, _)| c), info.brush);
-    menu.scene_section(scene, here);
+    menu.scene_section(scene, here, info.in_campaign);
     menu.props_section(scene, here.map(|(c, _)| c), info);
     if let Some((c, _)) = here {
         menu.effects_section(scene, c);
@@ -241,7 +241,12 @@ impl Menu {
         self.item("Кисть меньше", "[", Command::BrushSmaller);
     }
 
-    fn scene_section(&mut self, scene: &Scene, here: Option<(CellPos, CellKind)>) {
+    fn scene_section(
+        &mut self,
+        scene: &Scene,
+        here: Option<(CellPos, CellKind)>,
+        in_campaign: bool,
+    ) {
         self.title("Сцена");
         if let Some((c, CellKind::Door { open })) = here {
             let label = if open {
@@ -263,7 +268,26 @@ impl Menu {
         );
         self.item("Сменить тему текстур", "T", Command::NextTheme);
         self.item("Сохранить сцену", "Ctrl+S", Command::SaveScene);
-        self.item("← К реестру сцен", "", Command::ToRegistry);
+        let back = if in_campaign {
+            "← К кампании"
+        } else {
+            "← К реестру сцен"
+        };
+        self.item(back, "", Command::ToRegistry);
+        if let Some((c, _)) = here {
+            match scene.note_at(c) {
+                Some(note) => {
+                    let text: String = note.text.chars().take(30).collect();
+                    self.item(
+                        format!("Изменить заметку «{text}»…"),
+                        "",
+                        Command::EditNoteAt(c),
+                    );
+                    self.item("Удалить заметку", "", Command::RemoveNoteAt(c));
+                }
+                None => self.item("Заметка мастера сюда…", "", Command::AddNoteAt(c)),
+            }
+        }
     }
 
     fn effects_section(&mut self, scene: &Scene, cell: CellPos) {

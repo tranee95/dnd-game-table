@@ -100,7 +100,7 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
         }),
         look: table.look,
         placing: table.placing,
-        in_campaign: false,
+        in_campaign: table.in_campaign,
     }
 }
 

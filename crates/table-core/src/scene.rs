@@ -475,8 +475,7 @@ impl Scene {
     /// The GM's note in a cell, if there is one.
     #[must_use]
     pub fn note_at(&self, pos: CellPos) -> Option<&Note> {
-        let _ = pos;
-        unimplemented!()
+        self.notes.iter().find(|n| n.pos == pos)
     }
 
     /// # Errors

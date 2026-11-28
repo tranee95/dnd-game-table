@@ -20,8 +20,18 @@ pub struct CampaignScene {
 /// The calendar date of a moment, as the journal writes it: "2026-11-28" (UTC).
 #[must_use]
 pub fn date_of(unix_secs: u64) -> String {
-    let _ = unix_secs;
-    unimplemented!()
+    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
+    let days = i64::try_from(unix_secs / 86_400).unwrap_or(0);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// One evening of play.
@@ -126,14 +136,23 @@ impl Campaign {
     /// Takes a scene copy out of the campaign; the next evening then has no scene to
     /// continue if it was the open one. Returns false if there is no such scene.
     pub fn remove_scene(&mut self, id: CampaignSceneId) -> bool {
-        let _ = id;
-        unimplemented!()
+        let before = self.scenes.len();
+        self.scenes.retain(|s| s.id != id);
+        if self.current == Some(id) {
+            self.current = None;
+        }
+        self.scenes.len() != before
     }
 
     /// Renames a scene copy. Returns false if there is no such scene.
     pub fn rename_scene(&mut self, id: CampaignSceneId, name: impl Into<String>) -> bool {
-        let _ = (id, name.into());
-        unimplemented!()
+        match self.scene_mut(id) {
+            Some(scene) => {
+                scene.name = name.into();
+                true
+            }
+            None => false,
+        }
     }
 
     /// Checks a campaign that came from a file.

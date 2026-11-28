@@ -61,8 +61,8 @@ fn scene_files(dir: &Path) -> Vec<(String, PathBuf)> {
     files
 }
 
-/// Reads a scene file, refusing one too large before reading it all.
-fn read_scene(path: &Path) -> Result<Scene, StoreError> {
+/// Reads a file's text, refusing one too large before reading it all.
+fn read_checked(path: &Path) -> Result<String, StoreError> {
     let len = std::fs::metadata(path)?.len();
     if usize::try_from(len).map_or(true, |n| n > MAX_FILE_BYTES) {
         return Err(FileError::TooLarge {
@@ -70,8 +70,12 @@ fn read_scene(path: &Path) -> Result<Scene, StoreError> {
         }
         .into());
     }
-    let text = std::fs::read_to_string(path)?;
-    Ok(scene_from_ron(&text)?)
+    Ok(std::fs::read_to_string(path)?)
+}
+
+/// Reads a scene file, refusing one too large before reading it all.
+fn read_scene(path: &Path) -> Result<Scene, StoreError> {
+    Ok(scene_from_ron(&read_checked(path)?)?)
 }
 
 /// Scenes read from a folder with their entries, and the files that failed with why.
@@ -165,8 +169,15 @@ pub type LoadedCampaigns = (Vec<(String, Campaign)>, Vec<(String, StoreError)>);
 /// moved to its `trash` with [`trash_scene`], which moves any file of the folder.
 #[must_use]
 pub fn load_campaigns(dir: &Path) -> LoadedCampaigns {
-    let _ = (dir, campaign_from_ron);
-    unimplemented!()
+    let mut loaded = Vec::new();
+    let mut errors = Vec::new();
+    for (file, path) in scene_files(dir) {
+        match read_checked(&path).and_then(|text| Ok(campaign_from_ron(&text)?)) {
+            Ok(campaign) => loaded.push((file, campaign)),
+            Err(e) => errors.push((file, e)),
+        }
+    }
+    (loaded, errors)
 }
 
 /// Writes a campaign as `file.ron`, creating the folder if needed.
@@ -174,8 +185,10 @@ pub fn load_campaigns(dir: &Path) -> LoadedCampaigns {
 /// # Errors
 /// Any I/O error; an old file of that name is then untouched.
 pub fn save_campaign(dir: &Path, file: &str, campaign: &Campaign) -> Result<(), StoreError> {
-    let _ = (dir, file, campaign, campaign_to_ron);
-    unimplemented!()
+    std::fs::create_dir_all(dir)?;
+    let text = campaign_to_ron(campaign)?;
+    atomic_write(&scene_path(dir, file), text.as_bytes())?;
+    Ok(())
 }
 
 /// Path of a scene file in a folder.
