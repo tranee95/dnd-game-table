@@ -5,7 +5,9 @@
 //! Coordinates are in cells, from the scene's top-left corner; y grows downwards.
 
 use crate::effects::{EffectKind, PlacedEffect};
+use crate::grid::CellPos;
 use crate::scene::Rotation;
+use crate::spells::Lasting;
 
 /// What a particle looks like; the app has one small picture for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -88,6 +90,44 @@ pub fn particles(effect: &PlacedEffect, t: f32) -> Vec<Particle> {
     }
     turn(&mut out, effect.rotation, cx, cy);
     out.truncate(MAX_PARTICLES);
+    out
+}
+
+/// Most particles one lasting spell ever has, however long the wall or big the cloud.
+pub const MAX_SPELL_PARTICLES: usize = 240;
+
+/// The particles of a lasting spell at `t` seconds: flames all along a wall of fire, slow
+/// puffs over a cloud or darkness. `seed` keeps two spells from moving in step. A big area
+/// shows puffs over a share of its cells, spread evenly, so it stays cheap.
+#[must_use]
+pub fn spell_particles(lasting: Lasting, cells: &[CellPos], seed: u32, t: f32) -> Vec<Particle> {
+    let per_cell = match lasting {
+        Lasting::Fire => 4,
+        Lasting::Cloud | Lasting::Darkness => 2,
+        Lasting::Instant | Lasting::Force => return Vec::new(),
+    };
+    let step = (cells.len() * per_cell)
+        .div_ceil(MAX_SPELL_PARTICLES)
+        .max(1);
+    let mut out = Vec::with_capacity(MAX_SPELL_PARTICLES);
+    for (k, cell) in cells.iter().enumerate().step_by(step) {
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        let mut fx = Fx {
+            out: &mut out,
+            seed: seed.wrapping_mul(7919).wrapping_add(k as u32),
+            cx: cell.x as f32 + 0.5,
+            cy: cell.y as f32 + 0.5,
+            t,
+        };
+        match lasting {
+            Lasting::Fire => {
+                fx.glow(1.4, 0.45);
+                fx.flames(3, 0.55, 0.4, 0.25, 0.8);
+            }
+            _ => fx.smoke(2, 0.5, 0.55),
+        }
+    }
+    out.truncate(MAX_SPELL_PARTICLES);
     out
 }
 
@@ -363,8 +403,6 @@ pub fn flow_offset(t: f32, width: u32, height: u32) -> (u32, u32) {
 mod tests {
     use super::*;
     use crate::effects::EffectId;
-    use crate::grid::CellPos;
-    use crate::spells::Lasting;
 
     fn effect(kind: EffectKind) -> PlacedEffect {
         PlacedEffect {
@@ -587,7 +625,7 @@ mod tests {
             assert!(ps.iter().all(|p| p.look == Look::Puff));
         }
         for lasting in [Lasting::Instant, Lasting::Force] {
-            assert!(spell_particles(lasting, &big, 1, 2.0).is_empty());
+            assert_eq!(spell_particles(lasting, &big, 1, 2.0), Vec::new());
         }
     }
 
