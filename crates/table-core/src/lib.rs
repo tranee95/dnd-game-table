@@ -22,6 +22,7 @@ pub mod registry;
 pub mod render;
 pub mod scene;
 pub mod screens;
+pub mod spells;
 pub mod store;
 pub mod toolbar;
 pub mod viewport;
