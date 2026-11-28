@@ -21,6 +21,12 @@ pub enum Look {
     /// A gust of wind: a pale streak.
     Streak,
     Leaf,
+    /// A ring of stones round crossed logs on ash: what a campfire burns on.
+    FirePit,
+    /// A fireplace seen from above: a stone surround open to the room, logs inside.
+    Hearth,
+    /// A lantern seen from above: an iron frame round amber glass.
+    Lantern,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,19 +62,22 @@ pub fn particles(effect: &PlacedEffect, t: f32) -> Vec<Particle> {
     };
     match effect.kind {
         EffectKind::Campfire => {
+            fx.base(Look::FirePit, 1.25);
             fx.glow(3.6, 0.8);
-            fx.flames(8, 0.75, 0.55);
+            fx.flames(7, 0.55, 0.4, 0.85);
             fx.sparks(6);
             fx.smoke(5, 2.6, 0.7);
         }
         EffectKind::Fireplace => {
+            fx.base(Look::Hearth, 1.9);
             fx.glow(3.0, 0.75);
-            fx.flames(6, 0.6, 0.45);
+            fx.flames(6, 0.5, 0.5, 0.45);
             fx.sparks(3);
         }
         EffectKind::Lamp => {
+            fx.base(Look::Lantern, 0.66);
             fx.glow(2.4, 0.7);
-            fx.flames(2, 0.3, 0.15);
+            fx.wick(0.22);
         }
         EffectKind::Smoke => fx.smoke(10, 3.0, 0.9),
         EffectKind::Flies => fx.flies(8),
@@ -143,14 +152,37 @@ impl Fx<'_> {
         );
     }
 
-    fn flames(&mut self, count: u32, size: f32, spread: f32) {
+    /// What a fire stands on, drawn first so it lies under the flames.
+    fn base(&mut self, look: Look, size: f32) {
+        let (cx, cy) = (self.cx, self.cy);
+        self.push(look, cx, cy, size, 1.0, 0.0, 0.0);
+    }
+
+    /// A small flame that stays in place and only flickers, as behind a lantern's glass.
+    fn wick(&mut self, size: f32) {
+        let f = self.flicker();
+        let sway = (self.t * 11.0).sin() * 0.008;
+        let (cx, cy) = (self.cx, self.cy);
+        self.push(
+            Look::Flame,
+            cx + sway,
+            cy,
+            size * (0.8 + 0.25 * f),
+            1.0,
+            sway,
+            f,
+        );
+    }
+
+    /// Flames born at the fire's middle that climb `rise` cells as they shrink and fade.
+    fn flames(&mut self, count: u32, size: f32, spread: f32, rise: f32) {
         for i in 0..count {
             let life = 0.55 + 0.35 * self.rnd(i, 2);
             let a = self.age(i, life);
             let offset = (self.rnd(i, 3) - 0.5) * spread;
             let sway = (self.t * 9.0 + self.rnd(i, 4) * 6.0).sin() * 0.04;
             let x = self.cx + offset * (1.0 - a * 0.5) + sway;
-            let y = self.cy + 0.2 - a * 0.85;
+            let y = self.cy + 0.2 - a * rise;
             let grow = (a * 6.0).min(1.0);
             self.push(
                 Look::Flame,

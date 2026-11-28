@@ -57,6 +57,9 @@ pub fn art(look: Look) -> Picture {
                 along * along * (1.0 - v * v).max(0.0) * 0.9,
             ]
         }),
+        Look::FirePit => draw(64, 64, fire_pit),
+        Look::Hearth => draw(96, 64, hearth),
+        Look::Lantern => draw(32, 32, lantern),
         Look::Leaf => draw(16, 16, |u, v| {
             let (a, b) = (
                 (u + v) * std::f32::consts::FRAC_1_SQRT_2,
@@ -96,6 +99,121 @@ fn flame(u: f32, v: f32) -> [f32; 4] {
         [0.88, 0.25, 0.05]
     };
     [colour[0], colour[1], colour[2], 1.0]
+}
+
+/// Stone colour with a light top-left and a dark rim, `d` from 0 (middle) to 1 (edge).
+fn stone(d: f32, light: f32) -> [f32; 4] {
+    if d > 0.8 {
+        return [0.14, 0.13, 0.12, 1.0];
+    }
+    let s = 0.42 + 0.2 * light - 0.12 * d;
+    [s, s * 0.96, s * 0.9, 1.0]
+}
+
+/// A log of length `len` and half width `w` along the angle `a`, with a dark bark edge and
+/// pale cut ends. `None` off the log.
+fn log(u: f32, v: f32, a: f32, len: f32, w: f32) -> Option<[f32; 4]> {
+    let (s, c) = a.sin_cos();
+    let along = u * c + v * s;
+    let across = -u * s + v * c;
+    if along.abs() > len || across.abs() > w {
+        return None;
+    }
+    let colour = if along.abs() > len - 0.06 {
+        [0.72, 0.55, 0.33]
+    } else if across.abs() > w * 0.7 {
+        [0.25, 0.14, 0.07]
+    } else {
+        // Bark grain along the log.
+        let grain = 0.05 * (along * 40.0).sin();
+        [0.45 + grain, 0.27 + grain, 0.12]
+    };
+    Some([colour[0], colour[1], colour[2], 1.0])
+}
+
+/// A campfire from above: ten stones in a ring, two crossed logs on dark ash with embers.
+fn fire_pit(u: f32, v: f32) -> [f32; 4] {
+    let d = (u * u + v * v).sqrt();
+    let stones = 10.0;
+    let turn = v.atan2(u) / std::f32::consts::TAU * stones;
+    let nearest = turn.round() / stones * std::f32::consts::TAU;
+    let (sx, sy) = (0.76 * nearest.cos(), 0.76 * nearest.sin());
+    let sd = ((u - sx).powi(2) + (v - sy).powi(2)).sqrt() / 0.22;
+    if sd < 1.0 {
+        return stone(sd, (-(u - sx) - (v - sy)) * 2.5);
+    }
+    if d > 0.7 {
+        return [0.0; 4];
+    }
+    let crossed = log(u, v, 0.6, 0.55, 0.11).or_else(|| log(u, v, -0.6, 0.55, 0.11));
+    if let Some(c) = crossed {
+        return c;
+    }
+    // Ash with a few glowing embers.
+    let ember = ((u * 23.0).sin() * (v * 19.0).cos()).max(0.0).powi(8);
+    let r = 0.12 + 0.75 * ember;
+    [r, 0.08 + 0.25 * ember, 0.06, 1.0 - smoothstep(0.6, 0.7, d)]
+}
+
+/// A fireplace from above: a stone surround with a back wall at the top and sides, open to
+/// the room at the bottom; a sooty firebox with two logs.
+fn hearth(u: f32, v: f32) -> [f32; 4] {
+    // Rounded outer corners keep the picture from looking like a plain tile.
+    let (cu, cv) = ((u.abs() - 0.86).max(0.0), (v.abs() - 0.8).max(0.0));
+    if (cu / 0.14).powi(2) + (cv / 0.2).powi(2) > 1.0 {
+        return [0.0; 4];
+    }
+    let inside = u.abs() < 0.58 && v > -0.35;
+    if !inside {
+        // Stone blocks: rows of bricks with dark mortar, every other row shifted.
+        let course = (v + 1.0) * 4.0 + 0.5;
+        let row = course.floor();
+        let shift = if row % 2.0 == 0.0 { 0.0 } else { 0.5 };
+        let col = (u + 1.0) * 3.5 + shift;
+        let mortar = course.fract() < 0.1 || col.fract() < 0.06;
+        if mortar {
+            return [0.16, 0.14, 0.12, 1.0];
+        }
+        let tint = 0.06 * ((row * 7.0 + col.floor() * 3.0).sin());
+        // Outer edge darker, so the hearth stands out from the floor.
+        let edge = if u.abs() > 0.9 || v < -0.88 || v > 0.88 {
+            0.12
+        } else {
+            0.0
+        };
+        let s = 0.4 + tint - edge;
+        return [s, s * 0.95, s * 0.88, 1.0];
+    }
+    let logs = log(u, v - 0.25, 0.12, 0.42, 0.1).or_else(|| log(u, v - 0.5, -0.1, 0.4, 0.1));
+    if let Some(c) = logs {
+        return c;
+    }
+    // Soot, darkest at the back, with embers glowing near the front.
+    let depth = (v + 0.35) / 1.35;
+    let ember = ((u * 31.0).sin() * (v * 27.0).cos()).max(0.0).powi(6) * depth;
+    [0.08 + 0.6 * ember, 0.06 + 0.2 * ember, 0.05, 1.0]
+}
+
+/// A lantern from above: a round iron frame with four bars over amber glass and a bright
+/// flame in the middle.
+fn lantern(u: f32, v: f32) -> [f32; 4] {
+    let d = (u * u + v * v).sqrt();
+    if d > 0.95 {
+        return [0.0; 4];
+    }
+    if d > 0.72 {
+        // The iron rim, with a glint on its top-left.
+        let glint = (-u - v).max(0.0) * 0.12;
+        return [0.08 + glint, 0.08 + glint, 0.09 + glint, 1.0];
+    }
+    if d < 0.28 {
+        return [1.0, 0.97, 0.8, 1.0];
+    }
+    if u.abs() < 0.07 || v.abs() < 0.07 {
+        return [0.1, 0.09, 0.08, 1.0];
+    }
+    let warm = 1.0 - (d - 0.28) / 0.44;
+    [0.95, 0.55 + 0.3 * warm, 0.15 + 0.2 * warm, 1.0]
 }
 
 /// A gull seen from above: two wings bent up from a small body.

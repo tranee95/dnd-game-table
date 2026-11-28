@@ -17,7 +17,7 @@ use table_core::particles::{Look, Particle, particles};
 
 use super::{TABLE_LAYER, Table, gm_map_view, map_corner};
 
-const LOOKS: [Look; 9] = [
+const LOOKS: [Look; 12] = [
     Look::Glow,
     Look::Flame,
     Look::Spark,
@@ -27,6 +27,9 @@ const LOOKS: [Look; 9] = [
     Look::BirdShadow,
     Look::Streak,
     Look::Leaf,
+    Look::FirePit,
+    Look::Hearth,
+    Look::Lantern,
 ];
 
 /// Particle pictures, with their height over width.
@@ -66,10 +69,12 @@ pub(super) fn make_art(mut commands: Commands, mut images: ResMut<Assets<Image>>
     commands.insert_resource(Art(map));
 }
 
-/// Draw order of looks above the light shade and below the fog: glows first, birds last.
+/// Draw order of looks above the light shade and below the fog: glows first, so what fires
+/// stand on stays crisp, birds last.
 fn depth(look: Look) -> f32 {
     match look {
         Look::Glow => 0.0,
+        Look::FirePit | Look::Hearth | Look::Lantern => 0.0005,
         Look::BirdShadow => 0.001,
         Look::Puff => 0.002,
         Look::Flame => 0.003,
@@ -81,7 +86,11 @@ fn depth(look: Look) -> f32 {
 
 /// Fire lights itself; everything else is as dim as the cell it is in.
 fn brightness(look: Look, light: Option<&LightMap>, x: f32, y: f32) -> f32 {
-    if matches!(look, Look::Glow | Look::Flame | Look::Spark) {
+    // Fire lights what it burns on too.
+    if matches!(
+        look,
+        Look::Glow | Look::Flame | Look::Spark | Look::FirePit | Look::Hearth | Look::Lantern
+    ) {
         return 1.0;
     }
     let Some(light) = light else {
