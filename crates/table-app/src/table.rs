@@ -295,16 +295,21 @@ fn follow_table_size(
         let grid = table.scene.grid();
         table.viewport.set_screen(screen, grid);
     }
-    // Put world (0, 0) at the top-left pixel of the table, y going down as -y.
+    // Put world (0, 0) at the top-left pixel of the map's turned frame, y going down as -y,
+    // and turn the camera so the map turns clockwise on the table.
     if let Ok(mut transform) = cameras.get_mut(table.camera) {
+        let view = table.viewport.view_size();
         #[allow(clippy::cast_precision_loss)]
         let target = Vec3::new(
-            screen.width_px as f32 / 2.0,
-            -(screen.height_px as f32) / 2.0,
+            view.width_px as f32 / 2.0,
+            -(view.height_px as f32) / 2.0,
             0.0,
         );
-        if transform.translation != target {
+        let turn =
+            Quat::from_rotation_z(f32::from(table.viewport.turn()) * std::f32::consts::FRAC_PI_2);
+        if transform.translation != target || transform.rotation != turn {
             transform.translation = target;
+            transform.rotation = turn;
         }
     }
 }
@@ -315,7 +320,13 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut tab
     let dx = step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
     let dy = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp);
     if dx != 0 || dy != 0 {
-        table.viewport.pan_by(dx, dy, grid);
+        table.viewport.pan_on_screen(dx, dy, grid);
+    }
+    if keys.just_pressed(KeyCode::Period) {
+        table.viewport.turn_clockwise(grid);
+    }
+    if keys.just_pressed(KeyCode::Comma) {
+        table.viewport.turn_counterclockwise(grid);
     }
     let calibration = table.viewport.calibration();
     if keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
@@ -883,6 +894,7 @@ fn update_gm_status(
         "{monitor}\n\nСцена: {}. Тема: {theme}. Клетка: {} px. Видно {}×{} клеток из {}×{}.\n\
          Верхняя левая клетка: {}, {}. Общий свет: {ambient}.\n\n\
          Стрелки двигают карту на столе, + и − меняют размер клетки.\n\
+         Поворот карты на столе: {}°. Клавиши < и > (Б и Ю) поворачивают против и по часовой.\n\
          Туман: левая кнопка мыши на карте открывает, с Shift скрывает. Кисть {} (клавиши [ и ]).\n\
          1 и 2 открывают и закрывают комнаты целиком. D открывает дверь, N меняет общий свет.{prop}",
         table.scene.name,
@@ -893,6 +905,7 @@ fn update_gm_status(
         grid.rows(),
         shown.first.x,
         shown.first.y,
+        u32::from(v.turn()) * 90,
         table.brush,
     );
 }

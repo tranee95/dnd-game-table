@@ -96,12 +96,14 @@ impl Viewport {
 
     /// Turns the map a quarter clockwise on the table.
     pub fn turn_clockwise(&mut self, grid: GridSize) {
-        let _ = grid;
+        self.turn = (self.turn + 1) % 4;
+        self.clamp_pan(grid);
     }
 
     /// Turns the map a quarter counterclockwise on the table.
     pub fn turn_counterclockwise(&mut self, grid: GridSize) {
-        let _ = grid;
+        self.turn = (self.turn + 3) % 4;
+        self.clamp_pan(grid);
     }
 
     /// The screen as the map sees it: width and height swap when the map lies on its side.
@@ -109,12 +111,23 @@ impl Viewport {
     /// the app turns its camera by [`Self::turn`] to show it.
     #[must_use]
     pub const fn view_size(&self) -> ScreenSize {
-        self.screen
+        if self.turn % 2 == 1 {
+            ScreenSize {
+                width_px: self.screen.height_px,
+                height_px: self.screen.width_px,
+            }
+        } else {
+            self.screen
+        }
     }
 
     /// Moves the view by whole cells in screen directions: arrow right always shows what
     /// lies to the right on the table, however the map is turned.
     pub fn pan_on_screen(&mut self, dx: i32, dy: i32, grid: GridSize) {
+        let (mut dx, mut dy) = (dx, dy);
+        for _ in 0..self.turn {
+            (dx, dy) = (dy, -dx);
+        }
         self.pan_by(dx, dy, grid);
     }
 
@@ -137,12 +150,12 @@ impl Viewport {
     /// Whole cells that fit on the screen.
     #[must_use]
     pub fn visible_cols(&self) -> u32 {
-        self.screen.width_px / self.calibration.cell_px()
+        self.view_size().width_px / self.calibration.cell_px()
     }
 
     #[must_use]
     pub fn visible_rows(&self) -> u32 {
-        self.screen.height_px / self.calibration.cell_px()
+        self.view_size().height_px / self.calibration.cell_px()
     }
 
     /// Moves the view by whole cells, never past the scene edges.
@@ -188,9 +201,10 @@ impl Viewport {
     pub fn origin_px(&self, grid: GridSize) -> (u32, u32) {
         let shown = self.shown(grid);
         let cell = self.calibration.cell_px();
+        let view = self.view_size();
         (
-            (self.screen.width_px - shown.cols * cell) / 2,
-            (self.screen.height_px - shown.rows * cell) / 2,
+            (view.width_px - shown.cols * cell) / 2,
+            (view.height_px - shown.rows * cell) / 2,
         )
     }
 
@@ -201,19 +215,31 @@ impl Viewport {
         let cell = self.calibration.cell_px();
         let (ox, oy) = self.origin_px(grid);
         let line = |origin: u32, i: u32, limit: u32| (origin + i * cell).min(limit - 1);
+        let view = self.view_size();
         GridLines {
             xs: (0..=shown.cols)
-                .map(|i| line(ox, i, self.screen.width_px))
+                .map(|i| line(ox, i, view.width_px))
                 .collect(),
             ys: (0..=shown.rows)
-                .map(|i| line(oy, i, self.screen.height_px))
+                .map(|i| line(oy, i, view.height_px))
                 .collect(),
         }
     }
 
-    /// The scene cell under a screen pixel, if any.
+    /// The scene cell under a pixel of the table screen, if any, however the map is turned.
     #[must_use]
     pub fn cell_at(&self, x_px: u32, y_px: u32, grid: GridSize) -> Option<CellPos> {
+        let (w, h) = (self.screen.width_px, self.screen.height_px);
+        if x_px >= w || y_px >= h {
+            return None;
+        }
+        // From the screen to the turned frame of the map.
+        let (x_px, y_px) = match self.turn {
+            1 => (y_px, w - 1 - x_px),
+            2 => (w - 1 - x_px, h - 1 - y_px),
+            3 => (h - 1 - y_px, x_px),
+            _ => (x_px, y_px),
+        };
         let shown = self.shown(grid);
         let cell = self.calibration.cell_px();
         let (ox, oy) = self.origin_px(grid);
