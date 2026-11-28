@@ -5,6 +5,7 @@
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
+use table_core::edit::Tool;
 use table_core::grid::CellPos;
 use table_core::menu::{MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT, context_menu};
 use table_core::scene::{Rotation, ThemeId};
@@ -128,6 +129,11 @@ pub(super) fn handle_menu(
         return;
     };
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
+        // The right button first ends a line of points being drawn.
+        if table.editing && table.tool == Tool::Line && table.stroke_start.is_some() {
+            table.stroke_start = None;
+            return;
+        }
         let grid = table.scene.grid();
         let cell = gm_map_view(window).cell_at(cursor.x, cursor.y, grid);
         let info = menu_info(&table, pack.as_deref());

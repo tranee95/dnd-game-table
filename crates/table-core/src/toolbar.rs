@@ -128,7 +128,7 @@ pub fn toolbar(info: &MenuInfo) -> Vec<Button> {
     let tool = |t: Tool| draw && info.tool == t;
     let paint = |p: Paint| draw && info.paint == p;
     // Label, hint, command, lit, starts a group.
-    let rows: [(&str, &str, Command, bool, bool); 10] = [
+    let rows: [(&str, &str, Command, bool, bool); 11] = [
         (
             "Туман",
             "Левая кнопка открывает туман, с Shift скрывает. Tab переключает.",
@@ -152,7 +152,7 @@ pub fn toolbar(info: &MenuInfo) -> Vec<Button> {
         ),
         (
             "Прямоуг.",
-            "Прямоугольник: от нажатия до отпускания. Клавиша U.",
+            "Прямоугольник от нажатия до отпускания, у стены пустой внутри. Клавиша U.",
             Command::SetTool(Tool::Rect),
             tool(Tool::Rect),
             false,
@@ -162,6 +162,14 @@ pub fn toolbar(info: &MenuInfo) -> Vec<Button> {
             "Комната: стены по краю, пол внутри. Клавиша K.",
             Command::SetTool(Tool::Room),
             tool(Tool::Room),
+            false,
+        ),
+        (
+            "Линия",
+            "Стена (или другой материал) по точкам: щёлкайте точки одну за другой, \
+             правая кнопка или Esc заканчивают. Клавиша L.",
+            Command::SetTool(Tool::Line),
+            tool(Tool::Line),
             false,
         ),
         (

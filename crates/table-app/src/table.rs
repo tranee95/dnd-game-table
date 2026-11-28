@@ -96,7 +96,6 @@ impl Plugin for TablePlugin {
                         update_gm_status,
                         gm_bar::redraw_bar,
                         gm_menu::redraw_menu,
-                        editor::redraw_stroke,
                         pointer::show_pointer,
                         living::animate_effects,
                         flow_water,
@@ -133,8 +132,10 @@ struct Table {
     /// Which of the theme's textures drawn cells show: water instead of grass, a rug instead
     /// of boards.
     look: u8,
-    /// Where a rectangle or room stroke started.
+    /// Where a rectangle or room stroke started, or the last point of a line of points.
     stroke_start: Option<CellPos>,
+    /// The cell the brush was on last frame while the button is held.
+    brush_last: Option<CellPos>,
     /// Prop placed by the right mouse button: index into the pack's props, and its turn.
     prop: usize,
     rotation: Rotation,
@@ -344,6 +345,7 @@ fn open_table_window(
         paint: Paint::Floor,
         look: 0,
         stroke_start: None,
+        brush_last: None,
         prop: 0,
         rotation: Rotation::R0,
         placing: None,
@@ -417,6 +419,7 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut tab
         (KeyCode::KeyU, Command::SetTool(Tool::Rect)),
         (KeyCode::KeyK, Command::SetTool(Tool::Room)),
         (KeyCode::KeyF, Command::SetTool(Tool::Fill)),
+        (KeyCode::KeyL, Command::SetTool(Tool::Line)),
         (KeyCode::KeyZ, Command::SetPaint(Paint::Floor)),
         (KeyCode::KeyX, Command::SetPaint(Paint::Wall)),
         (KeyCode::KeyC, Command::SetPaint(Paint::Door)),
@@ -438,8 +441,13 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut tab
             commands.push(Command::ToggleArea(id));
         }
     }
-    if keys.just_pressed(KeyCode::Escape) && table.placing.is_some() {
-        table.placing = None;
+    if keys.just_pressed(KeyCode::Escape) {
+        if table.placing.is_some() {
+            table.placing = None;
+        }
+        if table.stroke_start.is_some() {
+            table.stroke_start = None;
+        }
     }
     for command in commands {
         apply(&mut table, pack.as_deref(), command);
@@ -1113,7 +1121,7 @@ fn update_gm_status(
                 Tool::Brush => "кисть",
                 Tool::Rect => "прямоугольник",
                 Tool::Room => "комната",
-                Tool::Line => "стена по точкам",
+                Tool::Line => "по точкам (правая кнопка или Esc — конец)",
                 Tool::Fill => "заливка",
             };
             let paint = match table.paint {

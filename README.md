@@ -25,6 +25,10 @@ map on the table, light and theme. Hovering a button shows what it does and its 
 a prop or an effect in the menu bar makes the left button place it, one per click, until
 `Esc`.
 
+Walls are drawn one cell at a time. The brush leaves no gaps however fast the mouse moves, a
+rectangle of wall is empty inside, and the line tool (`L`) joins points clicked one after
+another with a gapless wall; the right button or `Esc` ends the line.
+
 Textures come from `assets/packs/dndavid`. The program looks for the `assets` folder next to
 the executable and in its parent folders, so running `target/release/dnd-table` from a
 checkout finds it. Without the folder the table draws plain colours.

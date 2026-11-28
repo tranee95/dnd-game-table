@@ -47,23 +47,43 @@ pub enum Tool {
 /// The brush radius a material is drawn with: walls and doors always go one cell at a time.
 #[must_use]
 pub const fn brush_radius(what: Paint, brush: u32) -> u32 {
-    let _ = (what, brush);
-    todo!()
+    match what {
+        Paint::Wall | Paint::Door => 0,
+        Paint::Floor | Paint::Void => brush,
+    }
 }
 
 /// Cells from `a` to `b` in order, each one beside the last (never only corner to corner),
 /// so a wall drawn this way has no gaps light could slip through.
 #[must_use]
 pub fn line_cells(a: CellPos, b: CellPos) -> Vec<CellPos> {
-    let _ = (a, b);
-    todo!()
+    let (dx, dy) = (u64::from(a.x.abs_diff(b.x)), u64::from(a.y.abs_diff(b.y)));
+    let step = |from: u32, to: u32| if to > from { from + 1 } else { from - 1 };
+    let mut cells = vec![a];
+    let (mut c, mut steps_x, mut steps_y) = (a, 0, 0);
+    while c != b {
+        // Step along whichever axis keeps the cell centers nearest the true line.
+        if steps_y == dy || (steps_x < dx && (1 + 2 * steps_x) * dy < (1 + 2 * steps_y) * dx) {
+            c = CellPos::new(step(c.x, b.x), c.y);
+            steps_x += 1;
+        } else {
+            c = CellPos::new(c.x, step(c.y, b.y));
+            steps_y += 1;
+        }
+        cells.push(c);
+    }
+    cells
 }
 
 /// The edge of the rectangle with corners `a` and `b`, inside the grid: empty inside.
 #[must_use]
 pub fn rect_edge(grid: GridSize, a: CellPos, b: CellPos) -> Vec<CellPos> {
-    let _ = (grid, a, b);
-    todo!()
+    let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
+    let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
+    rect_cells(grid, a, b)
+        .into_iter()
+        .filter(|c| c.x == x0 || c.x == x1 || c.y == y0 || c.y == y1)
+        .collect()
 }
 
 /// Cells a two-point stroke from `a` to `b` paints with `tool`: a rectangle of walls is
@@ -76,16 +96,30 @@ pub fn stroke_cells(
     a: CellPos,
     b: CellPos,
 ) -> Vec<CellPos> {
-    let _ = (grid, tool, what, a, b);
-    todo!()
+    match tool {
+        Tool::Rect if what == Paint::Wall => rect_edge(grid, a, b),
+        Tool::Rect | Tool::Room => rect_cells(grid, a, b),
+        Tool::Line => line_cells(a, b)
+            .into_iter()
+            .filter(|&c| grid.contains(c))
+            .collect(),
+        Tool::Brush | Tool::Fill => [b].into_iter().filter(|&c| grid.contains(c)).collect(),
+    }
 }
 
 /// Cells the brush covers when dragged from `from` (the last frame's cell) to `to`: the brush
 /// at every cell between them, so a fast mouse leaves no gaps.
 #[must_use]
 pub fn drag_cells(grid: GridSize, from: Option<CellPos>, to: CellPos, radius: u32) -> Vec<CellPos> {
-    let _ = (grid, from, to, radius);
-    todo!()
+    let Some(from) = from else {
+        return brush_cells(grid, to, radius);
+    };
+    let mut seen = std::collections::HashSet::new();
+    line_cells(from, to)
+        .into_iter()
+        .flat_map(|c| brush_cells(grid, c, radius))
+        .filter(|&c| seen.insert(c))
+        .collect()
 }
 
 /// Cells whose centers lie within `radius` cells of `center`'s center, inside the grid.

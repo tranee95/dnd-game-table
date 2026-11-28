@@ -94,7 +94,7 @@ pub(super) fn show_pointer(
     let cursor = window.cursor_position();
     // Over the bars or an open menu the pointer is a plain arrow.
     let cell = cursor
-        .filter(|_| !menu.blocks_mouse() && table.stroke_start.is_none())
+        .filter(|_| !menu.blocks_mouse())
         .and_then(|c| view.cell_at(c.x, c.y, grid));
     let info = menu_info(&table, pack.as_deref());
     let prop_size = pack
@@ -102,7 +102,14 @@ pub(super) fn show_pointer(
         .and_then(|p| p.def.props.get(table.prop))
         .map(|p| (p.width, p.height));
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    let look = cursor_look(&table.scene, &info, cell, shift, prop_size, None);
+    let look = cursor_look(
+        &table.scene,
+        &info,
+        cell,
+        shift,
+        prop_size,
+        table.stroke_start.filter(|_| table.editing),
+    );
 
     let wanted = CursorIcon::System(icon(look.pointer));
     if current != Some(&wanted) {

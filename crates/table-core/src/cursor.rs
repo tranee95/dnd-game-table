@@ -1,7 +1,7 @@
 //! What the mouse pointer over the GM map shows: its shape, the cells the left button would
 //! change and a short tag next to it, all from the chosen tool.
 
-use crate::edit::{Paint, Tool, brush_cells, fill_cells};
+use crate::edit::{Paint, Tool, brush_cells, brush_radius, fill_cells, stroke_cells};
 use crate::grid::CellPos;
 use crate::menu::{MenuInfo, Placing};
 use crate::scene::Scene;
@@ -56,7 +56,6 @@ pub fn cursor_look(
     prop_size: Option<(u32, u32)>,
     from: Option<CellPos>,
 ) -> CursorLook {
-    let _ = from;
     let Some(cell) = cell else {
         return CursorLook {
             pointer: Pointer::Arrow,
@@ -92,7 +91,7 @@ pub fn cursor_look(
                 )
             }
         }
-        None => drawing_look(scene, info, cell),
+        None => drawing_look(scene, info, cell, from),
     }
 }
 
@@ -140,7 +139,12 @@ fn prop_look(
 }
 
 /// What the drawing tool would paint.
-fn drawing_look(scene: &Scene, info: &MenuInfo, cell: CellPos) -> CursorLook {
+fn drawing_look(
+    scene: &Scene,
+    info: &MenuInfo,
+    cell: CellPos,
+    from: Option<CellPos>,
+) -> CursorLook {
     let grid = scene.grid();
     let paint = match info.paint {
         Paint::Floor => "пол",
@@ -149,30 +153,39 @@ fn drawing_look(scene: &Scene, info: &MenuInfo, cell: CellPos) -> CursorLook {
         Paint::Void => "пустота",
     };
     let mark = Mark::Paint(info.paint);
+    // A rectangle, room or line under way shows what it would paint; before it starts,
+    // the cell it would start from.
+    let stroke = |tool| {
+        from.map_or_else(
+            || vec![cell],
+            |a| stroke_cells(grid, tool, info.paint, a, cell),
+        )
+    };
     match info.tool {
         Tool::Brush => {
-            // A door is always one cell, whatever the brush size.
-            let radius = if info.paint == Paint::Door {
-                0
-            } else {
-                info.brush
-            };
-            let cells = brush_cells(grid, cell, radius);
+            let cells = brush_cells(grid, cell, brush_radius(info.paint, info.brush));
             look(Pointer::Crosshair, mark, cells, format!("Кисть: {paint}"))
         }
-        Tool::Rect => look(
-            Pointer::Crosshair,
-            mark,
-            vec![cell],
-            format!("Прямоугольник: {paint}"),
-        ),
+        Tool::Rect => {
+            let tag = if info.paint == Paint::Wall {
+                "Пустой прямоугольник: стена".to_owned()
+            } else {
+                format!("Прямоугольник: {paint}")
+            };
+            look(Pointer::Crosshair, mark, stroke(Tool::Rect), tag)
+        }
         Tool::Room => look(
             Pointer::Crosshair,
             Mark::Paint(Paint::Wall),
-            vec![cell],
+            stroke(Tool::Room),
             "Комната: стены и пол".to_owned(),
         ),
-        Tool::Line => todo!(),
+        Tool::Line => look(
+            Pointer::Crosshair,
+            mark,
+            stroke(Tool::Line),
+            format!("По точкам: {paint}"),
+        ),
         Tool::Fill => {
             let mut cells = fill_cells(scene, cell);
             if cells.len() > FILL_PREVIEW_MAX {
@@ -186,7 +199,6 @@ fn drawing_look(scene: &Scene, info: &MenuInfo, cell: CellPos) -> CursorLook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edit::stroke_cells;
     use crate::effects::EffectKind;
     use crate::scene::{CellKind, Scene};
 
@@ -260,8 +272,8 @@ mod tests {
     #[test]
     fn a_started_stroke_shows_what_it_would_paint() {
         let s = scene();
-        let g = s.grid();
-        let (a, b) = (CellPos::new(2, 2), CellPos::new(6, 5));
+        let grid = s.grid();
+        let (start, end) = (CellPos::new(2, 2), CellPos::new(6, 5));
         for (tool, paint) in [
             (Tool::Rect, Paint::Wall),
             (Tool::Rect, Paint::Floor),
@@ -272,10 +284,10 @@ mod tests {
             i.editing = true;
             i.tool = tool;
             i.paint = paint;
-            let look = cursor_look(&s, &i, Some(b), false, None, Some(a));
+            let look = cursor_look(&s, &i, Some(end), false, None, Some(start));
             assert_eq!(
                 look.cells,
-                stroke_cells(g, tool, paint, a, b),
+                stroke_cells(grid, tool, paint, start, end),
                 "{tool:?} {paint:?}"
             );
         }
