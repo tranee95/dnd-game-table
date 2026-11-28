@@ -95,8 +95,8 @@ pub fn cell_colors(scene: &Scene, light: &LightMap, palette: &Palette, view: Vie
 /// Colour of the shadow laid over textures: a cool dark blue, so lit areas look warm.
 pub const SHADE: [u8; 3] = [6, 8, 18];
 
-/// Per-cell shadow over the textured map, row by row: [`SHADE`] with alpha
-/// `255 - light factor`. The app stretches it with smooth sampling, so light fades between
+/// Per-cell shadow over the textured map, row by row: [`SHADE`] with the alpha that leaves
+/// the cell looking as bright as its light factor. The app stretches it with smooth sampling, so light fades between
 /// cells instead of stepping.
 #[must_use]
 pub fn light_shade(scene: &Scene, light: &LightMap) -> Vec<Rgba> {
@@ -104,8 +104,12 @@ pub fn light_shade(scene: &Scene, light: &LightMap) -> Vec<Rgba> {
     (0..grid.rows())
         .flat_map(|y| (0..grid.cols()).map(move |x| CellPos::new(x, y)))
         .map(|pos| {
-            let factor = light_factor(light.get(pos)).min(255);
-            let alpha = u8::try_from(255 - factor).unwrap_or(u8::MAX);
+            // The GPU blends in linear light, so the factor (meant for how bright the cell
+            // looks) is converted from sRGB to linear first.
+            let looks = f64::from(light_factor(light.get(pos))) / 256.0;
+            let alpha = (1.0 - looks.powf(2.2)) * 255.0;
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let alpha = alpha.round().clamp(0.0, 255.0) as u8;
             [SHADE[0], SHADE[1], SHADE[2], alpha]
         })
         .collect()
@@ -258,6 +262,8 @@ mod tests {
         assert!(shade[6][3] > 0, "dim is shaded");
         assert!(shade[15][3] > shade[6][3], "dark is shaded more than dim");
         assert!(shade.iter().all(|c| c[..3] == SHADE));
+        // Blending happens in linear light: darkness needs nearly opaque shade to look dark.
+        assert!(shade[15][3] > 245, "dark looks dark: {}", shade[15][3]);
     }
 
     #[test]

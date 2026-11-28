@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod table;
+mod textures;
 
 use bevy::prelude::*;
 use bevy::window::ExitCondition;

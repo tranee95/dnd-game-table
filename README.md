@@ -3,7 +3,8 @@
 A program for running in-person D&D on a TV laid flat as a table. The GM works in a window
 on the laptop; the TV shows the map under the players' miniatures.
 
-Status: first steps. Two windows and a calibrated grid.
+Status: early. Two windows, a calibrated grid, rule-based light, fog of war and textured
+floors and walls.
 
 ## Run
 
@@ -13,7 +14,16 @@ cargo run --release -p table-app
 
 The table opens fullscreen on the second monitor. If Windows shows only one monitor, press
 Win+P and choose "Extend". Keys in the GM window: arrows move the map by one cell, `+` and
-`-` change the cell size.
+`-` change the cell size, `T` switches the texture theme (bright, neutral, grim).
+
+Textures come from `assets/packs/dndavid`. The program looks for the `assets` folder next to
+the executable and in its parent folders, so running `target/release/dnd-table` from a
+checkout finds it. Without the folder the table draws plain colours.
+
+## Credits
+
+The texture pack is cut from free battle maps by DnDavid. See
+[assets/packs/dndavid/CREDITS.md](assets/packs/dndavid/CREDITS.md).
 
 ## Develop
 
