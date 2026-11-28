@@ -151,6 +151,33 @@ impl Reach {
     }
 }
 
+/// The next way walls stop a shape, among those it may use.
+#[must_use]
+pub fn next_reach(shape: Shape, reach: Reach) -> Reach {
+    let at = Reach::ALL.iter().position(|r| *r == reach).unwrap_or(0);
+    (1..=Reach::ALL.len())
+        .map(|i| Reach::ALL[(at + i) % Reach::ALL.len()])
+        .find(|r| r.fits(shape))
+        .unwrap_or(Reach::Sight)
+}
+
+/// What an area is, for the GM: "сфера 20 фт, огибает углы". A reach the shape cannot use
+/// reads as what it really does.
+#[must_use]
+pub fn describe(shape: Shape, reach: Reach) -> String {
+    let reach = if reach.fits(shape) {
+        reach
+    } else {
+        Reach::Sight
+    };
+    format!(
+        "{} {}, {}",
+        shape.name().to_lowercase(),
+        shape.size_label(),
+        reach.name()
+    )
+}
+
 /// A spell area placed on the map.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Area {

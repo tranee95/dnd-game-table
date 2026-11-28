@@ -6,9 +6,18 @@ use crate::edit::{Paint, Tool};
 use crate::effects::EffectKind;
 use crate::menu::{Command, MenuEntry, MenuInfo, Placing, context_menu};
 use crate::scene::Scene;
+use crate::spells::{SPELLS, describe};
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 6] = ["Редактор", "Карта", "Туман", "Сцена", "Предметы", "Эффекты"];
+pub const MENU_TITLES: [&str; 7] = [
+    "Редактор",
+    "Карта",
+    "Туман",
+    "Сцена",
+    "Предметы",
+    "Эффекты",
+    "Заклинания",
+];
 
 /// One menu of the menu bar: its title and what drops down under it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +93,24 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
                 entry(label, Command::ArmEffect(kind))
             })
             .collect(),
+    });
+    let mut spells = crate::menu::Menu(
+        SPELLS
+            .iter()
+            .enumerate()
+            .map(|(i, spell)| {
+                let armed = info.placing == Some(Placing::Spell(i));
+                let label = format!("«{}»: {}", spell.name, describe(spell.shape, spell.reach));
+                entry(mark(armed, &label), Command::ArmSpell(i))
+            })
+            .collect(),
+    );
+    if info.spells > 0 {
+        spells.spells_off(info.spells);
+    }
+    menus.push(BarMenu {
+        title: "Заклинания".to_owned(),
+        entries: spells.0,
     });
     menus
 }
@@ -355,6 +382,7 @@ mod tests {
             look: 0,
             placing: None,
             in_campaign: false,
+            spells: 0,
         }
     }
 

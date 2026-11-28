@@ -303,6 +303,21 @@ impl GmMapView {
         ))
     }
 
+    /// A point of the GM window in scene cells, with fractions: (2.5, 3.5) is the center of
+    /// cell (2, 3). `None` off the map.
+    #[must_use]
+    pub fn point_at(&self, x: f32, y: f32, grid: GridSize) -> Option<(f32, f32)> {
+        let (cell, left, top) = self.fit(grid);
+        if cell <= 0.0 {
+            return None;
+        }
+        let (fx, fy) = ((x - left) / cell, (y - top) / cell);
+        #[allow(clippy::cast_precision_loss)]
+        let inside =
+            (0.0..=grid.cols() as f32).contains(&fx) && (0.0..=grid.rows() as f32).contains(&fy);
+        inside.then_some((fx, fy))
+    }
+
     /// The scene cell under a point of the GM window, if any.
     #[must_use]
     pub fn cell_at(&self, x: f32, y: f32, grid: GridSize) -> Option<CellPos> {
