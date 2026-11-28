@@ -812,6 +812,27 @@ mod tests {
     }
 
     #[test]
+    fn the_gm_steps_through_the_ways_walls_stop_a_shape() {
+        let ball = Shape::Sphere { radius_ft: 20 };
+        assert_eq!(next_reach(ball, Reach::Spread), Reach::Sight);
+        assert_eq!(next_reach(ball, Reach::Sight), Reach::Through);
+        assert_eq!(next_reach(ball, Reach::Through), Reach::Spread);
+        let cone = Shape::Cone { length_ft: 15 };
+        assert_eq!(next_reach(cone, Reach::Sight), Reach::Through);
+        assert_eq!(
+            next_reach(cone, Reach::Through),
+            Reach::Sight,
+            "a cone never spreads"
+        );
+        assert_eq!(describe(ball, Reach::Spread), "сфера 20 фт, огибает углы");
+        assert_eq!(
+            describe(cone, Reach::Spread),
+            "конус 15 фт, по прямой от центра",
+            "what it really does"
+        );
+    }
+
+    #[test]
     fn the_spell_list_follows_the_rules() {
         let fireball = SPELLS.iter().find(|s| s.name == "Огненный шар").unwrap();
         assert_eq!(fireball.shape, Shape::Sphere { radius_ft: 20 });

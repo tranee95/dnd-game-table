@@ -471,6 +471,25 @@ mod tests {
     }
 
     #[test]
+    fn spells_on_the_map_can_be_taken_off_from_a_cell_or_all_at_once() {
+        let cell = CellPos::new(6, 6);
+        let got = commands(&context_menu(&demo_tavern(), Some(cell), &info()));
+        assert!(
+            !got.contains(&Command::RemoveSpellAt(cell)),
+            "no spells yet"
+        );
+        let with = MenuInfo {
+            spells: 2,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), Some(cell), &with);
+        let got = commands(&entries);
+        assert!(got.contains(&Command::RemoveSpellAt(cell)));
+        assert!(got.contains(&Command::ClearSpells));
+        assert!(label_of(&entries, Command::ClearSpells).contains('2'));
+    }
+
+    #[test]
     fn in_a_campaign_the_way_back_leads_to_the_campaign() {
         let playing = MenuInfo {
             in_campaign: true,

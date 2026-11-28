@@ -355,6 +355,22 @@ mod tests {
         assert_eq!(none.cell_at_clamped(5.0, 5.0, grid), None);
     }
 
+    #[test]
+    fn a_point_of_the_gm_map_reads_in_cells_with_fractions() {
+        let view = GmMapView {
+            left: 0.0,
+            top: 0.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        let grid = GridSize::new(10, 10).unwrap();
+        assert_eq!(view.point_at(55.0, 25.0, grid), Some((5.5, 2.5)));
+        assert_eq!(view.point_at(-1.0, 25.0, grid), None, "off the map");
+        assert_eq!(view.point_at(100.5, 25.0, grid), None);
+        let none = GmMapView { width: 0.0, ..view };
+        assert_eq!(none.point_at(5.0, 5.0, grid), None);
+    }
+
     const QHD: ScreenSize = ScreenSize {
         width_px: 2560,
         height_px: 1440,

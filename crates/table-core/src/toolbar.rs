@@ -423,6 +423,41 @@ mod tests {
     }
 
     #[test]
+    fn the_spells_menu_arms_every_spell_and_marks_the_armed_one() {
+        let menus = menu_bar(&demo_tavern(), &info());
+        let spells = menus.iter().find(|m| m.title == "Заклинания").unwrap();
+        let armable: Vec<Command> = spells.entries.iter().filter_map(|e| e.command).collect();
+        assert_eq!(
+            armable,
+            (0..crate::spells::SPELLS.len())
+                .map(Command::ArmSpell)
+                .collect::<Vec<_>>()
+        );
+        assert!(spells.entries[0].label.contains("Огненный шар"));
+        assert!(spells.entries[0].label.contains("20 фт"));
+        let armed = MenuInfo {
+            placing: Some(Placing::Spell(1)),
+            spells: 3,
+            ..info()
+        };
+        let menus = menu_bar(&demo_tavern(), &armed);
+        let spells = menus.iter().find(|m| m.title == "Заклинания").unwrap();
+        for e in &spells.entries {
+            let marked = e.label.starts_with("• ");
+            assert_eq!(
+                marked,
+                e.command == Some(Command::ArmSpell(1)),
+                "{}",
+                e.label
+            );
+        }
+        assert_eq!(
+            spells.entries.last().and_then(|e| e.command),
+            Some(Command::ClearSpells)
+        );
+    }
+
+    #[test]
     fn buttons_switch_modes_tools_materials_and_the_table() {
         let buttons = toolbar(&info());
         let got: Vec<Command> = buttons.iter().map(|b| b.command).collect();
