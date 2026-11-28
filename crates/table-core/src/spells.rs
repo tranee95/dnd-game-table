@@ -241,8 +241,66 @@ fn blocks(scene: &Scene, x: i64, y: i64) -> bool {
 /// at a corner.
 #[must_use]
 pub fn clear_line(scene: &Scene, from: Point, to: CellPos) -> bool {
-    let _ = (scene, from, to);
-    true
+    let target = Point::center(to);
+    let (dx, dy) = (target.x - from.x, target.y - from.y);
+    let length = dx.hypot(dy);
+    if length < EPS {
+        return true;
+    }
+    let (tx, ty) = (i64::from(to.x), i64::from(to.y));
+    // Start a hair along the line, so a point on a corner starts in the cell it heads into.
+    #[allow(clippy::cast_possible_truncation)]
+    let (mut x, mut y) = (
+        (from.x + dx / length * 1e-4).floor() as i64,
+        (from.y + dy / length * 1e-4).floor() as i64,
+    );
+    let (sx, sy) = (i64::from(dx > 0.0) * 2 - 1, i64::from(dy > 0.0) * 2 - 1);
+    // How far along the line (0 to 1) the next vertical and horizontal grid lines are.
+    #[allow(clippy::cast_precision_loss)]
+    let next = |cell: i64, step: i64, start: f32, delta: f32| {
+        if delta.abs() < 1e-6 {
+            f32::INFINITY
+        } else {
+            let edge = if step > 0 { cell + 1 } else { cell } as f32;
+            (edge - start) / delta
+        }
+    };
+    let mut cross_x = next(x, sx, from.x, dx);
+    let mut cross_y = next(y, sy, from.y, dy);
+    let step_x = if dx.abs() < 1e-6 {
+        f32::INFINITY
+    } else {
+        1.0 / dx.abs()
+    };
+    let step_y = if dy.abs() < 1e-6 {
+        f32::INFINITY
+    } else {
+        1.0 / dy.abs()
+    };
+    // Never more steps than cells between the two points.
+    let mut left = (tx - x).abs() + (ty - y).abs() + 2;
+    while (x, y) != (tx, ty) && left > 0 {
+        if blocks(scene, x, y) {
+            return false;
+        }
+        if (cross_x - cross_y).abs() < 1e-5 {
+            if blocks(scene, x + sx, y) && blocks(scene, x, y + sy) {
+                return false;
+            }
+            x += sx;
+            y += sy;
+            cross_x += step_x;
+            cross_y += step_y;
+        } else if cross_x < cross_y {
+            x += sx;
+            cross_x += step_x;
+        } else {
+            y += sy;
+            cross_y += step_y;
+        }
+        left -= 1;
+    }
+    (x, y) == (tx, ty)
 }
 
 /// One step of the walk around corners: the cell and how far it is along the passages.
@@ -332,8 +390,54 @@ fn walk(scene: &Scene, origin: Point, limit: f32) -> std::collections::HashMap<(
 /// Every cell the area covers, row by row.
 #[must_use]
 pub fn covered(scene: &Scene, area: &Area) -> Vec<CellPos> {
-    let _ = (scene, area);
-    Vec::new()
+    let reach = if area.reach.fits(area.shape) {
+        area.reach
+    } else {
+        Reach::Sight
+    };
+    let grid = scene.grid();
+    let reach_cells = extent(area.shape) + 1.0;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let span = |o: f32, max: u32| {
+        let low = (o - reach_cells).floor().max(0.0) as u32;
+        let high = ((o + reach_cells).ceil().max(0.0) as u32).min(max);
+        low..high
+    };
+    let walked = match (reach, area.shape) {
+        (Reach::Spread, Shape::Sphere { radius_ft }) => {
+            walk(scene, area.origin, cells_of(radius_ft))
+        }
+        _ => std::collections::HashMap::new(),
+    };
+    let mut cells = Vec::new();
+    for y in span(area.origin.y, grid.rows()) {
+        for x in span(area.origin.x, grid.cols()) {
+            let pos = CellPos::new(x, y);
+            let Some(cell) = scene.cell(pos) else {
+                continue;
+            };
+            if cell.kind == CellKind::Void {
+                continue;
+            }
+            let shaped = inside(area, Point::center(pos));
+            let ok = match reach {
+                Reach::Through => shaped,
+                Reach::Sight => {
+                    shaped && !scene.blocks_at(pos).areas && clear_line(scene, area.origin, pos)
+                }
+                Reach::Spread => {
+                    walked.contains_key(&(i64::from(x), i64::from(y)))
+                        || (shaped
+                            && !scene.blocks_at(pos).areas
+                            && clear_line(scene, area.origin, pos))
+                }
+            };
+            if ok {
+                cells.push(pos);
+            }
+        }
+    }
+    cells
 }
 
 /// A spell from the list: its area, how walls stop it, and its color on the map.
