@@ -43,10 +43,58 @@ impl GmMenu {
         self.open.is_some() || self.swallow
     }
 
+    /// Opens a list of entries with its top-left corner here, as a menu-bar title does.
+    pub(super) fn open_at(&mut self, entries: Vec<MenuEntry>, x: f32, y: f32, window: &Window) {
+        let layout = MenuLayout::place(x, y, entries.len(), window.width(), window.height());
+        self.open = Some(OpenMenu {
+            hover: None,
+            layout,
+            entries,
+        });
+        self.dirty = true;
+    }
+
+    /// The left button did something already: fog painting and drawing wait until it is let go.
+    pub(super) fn swallow_click(&mut self) {
+        self.swallow = true;
+    }
+
     fn close(&mut self) {
         if self.open.take().is_some() {
             self.dirty = true;
         }
+    }
+}
+
+/// What the menus need to know about the table to say what each line does.
+pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
+    MenuInfo {
+        prop_name: pack
+            .and_then(|p| p.def.props.get(table.prop))
+            .map(|p| p.name.clone()),
+        brush: table.brush,
+        prop_turn: match table.rotation {
+            Rotation::R0 => 0,
+            Rotation::R90 => 90,
+            Rotation::R180 => 180,
+            Rotation::R270 => 270,
+        },
+        editing: table.editing,
+        tool: table.tool,
+        paint: table.paint,
+        looks: pack.map_or_else(Vec::new, |p| {
+            let theme = table
+                .scene
+                .cell(CellPos::new(0, 0))
+                .map_or(ThemeId(0), |c| c.theme);
+            p.def
+                .choices(theme, table.paint.kind())
+                .iter()
+                .map(|m| m.name.clone())
+                .collect()
+        }),
+        look: table.look,
+        placing: table.placing,
     }
 }
 
@@ -82,34 +130,7 @@ pub(super) fn handle_menu(
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
         let grid = table.scene.grid();
         let cell = gm_map_view(window).cell_at(cursor.x, cursor.y, grid);
-        let info = MenuInfo {
-            prop_name: pack
-                .as_ref()
-                .and_then(|p| p.def.props.get(table.prop))
-                .map(|p| p.name.clone()),
-            brush: table.brush,
-            prop_turn: match table.rotation {
-                Rotation::R0 => 0,
-                Rotation::R90 => 90,
-                Rotation::R180 => 180,
-                Rotation::R270 => 270,
-            },
-            editing: table.editing,
-            tool: table.tool,
-            paint: table.paint,
-            looks: pack.as_ref().map_or_else(Vec::new, |p| {
-                let theme = table
-                    .scene
-                    .cell(CellPos::new(0, 0))
-                    .map_or(ThemeId(0), |c| c.theme);
-                p.def
-                    .choices(theme, table.paint.kind())
-                    .iter()
-                    .map(|m| m.name.clone())
-                    .collect()
-            }),
-            look: table.look,
-        };
+        let info = menu_info(&table, pack.as_deref());
         let entries = context_menu(&table.scene, cell, &info);
         let layout = MenuLayout::place(
             cursor.x,

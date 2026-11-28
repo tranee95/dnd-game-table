@@ -22,7 +22,7 @@ pub(super) fn draw_scene(
     menu: Res<GmMenu>,
     mut table: ResMut<Table>,
 ) {
-    if !table.editing || menu.blocks_mouse() {
+    if !table.editing || table.placing.is_some() || menu.blocks_mouse() {
         return;
     }
     let Ok(window) = gm_windows.single() else {

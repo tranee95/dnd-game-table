@@ -36,6 +36,14 @@ pub enum Command {
     TurnProp,
     /// Switches the left button between fog and drawing the scene.
     ToggleEditor,
+    /// The left button opens and hides fog.
+    FogMode,
+    /// The left button draws the scene.
+    DrawMode,
+    /// The left button places the chosen prop, one per click.
+    ArmProp,
+    /// The left button places this effect, one per click.
+    ArmEffect(EffectKind),
     SetTool(Tool),
     SetPaint(Paint),
     /// Chooses which of the theme's textures the drawn cells show.
@@ -64,7 +72,7 @@ pub struct MenuEntry {
 }
 
 /// What the menu shows besides the scene: the GM's current tools.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MenuInfo {
     /// Name of the prop the GM would place, if a texture pack is loaded.
     pub prop_name: Option<String>,
@@ -78,6 +86,15 @@ pub struct MenuInfo {
     /// Names of the theme's textures for the chosen material, the default first.
     pub looks: Vec<String>,
     pub look: u8,
+    /// What the left button places instead of painting fog or drawing, if anything.
+    pub placing: Option<Placing>,
+}
+
+/// Something the left button puts on the map at every click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placing {
+    Prop,
+    Effect(EffectKind),
 }
 
 /// The menu for a right click on `cell` (`None` when the click missed the map).
@@ -390,6 +407,7 @@ mod tests {
             paint: Paint::Floor,
             looks: vec!["Доски".into(), "Ковёр".into(), "Камень".into()],
             look: 1,
+            placing: None,
         }
     }
 

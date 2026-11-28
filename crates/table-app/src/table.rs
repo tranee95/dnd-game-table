@@ -27,11 +27,12 @@ use table_core::viewport::{GmMapView, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
 use table_core::edit::{Paint, Tool};
-use table_core::menu::Command;
+use table_core::menu::{Command, Placing};
 
 use crate::textures::{Pack, Tile, load_pack};
 
 mod editor;
+mod gm_bar;
 mod gm_menu;
 mod living;
 
@@ -40,8 +41,9 @@ const TABLE_LAYER: usize = 1;
 const TABLE_BACKGROUND: Color = Color::srgb(0.03, 0.03, 0.04);
 const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
 const UI_FONTS: &str = "Segoe UI, Arial, DejaVu Sans, sans-serif";
-/// Height of the status text above the map preview in the GM window.
-const GM_TEXT_HEIGHT: f32 = 250.0;
+/// Height of the status lines between the buttons and the map preview in the GM window.
+const GM_STATUS_HEIGHT: f32 = 48.0;
+const GM_STATUS_FONT: f32 = 15.0;
 const GM_MARGIN: f32 = 16.0;
 const MAX_BRUSH: u32 = 6;
 const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
@@ -62,6 +64,7 @@ impl Plugin for TablePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .init_resource::<gm_menu::GmMenu>()
+            .init_resource::<gm_bar::GmBar>()
             .init_resource::<living::LightCache>()
             .add_systems(
                 Startup,
@@ -78,15 +81,18 @@ impl Plugin for TablePlugin {
                     (
                         follow_table_size,
                         handle_keys,
+                        gm_menu::handle_menu,
+                        gm_bar::handle_bar,
+                        place_on_click,
                         paint_fog,
                         editor::draw_scene,
                         remove_props,
-                        gm_menu::handle_menu,
                         redraw_map,
                         redraw_tiles,
                         redraw_gm_props,
                         redraw_grid,
                         update_gm_status,
+                        gm_bar::redraw_bar,
                         gm_menu::redraw_menu,
                         editor::redraw_stroke,
                         living::animate_effects,
@@ -129,6 +135,8 @@ struct Table {
     /// Prop placed by the right mouse button: index into the pack's props, and its turn.
     prop: usize,
     rotation: Rotation,
+    /// The left button places this prop or effect instead of painting fog or drawing.
+    placing: Option<Placing>,
     viewport: Viewport,
     monitor: TableMonitor,
     monitor_name: String,
@@ -182,7 +190,7 @@ fn setup_gm_window(mut commands: Commands) {
     commands.spawn((
         GmStatus,
         Text2d::new("Ищу монитор для стола..."),
-        ui_font(18.0),
+        ui_font(GM_STATUS_FONT),
         TextColor(Color::srgb(0.9, 0.88, 0.82)),
         Anchor::TOP_LEFT,
         Transform::default(),
@@ -191,11 +199,12 @@ fn setup_gm_window(mut commands: Commands) {
 
 /// Where the map preview goes in the GM window (logical pixels, top-left origin).
 fn gm_map_view(window: &Window) -> GmMapView {
+    let top = gm_bar::bars_bottom(window.width()) + GM_STATUS_HEIGHT;
     GmMapView {
         left: GM_MARGIN,
-        top: GM_TEXT_HEIGHT,
+        top,
         width: (window.width() - 2.0 * GM_MARGIN).max(1.0),
-        height: (window.height() - GM_TEXT_HEIGHT - GM_MARGIN).max(1.0),
+        height: (window.height() - top - GM_MARGIN).max(1.0),
     }
 }
 
@@ -334,6 +343,7 @@ fn open_table_window(
         stroke_start: None,
         prop: 0,
         rotation: Rotation::R0,
+        placing: None,
         viewport: Viewport::new(screen, Calibration::default()),
         monitor: choice,
         monitor_name: info.name.clone(),
@@ -425,8 +435,56 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut tab
             commands.push(Command::ToggleArea(id));
         }
     }
+    if keys.just_pressed(KeyCode::Escape) && table.placing.is_some() {
+        table.placing = None;
+    }
     for command in commands {
         apply(&mut table, pack.as_deref(), command);
+    }
+}
+
+/// What the left button does from now on: fog, drawing with which tool and material, or
+/// placing a prop or effect.
+fn set_mode(table: &mut Table, command: Command) {
+    match command {
+        Command::ToggleEditor => {
+            table.editing = !table.editing;
+            table.placing = None;
+            table.stroke_start = None;
+        }
+        Command::FogMode | Command::DrawMode => {
+            table.editing = matches!(command, Command::DrawMode);
+            table.placing = None;
+            table.stroke_start = None;
+        }
+        Command::ArmProp => {
+            table.placing = Some(Placing::Prop);
+            table.stroke_start = None;
+        }
+        Command::ArmEffect(kind) => {
+            table.placing = Some(Placing::Effect(kind));
+            table.stroke_start = None;
+        }
+        Command::SetTool(tool) => {
+            table.tool = tool;
+            table.editing = true;
+            table.placing = None;
+            table.stroke_start = None;
+        }
+        Command::SetPaint(paint) => {
+            if table.paint != paint {
+                table.look = 0;
+            }
+            table.paint = paint;
+            table.editing = true;
+            table.placing = None;
+        }
+        Command::SetLook(look) => {
+            table.look = look;
+            table.editing = true;
+            table.placing = None;
+        }
+        _ => {}
     }
 }
 
@@ -483,26 +541,14 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 let _ = table.scene.add_object(prop.place(cell, table.rotation));
             }
         }
-        Command::ToggleEditor => {
-            table.editing = !table.editing;
-            table.stroke_start = None;
-        }
-        Command::SetTool(tool) => {
-            table.tool = tool;
-            table.editing = true;
-            table.stroke_start = None;
-        }
-        Command::SetPaint(paint) => {
-            if table.paint != paint {
-                table.look = 0;
-            }
-            table.paint = paint;
-            table.editing = true;
-        }
-        Command::SetLook(look) => {
-            table.look = look;
-            table.editing = true;
-        }
+        Command::ToggleEditor
+        | Command::FogMode
+        | Command::DrawMode
+        | Command::ArmProp
+        | Command::ArmEffect(_)
+        | Command::SetTool(_)
+        | Command::SetPaint(_)
+        | Command::SetLook(_) => set_mode(table, command),
         Command::PlaceEffectAt(cell, kind) => {
             // The cell came from the map, so it is inside the scene.
             let _ = table.scene.add_effect(kind, cell);
@@ -539,7 +585,11 @@ fn paint_fog(
     menu: Res<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
 ) {
-    if !mouse.pressed(MouseButton::Left) || menu.blocks_mouse() || table.editing {
+    if !mouse.pressed(MouseButton::Left)
+        || menu.blocks_mouse()
+        || table.editing
+        || table.placing.is_some()
+    {
         return;
     }
     let Ok(window) = gm_windows.single() else {
@@ -564,6 +614,37 @@ fn paint_fog(
     if changed > 0 {
         table.set_changed();
     }
+}
+
+/// While a prop or effect is chosen from the menu, each left click on the GM map places one.
+fn place_on_click(
+    mouse: Res<ButtonInput<MouseButton>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    pack: Option<Res<Pack>>,
+    menu: Res<gm_menu::GmMenu>,
+    mut table: ResMut<Table>,
+) {
+    let Some(placing) = table.placing else {
+        return;
+    };
+    if !mouse.just_pressed(MouseButton::Left) || menu.blocks_mouse() {
+        return;
+    }
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let grid = table.scene.grid();
+    let Some(cell) = gm_map_view(window).cell_at(cursor.x, cursor.y, grid) else {
+        return;
+    };
+    let command = match placing {
+        Placing::Prop => Command::PlacePropAt(cell),
+        Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
+    };
+    apply(&mut table, pack.as_deref(), command);
 }
 
 /// Shift and the right mouse button over the GM map remove the prop there at once; the
@@ -973,7 +1054,7 @@ fn update_gm_status(
     };
     let corner = Vec3::new(
         GM_MARGIN - window.width() / 2.0,
-        window.height() / 2.0 - GM_MARGIN,
+        window.height() / 2.0 - gm_bar::bars_bottom(window.width()),
         0.0,
     );
     if transform.translation != corner {
@@ -986,13 +1067,11 @@ fn update_gm_status(
     let screen = v.screen();
     let monitor = match table.monitor {
         TableMonitor::Separate(_) => format!(
-            "Стол на мониторе «{}», {}×{} px.",
+            "стол: «{}» {}×{}",
             table.monitor_name, screen.width_px, screen.height_px
         ),
-        TableMonitor::OnlyOne(_) => "Виден только один монитор. Если телевизор подключён, \
-             нажмите Win+P и выберите «Расширить»."
-            .to_owned(),
-        TableMonitor::NotFound => "Мониторы не найдены.".to_owned(),
+        TableMonitor::OnlyOne(_) => "один монитор: Win+P → «Расширить»".to_owned(),
+        TableMonitor::NotFound => "мониторы не найдены".to_owned(),
     };
     let grid = table.scene.grid();
     let shown = v.shown(grid);
@@ -1002,7 +1081,7 @@ fn update_gm_status(
         LightLevel::Bright => "день",
     };
     let theme = pack.as_ref().map_or_else(
-        || "без текстур (папка assets/packs не найдена)".to_owned(),
+        || "без текстур".to_owned(),
         |p| {
             let id = table
                 .scene
@@ -1011,58 +1090,48 @@ fn update_gm_status(
             p.def
                 .themes
                 .get(usize::from(id))
-                .map_or_else(String::new, |t| format!("{} (T меняет)", t.name))
+                .map_or_else(String::new, |t| t.name.clone())
         },
     );
-    let prop = pack
-        .as_ref()
-        .and_then(|p| p.def.props.get(table.prop))
-        .map_or_else(String::new, |p| {
-            let turn = match table.rotation {
-                Rotation::R0 => "",
-                Rotation::R90 => ", повёрнут на 90°",
-                Rotation::R180 => ", повёрнут на 180°",
-                Rotation::R270 => ", повёрнут на 270°",
+    let prop_name = || {
+        pack.as_ref()
+            .and_then(|p| p.def.props.get(table.prop))
+            .map_or_else(String::new, |p| p.name.clone())
+    };
+    let left_button = match table.placing {
+        Some(Placing::Prop) => {
+            format!("ставит «{}» (Esc — хватит)", prop_name())
+        }
+        Some(Placing::Effect(kind)) => {
+            format!("ставит «{}» (Esc — хватит)", kind.name())
+        }
+        None if table.editing => {
+            let tool = match table.tool {
+                Tool::Brush => "кисть",
+                Tool::Rect => "прямоугольник",
+                Tool::Room => "комната",
+                Tool::Fill => "заливка",
             };
-            format!(
-                "\nПредмет: {}{turn}. Q и E выбирают, R поворачивает, Shift и правая кнопка убирают.\n\
-                 Правая кнопка мыши открывает меню со всеми действиями.",
-                p.name
-            )
-        });
-    let left_button = if table.editing {
-        let tool = match table.tool {
-            Tool::Brush => "кисть",
-            Tool::Rect => "прямоугольник",
-            Tool::Room => "комната со стенами",
-            Tool::Fill => "заливка",
-        };
-        let paint = match table.paint {
-            Paint::Floor => "пол",
-            Paint::Wall => "стена",
-            Paint::Door => "дверь",
-            Paint::Void => "стирание",
-        };
-        format!("Рисование (Tab выключает): {tool} (B U K F), материал: {paint} (Z X C V).")
-    } else {
-        "Туман: левая кнопка мыши на карте открывает, с Shift скрывает. Tab: рисование.".to_owned()
+            let paint = match table.paint {
+                Paint::Floor => "пол",
+                Paint::Wall => "стена",
+                Paint::Door => "дверь",
+                Paint::Void => "пустота",
+            };
+            format!("рисует: {tool}, {paint}, размер {}", table.brush)
+        }
+        None => format!("открывает туман, с Shift скрывает, размер {}", table.brush),
     };
     text.0 = format!(
-        "{monitor}\n\nСцена: {}. Тема: {theme}. Клетка: {} px. Видно {}×{} клеток из {}×{}.\n\
-         Верхняя левая клетка: {}, {}. Общий свет: {ambient}.\n\n\
-         Стрелки двигают карту на столе, + и − меняют размер клетки.\n\
-         Поворот карты на столе: {}°. Клавиши < и > (Б и Ю) поворачивают против и по часовой.\n\
-         {left_button} Кисть {} (клавиши [ и ]).\n\
-         1 и 2 открывают и закрывают комнаты целиком. D открывает дверь, N меняет общий свет.{prop}",
+        "{} · {theme} · свет: {ambient} · клетка {} px · видно {}×{} из {}×{} · \
+         поворот {}° · {monitor}\n\
+         Левая кнопка {left_button}. Правая кнопка — меню клетки.",
         table.scene.name,
         v.calibration().cell_px(),
         shown.cols,
         shown.rows,
         grid.cols(),
         grid.rows(),
-        shown.first.x,
-        shown.first.y,
         u32::from(v.turn()) * 90,
-        table.brush,
     );
 }

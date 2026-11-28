@@ -19,6 +19,12 @@ switches the texture theme (bright, neutral, grim). Props: `Q` and `E` choose on
 it, Shift with the right button removes one. The right mouse button opens a menu with every
 action, including placing the chosen prop in the clicked cell.
 
+The top of the GM window has a menu bar (editor, map, fog, scene, props, effects) and a row
+of buttons: fog or drawing for the left button, the drawing tools and materials, turning the
+map on the table, light and theme. Hovering a button shows what it does and its key. Choosing
+a prop or an effect in the menu bar makes the left button place it, one per click, until
+`Esc`.
+
 Textures come from `assets/packs/dndavid`. The program looks for the `assets` folder next to
 the executable and in its parent folders, so running `target/release/dnd-table` from a
 checkout finds it. Without the folder the table draws plain colours.
