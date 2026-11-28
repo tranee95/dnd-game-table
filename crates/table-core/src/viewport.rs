@@ -371,7 +371,7 @@ mod tests {
             xs: vec![],
             ys: vec![],
         };
-        assert!(lines.rects().is_empty());
+        assert_eq!(lines.rects(), Vec::new());
     }
 
     proptest! {

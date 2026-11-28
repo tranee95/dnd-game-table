@@ -11,7 +11,7 @@ publish = false
 
 [workspace.dependencies]
 table-core = { path = "crates/table-core" }
-bevy = { version = "0.20.1", default-features = false, features = ["2d"] }
+bevy = { version = "0.20.1", default-features = false, features = ["2d", "system_font_discovery"] }
 proptest = "1"
 
 [workspace.lints.rust]
