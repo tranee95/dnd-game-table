@@ -121,6 +121,11 @@ impl Viewport {
         }
     }
 
+    /// Moves the view so `cell` is as close to the middle of the table as the scene allows.
+    pub fn center_on(&mut self, cell: CellPos, grid: GridSize) {
+        let _ = (cell, grid);
+    }
+
     /// Moves the view by whole cells in screen directions: arrow right always shows what
     /// lies to the right on the table, however the map is turned.
     pub fn pan_on_screen(&mut self, dx: i32, dy: i32, grid: GridSize) {
@@ -518,6 +523,20 @@ mod tests {
             v.turn_clockwise(grid(100, 100));
         }
         v
+    }
+
+    #[test]
+    fn centering_puts_the_cell_in_the_middle_within_the_scene() {
+        let g = grid(100, 100);
+        let mut v = Viewport::new(QHD, cal(64));
+        // 40 x 22 cells fit: the middle is 20 and 11 cells from the top-left.
+        v.center_on(CellPos::new(50, 50), g);
+        assert_eq!(v.pan(), CellPos::new(30, 39));
+        v.center_on(CellPos::new(2, 99), g);
+        assert_eq!(v.pan(), CellPos::new(0, 78));
+        let mut v = turned(1);
+        v.center_on(CellPos::new(50, 50), g);
+        assert_eq!(v.pan(), CellPos::new(39, 30));
     }
 
     #[test]
