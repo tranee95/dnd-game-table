@@ -263,6 +263,13 @@ impl Scene {
         Ok(())
     }
 
+    /// Gives every cell the theme, so the whole scene changes look at once. Returns how many
+    /// cells changed.
+    pub fn paint_theme(&mut self, theme: ThemeId) -> usize {
+        let _ = theme;
+        0
+    }
+
     /// Opens a closed door or closes an open one. Returns whether it is open now.
     ///
     /// # Errors
@@ -838,5 +845,18 @@ mod tests {
             prop_assert!(s.grid().contains(target));
             prop_assert_eq!(s.validate(), Ok(()));
         }
+    }
+
+    #[test]
+    fn paint_theme_changes_every_cell_but_not_kinds() {
+        let mut s = scene(3, 2);
+        s.set_cell(CellPos::new(1, 1), cell(CellKind::Wall))
+            .unwrap();
+        assert_eq!(s.paint_theme(ThemeId(2)), 6);
+        assert!(
+            (0..2).all(|y| (0..3).all(|x| s.cell(CellPos::new(x, y)).unwrap().theme == ThemeId(2)))
+        );
+        assert_eq!(s.cell(CellPos::new(1, 1)).unwrap().kind, CellKind::Wall);
+        assert_eq!(s.paint_theme(ThemeId(2)), 0, "nothing left to change");
     }
 }

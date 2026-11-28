@@ -92,6 +92,26 @@ pub fn cell_colors(scene: &Scene, light: &LightMap, palette: &Palette, view: Vie
     out
 }
 
+/// Colour of the shadow laid over textures: a cool dark blue, so lit areas look warm.
+pub const SHADE: [u8; 3] = [6, 8, 18];
+
+/// Per-cell shadow over the textured map, row by row: [`SHADE`] with alpha
+/// `255 - light factor`. The app stretches it with smooth sampling, so light fades between
+/// cells instead of stepping.
+#[must_use]
+pub fn light_shade(scene: &Scene, light: &LightMap) -> Vec<Rgba> {
+    let _ = (scene, light);
+    Vec::new()
+}
+
+/// Per-cell fog over the table, row by row: opaque `palette.fog` over hidden cells, fully
+/// transparent elsewhere. Drawn with crisp sampling so nothing hidden peeks out at the edges.
+#[must_use]
+pub fn fog_cover(scene: &Scene, palette: &Palette) -> Vec<Rgba> {
+    let _ = (scene, palette);
+    Vec::new()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +220,40 @@ mod tests {
         assert!(light_factor(LightLevel::Bright) > light_factor(LightLevel::Dim));
         assert!(light_factor(LightLevel::Dim) > light_factor(LightLevel::Dark));
         assert_eq!(light_factor(LightLevel::Bright), 256);
+    }
+
+    #[test]
+    fn shade_lets_bright_light_through_and_darkens_the_rest() {
+        let mut s = row_scene();
+        let g = s.grid();
+        s.fog_mut().set_all(g, true);
+        let light = compute_lightmap(
+            &s,
+            LightLevel::Dark,
+            &[LightSource::torch(CellPos::new(0, 0))],
+        );
+        let shade = light_shade(&s, &light);
+        assert_eq!(shade.len(), 20);
+        assert_eq!(
+            shade[0],
+            [SHADE[0], SHADE[1], SHADE[2], 0],
+            "bright: no shadow"
+        );
+        assert!(shade[6][3] > 0, "dim is shaded");
+        assert!(shade[15][3] > shade[6][3], "dark is shaded more than dim");
+        assert!(shade.iter().all(|c| c[..3] == SHADE));
+    }
+
+    #[test]
+    fn fog_cover_hides_only_hidden_cells() {
+        let mut s = row_scene();
+        let g = s.grid();
+        s.fog_mut().set_revealed(g, CellPos::new(3, 0), true);
+        let palette = Palette::default();
+        let cover = fog_cover(&s, &palette);
+        assert_eq!(cover.len(), 20);
+        assert_eq!(cover[3][3], 0);
+        assert_eq!(cover[0], palette.fog);
+        assert_eq!(cover[19], palette.fog);
     }
 }
