@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::grid::CellPos;
-use crate::scene::{Cell, CellKind};
+use crate::scene::{Blocks, Cell, CellKind, NewObject, Rotation};
 
 /// Largest `pack.ron` we read.
 pub const MAX_PACK_BYTES: usize = 256 * 1024;
@@ -42,6 +42,40 @@ pub struct Theme {
     pub outside: Vec<String>,
 }
 
+/// Largest prop side in cells.
+pub const MAX_PROP_CELLS: u32 = 8;
+
+/// A prop the GM can place: a table, a barrel, a tree. Its picture covers `width × height`
+/// cells and is drawn over the floor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prop {
+    pub id: String,
+    pub name: String,
+    /// Group in the GM's prop list: furniture, container, nature...
+    pub category: String,
+    /// PNG with transparency inside the pack's `objects` folder.
+    pub file: String,
+    pub width: u32,
+    pub height: u32,
+    pub blocks: Blocks,
+}
+
+impl Prop {
+    /// What to hand to [`crate::scene::Scene::add_object`] to place this prop.
+    #[must_use]
+    pub fn place(&self, pos: CellPos, rotation: Rotation) -> NewObject {
+        let _ = (pos, rotation);
+        NewObject {
+            prop: String::new(),
+            pos: CellPos::new(0, 0),
+            width: 0,
+            height: 0,
+            rotation: Rotation::R0,
+            blocks: Blocks::NONE,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Credits {
     pub author: String,
@@ -58,6 +92,9 @@ pub struct TexturePack {
     pub materials: Vec<Material>,
     /// Indexed by [`crate::scene::ThemeId`].
     pub themes: Vec<Theme>,
+    /// Older packs have no props.
+    #[serde(default)]
+    pub props: Vec<Prop>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +125,9 @@ pub enum PackError {
         width: u32,
         height: u32,
     },
+    DuplicateProp(String),
+    /// A prop covers no cells or more than [`MAX_PROP_CELLS`] on a side.
+    BadPropSize(String),
 }
 
 /// Reads and checks `pack.ron`.
@@ -161,6 +201,12 @@ impl TexturePack {
             }
         }
         Ok(())
+    }
+
+    #[must_use]
+    pub fn prop(&self, id: &str) -> Option<&Prop> {
+        let _ = id;
+        None
     }
 
     #[must_use]
@@ -263,6 +309,30 @@ mod tests {
                 theme("bright", &["wood", "rug"], &["brick"], &["grass"]),
                 theme("neutral", &["stone"], &["brick"], &["rock"]),
             ],
+            props: vec![
+                prop("barrel", 1, 1),
+                Prop {
+                    blocks: Blocks::ALL,
+                    ..prop("tree", 3, 3)
+                },
+                prop("bench", 4, 1),
+            ],
+        }
+    }
+
+    fn prop(id: &str, width: u32, height: u32) -> Prop {
+        Prop {
+            id: id.into(),
+            name: id.into(),
+            category: "test".into(),
+            file: format!("{id}.png"),
+            width,
+            height,
+            blocks: Blocks {
+                movement: true,
+                light: false,
+                areas: false,
+            },
         }
     }
 
@@ -396,6 +466,58 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn props_are_found_and_placed_with_their_size_and_blocking() {
+        let p = pack();
+        assert_eq!(p.prop("nope"), None);
+        let tree = p.prop("tree").unwrap();
+        let placed = tree.place(CellPos::new(2, 5), Rotation::R90);
+        assert_eq!(
+            placed,
+            NewObject {
+                prop: "tree".into(),
+                pos: CellPos::new(2, 5),
+                width: 3,
+                height: 3,
+                rotation: Rotation::R90,
+                blocks: Blocks::ALL,
+            }
+        );
+        let bench = p
+            .prop("bench")
+            .unwrap()
+            .place(CellPos::new(0, 0), Rotation::R0);
+        assert_eq!((bench.width, bench.height), (4, 1));
+        assert!(bench.blocks.movement && !bench.blocks.light);
+    }
+
+    #[test]
+    fn broken_props_are_refused() {
+        let mut p = pack();
+        p.props.push(prop("barrel", 1, 1));
+        assert_eq!(p.validate(), Err(PackError::DuplicateProp("barrel".into())));
+        for (w, h) in [(0, 1), (1, 0), (MAX_PROP_CELLS + 1, 1)] {
+            let mut p = pack();
+            p.props.push(prop("odd", w, h));
+            assert_eq!(p.validate(), Err(PackError::BadPropSize("odd".into())));
+        }
+        let mut p = pack();
+        p.props[0].file = "../barrel.png".into();
+        assert_eq!(
+            p.validate(),
+            Err(PackError::BadFile("../barrel.png".into()))
+        );
+    }
+
+    #[test]
+    fn packs_without_props_still_load() {
+        let mut p = pack();
+        p.props.clear();
+        let text = ron::to_string(&p).unwrap().replace(",props:[]", "");
+        assert!(!text.contains("props"), "{text}");
+        assert_eq!(pack_from_ron(&text), Ok(p));
     }
 
     #[test]

@@ -315,6 +315,13 @@ impl Scene {
         Some(self.objects.remove(i))
     }
 
+    /// The object drawn on top in this cell: the last one placed that covers it.
+    #[must_use]
+    pub fn object_at(&self, pos: CellPos) -> Option<&MapObject> {
+        let _ = pos;
+        None
+    }
+
     #[must_use]
     pub fn objects(&self) -> &[MapObject] {
         &self.objects
@@ -864,5 +871,23 @@ mod tests {
         );
         assert_eq!(s.cell(CellPos::new(1, 1)).unwrap().kind, CellKind::Wall);
         assert_eq!(s.paint_theme(ThemeId(2)), 0, "nothing left to change");
+    }
+
+    #[test]
+    fn object_at_finds_the_topmost_object_covering_a_cell() {
+        let mut s = scene(6, 6);
+        let table = s
+            .add_object(NewObject {
+                width: 3,
+                height: 2,
+                ..barrel(1, 1)
+            })
+            .unwrap();
+        let on_top = s.add_object(barrel(2, 2)).unwrap();
+        assert_eq!(s.object_at(CellPos::new(1, 1)).map(|o| o.id), Some(table));
+        assert_eq!(s.object_at(CellPos::new(3, 2)).map(|o| o.id), Some(table));
+        assert_eq!(s.object_at(CellPos::new(2, 2)).map(|o| o.id), Some(on_top));
+        assert_eq!(s.object_at(CellPos::new(4, 1)), None);
+        assert_eq!(s.object_at(CellPos::new(0, 0)), None);
     }
 }
