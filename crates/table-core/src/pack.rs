@@ -64,14 +64,13 @@ impl Prop {
     /// What to hand to [`crate::scene::Scene::add_object`] to place this prop.
     #[must_use]
     pub fn place(&self, pos: CellPos, rotation: Rotation) -> NewObject {
-        let _ = (pos, rotation);
         NewObject {
-            prop: String::new(),
-            pos: CellPos::new(0, 0),
-            width: 0,
-            height: 0,
-            rotation: Rotation::R0,
-            blocks: Blocks::NONE,
+            prop: self.id.clone(),
+            pos,
+            width: self.width,
+            height: self.height,
+            rotation,
+            blocks: self.blocks,
         }
     }
 }
@@ -172,6 +171,19 @@ impl TexturePack {
                 return Err(PackError::BadFile(m.file.clone()));
             }
         }
+        let mut seen = HashSet::new();
+        for prop in &self.props {
+            if !seen.insert(prop.id.as_str()) {
+                return Err(PackError::DuplicateProp(prop.id.clone()));
+            }
+            if !plain_file_name(&prop.file) {
+                return Err(PackError::BadFile(prop.file.clone()));
+            }
+            let side = |n: u32| (1..=MAX_PROP_CELLS).contains(&n);
+            if !side(prop.width) || !side(prop.height) {
+                return Err(PackError::BadPropSize(prop.id.clone()));
+            }
+        }
         for theme in &self.themes {
             for (kind, ids) in [
                 (MaterialKind::Floor, &theme.floor),
@@ -205,8 +217,7 @@ impl TexturePack {
 
     #[must_use]
     pub fn prop(&self, id: &str) -> Option<&Prop> {
-        let _ = id;
-        None
+        self.props.iter().find(|p| p.id == id)
     }
 
     #[must_use]

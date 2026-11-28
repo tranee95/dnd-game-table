@@ -31,3 +31,21 @@ fn shipped_pack_is_valid_with_credits_and_whole_cell_tiles() {
         assert!(credits.contains(&m.file), "{} has no credit line", m.file);
     }
 }
+
+#[test]
+fn shipped_props_exist_with_credits() {
+    let dir = pack_dir();
+    let pack = pack_from_ron(&fs::read_to_string(dir.join("pack.ron")).unwrap()).unwrap();
+    assert!(pack.props.len() >= 25, "furniture, containers and trees");
+    let credits = fs::read_to_string(dir.join("CREDITS.md")).unwrap();
+    for p in &pack.props {
+        let bytes = fs::read(dir.join("objects").join(&p.file)).unwrap();
+        let (w, h) = png_size(&bytes);
+        assert!(w > 0 && h > 0, "{}", p.file);
+        assert!(
+            credits.contains(&format!("objects/{}", p.file)),
+            "{} has no credit line",
+            p.file
+        );
+    }
+}

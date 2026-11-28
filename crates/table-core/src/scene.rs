@@ -318,8 +318,7 @@ impl Scene {
     /// The object drawn on top in this cell: the last one placed that covers it.
     #[must_use]
     pub fn object_at(&self, pos: CellPos) -> Option<&MapObject> {
-        let _ = pos;
-        None
+        self.objects.iter().rev().find(|o| o.covers(pos))
     }
 
     #[must_use]

@@ -37,3 +37,41 @@ franchises (Bloodborne, Dark Souls, Elden Ring, Castle Ravenloft, Theros) are no
 | wall_moss.png | Swift Justice Jail (DnDavid).jpg |
 | rock_grey.png | The Wolf Mothers Den Underground [40x40] (DnDavid).jpg |
 | earth_dark.png | Noble House Basement (DnDavid).jpg |
+
+## Props
+
+Cut out with `tools/make_objects.py` (GrabCut on a box around each prop).
+
+| Prop | Map |
+| --- | --- |
+| objects/table_round_chairs.png | Tavern Before Sudden Rift (DnDavid).jpg |
+| objects/table_round_four.png | Guild Hall 2 (DnDavid).jpg |
+| objects/table_long_chairs.png | Guild Hall 2 (DnDavid).jpg |
+| objects/table_round_red.png | Guild Hall 2 (DnDavid).jpg |
+| objects/table_long.png | Haunted House Floor 1 [30x30] (DnDavid).jpg |
+| objects/table_wood_round.png | Haunted House Floor 1 [30x30] (DnDavid).jpg |
+| objects/desk.png | Court Room [25x25] (DnDavid).jpg |
+| objects/bar_counter.png | Tavern Before Sudden Rift (DnDavid).jpg |
+| objects/bench.png | Court Room [25x25] (DnDavid).jpg |
+| objects/chair.png | Court Room [25x25] (DnDavid).jpg |
+| objects/throne.png | Court Room [25x25] (DnDavid).jpg |
+| objects/stool_stump.png | Court Room [25x25] (DnDavid).jpg |
+| objects/bed.png | GuildHall Second Floor [32x24] (DnDavid).jpg |
+| objects/vase.png | GuildHall Second Floor [32x24] (DnDavid).jpg |
+| objects/cage.png | Court Room [25x25] (DnDavid).jpg |
+| objects/barrel.png | Court Room [25x25] (DnDavid).jpg |
+| objects/barrels_row.png | Tavern Before Sudden Rift (DnDavid).jpg |
+| objects/crate.png | Tavern Before Sudden Rift (DnDavid).jpg |
+| objects/crate_small.png | Tavern Before Sudden Rift (DnDavid).jpg |
+| objects/cauldron.png | Haunted House Floor 1 [30x30] (DnDavid).jpg |
+| objects/well.png | Haunted House Floor 1 [30x30] (DnDavid).jpg |
+| objects/tree_green.png | Flinns Townhouse 2nd Floor [23x27] (DnDavid).jpg |
+| objects/tree_small.png | Flinns Townhouse 2nd Floor [23x27] (DnDavid).jpg |
+| objects/bush.png | Flinns Townhouse 2nd Floor [23x27] (DnDavid).jpg |
+| objects/rose_bush.png | Flinns Townhouse 2nd Floor [23x27] (DnDavid).jpg |
+| objects/tree_dead_2.png | Haunted House Floor 1 [30x30] (DnDavid).jpg |
+| objects/tree_bright.png | Guild Hall 2 (DnDavid).jpg |
+| objects/stump.png | Renovated Bandit Hideout Level 2.jpg |
+| objects/stump_big.png | Renovated Bandit Hideout Level 2.jpg |
+| objects/spikes.png | Renovated Bandit Hideout Level 2.jpg |
+| objects/rowboat.png | Renovated Bandit Hideout Level 2.jpg |
