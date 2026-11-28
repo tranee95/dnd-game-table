@@ -69,6 +69,11 @@ pub enum Command {
     /// Asks for a new text of the note in the cell.
     EditNoteAt(CellPos),
     RemoveNoteAt(CellPos),
+    /// The left button places this spell from [`crate::spells::SPELLS`].
+    ArmSpell(usize),
+    /// Takes off the spells that cover the cell.
+    RemoveSpellAt(CellPos),
+    ClearSpells,
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -99,6 +104,8 @@ pub struct MenuInfo {
     pub placing: Option<Placing>,
     /// The scene is a campaign's copy in play, not a registry scene.
     pub in_campaign: bool,
+    /// How many spells are on the map.
+    pub spells: usize,
 }
 
 /// Something the left button puts on the map at every click.
@@ -106,6 +113,8 @@ pub struct MenuInfo {
 pub enum Placing {
     Prop,
     Effect(EffectKind),
+    /// A spell from [`crate::spells::SPELLS`].
+    Spell(usize),
 }
 
 /// The menu for a right click on `cell` (`None` when the click missed the map).
@@ -120,6 +129,11 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Ve
     menu.props_section(scene, here.map(|(c, _)| c), info);
     if let Some((c, _)) = here {
         menu.effects_section(scene, c);
+        if info.spells > 0 {
+            menu.title("Заклинания");
+            menu.item("Убрать заклинание отсюда", "", Command::RemoveSpellAt(c));
+            menu.spells_off(info.spells);
+        }
     }
     menu.0
 }
@@ -127,7 +141,7 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Ve
 /// Keys that open and close the first fog areas.
 const AREA_KEYS: [&str; 3] = ["1", "2", "3"];
 
-struct Menu(Vec<MenuEntry>);
+pub(crate) struct Menu(pub(crate) Vec<MenuEntry>);
 
 impl Menu {
     fn title(&mut self, label: &str) {
@@ -290,6 +304,15 @@ impl Menu {
         }
     }
 
+    /// Takes every spell off the map at once.
+    pub(crate) fn spells_off(&mut self, count: usize) {
+        self.item(
+            format!("Убрать все заклинания ({count})"),
+            "",
+            Command::ClearSpells,
+        );
+    }
+
     fn effects_section(&mut self, scene: &Scene, cell: CellPos) {
         self.title("Эффекты");
         for kind in EffectKind::ALL {
@@ -447,6 +470,7 @@ mod tests {
             look: 1,
             placing: None,
             in_campaign: false,
+            spells: 0,
         }
     }
 
@@ -468,6 +492,25 @@ mod tests {
             c,
             Command::AddNoteAt(_) | Command::EditNoteAt(_) | Command::RemoveNoteAt(_)
         )));
+    }
+
+    #[test]
+    fn spells_on_the_map_can_be_taken_off_from_a_cell_or_all_at_once() {
+        let cell = CellPos::new(6, 6);
+        let got = commands(&context_menu(&demo_tavern(), Some(cell), &info()));
+        assert!(
+            !got.contains(&Command::RemoveSpellAt(cell)),
+            "no spells yet"
+        );
+        let with = MenuInfo {
+            spells: 2,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), Some(cell), &with);
+        let got = commands(&entries);
+        assert!(got.contains(&Command::RemoveSpellAt(cell)));
+        assert!(got.contains(&Command::ClearSpells));
+        assert!(label_of(&entries, Command::ClearSpells).contains('2'));
     }
 
     #[test]

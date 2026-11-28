@@ -303,6 +303,21 @@ impl GmMapView {
         ))
     }
 
+    /// A point of the GM window in scene cells, with fractions: (2.5, 3.5) is the center of
+    /// cell (2, 3). `None` off the map.
+    #[must_use]
+    pub fn point_at(&self, x: f32, y: f32, grid: GridSize) -> Option<(f32, f32)> {
+        let (cell, left, top) = self.fit(grid);
+        if cell <= 0.0 {
+            return None;
+        }
+        let (fx, fy) = ((x - left) / cell, (y - top) / cell);
+        #[allow(clippy::cast_precision_loss)]
+        let inside =
+            (0.0..=grid.cols() as f32).contains(&fx) && (0.0..=grid.rows() as f32).contains(&fy);
+        inside.then_some((fx, fy))
+    }
+
     /// The scene cell under a point of the GM window, if any.
     #[must_use]
     pub fn cell_at(&self, x: f32, y: f32, grid: GridSize) -> Option<CellPos> {
@@ -353,6 +368,22 @@ mod tests {
         );
         let none = GmMapView { width: 0.0, ..view };
         assert_eq!(none.cell_at_clamped(5.0, 5.0, grid), None);
+    }
+
+    #[test]
+    fn a_point_of_the_gm_map_reads_in_cells_with_fractions() {
+        let view = GmMapView {
+            left: 0.0,
+            top: 0.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        let grid = GridSize::new(10, 10).unwrap();
+        assert_eq!(view.point_at(55.0, 25.0, grid), Some((5.5, 2.5)));
+        assert_eq!(view.point_at(-1.0, 25.0, grid), None, "off the map");
+        assert_eq!(view.point_at(100.5, 25.0, grid), None);
+        let none = GmMapView { width: 0.0, ..view };
+        assert_eq!(none.point_at(5.0, 5.0, grid), None);
     }
 
     const QHD: ScreenSize = ScreenSize {

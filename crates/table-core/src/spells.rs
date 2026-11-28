@@ -1,0 +1,881 @@
+//! Spell areas: which cells a sphere, a cube, a cone or a line covers on the map.
+//!
+//! A cell is in the area when its center is inside the shape, so a sphere looks round on the
+//! table. Distances are in cells (5 ft each) from the point of origin. A sphere or a cube
+//! starts at a grid intersection (or a cell center for an odd cube), a cone or a line at the
+//! center of the caster's cell, pointing anywhere.
+//!
+//! How walls stop it, chosen by the GM:
+//! - [`Reach::Sight`], the usual 5e rule: only cells seen in a straight line from the point
+//!   of origin, as light goes;
+//! - [`Reach::Spread`], "spreads around corners" like Fireball or a cloud: it also flows
+//!   along the passages, as far as its radius when walked. Only spheres spread; any other
+//!   shape treats it as [`Reach::Sight`];
+//! - [`Reach::Through`]: walls do not matter.
+//!
+//! Cells that block areas (walls, closed doors, outside the map) are never covered, unless
+//! the area goes through walls; outside the map is never covered at all.
+//!
+//! Spells are not saved with the scene: they dissipate when the GM leaves it.
+
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+use crate::grid::CellPos;
+use crate::light::CELL_FT;
+use crate::scene::{CellKind, Scene};
+
+/// A point on the map in cells: (0, 0) is the top-left corner of the map, (x + 0.5, y + 0.5)
+/// the center of cell (x, y).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Point {
+    #[must_use]
+    pub const fn new(x: f32, y: f32) -> Self {
+        Self { x, y }
+    }
+
+    /// The center of a cell.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn center(cell: CellPos) -> Self {
+        Self::new(cell.x as f32 + 0.5, cell.y as f32 + 0.5)
+    }
+
+    fn distance(self, other: Self) -> f32 {
+        (self.x - other.x).hypot(self.y - other.y)
+    }
+}
+
+/// The form of an area and its size in feet, as the spell says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shape {
+    /// A sphere or a cylinder seen from above: a circle of this radius.
+    Sphere { radius_ft: u32 },
+    /// A cube seen from above: a square of this side.
+    Cube { side_ft: u32 },
+    /// A cone as long as this; it is as wide as it is far from its point.
+    Cone { length_ft: u32 },
+    /// A line this long and this wide.
+    Line { length_ft: u32, width_ft: u32 },
+}
+
+impl Shape {
+    /// The name the GM sees.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Sphere { .. } => "Сфера",
+            Self::Cube { .. } => "Куб",
+            Self::Cone { .. } => "Конус",
+            Self::Line { .. } => "Линия",
+        }
+    }
+
+    /// The size the GM changes: radius, side or length, in feet.
+    #[must_use]
+    pub const fn size_ft(self) -> u32 {
+        match self {
+            Self::Sphere { radius_ft } => radius_ft,
+            Self::Cube { side_ft } => side_ft,
+            Self::Cone { length_ft } | Self::Line { length_ft, .. } => length_ft,
+        }
+    }
+
+    /// The same shape with another size, never smaller than one cell.
+    #[must_use]
+    pub fn with_size(self, ft: u32) -> Self {
+        let ft = ft.max(CELL_FT);
+        match self {
+            Self::Sphere { .. } => Self::Sphere { radius_ft: ft },
+            Self::Cube { .. } => Self::Cube { side_ft: ft },
+            Self::Cone { .. } => Self::Cone { length_ft: ft },
+            Self::Line { width_ft, .. } => Self::Line {
+                length_ft: ft,
+                width_ft,
+            },
+        }
+    }
+
+    /// A cone and a line point somewhere: the GM aims them after placing.
+    #[must_use]
+    pub const fn aimed(self) -> bool {
+        matches!(self, Self::Cone { .. } | Self::Line { .. })
+    }
+
+    /// How the size reads: "20 фт" or "100×5 фт".
+    #[must_use]
+    pub fn size_label(self) -> String {
+        match self {
+            Self::Line {
+                length_ft,
+                width_ft,
+            } => format!("{length_ft}×{width_ft} фт"),
+            other => format!("{} фт", other.size_ft()),
+        }
+    }
+}
+
+/// How walls stop an area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reach {
+    /// Flows around corners along the passages; spheres only.
+    Spread,
+    /// Only what is in a straight line from the point of origin.
+    Sight,
+    /// Walls do not matter.
+    Through,
+}
+
+impl Reach {
+    pub const ALL: [Self; 3] = [Self::Spread, Self::Sight, Self::Through];
+
+    /// The name the GM sees.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Spread => "огибает углы",
+            Self::Sight => "по прямой от центра",
+            Self::Through => "сквозь стены",
+        }
+    }
+
+    /// Whether a shape may use it: only a sphere spreads around corners.
+    #[must_use]
+    pub const fn fits(self, shape: Shape) -> bool {
+        !matches!(self, Self::Spread) || matches!(shape, Shape::Sphere { .. })
+    }
+}
+
+/// The next way walls stop a shape, among those it may use.
+#[must_use]
+pub fn next_reach(shape: Shape, reach: Reach) -> Reach {
+    let at = Reach::ALL.iter().position(|r| *r == reach).unwrap_or(0);
+    (1..=Reach::ALL.len())
+        .map(|i| Reach::ALL[(at + i) % Reach::ALL.len()])
+        .find(|r| r.fits(shape))
+        .unwrap_or(Reach::Sight)
+}
+
+/// What an area is, for the GM: "сфера 20 фт, огибает углы". A reach the shape cannot use
+/// reads as what it really does.
+#[must_use]
+pub fn describe(shape: Shape, reach: Reach) -> String {
+    let reach = if reach.fits(shape) {
+        reach
+    } else {
+        Reach::Sight
+    };
+    format!(
+        "{} {}, {}",
+        shape.name().to_lowercase(),
+        shape.size_label(),
+        reach.name()
+    )
+}
+
+/// A spell area placed on the map.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub shape: Shape,
+    pub reach: Reach,
+    pub origin: Point,
+    /// Where a cone or a line points, in radians: 0 is to the right, a quarter turn is down.
+    pub angle: f32,
+}
+
+const EPS: f32 = 1e-3;
+
+/// Where an area's point of origin goes for the mouse at `at`: a sphere or an even cube on
+/// the nearest grid intersection, an odd cube, a cone or a line on the center of the cell.
+#[must_use]
+pub fn snap_origin(shape: Shape, at: Point) -> Point {
+    let on_corner = match shape {
+        Shape::Sphere { .. } => true,
+        Shape::Cube { side_ft } => (side_ft / CELL_FT).is_multiple_of(2),
+        Shape::Cone { .. } | Shape::Line { .. } => false,
+    };
+    if on_corner {
+        Point::new(at.x.round(), at.y.round())
+    } else {
+        Point::new(at.x.floor() + 0.5, at.y.floor() + 0.5)
+    }
+}
+
+/// The direction from one point to another, for aiming.
+#[must_use]
+pub fn angle_to(from: Point, to: Point) -> f32 {
+    (to.y - from.y).atan2(to.x - from.x)
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn cells_of(ft: u32) -> f32 {
+    ft as f32 / CELL_FT as f32
+}
+
+/// Whether a cell's center lies inside the shape, walls aside.
+fn inside(area: &Area, center: Point) -> bool {
+    let (dx, dy) = (center.x - area.origin.x, center.y - area.origin.y);
+    let (cos, sin) = (area.angle.cos(), area.angle.sin());
+    let along = dx * cos + dy * sin;
+    let across = (dx * sin - dy * cos).abs();
+    match area.shape {
+        Shape::Sphere { radius_ft } => dx.hypot(dy) <= cells_of(radius_ft) + EPS,
+        Shape::Cube { side_ft } => {
+            let half = cells_of(side_ft) / 2.0;
+            dx.abs() < half && dy.abs() < half
+        }
+        Shape::Cone { length_ft } => {
+            along > EPS && along <= cells_of(length_ft) + EPS && across <= along / 2.0 + EPS
+        }
+        Shape::Line {
+            length_ft,
+            width_ft,
+        } => {
+            along > EPS
+                && along <= cells_of(length_ft) + EPS
+                && across < cells_of(width_ft) / 2.0 + EPS
+        }
+    }
+}
+
+/// How far the shape can reach from its point of origin, in cells.
+fn extent(shape: Shape) -> f32 {
+    match shape {
+        Shape::Sphere { radius_ft } => cells_of(radius_ft),
+        Shape::Cube { side_ft } => cells_of(side_ft),
+        Shape::Cone { length_ft } => cells_of(length_ft) * 1.2,
+        Shape::Line {
+            length_ft,
+            width_ft,
+        } => cells_of(length_ft) + cells_of(width_ft),
+    }
+}
+
+fn blocks(scene: &Scene, x: i64, y: i64) -> bool {
+    let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+        return true;
+    };
+    scene.blocks_at(CellPos::new(x, y)).areas
+}
+
+/// True when a straight line from `from` to the center of `to` passes no cell that blocks
+/// areas, `to` itself aside. The line may not squeeze between two blocking cells that meet
+/// at a corner.
+#[must_use]
+pub fn clear_line(scene: &Scene, from: Point, to: CellPos) -> bool {
+    let target = Point::center(to);
+    let (dx, dy) = (target.x - from.x, target.y - from.y);
+    let length = dx.hypot(dy);
+    if length < EPS {
+        return true;
+    }
+    let (tx, ty) = (i64::from(to.x), i64::from(to.y));
+    // Start a hair along the line, so a point on a corner starts in the cell it heads into.
+    #[allow(clippy::cast_possible_truncation)]
+    let (mut x, mut y) = (
+        (from.x + dx / length * 1e-4).floor() as i64,
+        (from.y + dy / length * 1e-4).floor() as i64,
+    );
+    let (sx, sy) = (i64::from(dx > 0.0) * 2 - 1, i64::from(dy > 0.0) * 2 - 1);
+    // How far along the line (0 to 1) the next vertical and horizontal grid lines are.
+    #[allow(clippy::cast_precision_loss)]
+    let next = |cell: i64, step: i64, start: f32, delta: f32| {
+        if delta.abs() < 1e-6 {
+            f32::INFINITY
+        } else {
+            let edge = if step > 0 { cell + 1 } else { cell } as f32;
+            (edge - start) / delta
+        }
+    };
+    let mut cross_x = next(x, sx, from.x, dx);
+    let mut cross_y = next(y, sy, from.y, dy);
+    let step_x = if dx.abs() < 1e-6 {
+        f32::INFINITY
+    } else {
+        1.0 / dx.abs()
+    };
+    let step_y = if dy.abs() < 1e-6 {
+        f32::INFINITY
+    } else {
+        1.0 / dy.abs()
+    };
+    // Never more steps than cells between the two points.
+    let mut left = (tx - x).abs() + (ty - y).abs() + 2;
+    while (x, y) != (tx, ty) && left > 0 {
+        if blocks(scene, x, y) {
+            return false;
+        }
+        if (cross_x - cross_y).abs() < 1e-5 {
+            if blocks(scene, x + sx, y) && blocks(scene, x, y + sy) {
+                return false;
+            }
+            x += sx;
+            y += sy;
+            cross_x += step_x;
+            cross_y += step_y;
+        } else if cross_x < cross_y {
+            x += sx;
+            cross_x += step_x;
+        } else {
+            y += sy;
+            cross_y += step_y;
+        }
+        left -= 1;
+    }
+    (x, y) == (tx, ty)
+}
+
+/// One step of the walk around corners: the cell and how far it is along the passages.
+#[derive(PartialEq)]
+struct Step {
+    far: f32,
+    x: i64,
+    y: i64,
+}
+
+impl Eq for Step {}
+
+impl Ord for Step {
+    fn cmp(&self, other: &Self) -> Ordering {
+        other
+            .far
+            .total_cmp(&self.far)
+            .then_with(|| (self.x, self.y).cmp(&(other.x, other.y)))
+    }
+}
+
+impl PartialOrd for Step {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// How far every cell is from the point of origin when walked along the passages, as far
+/// as `limit` cells: straight and diagonal steps, never cutting a blocked corner.
+fn walk(scene: &Scene, origin: Point, limit: f32) -> std::collections::HashMap<(i64, i64), f32> {
+    let mut far = std::collections::HashMap::new();
+    let mut queue = BinaryHeap::new();
+    #[allow(clippy::cast_possible_truncation)]
+    let (ox, oy) = (origin.x.floor() as i64, origin.y.floor() as i64);
+    // The cells the point touches: one, two on an edge or four on a corner.
+    for (x, y) in [(ox, oy), (ox - 1, oy), (ox, oy - 1), (ox - 1, oy - 1)] {
+        #[allow(clippy::cast_precision_loss)]
+        let center = Point::new(x as f32 + 0.5, y as f32 + 0.5);
+        let touches =
+            (center.x - origin.x).abs() <= 0.5 + EPS && (center.y - origin.y).abs() <= 0.5 + EPS;
+        if touches && !blocks(scene, x, y) {
+            queue.push(Step {
+                far: center.distance(origin),
+                x,
+                y,
+            });
+        }
+    }
+    while let Some(Step { far: d, x, y }) = queue.pop() {
+        if d > limit + EPS || far.contains_key(&(x, y)) {
+            continue;
+        }
+        far.insert((x, y), d);
+        for (mx, my) in [
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (1, -1),
+            (-1, 1),
+            (-1, -1),
+        ] {
+            let (nx, ny) = (x + mx, y + my);
+            if far.contains_key(&(nx, ny)) || blocks(scene, nx, ny) {
+                continue;
+            }
+            let diagonal = mx != 0 && my != 0;
+            if diagonal && (blocks(scene, x + mx, y) || blocks(scene, x, y + my)) {
+                continue;
+            }
+            let cost = if diagonal {
+                std::f32::consts::SQRT_2
+            } else {
+                1.0
+            };
+            queue.push(Step {
+                far: d + cost,
+                x: nx,
+                y: ny,
+            });
+        }
+    }
+    far
+}
+
+/// Every cell the area covers, row by row.
+#[must_use]
+pub fn covered(scene: &Scene, area: &Area) -> Vec<CellPos> {
+    let reach = if area.reach.fits(area.shape) {
+        area.reach
+    } else {
+        Reach::Sight
+    };
+    let grid = scene.grid();
+    let reach_cells = extent(area.shape) + 1.0;
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let span = |o: f32, max: u32| {
+        let low = (o - reach_cells).floor().max(0.0) as u32;
+        let high = ((o + reach_cells).ceil().max(0.0) as u32).min(max);
+        low..high
+    };
+    let walked = match (reach, area.shape) {
+        (Reach::Spread, Shape::Sphere { radius_ft }) => {
+            walk(scene, area.origin, cells_of(radius_ft))
+        }
+        _ => std::collections::HashMap::new(),
+    };
+    let mut cells = Vec::new();
+    for y in span(area.origin.y, grid.rows()) {
+        for x in span(area.origin.x, grid.cols()) {
+            let pos = CellPos::new(x, y);
+            let Some(cell) = scene.cell(pos) else {
+                continue;
+            };
+            if cell.kind == CellKind::Void {
+                continue;
+            }
+            let shaped = inside(area, Point::center(pos));
+            let ok = match reach {
+                Reach::Through => shaped,
+                Reach::Sight => {
+                    shaped && !scene.blocks_at(pos).areas && clear_line(scene, area.origin, pos)
+                }
+                Reach::Spread => {
+                    walked.contains_key(&(i64::from(x), i64::from(y)))
+                        || (shaped
+                            && !scene.blocks_at(pos).areas
+                            && clear_line(scene, area.origin, pos))
+                }
+            };
+            if ok {
+                cells.push(pos);
+            }
+        }
+    }
+    cells
+}
+
+/// A spell from the list: its area, how walls stop it, and its color on the map.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Spell {
+    pub name: &'static str,
+    pub shape: Shape,
+    pub reach: Reach,
+    /// sRGB.
+    pub color: [u8; 3],
+}
+
+/// Spells the GM places most often, with their areas from the 5e rules.
+pub const SPELLS: [Spell; 12] = [
+    Spell {
+        name: "Огненный шар",
+        shape: Shape::Sphere { radius_ft: 20 },
+        reach: Reach::Spread,
+        color: [235, 110, 30],
+    },
+    Spell {
+        name: "Тьма",
+        shape: Shape::Sphere { radius_ft: 15 },
+        reach: Reach::Spread,
+        color: [20, 10, 35],
+    },
+    Spell {
+        name: "Туманное облако",
+        shape: Shape::Sphere { radius_ft: 20 },
+        reach: Reach::Spread,
+        color: [190, 200, 205],
+    },
+    Spell {
+        name: "Зловонное облако",
+        shape: Shape::Sphere { radius_ft: 20 },
+        reach: Reach::Spread,
+        color: [140, 170, 50],
+    },
+    Spell {
+        name: "Духовные стражи",
+        shape: Shape::Sphere { radius_ft: 15 },
+        reach: Reach::Through,
+        color: [240, 220, 120],
+    },
+    Spell {
+        name: "Ледяная буря",
+        shape: Shape::Sphere { radius_ft: 20 },
+        reach: Reach::Sight,
+        color: [150, 210, 245],
+    },
+    Spell {
+        name: "Огненные ладони",
+        shape: Shape::Cone { length_ft: 15 },
+        reach: Reach::Sight,
+        color: [245, 140, 40],
+    },
+    Spell {
+        name: "Конус холода",
+        shape: Shape::Cone { length_ft: 60 },
+        reach: Reach::Sight,
+        color: [120, 190, 240],
+    },
+    Spell {
+        name: "Молния",
+        shape: Shape::Line {
+            length_ft: 100,
+            width_ft: 5,
+        },
+        reach: Reach::Sight,
+        color: [250, 240, 120],
+    },
+    Spell {
+        name: "Порыв ветра",
+        shape: Shape::Line {
+            length_ft: 60,
+            width_ft: 10,
+        },
+        reach: Reach::Sight,
+        color: [200, 230, 220],
+    },
+    Spell {
+        name: "Волна грома",
+        shape: Shape::Cube { side_ft: 15 },
+        reach: Reach::Sight,
+        color: [120, 150, 230],
+    },
+    Spell {
+        name: "Паутина",
+        shape: Shape::Cube { side_ft: 20 },
+        reach: Reach::Sight,
+        color: [225, 225, 215],
+    },
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grid::GridSize;
+    use crate::scene::{Cell, ThemeId};
+
+    /// A floor field with walls where the picture has `#` and void where it has a space.
+    fn field(rows: &[&str]) -> Scene {
+        let cols = u32::try_from(rows[0].len()).unwrap();
+        let grid = GridSize::new(cols, u32::try_from(rows.len()).unwrap()).unwrap();
+        let mut scene = Scene::new("поле", grid, ThemeId(0));
+        for (y, row) in rows.iter().enumerate() {
+            for (x, c) in row.chars().enumerate() {
+                let kind = match c {
+                    '#' => CellKind::Wall,
+                    ' ' => CellKind::Void,
+                    _ => CellKind::Floor,
+                };
+                let pos = CellPos::new(u32::try_from(x).unwrap(), u32::try_from(y).unwrap());
+                scene
+                    .set_cell(
+                        pos,
+                        Cell {
+                            kind,
+                            theme: ThemeId(0),
+                            look: 0,
+                        },
+                    )
+                    .unwrap();
+            }
+        }
+        scene
+    }
+
+    fn open(size: usize) -> Scene {
+        let row = ".".repeat(size);
+        let rows: Vec<&str> = (0..size).map(|_| row.as_str()).collect();
+        field(&rows)
+    }
+
+    fn sphere(ft: u32, x: f32, y: f32, reach: Reach) -> Area {
+        Area {
+            shape: Shape::Sphere { radius_ft: ft },
+            reach,
+            origin: Point::new(x, y),
+            angle: 0.0,
+        }
+    }
+
+    fn has(cells: &[CellPos], x: u32, y: u32) -> bool {
+        cells.contains(&CellPos::new(x, y))
+    }
+
+    #[test]
+    fn a_sphere_is_a_round_set_of_cells_around_its_corner() {
+        let cells = covered(&open(20), &sphere(20, 10.0, 10.0, Reach::Sight));
+        // Cell centers within 4 cells of the corner: 13 in each quarter.
+        assert_eq!(cells.len(), 52);
+        assert!(has(&cells, 6, 9) && has(&cells, 9, 6));
+        assert!(
+            !has(&cells, 6, 6),
+            "the square's corner is outside the circle"
+        );
+        for c in &cells {
+            assert!(
+                has(&cells, 19 - c.x, 19 - c.y),
+                "symmetric about the corner"
+            );
+        }
+    }
+
+    #[test]
+    fn by_sight_a_wall_casts_a_shadow_and_is_not_covered_itself() {
+        let scene = field(&[
+            "..........",
+            "..........",
+            "..........",
+            ".....#....",
+            ".....#....",
+            ".....#....",
+            "..........",
+            "..........",
+        ]);
+        let cells = covered(&scene, &sphere(20, 3.0, 4.0, Reach::Sight));
+        assert!(has(&cells, 4, 4), "before the wall");
+        assert!(!has(&cells, 5, 4), "the wall itself");
+        assert!(!has(&cells, 6, 4), "right behind the wall");
+        assert!(has(&cells, 5, 6), "around the wall's end, in sight");
+    }
+
+    #[test]
+    fn spreading_flows_around_a_corner_but_never_through_a_wall() {
+        // A corridor turning down at the right; a closed room below the start.
+        let scene = field(&[
+            "##########",
+            "#.......##",
+            "#######.##",
+            "#.....#.##",
+            "#.....#.##",
+            "##########",
+        ]);
+        let origin = (2.0, 2.0); // the corner between (1,1) and (2,1) and the wall under them
+        let spread = covered(&scene, &sphere(40, origin.0, origin.1, Reach::Spread));
+        let sight = covered(&scene, &sphere(40, origin.0, origin.1, Reach::Sight));
+        assert!(has(&spread, 7, 3), "down the corridor around the corner");
+        assert!(!has(&sight, 7, 3), "out of a straight line from the start");
+        assert!(
+            !spread.iter().any(|c| c.y >= 3 && c.x < 6),
+            "the room behind the wall"
+        );
+        // 40 ft walked: (2,1) is 0.7 away, then five steps right and three down reach (7,4)
+        // at about 8.7 cells, too far; (7,3) at about 7.7 is in.
+        assert!(!has(&spread, 7, 4));
+        for c in &spread {
+            assert!(!scene.blocks_at(*c).areas, "never on a wall: {c:?}");
+        }
+    }
+
+    #[test]
+    fn through_walls_covers_walls_but_never_outside_the_map() {
+        let scene = field(&[
+            "        ", " ...... ", " ..#... ", " ..#... ", " ...... ", "        ",
+        ]);
+        let cells = covered(&scene, &sphere(15, 2.0, 2.0, Reach::Through));
+        assert!(has(&cells, 3, 2), "the wall");
+        assert!(has(&cells, 4, 2), "behind the wall");
+        assert!(!has(&cells, 0, 2), "the void around the map");
+        for reach in Reach::ALL {
+            let cells = covered(&scene, &sphere(15, 2.0, 2.0, reach));
+            assert!(
+                cells
+                    .iter()
+                    .all(|c| scene.cell(*c).unwrap().kind != CellKind::Void)
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_cannot_squeeze_between_two_walls_meeting_at_a_corner() {
+        let scene = field(&[".....", ".#...", "..#..", ".....", "....."]);
+        assert!(!clear_line(
+            &scene,
+            Point::center(CellPos::new(1, 2)),
+            CellPos::new(2, 1)
+        ));
+        assert!(!clear_line(
+            &scene,
+            Point::new(1.0, 1.0),
+            CellPos::new(3, 3)
+        ));
+        assert!(clear_line(&scene, Point::new(1.0, 1.0), CellPos::new(0, 3)));
+    }
+
+    #[test]
+    fn a_cone_widens_as_it_goes() {
+        let area = Area {
+            shape: Shape::Cone { length_ft: 15 },
+            reach: Reach::Sight,
+            origin: Point::center(CellPos::new(5, 5)),
+            angle: 0.0,
+        };
+        let mut cells = covered(&open(12), &area);
+        cells.sort();
+        let want: Vec<CellPos> = [(6, 5), (7, 4), (7, 5), (7, 6), (8, 4), (8, 5), (8, 6)]
+            .into_iter()
+            .map(|(x, y)| CellPos::new(x, y))
+            .collect();
+        let mut want = want;
+        want.sort();
+        assert_eq!(cells, want, "not the caster's own cell");
+        let down = Area {
+            angle: std::f32::consts::FRAC_PI_2,
+            ..area
+        };
+        let cells = covered(&open(12), &down);
+        assert!(has(&cells, 5, 6) && has(&cells, 4, 8) && !has(&cells, 6, 5));
+    }
+
+    #[test]
+    fn a_line_runs_from_the_caster_as_far_as_its_length() {
+        let area = Area {
+            shape: Shape::Line {
+                length_ft: 30,
+                width_ft: 5,
+            },
+            reach: Reach::Sight,
+            origin: Point::center(CellPos::new(2, 5)),
+            angle: 0.0,
+        };
+        let cells = covered(&open(14), &area);
+        let want: Vec<CellPos> = (3..=8).map(|x| CellPos::new(x, 5)).collect();
+        assert_eq!(cells, want);
+        let walled = field(&["..........", "......#...", ".........."]);
+        let short = Area {
+            origin: Point::center(CellPos::new(0, 1)),
+            ..area
+        };
+        let cells = covered(&walled, &short);
+        assert_eq!(cells.last(), Some(&CellPos::new(5, 1)), "stops at the wall");
+    }
+
+    #[test]
+    fn a_cube_is_a_square_around_its_center() {
+        let even = Area {
+            shape: Shape::Cube { side_ft: 10 },
+            reach: Reach::Sight,
+            origin: Point::new(5.0, 5.0),
+            angle: 0.0,
+        };
+        assert_eq!(
+            covered(&open(10), &even),
+            [(4, 4), (5, 4), (4, 5), (5, 5)].map(|(x, y)| CellPos::new(x, y))
+        );
+        let odd = Area {
+            shape: Shape::Cube { side_ft: 15 },
+            origin: Point::center(CellPos::new(5, 5)),
+            ..even
+        };
+        let cells = covered(&open(10), &odd);
+        assert_eq!(cells.len(), 9);
+        assert!(has(&cells, 4, 4) && has(&cells, 6, 6) && !has(&cells, 7, 5));
+    }
+
+    #[test]
+    fn only_a_sphere_spreads_around_corners() {
+        let scene = field(&["#####", "#...#", "###.#", "#...#", "#####"]);
+        let cone = |reach| Area {
+            shape: Shape::Cone { length_ft: 30 },
+            reach,
+            origin: Point::center(CellPos::new(1, 1)),
+            angle: 0.0,
+        };
+        assert_eq!(
+            covered(&scene, &cone(Reach::Spread)),
+            covered(&scene, &cone(Reach::Sight))
+        );
+        assert!(Reach::Spread.fits(Shape::Sphere { radius_ft: 20 }));
+        assert!(!Reach::Spread.fits(Shape::Cube { side_ft: 20 }));
+        assert!(Reach::Sight.fits(Shape::Cone { length_ft: 15 }));
+    }
+
+    #[test]
+    fn the_point_of_origin_snaps_to_the_grid() {
+        let at = Point::new(10.3, 9.8);
+        assert_eq!(
+            snap_origin(Shape::Sphere { radius_ft: 20 }, at),
+            Point::new(10.0, 10.0)
+        );
+        assert_eq!(
+            snap_origin(Shape::Cube { side_ft: 10 }, at),
+            Point::new(10.0, 10.0)
+        );
+        assert_eq!(
+            snap_origin(Shape::Cube { side_ft: 15 }, at),
+            Point::new(10.5, 9.5)
+        );
+        assert_eq!(
+            snap_origin(Shape::Cone { length_ft: 15 }, at),
+            Point::new(10.5, 9.5)
+        );
+        let right = angle_to(Point::new(0.0, 0.0), Point::new(3.0, 0.0));
+        let down = angle_to(Point::new(0.0, 0.0), Point::new(0.0, 3.0));
+        assert!(right.abs() < EPS && (down - std::f32::consts::FRAC_PI_2).abs() < EPS);
+    }
+
+    #[test]
+    fn sizes_change_in_feet_and_read_well() {
+        let ball = Shape::Sphere { radius_ft: 20 };
+        assert_eq!(ball.with_size(25).size_ft(), 25);
+        assert_eq!(ball.with_size(0).size_ft(), CELL_FT, "never below one cell");
+        let bolt = Shape::Line {
+            length_ft: 100,
+            width_ft: 5,
+        };
+        assert_eq!(bolt.with_size(60).size_label(), "60×5 фт");
+        assert_eq!(ball.size_label(), "20 фт");
+        assert!(bolt.aimed() && !ball.aimed());
+    }
+
+    #[test]
+    fn the_gm_steps_through_the_ways_walls_stop_a_shape() {
+        let ball = Shape::Sphere { radius_ft: 20 };
+        assert_eq!(next_reach(ball, Reach::Spread), Reach::Sight);
+        assert_eq!(next_reach(ball, Reach::Sight), Reach::Through);
+        assert_eq!(next_reach(ball, Reach::Through), Reach::Spread);
+        let cone = Shape::Cone { length_ft: 15 };
+        assert_eq!(next_reach(cone, Reach::Sight), Reach::Through);
+        assert_eq!(
+            next_reach(cone, Reach::Through),
+            Reach::Sight,
+            "a cone never spreads"
+        );
+        assert_eq!(describe(ball, Reach::Spread), "сфера 20 фт, огибает углы");
+        assert_eq!(
+            describe(cone, Reach::Spread),
+            "конус 15 фт, по прямой от центра",
+            "what it really does"
+        );
+    }
+
+    #[test]
+    fn the_spell_list_follows_the_rules() {
+        let fireball = SPELLS.iter().find(|s| s.name == "Огненный шар").unwrap();
+        assert_eq!(fireball.shape, Shape::Sphere { radius_ft: 20 });
+        assert_eq!(fireball.reach, Reach::Spread);
+        for spell in SPELLS {
+            assert!(spell.reach.fits(spell.shape), "{}", spell.name);
+            assert_eq!(SPELLS.iter().filter(|s| s.name == spell.name).count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_big_area_on_a_big_map_is_quick() {
+        let scene = open(200);
+        let start = std::time::Instant::now();
+        let cells = covered(&scene, &sphere(120, 100.0, 100.0, Reach::Spread));
+        assert!(cells.len() > 1000);
+        assert!(start.elapsed().as_millis() < 500);
+    }
+}

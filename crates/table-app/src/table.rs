@@ -39,6 +39,7 @@ mod library_actions;
 mod library_draw;
 mod living;
 mod pointer;
+mod spells;
 
 pub(crate) use library::Screen;
 
@@ -76,6 +77,7 @@ impl Plugin for TablePlugin {
             .init_resource::<gm_bar::GmBar>()
             .init_resource::<pointer::GmPointer>()
             .init_resource::<living::LightCache>()
+            .init_resource::<spells::SpellAim>()
             .init_resource::<Screen>()
             .add_systems(
                 Startup,
@@ -110,20 +112,20 @@ impl Plugin for TablePlugin {
                         handle_keys.run_if(in_edit),
                         gm_menu::handle_menu.run_if(in_edit),
                         gm_bar::handle_bar.run_if(in_edit),
-                        place_on_click.run_if(in_edit),
+                        (place_on_click, spells::aim_spell).run_if(in_edit),
                         paint_fog.run_if(in_edit),
                         editor::draw_scene.run_if(in_edit),
                         remove_props.run_if(in_edit),
                         redraw_map,
                         redraw_tiles,
-                        redraw_gm_props,
+                        (redraw_gm_props, spells::draw_spells),
                         redraw_grid,
                         update_gm_status,
                         gm_bar::redraw_bar,
                         gm_menu::redraw_menu,
                         pointer::show_pointer.run_if(in_edit),
                         living::animate_effects,
-                        flow_water,
+                        (flow_water, spells::glow_spells),
                     )
                         .chain()
                         .run_if(resource_exists::<Table>),
@@ -175,6 +177,10 @@ struct Table {
     save_note: Option<String>,
     /// The scene is a campaign's copy in play, not a registry scene.
     in_campaign: bool,
+    /// Spells on the map. They are not part of the scene and never saved.
+    spells: Vec<spells::PlacedSpell>,
+    /// The spell the left button places while `placing` is a spell.
+    armed_spell: Option<spells::Armed>,
 }
 
 /// The map and its tools take the mouse and keys only while a scene is open, and not in
@@ -210,6 +216,9 @@ fn open_scene(table: &mut Table, images: &mut Assets<Image>, scene: Scene) {
     table.look = 0;
     table.wants = None;
     table.save_note = None;
+    // Spells dissipate when the GM leaves a scene.
+    table.spells.clear();
+    table.armed_spell = None;
 }
 
 #[derive(Component)]
@@ -425,6 +434,8 @@ fn open_table_window(
         wants: None,
         save_note: None,
         in_campaign: false,
+        spells: Vec::new(),
+        armed_spell: None,
     });
 }
 
@@ -575,6 +586,11 @@ fn set_mode(table: &mut Table, command: Command) {
             table.placing = Some(Placing::Effect(kind));
             table.stroke_start = None;
         }
+        Command::ArmSpell(i) => {
+            table.armed_spell = spells::Armed::new(i);
+            table.placing = table.armed_spell.map(|_| Placing::Spell(i));
+            table.stroke_start = None;
+        }
         Command::SetTool(tool) => {
             table.tool = tool;
             table.editing = true;
@@ -601,6 +617,9 @@ fn set_mode(table: &mut Table, command: Command) {
 
 /// Does one GM command to the table.
 fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
+    if spells::apply(table, command) {
+        return;
+    }
     let grid = table.scene.grid();
     let calibration = table.viewport.calibration();
     let props = pack.map_or(1, |p| p.def.props.len().max(1));
@@ -657,6 +676,7 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
         | Command::DrawMode
         | Command::ArmProp
         | Command::ArmEffect(_)
+        | Command::ArmSpell(_)
         | Command::SetTool(_)
         | Command::SetPaint(_)
         | Command::SetLook(_) => set_mode(table, command),
@@ -695,6 +715,8 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 table.scene.remove_note(id);
             }
         }
+        // Done by `spells::apply` before this match.
+        Command::RemoveSpellAt(_) | Command::ClearSpells => {}
     }
 }
 
@@ -764,6 +786,8 @@ fn place_on_click(
     let command = match placing {
         Placing::Prop => Command::PlacePropAt(cell),
         Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
+        // Spells aim with fractions of a cell: `spells::aim_spell` places them.
+        Placing::Spell(_) => return,
     };
     apply(&mut table, pack.as_deref(), command);
 }
@@ -1299,6 +1323,7 @@ fn left_button(table: &Table, pack: Option<&Pack>) -> String {
         Some(Placing::Effect(kind)) => {
             format!("ставит «{}» (Esc — хватит)", kind.name())
         }
+        Some(Placing::Spell(_)) => table.armed_spell.map(|a| a.status()).unwrap_or_default(),
         None if table.editing => {
             let tool = match table.tool {
                 Tool::Brush => "кисть",
