@@ -255,6 +255,8 @@ impl Menu {
             Command::NextLight,
         );
         self.item("Сменить тему текстур", "T", Command::NextTheme);
+        self.item("Сохранить сцену", "Ctrl+S", Command::SaveScene);
+        self.item("← К реестру сцен", "", Command::ToRegistry);
     }
 
     fn effects_section(&mut self, scene: &Scene, cell: CellPos) {

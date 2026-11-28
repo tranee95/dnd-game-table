@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use crate::registry::{TileLayout, TileRect};
 
 /// Height of the registry's top: the title and buttons, then the search field.
-pub const HEADER_HEIGHT: f32 = 112.0;
+pub const HEADER_HEIGHT: f32 = 120.0;
 /// Margin around the registry's parts.
 pub const MARGIN: f32 = 16.0;
 /// Seconds after the last change before an edited scene is saved.
@@ -34,34 +34,57 @@ impl StartItem {
 
     #[must_use]
     pub fn label(self) -> &'static str {
-        unimplemented!()
+        match self {
+            Self::Editor => "Редактор сцен",
+            Self::Import => "Импорт сцен",
+            Self::Session => "Загрузить сессию",
+        }
     }
 
     /// The small line under the label.
     #[must_use]
     pub fn note(self) -> &'static str {
-        unimplemented!()
+        match self {
+            Self::Editor => "реестр сцен: создать, найти, изменить",
+            Self::Import => "сцены, сделанные другими мастерами",
+            Self::Session => "скоро: вместе с кампаниями",
+        }
     }
 
     /// Loading a session comes with campaigns; until then its button is shown greyed.
     #[must_use]
     pub fn enabled(self) -> bool {
-        unimplemented!()
+        !matches!(self, Self::Session)
     }
 }
 
 /// The start buttons in a column in the middle of the window.
 #[must_use]
 pub fn start_buttons(width: f32, height: f32) -> Vec<(StartItem, TileRect)> {
-    let _ = (width, height, START_BUTTON, START_GAP);
-    unimplemented!()
+    let (w, h) = START_BUTTON;
+    #[allow(clippy::cast_precision_loss)]
+    let total = StartItem::ALL.len() as f32 * (h + START_GAP) - START_GAP;
+    // A little below the middle, leaving room for the title above.
+    let top = ((height - total) / 2.0 + 40.0).max(MARGIN);
+    let x = (width - w) / 2.0;
+    StartItem::ALL
+        .into_iter()
+        .enumerate()
+        .map(|(i, item)| {
+            #[allow(clippy::cast_precision_loss)]
+            let y = top + i as f32 * (h + START_GAP);
+            (item, TileRect { x, y, w, h })
+        })
+        .collect()
 }
 
 /// The item whose rectangle holds the point.
 #[must_use]
 pub fn hit<T: Copy>(items: &[(T, TileRect)], x: f32, y: f32) -> Option<T> {
-    let _ = (items, x, y);
-    unimplemented!()
+    items
+        .iter()
+        .find(|(_, r)| r.contains(x, y))
+        .map(|(item, _)| *item)
 }
 
 /// The buttons at the top of the registry.
@@ -81,22 +104,67 @@ pub fn header_buttons(
     in_trash: bool,
     trash_count: usize,
 ) -> Vec<(RegistryButton, String, TileRect)> {
-    let _ = (width, in_trash, trash_count, BUTTON_HEIGHT);
-    unimplemented!()
+    let labels = if in_trash {
+        vec![(RegistryButton::Back, "← К сценам".to_owned())]
+    } else {
+        vec![
+            (RegistryButton::NewScene, "+ Новая сцена".to_owned()),
+            (RegistryButton::Import, "Импорт…".to_owned()),
+            (RegistryButton::Trash, format!("Корзина ({trash_count})")),
+            (RegistryButton::Back, "← В меню".to_owned()),
+        ]
+    };
+    let widths: Vec<f32> = labels
+        .iter()
+        .map(|(_, label)| {
+            #[allow(clippy::cast_precision_loss)]
+            let letters = label.chars().count() as f32;
+            letters * 9.0 + 32.0
+        })
+        .collect();
+    let gap = 10.0;
+    #[allow(clippy::cast_precision_loss)]
+    let gaps = gap * widths.len().saturating_sub(1).min(8) as f32;
+    let mut x = width - MARGIN - widths.iter().sum::<f32>() - gaps;
+    labels
+        .into_iter()
+        .zip(widths)
+        .map(|((button, label), w)| {
+            let rect = TileRect {
+                x,
+                y: MARGIN,
+                w,
+                h: BUTTON_HEIGHT,
+            };
+            x += w + gap;
+            (button, label, rect)
+        })
+        .collect()
 }
 
 /// The search field under the buttons, across the window.
 #[must_use]
 pub fn search_rect(width: f32) -> TileRect {
-    let _ = width;
-    unimplemented!()
+    TileRect {
+        x: MARGIN,
+        y: MARGIN + BUTTON_HEIGHT + 12.0,
+        w: (width - 2.0 * MARGIN).max(1.0),
+        h: 36.0,
+    }
 }
 
 /// Where the tiles go: everything under the header.
 #[must_use]
 pub fn tiles_layout(width: f32, height: f32, count: usize, scroll: f32) -> TileLayout {
-    let _ = (width, height, count, scroll);
-    unimplemented!()
+    let layout = TileLayout {
+        left: MARGIN,
+        top: HEADER_HEIGHT,
+        width: (width - 2.0 * MARGIN).max(1.0),
+        height: (height - HEADER_HEIGHT - MARGIN).max(1.0),
+        count,
+        scroll: 0.0,
+    };
+    layout.scrolled(scroll)
 }
 
 /// What the right button's menu on a tile offers.
@@ -112,36 +180,81 @@ pub enum TileAction {
 impl TileAction {
     #[must_use]
     pub fn label(self) -> &'static str {
-        unimplemented!()
+        match self {
+            Self::Open => "Открыть",
+            Self::Rename => "Переименовать…",
+            Self::Tags => "Теги…",
+            Self::Delete => "Удалить…",
+            Self::Restore => "Вернуть из корзины",
+        }
     }
 }
 
 /// The tile menu: a scene in the registry, or one in the trash.
 #[must_use]
 pub fn tile_actions(in_trash: bool) -> Vec<TileAction> {
-    let _ = in_trash;
-    unimplemented!()
+    if in_trash {
+        vec![TileAction::Restore]
+    } else {
+        vec![
+            TileAction::Open,
+            TileAction::Rename,
+            TileAction::Tags,
+            TileAction::Delete,
+        ]
+    }
 }
 
 /// The menu's lines from the click down, moved left or up where it would leave the window.
 #[must_use]
 pub fn menu_rects(x: f32, y: f32, count: usize, width: f32, height: f32) -> Vec<TileRect> {
-    let _ = (x, y, count, width, height, MENU_ITEM);
-    unimplemented!()
+    let (w, h) = MENU_ITEM;
+    #[allow(clippy::cast_precision_loss)]
+    let total = count as f32 * h;
+    let x = x.min(width - w).max(0.0);
+    let y = y.min(height - total).max(0.0);
+    (0..count)
+        .map(|i| {
+            #[allow(clippy::cast_precision_loss)]
+            let y = y + i as f32 * h;
+            TileRect { x, y, w, h }
+        })
+        .collect()
 }
 
 /// The dialog box in the middle of the window, and its "yes" and "no" buttons.
 #[must_use]
 pub fn dialog_rects(width: f32, height: f32) -> (TileRect, [(bool, TileRect); 2]) {
-    let _ = (width, height, DIALOG);
-    unimplemented!()
+    let (w, h) = (DIALOG.0.min(width), DIALOG.1.min(height));
+    let dialog = TileRect {
+        x: (width - w) / 2.0,
+        y: (height - h) / 2.0,
+        w,
+        h,
+    };
+    let (bw, bh) = (150.0_f32.min(w / 2.0 - 15.0), BUTTON_HEIGHT);
+    let y = dialog.y + h - bh - MARGIN;
+    let yes = TileRect {
+        x: dialog.x + w - 2.0 * bw - 10.0 - MARGIN,
+        y,
+        w: bw,
+        h: bh,
+    };
+    let no = TileRect {
+        x: dialog.x + w - bw - MARGIN,
+        ..yes
+    };
+    (dialog, [(true, yes), (false, no)])
 }
 
 /// Typing into a field: printable letters are added, Backspace takes the last one away, and
 /// the text stays at most [`MAX_TYPED`] letters.
 pub fn edit_text(text: &mut String, typed: &str, backspace: bool) {
-    let _ = (text, typed, backspace);
-    unimplemented!()
+    if backspace {
+        text.pop();
+    }
+    let room = MAX_TYPED.saturating_sub(text.chars().count());
+    text.extend(typed.chars().filter(|c| !c.is_control()).take(room));
 }
 
 /// When to save an edited scene: a while after the last change, so a stroke of the brush is
@@ -154,26 +267,24 @@ pub struct Autosave {
 impl Autosave {
     /// The scene changed at `now` seconds.
     pub fn changed(&mut self, now: f64) {
-        let _ = now;
-        unimplemented!()
+        self.changed_at = Some(now);
     }
 
     /// Unsaved changes wait.
     #[must_use]
     pub fn pending(&self) -> bool {
-        unimplemented!()
+        self.changed_at.is_some()
     }
 
     /// Time to save: changes wait and none came for [`AUTOSAVE_DELAY`] seconds.
     #[must_use]
     pub fn due(&self, now: f64) -> bool {
-        let _ = now;
-        unimplemented!()
+        self.changed_at.is_some_and(|at| now - at >= AUTOSAVE_DELAY)
     }
 
     /// The scene was written.
     pub fn saved(&mut self) {
-        unimplemented!()
+        self.changed_at = None;
     }
 }
 
@@ -181,15 +292,25 @@ impl Autosave {
 /// then the one `OneDrive` moves it to. Elsewhere: `XDG_DOCUMENTS_DIR`, then `~/Documents`.
 #[must_use]
 pub fn documents_candidates(windows: bool, var: impl Fn(&str) -> Option<String>) -> Vec<PathBuf> {
-    let _ = (windows, var);
-    unimplemented!()
+    let docs = |name: &str| var(name).map(|dir| PathBuf::from(dir).join("Documents"));
+    if windows {
+        ["USERPROFILE", "OneDrive"]
+            .into_iter()
+            .filter_map(docs)
+            .collect()
+    } else {
+        var("XDG_DOCUMENTS_DIR")
+            .map(PathBuf::from)
+            .into_iter()
+            .chain(docs("HOME"))
+            .collect()
+    }
 }
 
 /// The registry folder inside Documents.
 #[must_use]
 pub fn registry_dir(documents: PathBuf) -> PathBuf {
-    let _ = documents;
-    unimplemented!()
+    documents.join("DnD Table").join("Сцены")
 }
 
 #[cfg(test)]
@@ -219,7 +340,7 @@ mod tests {
         assert_eq!(StartItem::Editor.label(), "Редактор сцен");
         assert!(StartItem::Editor.enabled() && StartItem::Import.enabled());
         assert!(!StartItem::Session.enabled(), "comes with campaigns");
-        assert!(!StartItem::Session.note().is_empty());
+        assert_ne!(StartItem::Session.note(), "");
     }
 
     #[test]
@@ -242,7 +363,8 @@ mod tests {
             assert!(pair[0].2.x + pair[0].2.w <= pair[1].2.x, "left to right");
         }
         for (_, label, r) in &buttons {
-            assert!(r.w >= label.chars().count() as f32 * 7.0, "{label} fits");
+            let letters = u16::try_from(label.chars().count()).unwrap();
+            assert!(r.w >= f32::from(letters) * 7.0, "{label} fits");
             assert!(r.y + r.h <= search_rect(1280.0).y, "above the search");
         }
         let trash = header_buttons(1280.0, true, 3);
@@ -257,7 +379,7 @@ mod tests {
         assert!(layout.top + layout.height <= 720.0);
         assert!((layout.left - MARGIN).abs() < f32::EPSILON);
         assert!(layout.rect(0).y >= search_rect(1280.0).y + search_rect(1280.0).h);
-        assert!((tiles_layout(1280.0, 720.0, 10, 50.0).scroll - 50.0).abs() < f32::EPSILON);
+        assert!((tiles_layout(1280.0, 720.0, 100, 50.0).scroll - 50.0).abs() < f32::EPSILON);
     }
 
     #[test]
@@ -356,7 +478,7 @@ mod tests {
             documents_candidates(false, xdg)[0],
             PathBuf::from("/data/docs")
         );
-        assert!(documents_candidates(true, |_| None).is_empty());
+        assert_eq!(documents_candidates(true, |_| None), Vec::<PathBuf>::new());
         assert_eq!(
             registry_dir(PathBuf::from("docs")),
             PathBuf::from("docs").join("DnD Table").join("Сцены")

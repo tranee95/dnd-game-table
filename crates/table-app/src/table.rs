@@ -34,8 +34,12 @@ use crate::textures::{Pack, Tile, load_pack};
 mod editor;
 mod gm_bar;
 mod gm_menu;
+mod library;
+mod library_draw;
 mod living;
 mod pointer;
+
+pub(crate) use library::Screen;
 
 /// Everything drawn for the table lives on this layer, so the GM camera does not see it twice.
 const TABLE_LAYER: usize = 1;
@@ -68,13 +72,29 @@ impl Plugin for TablePlugin {
             .init_resource::<gm_bar::GmBar>()
             .init_resource::<pointer::GmPointer>()
             .init_resource::<living::LightCache>()
+            .init_resource::<Screen>()
             .add_systems(
                 Startup,
                 (
                     setup_gm_window,
                     load_pack,
                     living::make_art.after(load_pack),
+                    library::setup_library,
                 ),
+            )
+            .add_systems(
+                Update,
+                (
+                    library::show_screen,
+                    library::start_input.run_if(resource_equals(Screen::Start)),
+                    library::registry_input.run_if(resource_equals(Screen::Registry)),
+                    library::autosave
+                        .run_if(in_edit)
+                        .run_if(resource_exists::<Table>),
+                    library_draw::draw_screens,
+                )
+                    .chain()
+                    .before(follow_table_size),
             )
             .add_systems(
                 Update,
@@ -83,13 +103,13 @@ impl Plugin for TablePlugin {
                     (
                         follow_table_size,
                         follow_gm_size,
-                        handle_keys,
-                        gm_menu::handle_menu,
-                        gm_bar::handle_bar,
-                        place_on_click,
-                        paint_fog,
-                        editor::draw_scene,
-                        remove_props,
+                        handle_keys.run_if(in_edit),
+                        gm_menu::handle_menu.run_if(in_edit),
+                        gm_bar::handle_bar.run_if(in_edit),
+                        place_on_click.run_if(in_edit),
+                        paint_fog.run_if(in_edit),
+                        editor::draw_scene.run_if(in_edit),
+                        remove_props.run_if(in_edit),
                         redraw_map,
                         redraw_tiles,
                         redraw_gm_props,
@@ -97,7 +117,7 @@ impl Plugin for TablePlugin {
                         update_gm_status,
                         gm_bar::redraw_bar,
                         gm_menu::redraw_menu,
-                        pointer::show_pointer,
+                        pointer::show_pointer.run_if(in_edit),
                         living::animate_effects,
                         flow_water,
                     )
@@ -145,6 +165,45 @@ struct Table {
     viewport: Viewport,
     monitor: TableMonitor,
     monitor_name: String,
+    /// Saving now or going back to the registry, asked for by a menu command or a key.
+    wants: Option<Command>,
+    /// Why the scene could not be written, shown in the status line until a save works.
+    save_note: Option<String>,
+}
+
+/// The map and its tools take the mouse and keys only while a scene is open, and not in
+/// the frame it opened: the click that opened it must not also draw on it.
+fn in_edit(screen: Res<Screen>) -> bool {
+    *screen == Screen::Edit && !screen.is_changed()
+}
+
+/// The GM window's camera: it sees the map and its tools, or the menus before them.
+#[derive(Component)]
+struct GmCamera;
+
+/// Puts a scene from the registry on the table: new pictures of its size, the view from its
+/// top-left corner turned as before, and the left button drawing it.
+fn open_scene(table: &mut Table, images: &mut Assets<Image>, scene: Scene) {
+    let grid = scene.grid();
+    for handle in [&table.map_image, &table.gm_image, &table.fog_image] {
+        // The handles are kept by the table, so their images always exist.
+        let _ = images.insert(handle, cell_image(&scene));
+    }
+    let _ = images.insert(&table.shade_image, smooth_cell_image(&scene));
+    let turn = table.viewport.turn();
+    let mut viewport = Viewport::new(table.viewport.screen(), table.viewport.calibration());
+    for _ in 0..turn {
+        viewport.turn_clockwise(grid);
+    }
+    table.viewport = viewport;
+    table.scene = scene;
+    table.editing = true;
+    table.placing = None;
+    table.stroke_start = None;
+    table.brush_last = None;
+    table.look = 0;
+    table.wants = None;
+    table.save_note = None;
 }
 
 #[derive(Component)]
@@ -191,7 +250,11 @@ fn ui_font(size: f32) -> TextFont {
 }
 
 fn setup_gm_window(mut commands: Commands) {
-    commands.spawn(Camera2d);
+    commands.spawn((
+        Camera2d,
+        GmCamera,
+        RenderLayers::layer(library::SCREEN_LAYER),
+    ));
     commands.spawn((
         GmStatus,
         Text2d::new("Ищу монитор для стола..."),
@@ -353,6 +416,8 @@ fn open_table_window(
         viewport: Viewport::new(screen, Calibration::default()),
         monitor: choice,
         monitor_name: info.name.clone(),
+        wants: None,
+        save_note: None,
     });
 }
 
@@ -447,6 +512,10 @@ fn handle_keys(
         (KeyCode::KeyC, Command::SetPaint(Paint::Door)),
         (KeyCode::KeyV, Command::SetPaint(Paint::Void)),
     ];
+    let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    if ctrl && keys.just_pressed(KeyCode::KeyS) {
+        commands.push(Command::SaveScene);
+    }
     commands.extend(
         simple
             .into_iter()
@@ -609,7 +678,7 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 table.scene.remove_object(id);
             }
         }
-        Command::SaveScene | Command::ToRegistry => {}
+        Command::SaveScene | Command::ToRegistry => table.wants = Some(command),
     }
 }
 
@@ -1078,6 +1147,8 @@ fn redraw_grid(mut commands: Commands, table: Res<Table>, lines: Query<Entity, W
 
 fn update_gm_status(
     table: Res<Table>,
+    screen: Res<Screen>,
+    mut fresh: Local<u8>,
     pack: Option<Res<Pack>>,
     mut status: Query<(&mut Text2d, &mut Transform), With<GmStatus>>,
     gm_window: Query<&Window, With<PrimaryWindow>>,
@@ -1096,9 +1167,15 @@ fn update_gm_status(
     if transform.translation != corner {
         transform.translation = corner;
     }
-    if !table.is_changed() {
+    // Text drawn while the map was hidden may not show: write it again for a few frames
+    // after the map comes back.
+    if screen.is_changed() && *screen == Screen::Edit {
+        *fresh = 3;
+    }
+    if !table.is_changed() && *fresh == 0 {
         return;
     }
+    *fresh = fresh.saturating_sub(1);
     let v = &table.viewport;
     let screen = v.screen();
     let monitor = match table.monitor {
@@ -1129,12 +1206,44 @@ fn update_gm_status(
                 .map_or_else(String::new, |t| t.name.clone())
         },
     );
+    let left_button = left_button(&table, pack.as_deref());
+    // A narrow window drops the less needed parts instead of running past its edge.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let fits = ((window.width() - 2.0 * GM_MARGIN) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
+    // Shown in this order; dropped from the end of `keep` first.
+    let parts = [
+        table.scene.name.clone(),
+        theme,
+        format!("свет: {ambient}"),
+        format!("клетка {} px", v.calibration().cell_px()),
+        format!(
+            "видно {}×{} из {}×{}",
+            shown.cols,
+            shown.rows,
+            grid.cols(),
+            grid.rows()
+        ),
+        format!("поворот {}°", u32::from(v.turn()) * 90),
+        monitor,
+    ];
+    let first = fit_parts(&parts, &[4, 3, 5, 6, 2], fits);
+    let mut second = table.save_note.as_ref().map_or_else(
+        || format!("Левая кнопка {left_button}."),
+        |note| format!("Не удалось сохранить: {note}"),
+    );
+    if second.chars().count() + 30 <= fits {
+        second.push_str(" Правая кнопка — меню клетки.");
+    }
+    text.0 = format!("{first}\n{second}");
+}
+
+/// What the left button does now, for the status line.
+fn left_button(table: &Table, pack: Option<&Pack>) -> String {
     let prop_name = || {
-        pack.as_ref()
-            .and_then(|p| p.def.props.get(table.prop))
+        pack.and_then(|p| p.def.props.get(table.prop))
             .map_or_else(String::new, |p| p.name.clone())
     };
-    let left_button = match table.placing {
+    match table.placing {
         Some(Placing::Prop) => {
             format!("ставит «{}» (Esc — хватит)", prop_name())
         }
@@ -1158,32 +1267,7 @@ fn update_gm_status(
             format!("рисует: {tool}, {paint}, размер {}", table.brush)
         }
         None => format!("открывает туман, с Shift скрывает, размер {}", table.brush),
-    };
-    // A narrow window drops the less needed parts instead of running past its edge.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let fits = ((window.width() - 2.0 * GM_MARGIN) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
-    // Shown in this order; dropped from the end of `keep` first.
-    let parts = [
-        table.scene.name.clone(),
-        theme,
-        format!("свет: {ambient}"),
-        format!("клетка {} px", v.calibration().cell_px()),
-        format!(
-            "видно {}×{} из {}×{}",
-            shown.cols,
-            shown.rows,
-            grid.cols(),
-            grid.rows()
-        ),
-        format!("поворот {}°", u32::from(v.turn()) * 90),
-        monitor,
-    ];
-    let first = fit_parts(&parts, &[4, 3, 5, 6, 2], fits);
-    let mut second = format!("Левая кнопка {left_button}.");
-    if second.chars().count() + 30 <= fits {
-        second.push_str(" Правая кнопка — меню клетки.");
     }
-    text.0 = format!("{first}\n{second}");
 }
 
 /// The parts joined with dots, leaving out parts in `drop_order` until the line fits in

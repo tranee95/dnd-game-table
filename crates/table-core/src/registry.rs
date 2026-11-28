@@ -142,8 +142,7 @@ impl TileRect {
     /// The point lies inside: left and top edges in, right and bottom out.
     #[must_use]
     pub fn contains(&self, x: f32, y: f32) -> bool {
-        let _ = (x, y);
-        unimplemented!()
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
     }
 }
 
