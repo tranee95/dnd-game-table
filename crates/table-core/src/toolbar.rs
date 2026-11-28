@@ -260,7 +260,9 @@ pub struct Rect {
 }
 
 impl Rect {
-    fn contains(&self, x: f32, y: f32) -> bool {
+    /// The point lies inside: left and top edges count, right and bottom ones do not.
+    #[must_use]
+    pub fn contains(&self, x: f32, y: f32) -> bool {
         (self.x..self.x + self.w).contains(&x) && (self.y..self.y + self.h).contains(&y)
     }
 }
@@ -276,6 +278,19 @@ pub struct BarLayout {
 impl BarLayout {
     #[must_use]
     pub fn place(widths: &[f32], groups: &[bool], left: f32, top: f32, max_width: f32) -> Self {
+        Self::place_high(widths, groups, left, top, max_width, BAR_HEIGHT)
+    }
+
+    /// Like [`BarLayout::place`], with buttons this high.
+    #[must_use]
+    pub fn place_high(
+        widths: &[f32],
+        groups: &[bool],
+        left: f32,
+        top: f32,
+        max_width: f32,
+        height: f32,
+    ) -> Self {
         let mut rects = Vec::with_capacity(widths.len());
         let (mut x, mut y) = (left, top);
         for (i, &w) in widths.iter().enumerate() {
@@ -288,14 +303,9 @@ impl BarLayout {
             }
             if i > 0 && x + w > left + max_width {
                 x = left;
-                y += BAR_HEIGHT + BAR_SPACING;
+                y += height + BAR_SPACING;
             }
-            rects.push(Rect {
-                x,
-                y,
-                w,
-                h: BAR_HEIGHT,
-            });
+            rects.push(Rect { x, y, w, h: height });
             x += w;
         }
         Self { rects, top }

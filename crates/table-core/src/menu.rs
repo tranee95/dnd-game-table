@@ -42,6 +42,8 @@ pub enum Command {
     DrawMode,
     /// The left button places the chosen prop, one per click.
     ArmProp,
+    /// Chooses the pack's prop with this index, and the left button places it.
+    ChooseProp(usize),
     /// The left button places this effect, one per click.
     ArmEffect(EffectKind),
     SetTool(Tool),

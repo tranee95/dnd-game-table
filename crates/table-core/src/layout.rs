@@ -1,0 +1,173 @@
+//! Where the parts of the GM editor lie in its window: the menu bar and the ribbon on top,
+//! the palette panel on the right, rulers along the top and left of the map and the status
+//! bar along the bottom. Logical pixels, origin at the window's top-left corner.
+
+use crate::grid::CellPos;
+use crate::toolbar::Rect;
+
+/// Width of the palette panel on the right.
+pub const SIDE_WIDTH: f32 = 340.0;
+/// Thickness of the rulers along the map.
+pub const RULER: f32 = 22.0;
+/// Height of the status bar at the bottom.
+pub const STATUS_HEIGHT: f32 = 26.0;
+/// A window narrower than the panel and this much map hides the panel.
+pub const MIN_MAP_WIDTH: f32 = 520.0;
+/// Least space between two ruler labels, so they never run into each other.
+pub const RULER_GAP: f32 = 22.0;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EditorLayout {
+    /// The palette panel, hidden in a narrow window.
+    pub side: Option<Rect>,
+    pub ruler_top: Rect,
+    pub ruler_left: Rect,
+    /// Where the map is fitted.
+    pub map: Rect,
+    pub status: Rect,
+}
+
+impl EditorLayout {
+    /// The parts of a window this big whose bars on top end at `bars_bottom`.
+    #[must_use]
+    pub fn new(width: f32, height: f32, bars_bottom: f32) -> Self {
+        unimplemented!()
+    }
+}
+
+/// The name of a column on the rulers: A to Z, then AA, AB and on.
+#[must_use]
+pub fn column_name(index: u32) -> String {
+        unimplemented!()
+}
+
+/// The name of a row on the rulers: counted from 1.
+#[must_use]
+pub fn row_name(index: u32) -> String {
+        unimplemented!()
+}
+
+/// The name of a cell the GM can say aloud: column letters and row number, "I8".
+#[must_use]
+pub fn cell_name(pos: CellPos) -> String {
+        unimplemented!()
+}
+
+/// Every how many cells a ruler is labelled when cells are this big: 1, 2, 5, 10, 20, 50...
+#[must_use]
+pub fn label_step(cell: f32, min_gap: f32) -> u32 {
+        unimplemented!()
+}
+
+/// The labelled cells of a ruler: index and the center of the cell along the ruler, for
+/// `count` cells of side `cell` starting at `start`.
+#[must_use]
+pub fn ruler_marks(count: u32, cell: f32, start: f32) -> Vec<(u32, f32)> {
+        unimplemented!()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inside(inner: Rect, outer: Rect) -> bool {
+        inner.x >= outer.x - 0.01
+            && inner.y >= outer.y - 0.01
+            && inner.x + inner.w <= outer.x + outer.w + 0.01
+            && inner.y + inner.h <= outer.y + outer.h + 0.01
+    }
+
+    fn overlap(a: Rect, b: Rect) -> bool {
+        a.x < b.x + b.w - 0.01
+            && b.x < a.x + a.w - 0.01
+            && a.y < b.y + b.h - 0.01
+            && b.y < a.y + a.h - 0.01
+    }
+
+    #[test]
+    fn the_panel_rulers_map_and_status_bar_share_the_window() {
+        let l = EditorLayout::new(1600.0, 900.0, 90.0);
+        let window = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 1600.0,
+            h: 900.0,
+        };
+        let side = l.side.expect("a wide window has the panel");
+        let parts = [side, l.ruler_top, l.ruler_left, l.map, l.status];
+        for (i, a) in parts.iter().enumerate() {
+            assert!(inside(*a, window), "{a:?}");
+            assert!(a.y >= 90.0 - 0.01, "under the bars: {a:?}");
+            for b in &parts[i + 1..] {
+                assert!(!overlap(*a, *b), "{a:?} and {b:?}");
+            }
+        }
+        assert!((side.x + side.w - 1600.0).abs() < 0.01, "panel on the right");
+        assert!((l.status.y + l.status.h - 900.0).abs() < 0.01, "status at the bottom");
+        assert!((l.map.x - l.ruler_left.w).abs() < 0.01, "ruler left of the map");
+        assert!((l.map.y - (l.ruler_top.y + l.ruler_top.h)).abs() < 0.01);
+        assert!((l.map.x + l.map.w - side.x).abs() < 0.01, "map up to the panel");
+        assert!((l.map.y + l.map.h - l.status.y).abs() < 0.01, "map down to the status");
+        assert!(l.map.w > 1000.0 && l.map.h > 600.0, "{:?}", l.map);
+    }
+
+    #[test]
+    fn a_narrow_window_gives_the_map_the_whole_width() {
+        let l = EditorLayout::new(700.0, 500.0, 90.0);
+        assert!(l.side.is_none());
+        assert!((l.map.x + l.map.w - 700.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_tiny_window_still_has_a_map_of_some_size() {
+        for (w, h) in [(1.0, 1.0), (50.0, 95.0), (0.0, 0.0)] {
+            let l = EditorLayout::new(w, h, 90.0);
+            assert!(l.map.w >= 1.0 && l.map.h >= 1.0, "{l:?}");
+            for r in [l.ruler_top, l.ruler_left, l.status] {
+                assert!(r.w >= 0.0 && r.h >= 0.0, "{r:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn columns_are_letters_and_rows_are_numbers() {
+        let names: Vec<String> = [0, 1, 8, 25, 26, 27, 51, 52, 701, 702]
+            .into_iter()
+            .map(column_name)
+            .collect();
+        assert_eq!(
+            names,
+            ["A", "B", "I", "Z", "AA", "AB", "AZ", "BA", "ZZ", "AAA"]
+        );
+        assert_eq!(row_name(0), "1");
+        assert_eq!(row_name(13), "14");
+        assert_eq!(cell_name(CellPos::new(8, 7)), "I8");
+        assert_eq!(cell_name(CellPos::new(26, 0)), "AA1");
+    }
+
+    #[test]
+    fn small_cells_label_every_few_cells() {
+        assert_eq!(label_step(60.0, 22.0), 1);
+        assert_eq!(label_step(22.0, 22.0), 1);
+        assert_eq!(label_step(15.0, 22.0), 2);
+        assert_eq!(label_step(8.0, 22.0), 5);
+        assert_eq!(label_step(3.0, 22.0), 10);
+        assert_eq!(label_step(2.0, 22.0), 20);
+        assert_eq!(label_step(0.5, 22.0), 50);
+        assert_eq!(label_step(0.0, 22.0), 1, "no cells, no loop");
+    }
+
+    #[test]
+    fn ruler_marks_sit_at_cell_centers_and_never_crowd() {
+        let marks = ruler_marks(20, 60.0, 100.0);
+        assert_eq!(marks.len(), 20);
+        assert_eq!(marks[0], (0, 130.0));
+        assert_eq!(marks[3], (3, 310.0));
+        let dense = ruler_marks(100, 9.0, 0.0);
+        assert_eq!(dense[0].0, 0);
+        for pair in dense.windows(2) {
+            assert!(pair[1].1 - pair[0].1 >= RULER_GAP, "{pair:?}");
+        }
+        assert!(ruler_marks(0, 60.0, 0.0).is_empty());
+    }
+}
