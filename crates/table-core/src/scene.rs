@@ -266,8 +266,14 @@ impl Scene {
     /// Gives every cell the theme, so the whole scene changes look at once. Returns how many
     /// cells changed.
     pub fn paint_theme(&mut self, theme: ThemeId) -> usize {
-        let _ = theme;
-        0
+        let mut changed = 0;
+        for cell in &mut self.cells {
+            if cell.theme != theme {
+                cell.theme = theme;
+                changed += 1;
+            }
+        }
+        changed
     }
 
     /// Opens a closed door or closes an open one. Returns whether it is open now.

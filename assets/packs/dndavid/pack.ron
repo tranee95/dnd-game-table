@@ -1,0 +1,38 @@
+// Texture pack cut from DnDavid's free battle maps. See CREDITS.md.
+// Made by tools/make_pack.py: 64 px per 5 ft cell, every tile a whole number of cells.
+(
+    name: "DnDavid",
+    credits: (
+        author: "DnDavid (u/patreoncomDnDavid, patreon.com/DnDavid)",
+        source: "https://www.reddit.com/r/DnD/comments/1ainuku/600_free_battlemaps_to_use_in_your_dnd_games/",
+        terms: "Free battle maps the author shared for use in D&D games. Textures are cropped and made seamless from them.",
+    ),
+    cell_px: 64,
+    materials: [
+        (id: "wood_warm", name: "Светлые доски", kind: Floor, file: "wood_warm.png"),
+        (id: "wood_court", name: "Дощатый пол", kind: Floor, file: "wood_court.png"),
+        (id: "wood_carved", name: "Резное дерево", kind: Floor, file: "wood_carved.png"),
+        (id: "rug_blue", name: "Синий ковёр", kind: Floor, file: "rug_blue.png"),
+        (id: "wall_sandstone", name: "Песчаник", kind: Wall, file: "wall_sandstone.png"),
+        (id: "meadow", name: "Луг", kind: Outside, file: "meadow.png"),
+        (id: "grass", name: "Трава", kind: Outside, file: "grass.png"),
+        (id: "water", name: "Вода", kind: Outside, file: "water.png"),
+        (id: "stone_tiles", name: "Каменная плитка", kind: Floor, file: "stone_tiles.png"),
+        (id: "cobble", name: "Булыжник", kind: Floor, file: "cobble.png"),
+        (id: "wood_grey", name: "Старые доски", kind: Floor, file: "wood_grey.png"),
+        (id: "wall_grey", name: "Серый камень", kind: Wall, file: "wall_grey.png"),
+        (id: "rock_brown", name: "Скала", kind: Outside, file: "rock_brown.png"),
+        (id: "dirt", name: "Земля", kind: Outside, file: "dirt.png"),
+        (id: "bricks_dark", name: "Тёмная кладка", kind: Floor, file: "bricks_dark.png"),
+        (id: "cave_floor", name: "Пол пещеры", kind: Floor, file: "cave_floor.png"),
+        (id: "swamp", name: "Болото", kind: Outside, file: "swamp.png"),
+        (id: "wall_moss", name: "Мшистый камень", kind: Wall, file: "wall_moss.png"),
+        (id: "rock_grey", name: "Серая скала", kind: Outside, file: "rock_grey.png"),
+        (id: "earth_dark", name: "Тьма", kind: Outside, file: "earth_dark.png"),
+    ],
+    themes: [
+        (name: "Светлая: таверна и дом", floor: ["wood_warm", "wood_court", "wood_carved", "rug_blue"], wall: ["wall_sandstone"], outside: ["meadow", "grass", "water"]),
+        (name: "Нейтральная: каменное подземелье", floor: ["stone_tiles", "cobble", "wood_grey"], wall: ["wall_grey"], outside: ["rock_brown", "dirt"]),
+        (name: "Мрачная: склеп и пещера", floor: ["bricks_dark", "cave_floor"], wall: ["wall_moss"], outside: ["swamp", "rock_grey", "earth_dark"]),
+    ],
+)

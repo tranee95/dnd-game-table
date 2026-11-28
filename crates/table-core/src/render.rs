@@ -100,16 +100,32 @@ pub const SHADE: [u8; 3] = [6, 8, 18];
 /// cells instead of stepping.
 #[must_use]
 pub fn light_shade(scene: &Scene, light: &LightMap) -> Vec<Rgba> {
-    let _ = (scene, light);
-    Vec::new()
+    let grid = scene.grid();
+    (0..grid.rows())
+        .flat_map(|y| (0..grid.cols()).map(move |x| CellPos::new(x, y)))
+        .map(|pos| {
+            let factor = light_factor(light.get(pos)).min(255);
+            let alpha = u8::try_from(255 - factor).unwrap_or(u8::MAX);
+            [SHADE[0], SHADE[1], SHADE[2], alpha]
+        })
+        .collect()
 }
 
 /// Per-cell fog over the table, row by row: opaque `palette.fog` over hidden cells, fully
 /// transparent elsewhere. Drawn with crisp sampling so nothing hidden peeks out at the edges.
 #[must_use]
 pub fn fog_cover(scene: &Scene, palette: &Palette) -> Vec<Rgba> {
-    let _ = (scene, palette);
-    Vec::new()
+    let grid = scene.grid();
+    (0..grid.rows())
+        .flat_map(|y| (0..grid.cols()).map(move |x| CellPos::new(x, y)))
+        .map(|pos| {
+            if scene.fog().is_revealed(grid, pos) {
+                [0, 0, 0, 0]
+            } else {
+                palette.fog
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -1,0 +1,33 @@
+//! The texture pack that ships in `assets/packs` must always load.
+
+use std::fs;
+use std::path::PathBuf;
+
+use table_core::pack::pack_from_ron;
+
+fn pack_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/dndavid")
+}
+
+/// Width and height from a PNG header, without decoding the picture.
+fn png_size(bytes: &[u8]) -> (u32, u32) {
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n", "not a PNG");
+    let be = |i: usize| u32::from_be_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]]);
+    (be(16), be(20))
+}
+
+#[test]
+fn shipped_pack_is_valid_with_credits_and_whole_cell_tiles() {
+    let dir = pack_dir();
+    let text = fs::read_to_string(dir.join("pack.ron")).unwrap();
+    let pack = pack_from_ron(&text).unwrap();
+    assert_eq!(pack.themes.len(), 3, "bright, neutral and grim");
+    let credits = fs::read_to_string(dir.join("CREDITS.md")).unwrap();
+    assert!(credits.contains("DnDavid"));
+    for m in &pack.materials {
+        let bytes = fs::read(dir.join("textures").join(&m.file)).unwrap();
+        let (w, h) = png_size(&bytes);
+        assert_eq!(pack.check_tile(&m.file, w, h), Ok(()), "{}", m.file);
+        assert!(credits.contains(&m.file), "{} has no credit line", m.file);
+    }
+}

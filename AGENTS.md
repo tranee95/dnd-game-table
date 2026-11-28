@@ -13,8 +13,10 @@ what core computes; visuals are checked by eye against the checklist in the pull
 
 - `table-core` never depends on Bevy. `mise run check` and `cargo-deny` both enforce this.
 - The table screen has no zoom. The cell size comes from calibration only, as a whole
-  multiple of the 16 px tile, so pixel art stays crisp.
-- Art assets: only CC0 or CC-BY, each pack with a file recording its license.
+  multiple of 16 px.
+- Art assets: only free art whose author allows use (CC0, CC-BY, or an author's public
+  free-use post). Each pack has a `CREDITS.md` naming the author, the source link and the
+  terms as written. No art from other franchises.
 
 ## Before pushing
 

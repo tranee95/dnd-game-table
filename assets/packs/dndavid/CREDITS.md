@@ -1,0 +1,39 @@
+# DnDavid texture pack
+
+All textures in this folder are cut from free battle maps by **DnDavid**
+(Reddit `u/patreoncomDnDavid`, <https://www.patreon.com/DnDavid>).
+
+- Source post: <https://www.reddit.com/r/DnD/comments/1ainuku/600_free_battlemaps_to_use_in_your_dnd_games/>
+- Download folder named in the post: <https://drive.google.com/drive/folders/1MU7yjGA5a2sZHarjDxwZ7AlvUp01avVg>
+- Screenshot of the post: `source-post.png`
+
+In the post the author shares 600+ maps for free use in D&D games. The post has no
+separate licence text: it does not mention redistribution or derivative works either way.
+If the author asks, this pack will be removed.
+
+We crop small areas of floor, wall and ground, rescale them to 64 px per 5 ft cell, remove
+baked-in lighting and make them seamless with `tools/make_pack.py`. Maps based on other
+franchises (Bloodborne, Dark Souls, Elden Ring, Castle Ravenloft, Theros) are not used.
+
+| Texture | Map |
+| --- | --- |
+| wood_warm.png | Guild Hall 2 (DnDavid).jpg |
+| wood_court.png | Court Room [25x25] (DnDavid).jpg |
+| wood_carved.png | Headmasters Room at the Wizard Academy [18x17] (DnDavid).jpg |
+| rug_blue.png | Headmasters Room at the Wizard Academy [18x17] (DnDavid).jpg |
+| wall_sandstone.png | Four Skulls (DnDavid).jpg |
+| meadow.png | Mothers Care Home [43x30] (DnDavid).jpg |
+| grass.png | The Wolf Mothers Den Underground [40x40] (DnDavid).jpg |
+| water.png | Renovated Bandit Hideout Level 2.jpg |
+| stone_tiles.png | Anubis Tomb (DnDavid).jpg |
+| cobble.png | GuildHall Second Floor [32x24] (DnDavid).jpg |
+| wood_grey.png | Swift Justice Jail (DnDavid).jpg |
+| wall_grey.png | Giants Tomb[30x34] (DnDavid).jpg |
+| rock_brown.png | Guild Hall 2 Basement.jpg |
+| dirt.png | Ruined Auditorium [40x40] (DnDavid).jpg |
+| bricks_dark.png | The Thing In The Basement (DnDavid).jpg |
+| cave_floor.png | Larkans Camp Ground Floor [20x20] (DnDavid).jpg |
+| swamp.png | Cult Of The Bodak (DnDavid).jpg |
+| wall_moss.png | Swift Justice Jail (DnDavid).jpg |
+| rock_grey.png | The Wolf Mothers Den Underground [40x40] (DnDavid).jpg |
+| earth_dark.png | Noble House Basement (DnDavid).jpg |

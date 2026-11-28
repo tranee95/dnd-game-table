@@ -95,8 +95,20 @@ pub enum PackError {
 /// # Errors
 /// Returns [`PackError`] when the text is too large, not a pack, or inconsistent.
 pub fn pack_from_ron(text: &str) -> Result<TexturePack, PackError> {
-    let _ = text;
-    Err(PackError::NoThemes)
+    if text.len() > MAX_PACK_BYTES {
+        return Err(PackError::TooLarge);
+    }
+    let pack: TexturePack = ron::from_str(text).map_err(|e| PackError::Parse(e.to_string()))?;
+    pack.validate()?;
+    Ok(pack)
+}
+
+fn plain_file_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', ':'])
+        && !name.starts_with('.')
 }
 
 impl TexturePack {
@@ -105,21 +117,76 @@ impl TexturePack {
     /// # Errors
     /// Returns the first problem found.
     pub fn validate(&self) -> Result<(), PackError> {
+        if self.themes.is_empty() {
+            return Err(PackError::NoThemes);
+        }
+        if self.cell_px == 0 {
+            return Err(PackError::BadCellSize);
+        }
+        let mut seen = HashSet::new();
+        for m in &self.materials {
+            if !seen.insert(m.id.as_str()) {
+                return Err(PackError::DuplicateMaterial(m.id.clone()));
+            }
+            if !plain_file_name(&m.file) {
+                return Err(PackError::BadFile(m.file.clone()));
+            }
+        }
+        for theme in &self.themes {
+            for (kind, ids) in [
+                (MaterialKind::Floor, &theme.floor),
+                (MaterialKind::Wall, &theme.wall),
+                (MaterialKind::Outside, &theme.outside),
+            ] {
+                if ids.is_empty() {
+                    return Err(PackError::MissingKind {
+                        theme: theme.name.clone(),
+                        kind,
+                    });
+                }
+                for id in ids {
+                    let material = self
+                        .material(id)
+                        .ok_or_else(|| PackError::UnknownMaterial {
+                            theme: theme.name.clone(),
+                            id: id.clone(),
+                        })?;
+                    if material.kind != kind {
+                        return Err(PackError::WrongKind {
+                            theme: theme.name.clone(),
+                            id: id.clone(),
+                        });
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
     #[must_use]
     pub fn material(&self, id: &str) -> Option<&Material> {
-        let _ = id;
-        None
+        self.materials.iter().find(|m| m.id == id)
     }
 
     /// The material drawn under a cell: its theme's default for the cell kind. Unknown themes
     /// fall back to the first one, so old scenes still draw.
     #[must_use]
+    ///
+    /// # Panics
+    /// Never for a pack that passed [`TexturePack::validate`].
     pub fn material_for(&self, cell: Cell) -> &Material {
-        let _ = cell;
-        &self.materials[0]
+        let theme = self
+            .themes
+            .get(usize::from(cell.theme.0))
+            .unwrap_or(&self.themes[0]);
+        let ids = match cell.kind {
+            CellKind::Void => &theme.outside,
+            CellKind::Wall => &theme.wall,
+            CellKind::Floor | CellKind::Door { .. } => &theme.floor,
+        };
+        #[allow(clippy::expect_used)]
+        self.material(&ids[0])
+            .expect("validated packs only name existing materials")
     }
 
     /// Checks a decoded tile's size.
@@ -127,8 +194,16 @@ impl TexturePack {
     /// # Errors
     /// [`PackError::TileSize`] when a side is zero or not a whole number of cells.
     pub fn check_tile(&self, file: &str, width: u32, height: u32) -> Result<(), PackError> {
-        let _ = (file, width, height);
-        Ok(())
+        let whole = |side: u32| side > 0 && side.is_multiple_of(self.cell_px);
+        if whole(width) && whole(height) {
+            Ok(())
+        } else {
+            Err(PackError::TileSize {
+                file: file.to_owned(),
+                width,
+                height,
+            })
+        }
     }
 }
 
@@ -136,8 +211,11 @@ impl TexturePack {
 /// across the map, so neighbouring cells continue the picture.
 #[must_use]
 pub fn tile_offset(pos: CellPos, cell_px: u32, tile_width: u32, tile_height: u32) -> (u32, u32) {
-    let _ = (pos, cell_px, tile_width, tile_height);
-    (0, 0)
+    let wrap = |cell: u32, side: u32| {
+        let side = side.max(1);
+        u32::try_from(u64::from(cell) * u64::from(cell_px) % u64::from(side)).unwrap_or(0)
+    };
+    (wrap(pos.x, tile_width), wrap(pos.y, tile_height))
 }
 
 #[cfg(test)]
