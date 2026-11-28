@@ -636,6 +636,52 @@ fn is_wall(scene: &Scene, x: i64, y: i64) -> bool {
 
 /// Spawns one textured sprite per visible cell, plus door leaves. Only visible cells get a
 /// sprite, so even a 512×512 scene costs about a screenful of sprites.
+/// A door leaf with its dark outline: across the doorway when shut, along one side when open.
+fn spawn_door(
+    commands: &mut Commands,
+    scene: &Scene,
+    pos: CellPos,
+    open: bool,
+    at: Vec2,
+    cell: f32,
+) {
+    let (x, y, cx, cy) = (pos.x, pos.y, at.x, at.y);
+    // A door in a wall running up and down is a vertical leaf, otherwise horizontal.
+    let vertical = is_wall(scene, i64::from(x), i64::from(y) - 1)
+        || is_wall(scene, i64::from(x), i64::from(y) + 1);
+    let (long, thick) = (cell, cell * 0.22);
+    let (size, offset) = match (vertical, open) {
+        (true, false) => (Vec2::new(thick, long), Vec2::ZERO),
+        (false, false) => (Vec2::new(long, thick), Vec2::ZERO),
+        // Open: the leaf swings to lie along one side of the doorway.
+        (true, true) => (
+            Vec2::new(long, thick * 0.6),
+            Vec2::new(0.0, (cell - thick * 0.6) / 2.0),
+        ),
+        (false, true) => (
+            Vec2::new(thick * 0.6, long),
+            Vec2::new(-(cell - thick * 0.6) / 2.0, 0.0),
+        ),
+    };
+    // The leaf's outline, like the walls' and props' one.
+    let [red, green, blue] = OUTLINE_RGB;
+    commands.spawn((
+        TileSprite,
+        Sprite::from_color(
+            Color::srgba_u8(red, green, blue, OUTLINE_ALPHA),
+            size + Vec2::splat(2.0 * WALL_LINE * cell),
+        ),
+        Transform::from_xyz(cx + offset.x, cy + offset.y, Z_DOORS - 0.01),
+        RenderLayers::layer(TABLE_LAYER),
+    ));
+    commands.spawn((
+        TileSprite,
+        Sprite::from_color(DOOR_COLOR, size),
+        Transform::from_xyz(cx + offset.x, cy + offset.y, Z_DOORS),
+        RenderLayers::layer(TABLE_LAYER),
+    ));
+}
+
 /// Dark line along the walls on the table, so they stand out from the floor.
 fn spawn_wall_line(commands: &mut Commands, scene: &Scene, left: f32, top: f32, cell: f32) {
     let [red, green, blue] = OUTLINE_RGB;
@@ -702,29 +748,7 @@ fn redraw_tiles(
                 RenderLayers::layer(TABLE_LAYER),
             ));
             if let CellKind::Door { open } = c.kind {
-                // A door in a wall running up and down is a vertical leaf, otherwise horizontal.
-                let vertical = is_wall(scene, i64::from(x), i64::from(y) - 1)
-                    || is_wall(scene, i64::from(x), i64::from(y) + 1);
-                let (long, thick) = (cell, cell * 0.22);
-                let (size, offset) = match (vertical, open) {
-                    (true, false) => (Vec2::new(thick, long), Vec2::ZERO),
-                    (false, false) => (Vec2::new(long, thick), Vec2::ZERO),
-                    // Open: the leaf swings to lie along one side of the doorway.
-                    (true, true) => (
-                        Vec2::new(long, thick * 0.6),
-                        Vec2::new(0.0, (cell - thick * 0.6) / 2.0),
-                    ),
-                    (false, true) => (
-                        Vec2::new(thick * 0.6, long),
-                        Vec2::new(-(cell - thick * 0.6) / 2.0, 0.0),
-                    ),
-                };
-                commands.spawn((
-                    TileSprite,
-                    Sprite::from_color(DOOR_COLOR, size),
-                    Transform::from_xyz(cx + offset.x, cy + offset.y, Z_DOORS),
-                    RenderLayers::layer(TABLE_LAYER),
-                ));
+                spawn_door(&mut commands, scene, pos, open, Vec2::new(cx, cy), cell);
             }
         }
     }
