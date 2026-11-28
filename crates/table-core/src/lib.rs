@@ -14,3 +14,4 @@ pub mod pack;
 pub mod render;
 pub mod scene;
 pub mod viewport;
+pub mod walls;
