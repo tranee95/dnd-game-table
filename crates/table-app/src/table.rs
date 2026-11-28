@@ -32,6 +32,7 @@ use crate::textures::{Pack, Tile, load_pack};
 
 mod editor;
 mod gm_menu;
+mod living;
 
 /// Everything drawn for the table lives on this layer, so the GM camera does not see it twice.
 const TABLE_LAYER: usize = 1;
@@ -60,7 +61,8 @@ impl Plugin for TablePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .init_resource::<gm_menu::GmMenu>()
-            .add_systems(Startup, (setup_gm_window, load_pack))
+            .init_resource::<living::LightCache>()
+            .add_systems(Startup, (setup_gm_window, load_pack, living::make_art))
             .add_systems(
                 Update,
                 (
@@ -79,6 +81,7 @@ impl Plugin for TablePlugin {
                         update_gm_status,
                         gm_menu::redraw_menu,
                         editor::redraw_stroke,
+                        living::animate_effects,
                     )
                         .chain()
                         .run_if(resource_exists::<Table>),
@@ -463,6 +466,15 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
             table.paint = paint;
             table.editing = true;
         }
+        Command::PlaceEffectAt(cell, kind) => {
+            // The cell came from the map, so it is inside the scene.
+            let _ = table.scene.add_effect(kind, cell);
+        }
+        Command::RemoveEffectAt(cell) => {
+            if let Some(id) = table.scene.effect_at(cell).map(|e| e.id) {
+                table.scene.remove_effect(id);
+            }
+        }
         Command::RemovePropAt(cell) => {
             if let Some(id) = table.scene.object_at(cell).map(|o| o.id) {
                 table.scene.remove_object(id);
@@ -632,6 +644,7 @@ fn pixels(colors: Vec<[u8; 4]>) -> Vec<u8> {
 /// Recomputes light only when something changed, then repaints both one-texel-per-cell images.
 fn redraw_map(
     table: Res<Table>,
+    mut light_cache: ResMut<living::LightCache>,
     pack: Option<Res<Pack>>,
     mut images: ResMut<Assets<Image>>,
     mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility)>,
@@ -642,6 +655,7 @@ fn redraw_map(
     }
     let scene = &table.scene;
     let light = compute_lightmap(scene, scene.ambient, &scene.light_sources());
+    light_cache.0 = Some(light.clone());
     let palette = Palette::default();
     if let Some(mut image) = images.get_mut(&table.map_image) {
         image.data = Some(pixels(cell_colors(scene, &light, &palette, View::Table)));

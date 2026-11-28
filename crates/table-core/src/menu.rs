@@ -75,6 +75,9 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Ve
     menu.fog_section(scene, here.map(|(c, _)| c), info.brush);
     menu.scene_section(scene, here);
     menu.props_section(scene, here.map(|(c, _)| c), info);
+    if let Some((c, _)) = here {
+        menu.effects_section(scene, c);
+    }
     menu.0
 }
 
@@ -211,6 +214,20 @@ impl Menu {
         self.item("Сменить тему текстур", "T", Command::NextTheme);
     }
 
+    fn effects_section(&mut self, scene: &Scene, cell: CellPos) {
+        self.title("Эффекты");
+        for kind in EffectKind::ALL {
+            self.item(
+                format!("Поставить «{}» сюда", kind.name()),
+                "",
+                Command::PlaceEffectAt(cell, kind),
+            );
+        }
+        if scene.effect_at(cell).is_some() {
+            self.item("Убрать эффект отсюда", "", Command::RemoveEffectAt(cell));
+        }
+    }
+
     fn props_section(&mut self, scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) {
         self.title("Предметы");
         if let Some(c) = cell {
@@ -257,43 +274,66 @@ impl MenuLayout {
     /// Opens the menu with its corner at the click, moved so it stays inside the window.
     #[must_use]
     pub fn place(x: f32, y: f32, rows: usize, window_width: f32, window_height: f32) -> Self {
-        #[allow(clippy::cast_precision_loss)]
-        let height = rows as f32 * ROW_HEIGHT;
-        Self {
-            left: x.min(window_width - MENU_WIDTH).max(0.0),
-            top: y.min(window_height - height).max(0.0),
+        // A window too small for even one line still gets a one-line column.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let fit = (window_height / ROW_HEIGHT).max(1.0) as usize;
+        let mut layout = Self {
+            left: 0.0,
+            top: 0.0,
             rows,
-            per_column: rows,
-        }
+            per_column: rows.min(fit).max(1),
+        };
+        layout.left = x.min(window_width - layout.width()).max(0.0);
+        layout.top = y.min(window_height - layout.height()).max(0.0);
+        layout
+    }
+
+    #[must_use]
+    pub fn columns(&self) -> usize {
+        self.rows.div_ceil(self.per_column).max(1)
     }
 
     #[must_use]
     pub fn width(&self) -> f32 {
-        MENU_WIDTH
+        #[allow(clippy::cast_precision_loss)]
+        let width = self.columns() as f32 * MENU_WIDTH;
+        width
     }
 
     /// Top-left corner of a line.
     #[must_use]
     pub fn row_corner(&self, row: usize) -> (f32, f32) {
-        let _ = row;
-        (self.left, self.top)
+        #[allow(clippy::cast_precision_loss)]
+        let corner = (
+            self.left + (row / self.per_column) as f32 * MENU_WIDTH,
+            self.top + (row % self.per_column) as f32 * ROW_HEIGHT,
+        );
+        corner
     }
 
     #[must_use]
     pub fn height(&self) -> f32 {
         #[allow(clippy::cast_precision_loss)]
-        let height = self.rows as f32 * ROW_HEIGHT;
+        let height = self.per_column as f32 * ROW_HEIGHT;
         height
     }
 
     /// The line under a point, if the point is on the menu.
     #[must_use]
     pub fn row_at(&self, x: f32, y: f32) -> Option<usize> {
-        let inside = (self.left..=self.left + MENU_WIDTH).contains(&x)
+        let inside = (self.left..self.left + self.width()).contains(&x)
             && (self.top..self.top + self.height()).contains(&y);
-        // Checked to be on the menu, so the row is small and not negative.
+        if !inside {
+            return None;
+        }
+        // Checked to be on the menu, so both are small and not negative.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        inside.then(|| ((y - self.top) / ROW_HEIGHT) as usize)
+        let (column, line) = (
+            ((x - self.left) / MENU_WIDTH) as usize,
+            ((y - self.top) / ROW_HEIGHT) as usize,
+        );
+        let row = column * self.per_column + line.min(self.per_column - 1);
+        (row < self.rows).then_some(row)
     }
 }
 
@@ -496,6 +536,11 @@ mod tests {
     }
 
     #[test]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
     fn tall_menu_wraps_into_columns_that_fit_the_window() {
         let m = MenuLayout::place(100.0, 50.0, 40, 1280.0, 720.0);
         let per = (720.0 / ROW_HEIGHT) as usize;
@@ -530,9 +575,9 @@ mod tests {
         let m = MenuLayout::place(1250.0, 700.0, 10, 1280.0, 720.0);
         assert!(m.left + MENU_WIDTH <= 1280.0 && m.left >= 0.0);
         assert!(m.top + m.height() <= 720.0 && m.top >= 0.0);
-        // Taller than the window: it starts at the top.
+        // Taller than the window: it wraps into columns and still fits.
         let tall = MenuLayout::place(10.0, 300.0, 100, 1280.0, 720.0);
-        assert!(tall.top.abs() < 1e-3);
+        assert!(tall.top + tall.height() <= 720.0);
     }
 
     #[test]

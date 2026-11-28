@@ -12,8 +12,8 @@ use crate::particles::Look;
 pub fn art(look: Look) -> Picture {
     match look {
         Look::Glow => draw(64, 64, |u, v| {
-            let a = (1.0 - (u * u + v * v).sqrt()).max(0.0).powi(2) * 0.9;
-            [1.0, 0.7, 0.35, a]
+            let a = (1.0 - (u * u + v * v).sqrt()).max(0.0).powf(1.4);
+            [1.0, 0.75, 0.4, a]
         }),
         Look::Flame => draw(32, 48, flame),
         Look::Spark => draw(8, 8, |u, v| {
@@ -30,8 +30,8 @@ pub fn art(look: Look) -> Picture {
                 return [0.0; 4];
             }
             let rim = smoothstep(0.5, 0.92, d);
-            let light = [0.8, 0.78, 0.75];
-            let dark = [0.3, 0.29, 0.28];
+            let light = [0.88, 0.86, 0.83];
+            let dark = [0.2, 0.19, 0.18];
             let c = |i: usize| light[i] + (dark[i] - light[i]) * rim;
             [c(0), c(1), c(2), (1.0 - d * d) * 0.85]
         }),

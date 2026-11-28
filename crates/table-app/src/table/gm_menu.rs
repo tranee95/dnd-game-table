@@ -157,24 +157,23 @@ pub(super) fn redraw_menu(
     // GM camera: world origin at the window center, y up.
     let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
     let layout = &open.layout;
-    let height = layout.height();
-    let center = to_world(layout.left + MENU_WIDTH / 2.0, layout.top + height / 2.0);
+    let (width, height) = (layout.width(), layout.height());
+    let center = to_world(layout.left + width / 2.0, layout.top + height / 2.0);
     commands.spawn((
         MenuPart,
-        Sprite::from_color(MENU_EDGE, Vec2::new(MENU_WIDTH, height) + 2.0 * BORDER),
+        Sprite::from_color(MENU_EDGE, Vec2::new(width, height) + 2.0 * BORDER),
         Transform::from_xyz(center.x, center.y, Z_MENU),
     ));
     commands.spawn((
         MenuPart,
-        Sprite::from_color(MENU_BACK, Vec2::new(MENU_WIDTH, height)),
+        Sprite::from_color(MENU_BACK, Vec2::new(width, height)),
         Transform::from_xyz(center.x, center.y, Z_MENU + 0.1),
     ));
     for (row, entry) in open.entries.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)]
-        let top = layout.top + row as f32 * ROW_HEIGHT;
+        let (row_left, top) = layout.row_corner(row);
         let middle = top + ROW_HEIGHT / 2.0;
         if open.hover == Some(row) {
-            let at = to_world(layout.left + MENU_WIDTH / 2.0, middle);
+            let at = to_world(row_left + MENU_WIDTH / 2.0, middle);
             commands.spawn((
                 MenuPart,
                 Sprite::from_color(HOVER, Vec2::new(MENU_WIDTH, ROW_HEIGHT)),
@@ -191,7 +190,7 @@ pub(super) fn redraw_menu(
         } else {
             PAD
         };
-        let at = to_world(layout.left + indent, middle);
+        let at = to_world(row_left + indent, middle);
         commands.spawn((
             MenuPart,
             Text2d::new(entry.label.clone()),
@@ -201,7 +200,7 @@ pub(super) fn redraw_menu(
             Transform::from_xyz(at.x, at.y, Z_MENU + 0.3),
         ));
         if !entry.key.is_empty() {
-            let at = to_world(layout.left + MENU_WIDTH - PAD, middle);
+            let at = to_world(row_left + MENU_WIDTH - PAD, middle);
             commands.spawn((
                 MenuPart,
                 Text2d::new(entry.key),

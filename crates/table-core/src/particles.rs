@@ -56,21 +56,21 @@ pub fn particles(effect: &PlacedEffect, t: f32) -> Vec<Particle> {
     };
     match effect.kind {
         EffectKind::Campfire => {
-            fx.glow(3.0, 0.5);
-            fx.flames(7, 0.48, 0.5);
+            fx.glow(3.6, 0.8);
+            fx.flames(8, 0.75, 0.55);
             fx.sparks(6);
-            fx.smoke(5, 2.6, 0.55);
+            fx.smoke(5, 2.6, 0.7);
         }
         EffectKind::Fireplace => {
-            fx.glow(2.6, 0.45);
-            fx.flames(5, 0.38, 0.4);
+            fx.glow(3.0, 0.75);
+            fx.flames(6, 0.6, 0.45);
             fx.sparks(3);
         }
         EffectKind::Lamp => {
-            fx.glow(1.9, 0.45);
-            fx.flames(2, 0.2, 0.15);
+            fx.glow(2.4, 0.7);
+            fx.flames(2, 0.3, 0.15);
         }
-        EffectKind::Smoke => fx.smoke(10, 3.0, 0.7),
+        EffectKind::Smoke => fx.smoke(10, 3.0, 0.9),
         EffectKind::Flies => fx.flies(8),
         EffectKind::Birds => fx.birds(3),
         EffectKind::Wind => fx.wind(12, 4),
@@ -208,7 +208,7 @@ impl Fx<'_> {
             );
             let wing = 0.5 + 0.5 * (self.t * 60.0 + p2).sin();
             let (x, y) = (self.cx + dx, self.cy + dy);
-            self.push(Look::Fly, x, y, 0.11, 1.0, vy.atan2(vx), wing);
+            self.push(Look::Fly, x, y, 0.2, 1.0, vy.atan2(vx), wing);
         }
     }
 
@@ -236,12 +236,12 @@ impl Fx<'_> {
                 Look::BirdShadow,
                 x + 0.9,
                 y + 1.4,
-                0.75,
+                1.0,
                 0.4 * fade,
                 angle,
                 flap,
             );
-            self.push(Look::Bird, x, y, 0.8, fade, angle, flap);
+            self.push(Look::Bird, x, y, 1.1, fade, angle, flap);
         }
     }
 
@@ -273,7 +273,7 @@ impl Fx<'_> {
             let fade = (a * 6.0).min(1.0).min((1.0 - a) * 6.0);
             let x = self.cx - HALF_W + a * 2.0 * HALF_W;
             let spin = self.t * (3.0 + 3.0 * self.rnd(i + 500, 5));
-            self.push(Look::Leaf, x, self.cy + lane + hop, 0.3, fade, spin, a);
+            self.push(Look::Leaf, x, self.cy + lane + hop, 0.5, fade, spin, a);
         }
     }
 }
@@ -431,7 +431,7 @@ mod tests {
                     ((f.x - CX).powi(2) + (f.y - CY).powi(2)).sqrt() <= 1.0,
                     "{f:?}"
                 );
-                assert!(f.size < 0.2, "flies are small");
+                assert!(f.size < 0.3, "flies are small");
             }
         }
     }

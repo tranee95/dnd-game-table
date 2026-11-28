@@ -1,0 +1,200 @@
+//! Effects come alive: every frame the particles of each fire, puff of smoke, fly, bird and
+//! gust are asked from `table-core` for the current time and drawn with a small pool of
+//! sprites, on the table and in the GM's map preview.
+
+use std::collections::HashMap;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::RenderLayers;
+use bevy::image::ImageSampler;
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::window::PrimaryWindow;
+use table_core::art::art;
+use table_core::grid::CellPos;
+use table_core::light::{LightLevel, LightMap};
+use table_core::particles::{Look, Particle, particles};
+
+use super::{TABLE_LAYER, Table, gm_map_view, map_corner};
+
+const LOOKS: [Look; 9] = [
+    Look::Glow,
+    Look::Flame,
+    Look::Spark,
+    Look::Puff,
+    Look::Fly,
+    Look::Bird,
+    Look::BirdShadow,
+    Look::Streak,
+    Look::Leaf,
+];
+
+/// Particle pictures, with their height over width.
+#[derive(Resource)]
+pub(super) struct Art(HashMap<Look, (Handle<Image>, f32)>);
+
+/// The light of the last redraw, so living things in the dark are dim too.
+#[derive(Resource, Default)]
+pub(super) struct LightCache(pub Option<LightMap>);
+
+/// A pooled sprite drawing one particle; `gm` is true in the GM's map preview.
+#[derive(Component)]
+pub(super) struct LivingSprite {
+    gm: bool,
+}
+
+pub(super) fn make_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+    let mut map = HashMap::new();
+    for look in LOOKS {
+        let picture = art(look);
+        #[allow(clippy::cast_precision_loss)]
+        let aspect = picture.height as f32 / picture.width as f32;
+        let mut image = Image::new(
+            Extent3d {
+                width: picture.width,
+                height: picture.height,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            picture.pixels,
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::RENDER_WORLD,
+        );
+        image.sampler = ImageSampler::linear();
+        map.insert(look, (images.add(image), aspect));
+    }
+    commands.insert_resource(Art(map));
+}
+
+/// Draw order of looks above the light shade and below the fog: glows first, birds last.
+fn depth(look: Look) -> f32 {
+    match look {
+        Look::Glow => 0.0,
+        Look::BirdShadow => 0.001,
+        Look::Puff => 0.002,
+        Look::Flame => 0.003,
+        Look::Spark => 0.004,
+        Look::Fly | Look::Leaf | Look::Streak => 0.005,
+        Look::Bird => 0.006,
+    }
+}
+
+/// Fire lights itself; everything else is as dim as the cell it is in.
+fn brightness(look: Look, light: Option<&LightMap>, x: f32, y: f32) -> f32 {
+    if matches!(look, Look::Glow | Look::Flame | Look::Spark) {
+        return 1.0;
+    }
+    let Some(light) = light else {
+        return 1.0;
+    };
+    if x < 0.0 || y < 0.0 {
+        return 0.25;
+    }
+    // Checked not negative; positions far outside the scene read as dark.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let cell = CellPos::new(x as u32, y as u32);
+    match light.get(cell) {
+        LightLevel::Bright => 1.0,
+        LightLevel::Dim => 0.65,
+        LightLevel::Dark => 0.25,
+    }
+}
+
+/// Where a particle goes on screen: world position of its center and its size, given the
+/// world position of cell (0, 0)'s top-left corner and the cell size.
+fn place(p: &Particle, aspect: f32, origin: Vec2, cell: f32) -> (Vec2, Vec2) {
+    let mut size = Vec2::new(p.size * cell, p.size * cell * aspect);
+    match p.look {
+        Look::Bird | Look::BirdShadow => size.y *= 0.65 + 0.35 * p.phase,
+        Look::Fly => size.x *= 0.8 + 0.2 * p.phase,
+        _ => {}
+    }
+    (
+        Vec2::new(origin.x + p.x * cell, origin.y - p.y * cell),
+        size,
+    )
+}
+
+/// Moves the pooled sprites to this frame's particles, adding sprites when there are too few
+/// and hiding the rest.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn animate_effects(
+    mut commands: Commands,
+    time: Res<Time>,
+    table: Res<Table>,
+    art: Option<Res<Art>>,
+    light: Res<LightCache>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    mut pool: Query<(&LivingSprite, &mut Sprite, &mut Transform, &mut Visibility)>,
+) {
+    let Some(art) = art else {
+        return;
+    };
+    let t = time.elapsed_secs();
+    let all: Vec<Particle> = table
+        .scene
+        .effects()
+        .iter()
+        .flat_map(|e| particles(e, t))
+        .collect();
+    // Table: world (0, 0) is the table's top-left pixel, y going down as -y.
+    let (left, top, cell) = map_corner(&table);
+    let table_origin = Vec2::new(left, -top);
+    let table_z = super::Z_SHADE + 0.02;
+    // GM preview: world origin at the window center, y up.
+    let gm = gm_windows.single().ok().map(|window| {
+        let (cell, left, top) = gm_map_view(window).fit(table.scene.grid());
+        (
+            Vec2::new(left - window.width() / 2.0, window.height() / 2.0 - top),
+            cell,
+        )
+    });
+    let mut wanted = [all.len(), if gm.is_some() { all.len() } else { 0 }];
+    let mut next = [0_usize; 2];
+    for (living, mut sprite, mut transform, mut visibility) in &mut pool {
+        let which = usize::from(living.gm);
+        let index = next[which];
+        next[which] += 1;
+        let Some(p) = all.get(index).filter(|_| index < wanted[which]) else {
+            *visibility = Visibility::Hidden;
+            continue;
+        };
+        let (origin, cell, z) = if living.gm {
+            let (origin, cell) = gm.unwrap_or((Vec2::ZERO, 0.0));
+            (origin, cell, -0.45)
+        } else {
+            (table_origin, cell, table_z)
+        };
+        let Some((image, aspect)) = art.0.get(&p.look) else {
+            *visibility = Visibility::Hidden;
+            continue;
+        };
+        let (at, size) = place(p, *aspect, origin, cell);
+        let shown = brightness(p.look, light.0.as_ref(), p.x, p.y);
+        if sprite.image != *image {
+            sprite.image = image.clone();
+        }
+        sprite.custom_size = Some(size);
+        sprite.color = Color::srgba(shown, shown, shown, p.alpha);
+        *transform = Transform::from_xyz(at.x, at.y, z + depth(p.look))
+            .with_rotation(Quat::from_rotation_z(p.angle));
+        *visibility = Visibility::Inherited;
+    }
+    // Grow the pools; the new sprites start drawing next frame.
+    for (side, gm_side) in [(0, false), (1, true)] {
+        wanted[side] = wanted[side].saturating_sub(next[side]);
+        for _ in 0..wanted[side] {
+            let sprite = (
+                LivingSprite { gm: gm_side },
+                Sprite::default(),
+                Transform::default(),
+                Visibility::Hidden,
+            );
+            if gm_side {
+                commands.spawn(sprite);
+            } else {
+                commands.spawn((sprite, RenderLayers::layer(TABLE_LAYER)));
+            }
+        }
+    }
+}
