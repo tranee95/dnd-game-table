@@ -6,6 +6,7 @@ pub mod campaign;
 pub mod demo;
 pub mod display;
 pub mod edit;
+pub mod effects;
 pub mod files;
 pub mod fog;
 pub mod grid;

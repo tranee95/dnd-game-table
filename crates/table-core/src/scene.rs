@@ -8,6 +8,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::effects::{EffectId, EffectKind, PlacedEffect};
 use crate::fog::Fog;
 use crate::grid::{CellPos, GridError, GridSize, MAX_SIDE};
 use crate::light::{LightLevel, LightSource};
@@ -212,6 +213,9 @@ pub struct Scene {
     /// Hidden and revealed cells. Missing in older files: everything starts hidden.
     #[serde(default)]
     fog: Fog,
+    /// Fires, lamps, smoke, flies, birds and wind. Missing in older files.
+    #[serde(default)]
+    effects: Vec<PlacedEffect>,
 }
 
 impl Scene {
@@ -229,6 +233,7 @@ impl Scene {
             ambient: LightLevel::Dark,
             lights: Vec::new(),
             fog: Fog::default(),
+            effects: Vec::new(),
         }
     }
 
@@ -416,6 +421,31 @@ impl Scene {
 
     /// The light sources alone, for [`crate::light::compute_lightmap`].
     #[must_use]
+    /// # Errors
+    /// [`SceneError::OutOfBounds`] outside the grid.
+    pub fn add_effect(&mut self, kind: EffectKind, pos: CellPos) -> Result<EffectId, SceneError> {
+        let _ = (kind, pos);
+        Err(SceneError::OutOfBounds(pos))
+    }
+
+    /// Returns whether there was such an effect.
+    pub fn remove_effect(&mut self, id: EffectId) -> bool {
+        let _ = id;
+        false
+    }
+
+    #[must_use]
+    pub fn effects(&self) -> &[PlacedEffect] {
+        &self.effects
+    }
+
+    /// The last effect placed in the cell.
+    #[must_use]
+    pub fn effect_at(&self, pos: CellPos) -> Option<&PlacedEffect> {
+        let _ = pos;
+        None
+    }
+
     pub fn light_sources(&self) -> Vec<LightSource> {
         self.lights.iter().map(|l| l.source).collect()
     }
