@@ -63,7 +63,10 @@ pub enum CellKind {
 impl CellKind {
     #[must_use]
     pub fn blocks(self) -> Blocks {
-        unimplemented!()
+        match self {
+            Self::Floor | Self::Door { open: true } => Blocks::NONE,
+            Self::Void | Self::Wall | Self::Door { open: false } => Blocks::ALL,
+        }
     }
 }
 
@@ -103,12 +106,25 @@ impl MapObject {
     /// Width and height in cells after rotation.
     #[must_use]
     pub fn footprint(&self) -> (u32, u32) {
-        unimplemented!()
+        match self.rotation {
+            Rotation::R0 | Rotation::R180 => (self.width, self.height),
+            Rotation::R90 | Rotation::R270 => (self.height, self.width),
+        }
     }
 
     #[must_use]
     pub fn covers(&self, cell: CellPos) -> bool {
-        unimplemented!()
+        let (w, h) = self.footprint();
+        (self.pos.x..self.pos.x.saturating_add(w)).contains(&cell.x)
+            && (self.pos.y..self.pos.y.saturating_add(h)).contains(&cell.y)
+    }
+
+    fn fits(&self, grid: GridSize) -> bool {
+        let (w, h) = self.footprint();
+        w > 0
+            && h > 0
+            && self.pos.x.checked_add(w).is_some_and(|r| r <= grid.cols())
+            && self.pos.y.checked_add(h).is_some_and(|b| b <= grid.rows())
     }
 }
 
@@ -182,7 +198,28 @@ impl Scene {
     /// An empty scene: every cell is void.
     #[must_use]
     pub fn new(name: impl Into<String>, grid: GridSize, theme: ThemeId) -> Self {
-        unimplemented!()
+        Self {
+            name: name.into(),
+            theme,
+            grid,
+            cells: vec![Cell::default(); cell_count(grid)],
+            objects: Vec::new(),
+            notes: Vec::new(),
+            next_id: 1,
+        }
+    }
+
+    fn index(&self, pos: CellPos) -> Option<usize> {
+        // Both sides are at most MAX_SIDE, so this fits in usize everywhere.
+        self.grid
+            .contains(pos)
+            .then(|| pos.y as usize * self.grid.cols() as usize + pos.x as usize)
+    }
+
+    fn take_id(&mut self) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
     }
 
     #[must_use]
@@ -192,13 +229,15 @@ impl Scene {
 
     #[must_use]
     pub fn cell(&self, pos: CellPos) -> Option<Cell> {
-        unimplemented!()
+        self.index(pos).map(|i| self.cells[i])
     }
 
     /// # Errors
     /// [`SceneError::OutOfBounds`] outside the grid.
     pub fn set_cell(&mut self, pos: CellPos, cell: Cell) -> Result<(), SceneError> {
-        unimplemented!()
+        let i = self.index(pos).ok_or(SceneError::OutOfBounds(pos))?;
+        self.cells[i] = cell;
+        Ok(())
     }
 
     /// Opens a closed door or closes an open one. Returns whether it is open now.
@@ -206,17 +245,38 @@ impl Scene {
     /// # Errors
     /// [`SceneError::OutOfBounds`] or [`SceneError::NotADoor`].
     pub fn toggle_door(&mut self, pos: CellPos) -> Result<bool, SceneError> {
-        unimplemented!()
+        let i = self.index(pos).ok_or(SceneError::OutOfBounds(pos))?;
+        let CellKind::Door { open } = &mut self.cells[i].kind else {
+            return Err(SceneError::NotADoor(pos));
+        };
+        *open = !*open;
+        Ok(*open)
     }
 
     /// # Errors
     /// [`SceneError::BadObject`] if it has no size or does not fit inside the scene.
     pub fn add_object(&mut self, object: NewObject) -> Result<ObjectId, SceneError> {
-        unimplemented!()
+        let mut placed = MapObject {
+            id: ObjectId(0),
+            prop: object.prop,
+            pos: object.pos,
+            width: object.width,
+            height: object.height,
+            rotation: object.rotation,
+            blocks: object.blocks,
+        };
+        if !placed.fits(self.grid) {
+            return Err(SceneError::BadObject);
+        }
+        placed.id = ObjectId(self.take_id());
+        let id = placed.id;
+        self.objects.push(placed);
+        Ok(id)
     }
 
     pub fn remove_object(&mut self, id: ObjectId) -> Option<MapObject> {
-        unimplemented!()
+        let i = self.objects.iter().position(|o| o.id == id)?;
+        Some(self.objects.remove(i))
     }
 
     #[must_use]
@@ -228,7 +288,13 @@ impl Scene {
     /// every object over it. Outside the scene everything is blocked.
     #[must_use]
     pub fn blocks_at(&self, pos: CellPos) -> Blocks {
-        unimplemented!()
+        let Some(cell) = self.cell(pos) else {
+            return Blocks::ALL;
+        };
+        self.objects
+            .iter()
+            .filter(|o| o.covers(pos))
+            .fold(cell.kind.blocks(), |acc, o| acc.union(o.blocks))
     }
 
     /// # Errors
@@ -238,17 +304,34 @@ impl Scene {
         pos: CellPos,
         text: impl Into<String>,
     ) -> Result<NoteId, SceneError> {
-        unimplemented!()
+        if !self.grid.contains(pos) {
+            return Err(SceneError::OutOfBounds(pos));
+        }
+        let id = NoteId(self.take_id());
+        self.notes.push(Note {
+            id,
+            pos,
+            text: text.into(),
+        });
+        Ok(id)
     }
 
     /// Returns false if there is no such note.
     pub fn edit_note(&mut self, id: NoteId, text: impl Into<String>) -> bool {
-        unimplemented!()
+        match self.notes.iter_mut().find(|n| n.id == id) {
+            Some(note) => {
+                note.text = text.into();
+                true
+            }
+            None => false,
+        }
     }
 
     /// Returns false if there is no such note.
     pub fn remove_note(&mut self, id: NoteId) -> bool {
-        unimplemented!()
+        let before = self.notes.len();
+        self.notes.retain(|n| n.id != id);
+        self.notes.len() != before
     }
 
     #[must_use]
@@ -262,7 +345,25 @@ impl Scene {
     /// # Errors
     /// [`SceneError::Grid`] if the scene would exceed [`MAX_SIDE`].
     pub fn grow_to_include(&mut self, x: i64, y: i64) -> Result<Growth, SceneError> {
-        unimplemented!()
+        let (shift_x, cols) = grow_axis(x, self.grid.cols())?;
+        let (shift_y, rows) = grow_axis(y, self.grid.rows())?;
+        let growth = Growth { shift_x, shift_y };
+        if cols == self.grid.cols() && rows == self.grid.rows() {
+            return Ok(growth);
+        }
+        let grid = GridSize::new(cols, rows).map_err(SceneError::Grid)?;
+        let mut cells = vec![Cell::default(); cell_count(grid)];
+        let new_cols = cols as usize;
+        for (row, line) in self.cells.chunks(self.grid.cols() as usize).enumerate() {
+            let start = (row + shift_y as usize) * new_cols + shift_x as usize;
+            cells[start..start + line.len()].copy_from_slice(line);
+        }
+        self.grid = grid;
+        self.cells = cells;
+        let shift = |p: &mut CellPos| *p = CellPos::new(p.x + shift_x, p.y + shift_y);
+        self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
+        self.notes.iter_mut().for_each(|n| shift(&mut n.pos));
+        Ok(growth)
     }
 
     /// Checks a scene that came from a file.
@@ -270,8 +371,55 @@ impl Scene {
     /// # Errors
     /// [`SceneError::Corrupt`] when cells, objects or notes do not fit the grid, or ids repeat.
     pub fn validate(&self) -> Result<(), SceneError> {
-        unimplemented!()
+        let corrupt = |why: &str| Err(SceneError::Corrupt(why.to_owned()));
+        if self.cells.len() != cell_count(self.grid) {
+            return corrupt("cell count does not match the grid");
+        }
+        if !self.objects.iter().all(|o| o.fits(self.grid)) {
+            return corrupt("an object lies outside the scene");
+        }
+        if !self.notes.iter().all(|n| self.grid.contains(n.pos)) {
+            return corrupt("a note lies outside the scene");
+        }
+        let mut ids: Vec<u32> = self
+            .objects
+            .iter()
+            .map(|o| o.id.0)
+            .chain(self.notes.iter().map(|n| n.id.0))
+            .collect();
+        ids.sort_unstable();
+        if ids.windows(2).any(|w| w[0] == w[1]) {
+            return corrupt("two items share an id");
+        }
+        if ids.last().is_some_and(|&max| max >= self.next_id) {
+            return corrupt("next id is not above the used ids");
+        }
+        Ok(())
     }
+}
+
+fn cell_count(grid: GridSize) -> usize {
+    grid.cols() as usize * grid.rows() as usize
+}
+
+/// New size of one axis and how far old content moves, so that `at` is inside.
+/// Shift and size are checked against [`MAX_SIDE`] before any cast.
+fn grow_axis(at: i64, size: u32) -> Result<(u32, u32), SceneError> {
+    let size = i64::from(size);
+    let (shift, new_size) = if at < 0 {
+        (at.saturating_neg(), size.saturating_sub(at))
+    } else {
+        (0, size.max(at.saturating_add(1)))
+    };
+    let checked = u32::try_from(new_size)
+        .ok()
+        .filter(|&side| side <= MAX_SIDE)
+        .ok_or(SceneError::Grid(GridError::TooLarge {
+            side: u32::try_from(new_size).unwrap_or(u32::MAX),
+        }))?;
+    // shift < new_size <= MAX_SIDE here.
+    let shift = u32::try_from(shift).unwrap_or(0);
+    Ok((shift, checked))
 }
 
 #[cfg(test)]
