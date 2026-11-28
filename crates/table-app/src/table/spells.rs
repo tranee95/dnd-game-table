@@ -12,7 +12,7 @@ use table_core::grid::CellPos;
 use table_core::light::LightMap;
 use table_core::menu::{Command, Placing};
 use table_core::spells::{
-    Area, Cast, Lasting, Point, Reach, SPELLS, Shape, angle_to, covered, describe,
+    Area, Burst, Cast, Lasting, Point, Reach, SPELLS, Shape, angle_to, covered, describe,
     light_with_casts, next_reach, snap_origin, with_casts,
 };
 
@@ -48,6 +48,11 @@ const fn breath(lasting: Lasting) -> (f32, f32) {
     }
 }
 
+/// How a placed spell flashes as it is cast.
+pub(super) fn burst(spell: usize) -> Burst {
+    SPELLS.get(spell).map_or(Burst::None, |s| s.burst)
+}
+
 /// What a placed spell leaves on the map.
 pub(super) fn lasting(spell: usize) -> Lasting {
     SPELLS.get(spell).map_or(Lasting::Instant, |s| s.lasting)
@@ -76,6 +81,11 @@ const PREVIEW_ALPHA: f32 = 0.3;
 pub(super) struct PlacedSpell {
     pub spell: usize,
     pub cells: Vec<CellPos>,
+    /// Where it started and where it pointed, for its flash.
+    pub from: Point,
+    pub angle: f32,
+    /// When it was cast, in seconds of the app's clock.
+    pub cast_at: f64,
 }
 
 /// The spell the left button places, as the GM resized it and chose how walls stop it.
@@ -162,6 +172,7 @@ fn rgb(color: [u8; 3]) -> [f32; 3] {
 
 /// The area under the mouse, and a click that places it.
 pub(super) fn aim_spell(
+    time: Res<Time>,
     mouse: Res<ButtonInput<MouseButton>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     menu: Res<GmMenu>,
@@ -215,6 +226,9 @@ pub(super) fn aim_spell(
     table.spells.push(PlacedSpell {
         spell: armed.spell,
         cells,
+        from: origin,
+        angle,
+        cast_at: time.elapsed_secs_f64(),
     });
     aim.origin = None;
 }
