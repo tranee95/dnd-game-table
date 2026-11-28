@@ -193,6 +193,28 @@ mod tests {
     }
 
     #[test]
+    fn paint_look_sets_the_material_and_counts_a_new_look_as_a_change() {
+        let mut s = Scene::new("t", grid(4, 4), ThemeId(0));
+        assert_eq!(paint_look(&mut s, &[p(1, 1), p(2, 1)], Paint::Void, 2), 2);
+        let c = s.cell(p(1, 1)).unwrap();
+        assert_eq!((c.kind, c.look), (CellKind::Void, 2));
+        assert_eq!(paint_look(&mut s, &[p(1, 1)], Paint::Void, 2), 0, "same");
+        assert_eq!(
+            paint_look(&mut s, &[p(1, 1)], Paint::Void, 1),
+            1,
+            "new look"
+        );
+        assert_eq!(paint(&mut s, &[p(1, 1)], Paint::Void), 1, "back to default");
+        assert_eq!(s.cell(p(1, 1)).unwrap().look, 0);
+    }
+
+    #[test]
+    fn cells_saved_before_looks_existed_load_with_the_default_look() {
+        let c: Cell = ron::from_str("(kind: Floor, theme: (1))").unwrap();
+        assert_eq!(c.look, 0);
+    }
+
+    #[test]
     fn rect_is_clipped_to_the_grid() {
         let cells = rect_cells(grid(4, 4), p(2, 2), p(9, 9));
         assert_eq!(cells.len(), 4);

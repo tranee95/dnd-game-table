@@ -49,3 +49,12 @@ fn shipped_props_exist_with_credits() {
         );
     }
 }
+
+#[test]
+fn shipped_water_flows_and_floors_stand_still() {
+    let dir = pack_dir();
+    let pack = pack_from_ron(&fs::read_to_string(dir.join("pack.ron")).unwrap()).unwrap();
+    assert!(pack.material("water").unwrap().flow);
+    assert!(pack.material("swamp").unwrap().flow);
+    assert!(!pack.material("wood_warm").unwrap().flow);
+}

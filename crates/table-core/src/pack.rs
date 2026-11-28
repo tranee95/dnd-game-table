@@ -387,6 +387,55 @@ mod tests {
     }
 
     #[test]
+    fn a_cell_look_picks_another_material_of_its_theme() {
+        let p = pack();
+        let rug = Cell {
+            look: 1,
+            ..cell(CellKind::Floor, 0)
+        };
+        assert_eq!(p.material_for(rug).id, "rug");
+        let missing = Cell {
+            look: 7,
+            ..cell(CellKind::Floor, 0)
+        };
+        assert_eq!(
+            p.material_for(missing).id,
+            "wood",
+            "unknown looks fall back"
+        );
+    }
+
+    #[test]
+    fn choices_list_the_materials_a_cell_kind_can_take() {
+        let p = pack();
+        let ids = |kind, theme| {
+            p.choices(ThemeId(theme), kind)
+                .iter()
+                .map(|m| m.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(CellKind::Floor, 0), ["wood", "rug"]);
+        assert_eq!(ids(CellKind::Door { open: true }, 0), ["wood", "rug"]);
+        assert_eq!(ids(CellKind::Wall, 0), ["brick"]);
+        assert_eq!(ids(CellKind::Void, 1), ["rock"]);
+        assert_eq!(ids(CellKind::Floor, 9), ["wood", "rug"], "unknown theme");
+    }
+
+    #[test]
+    fn materials_stand_still_unless_they_flow() {
+        let text = r#"(name: "p", credits: (author: "a", source: "s", terms: "t"), cell_px: 64,
+            materials: [
+                (id: "wood", name: "w", kind: Floor, file: "wood.png"),
+                (id: "water", name: "v", kind: Outside, file: "water.png", flow: true),
+            ],
+            themes: [(name: "t", floor: ["wood"], wall: ["wood"], outside: ["water"])],
+            props: [])"#;
+        let p = pack_from_ron(text).unwrap();
+        assert!(!p.material("wood").unwrap().flow);
+        assert!(p.material("water").unwrap().flow);
+    }
+
+    #[test]
     fn an_unknown_theme_falls_back_to_the_first() {
         assert_eq!(pack().material_for(cell(CellKind::Floor, 9)).id, "wood");
     }

@@ -350,7 +350,31 @@ mod tests {
             editing: false,
             tool: Tool::Brush,
             paint: Paint::Floor,
+            looks: vec!["Доски".into(), "Ковёр".into(), "Камень".into()],
+            look: 1,
         }
+    }
+
+    #[test]
+    fn editor_section_offers_the_textures_of_the_chosen_material() {
+        let entries = context_menu(&demo_tavern(), None, &info());
+        let got = commands(&entries);
+        for i in 0..3 {
+            assert!(got.contains(&Command::SetLook(i)), "{i}");
+        }
+        assert!(label_of(&entries, Command::SetLook(1)).starts_with("• "));
+        assert!(label_of(&entries, Command::SetLook(1)).contains("Ковёр"));
+        assert!(!label_of(&entries, Command::SetLook(0)).starts_with("• "));
+        let single = MenuInfo {
+            looks: vec!["Доски".into()],
+            look: 0,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), None, &single);
+        assert!(
+            !commands(&entries).contains(&Command::SetLook(0)),
+            "nothing to choose from one texture"
+        );
     }
 
     #[test]
