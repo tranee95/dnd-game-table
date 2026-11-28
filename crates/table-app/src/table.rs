@@ -25,10 +25,12 @@ use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
 use table_core::viewport::{GmMapView, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
+use table_core::edit::{Paint, Tool};
 use table_core::menu::Command;
 
 use crate::textures::{Pack, Tile, load_pack};
 
+mod editor;
 mod gm_menu;
 
 /// Everything drawn for the table lives on this layer, so the GM camera does not see it twice.
@@ -67,6 +69,7 @@ impl Plugin for TablePlugin {
                         follow_table_size,
                         handle_keys,
                         paint_fog,
+                        editor::draw_scene,
                         remove_props,
                         gm_menu::handle_menu,
                         redraw_map,
@@ -75,6 +78,7 @@ impl Plugin for TablePlugin {
                         redraw_grid,
                         update_gm_status,
                         gm_menu::redraw_menu,
+                        editor::redraw_stroke,
                     )
                         .chain()
                         .run_if(resource_exists::<Table>),
@@ -99,8 +103,14 @@ struct Table {
     shade_image: Handle<Image>,
     fog: Entity,
     fog_image: Handle<Image>,
-    /// Fog brush radius in cells.
+    /// Fog and drawing brush radius in cells.
     brush: u32,
+    /// The left button draws the scene with `tool` and `paint` instead of painting fog.
+    editing: bool,
+    tool: Tool,
+    paint: Paint,
+    /// Where a rectangle or room stroke started.
+    stroke_start: Option<CellPos>,
     /// Prop placed by the right mouse button: index into the pack's props, and its turn.
     prop: usize,
     rotation: Rotation,
@@ -278,6 +288,10 @@ fn open_table_window(
         fog,
         fog_image,
         brush: 1,
+        editing: false,
+        tool: Tool::Brush,
+        paint: Paint::Floor,
+        stroke_start: None,
         prop: 0,
         rotation: Rotation::R0,
         viewport: Viewport::new(screen, Calibration::default()),
@@ -345,6 +359,15 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut tab
         (KeyCode::KeyQ, Command::PrevProp),
         (KeyCode::KeyR, Command::TurnProp),
         (KeyCode::KeyN, Command::NextLight),
+        (KeyCode::Tab, Command::ToggleEditor),
+        (KeyCode::KeyB, Command::SetTool(Tool::Brush)),
+        (KeyCode::KeyU, Command::SetTool(Tool::Rect)),
+        (KeyCode::KeyK, Command::SetTool(Tool::Room)),
+        (KeyCode::KeyF, Command::SetTool(Tool::Fill)),
+        (KeyCode::KeyZ, Command::SetPaint(Paint::Floor)),
+        (KeyCode::KeyX, Command::SetPaint(Paint::Wall)),
+        (KeyCode::KeyC, Command::SetPaint(Paint::Door)),
+        (KeyCode::KeyV, Command::SetPaint(Paint::Void)),
     ];
     commands.extend(
         simple
@@ -427,6 +450,19 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 let _ = table.scene.add_object(prop.place(cell, table.rotation));
             }
         }
+        Command::ToggleEditor => {
+            table.editing = !table.editing;
+            table.stroke_start = None;
+        }
+        Command::SetTool(tool) => {
+            table.tool = tool;
+            table.editing = true;
+            table.stroke_start = None;
+        }
+        Command::SetPaint(paint) => {
+            table.paint = paint;
+            table.editing = true;
+        }
         Command::RemovePropAt(cell) => {
             if let Some(id) = table.scene.object_at(cell).map(|o| o.id) {
                 table.scene.remove_object(id);
@@ -443,7 +479,7 @@ fn paint_fog(
     menu: Res<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
 ) {
-    if !mouse.pressed(MouseButton::Left) || menu.blocks_mouse() {
+    if !mouse.pressed(MouseButton::Left) || menu.blocks_mouse() || table.editing {
         return;
     }
     let Ok(window) = gm_windows.single() else {
@@ -926,12 +962,29 @@ fn update_gm_status(
                 p.name
             )
         });
+    let left_button = if table.editing {
+        let tool = match table.tool {
+            Tool::Brush => "кисть",
+            Tool::Rect => "прямоугольник",
+            Tool::Room => "комната со стенами",
+            Tool::Fill => "заливка",
+        };
+        let paint = match table.paint {
+            Paint::Floor => "пол",
+            Paint::Wall => "стена",
+            Paint::Door => "дверь",
+            Paint::Void => "стирание",
+        };
+        format!("Рисование (Tab выключает): {tool} (B U K F), материал: {paint} (Z X C V).")
+    } else {
+        "Туман: левая кнопка мыши на карте открывает, с Shift скрывает. Tab: рисование.".to_owned()
+    };
     text.0 = format!(
         "{monitor}\n\nСцена: {}. Тема: {theme}. Клетка: {} px. Видно {}×{} клеток из {}×{}.\n\
          Верхняя левая клетка: {}, {}. Общий свет: {ambient}.\n\n\
          Стрелки двигают карту на столе, + и − меняют размер клетки.\n\
          Поворот карты на столе: {}°. Клавиши < и > (Б и Ю) поворачивают против и по часовой.\n\
-         Туман: левая кнопка мыши на карте открывает, с Shift скрывает. Кисть {} (клавиши [ и ]).\n\
+         {left_button} Кисть {} (клавиши [ и ]).\n\
          1 и 2 открывают и закрывают комнаты целиком. D открывает дверь, N меняет общий свет.{prop}",
         table.scene.name,
         v.calibration().cell_px(),

@@ -93,6 +93,9 @@ pub(super) fn handle_menu(
                 Rotation::R180 => 180,
                 Rotation::R270 => 270,
             },
+            editing: table.editing,
+            tool: table.tool,
+            paint: table.paint,
         };
         let entries = context_menu(&table.scene, cell, &info);
         let layout = MenuLayout::place(
@@ -179,9 +182,9 @@ pub(super) fn redraw_menu(
             ));
         }
         let (size, color) = if entry.command.is_some() {
-            (16.0, LABEL)
+            (15.0, LABEL)
         } else {
-            (14.0, TITLE)
+            (13.0, TITLE)
         };
         let indent = if entry.command.is_some() {
             PAD + 8.0
@@ -202,7 +205,7 @@ pub(super) fn redraw_menu(
             commands.spawn((
                 MenuPart,
                 Text2d::new(entry.key),
-                ui_font(14.0),
+                ui_font(13.0),
                 TextColor(KEY),
                 Anchor::CENTER_RIGHT,
                 Transform::from_xyz(at.x, at.y, Z_MENU + 0.3),

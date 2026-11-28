@@ -67,6 +67,7 @@ pub struct MenuInfo {
 pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Vec<MenuEntry> {
     let here = cell.and_then(|c| scene.cell(c).map(|kind| (c, kind.kind)));
     let mut menu = Menu(Vec::new());
+    menu.editor_section(info);
     menu.table_section(here.map(|(c, _)| c));
     menu.fog_section(scene, here.map(|(c, _)| c), info.brush);
     menu.scene_section(scene, here);
@@ -94,6 +95,43 @@ impl Menu {
             key,
             command: Some(command),
         });
+    }
+
+    fn editor_section(&mut self, info: &MenuInfo) {
+        self.title("Редактор");
+        let toggle = if info.editing {
+            "Выключить рисование (ЛКМ снова открывает туман)"
+        } else {
+            "Включить рисование левой кнопкой"
+        };
+        self.item(toggle, "Tab", Command::ToggleEditor);
+        let mark = |on: bool, label: &str| {
+            if on {
+                format!("• {label}")
+            } else {
+                format!("   {label}")
+            }
+        };
+        for (tool, label, key) in [
+            (Tool::Brush, "Кисть", "B"),
+            (Tool::Rect, "Прямоугольник", "U"),
+            (Tool::Room, "Комната со стенами", "K"),
+            (Tool::Fill, "Заливка", "F"),
+        ] {
+            self.item(mark(info.tool == tool, label), key, Command::SetTool(tool));
+        }
+        for (paint, label, key) in [
+            (Paint::Floor, "Пол", "Z"),
+            (Paint::Wall, "Стена", "X"),
+            (Paint::Door, "Дверь", "C"),
+            (Paint::Void, "Стереть (пустота)", "V"),
+        ] {
+            self.item(
+                mark(info.paint == paint, label),
+                key,
+                Command::SetPaint(paint),
+            );
+        }
     }
 
     fn table_section(&mut self, cell: Option<CellPos>) {
@@ -199,7 +237,7 @@ impl Menu {
 }
 
 /// Height of one menu line and the menu's width, in logical pixels of the GM window.
-pub const ROW_HEIGHT: f32 = 26.0;
+pub const ROW_HEIGHT: f32 = 22.0;
 pub const MENU_WIDTH: f32 = 460.0;
 
 /// Where an open menu lies in the GM window (logical pixels, origin at the top-left).
