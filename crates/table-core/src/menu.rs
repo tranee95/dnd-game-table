@@ -2,6 +2,7 @@
 //! Keys and the menu both produce a [`Command`], so they always do the same thing.
 
 use crate::edit::{Paint, Tool};
+use crate::effects::EffectKind;
 use crate::fog::FogAreaId;
 use crate::grid::CellPos;
 use crate::light::LightLevel;
@@ -37,6 +38,8 @@ pub enum Command {
     ToggleEditor,
     SetTool(Tool),
     SetPaint(Paint),
+    PlaceEffectAt(CellPos, EffectKind),
+    RemoveEffectAt(CellPos),
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -246,6 +249,8 @@ pub struct MenuLayout {
     pub left: f32,
     pub top: f32,
     pub rows: usize,
+    /// Lines in one column: a menu taller than the window wraps into more columns.
+    pub per_column: usize,
 }
 
 impl MenuLayout {
@@ -258,7 +263,20 @@ impl MenuLayout {
             left: x.min(window_width - MENU_WIDTH).max(0.0),
             top: y.min(window_height - height).max(0.0),
             rows,
+            per_column: rows,
         }
+    }
+
+    #[must_use]
+    pub fn width(&self) -> f32 {
+        MENU_WIDTH
+    }
+
+    /// Top-left corner of a line.
+    #[must_use]
+    pub fn row_corner(&self, row: usize) -> (f32, f32) {
+        let _ = row;
+        (self.left, self.top)
     }
 
     #[must_use]
@@ -447,6 +465,57 @@ mod tests {
         let entries = context_menu(&demo_tavern(), Some(CellPos::new(6, 6)), &info());
         assert!(entries[0].command.is_none(), "starts with a title");
         assert!(entries.iter().filter(|e| e.command.is_none()).count() >= 3);
+    }
+
+    #[test]
+    fn effects_are_placed_and_removed_from_the_menu() {
+        let mut scene = demo_tavern();
+        let cell = CellPos::new(6, 6);
+        let got = commands(&context_menu(&scene, Some(cell), &info()));
+        for kind in EffectKind::ALL {
+            assert!(
+                got.contains(&Command::PlaceEffectAt(cell, kind)),
+                "{kind:?}"
+            );
+        }
+        assert!(!got.contains(&Command::RemoveEffectAt(cell)));
+        let entries = context_menu(&scene, Some(cell), &info());
+        assert!(
+            label_of(&entries, Command::PlaceEffectAt(cell, EffectKind::Campfire))
+                .contains("Костёр")
+        );
+        scene.add_effect(EffectKind::Flies, cell).unwrap();
+        let got = commands(&context_menu(&scene, Some(cell), &info()));
+        assert!(got.contains(&Command::RemoveEffectAt(cell)));
+        let none = commands(&context_menu(&scene, None, &info()));
+        assert!(
+            !none
+                .iter()
+                .any(|c| matches!(c, Command::PlaceEffectAt(..) | Command::RemoveEffectAt(_)))
+        );
+    }
+
+    #[test]
+    fn tall_menu_wraps_into_columns_that_fit_the_window() {
+        let m = MenuLayout::place(100.0, 50.0, 40, 1280.0, 720.0);
+        let per = (720.0 / ROW_HEIGHT) as usize;
+        assert_eq!(m.per_column, per);
+        assert!((m.width() - 2.0 * MENU_WIDTH).abs() < 1e-3);
+        assert!(m.top + m.height() <= 720.0);
+        assert!(m.left + m.width() <= 1280.0);
+        assert_eq!(m.row_at(m.left + 5.0, m.top + 1.0), Some(0));
+        assert_eq!(m.row_at(m.left + MENU_WIDTH + 5.0, m.top + 1.0), Some(per));
+        assert_eq!(
+            m.row_corner(per + 1),
+            (m.left + MENU_WIDTH, m.top + ROW_HEIGHT)
+        );
+        // Past the last line of the second column there is nothing.
+        let last = m.top + (40 - per) as f32 * ROW_HEIGHT + 1.0;
+        assert_eq!(m.row_at(m.left + MENU_WIDTH + 5.0, last), None);
+        // A short menu is one column.
+        let short = MenuLayout::place(100.0, 50.0, 10, 1280.0, 720.0);
+        assert_eq!(short.per_column, 10);
+        assert_eq!(short.row_corner(3), (100.0, 50.0 + 3.0 * ROW_HEIGHT));
     }
 
     #[test]
