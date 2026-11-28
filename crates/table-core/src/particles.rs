@@ -389,6 +389,65 @@ mod tests {
     }
 
     #[test]
+    fn each_fire_stands_on_its_own_base() {
+        for (kind, base) in [
+            (EffectKind::Campfire, Look::FirePit),
+            (EffectKind::Fireplace, Look::Hearth),
+            (EffectKind::Lamp, Look::Lantern),
+        ] {
+            for t in times() {
+                let bases = of(kind, base, t);
+                assert_eq!(bases.len(), 1, "{kind:?}");
+                let b = bases[0];
+                assert!((b.x - CX).abs() < 0.01 && (b.y - CY).abs() < 0.01, "{b:?}");
+                assert!((b.alpha - 1.0).abs() < f32::EPSILON, "{kind:?}");
+                // The base comes first, so the app draws it under the fire.
+                assert_eq!(particles(&effect(kind), t)[0].look, base, "{kind:?}");
+            }
+        }
+        let pit = of(EffectKind::Campfire, Look::FirePit, 0.0)[0].size;
+        let hearth = of(EffectKind::Fireplace, Look::Hearth, 0.0)[0].size;
+        let lantern = of(EffectKind::Lamp, Look::Lantern, 0.0)[0].size;
+        assert!(lantern < 0.7, "a lamp is small: {lantern}");
+        assert!(
+            pit > lantern && hearth > pit,
+            "{lantern} < {pit} < {hearth}"
+        );
+        for base in [Look::FirePit, Look::Hearth, Look::Lantern] {
+            for kind in [
+                EffectKind::Smoke,
+                EffectKind::Flies,
+                EffectKind::Birds,
+                EffectKind::Wind,
+            ] {
+                assert!(of(kind, base, 1.0).is_empty(), "{kind:?} {base:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_lamp_flame_stays_inside_the_lantern() {
+        for t in times() {
+            let lantern = of(EffectKind::Lamp, Look::Lantern, t)[0];
+            for f in of(EffectKind::Lamp, Look::Flame, t) {
+                let off = ((f.x - CX).powi(2) + (f.y - CY).powi(2)).sqrt();
+                assert!(off + f.size / 2.0 <= lantern.size / 2.0, "{f:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_fireplace_burns_inside_its_hearth() {
+        for t in times() {
+            let hearth = of(EffectKind::Fireplace, Look::Hearth, t)[0];
+            for f in of(EffectKind::Fireplace, Look::Flame, t) {
+                assert!((f.x - CX).abs() < hearth.size * 0.35, "{f:?}");
+                assert!((f.y - CY).abs() < hearth.size * 0.3, "{f:?}");
+            }
+        }
+    }
+
+    #[test]
     fn glow_flickers_within_bounds() {
         let sizes: Vec<f32> = times()
             .map(|t| of(EffectKind::Campfire, Look::Glow, t)[0].size)

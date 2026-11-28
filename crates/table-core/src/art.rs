@@ -188,7 +188,7 @@ fn draw(w: u32, h: u32, f: impl Fn(f32, f32) -> [f32; 4]) -> Picture {
 mod tests {
     use super::*;
 
-    const LOOKS: [Look; 9] = [
+    const LOOKS: [Look; 12] = [
         Look::Glow,
         Look::Flame,
         Look::Spark,
@@ -198,6 +198,9 @@ mod tests {
         Look::BirdShadow,
         Look::Streak,
         Look::Leaf,
+        Look::FirePit,
+        Look::Hearth,
+        Look::Lantern,
     ];
 
     fn px(p: &Picture, x: u32, y: u32) -> [u8; 4] {
@@ -268,6 +271,61 @@ mod tests {
         for c in solid {
             assert!(luma(*c) < 40);
         }
+    }
+
+    fn count(p: &Picture, f: impl Fn([u8; 4]) -> bool) -> usize {
+        p.pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|c| f(**c))
+            .count()
+    }
+
+    fn grey(c: [u8; 4]) -> bool {
+        let (r, g, b) = (i32::from(c[0]), i32::from(c[1]), i32::from(c[2]));
+        c[3] > 200 && (r - b).abs() < 30 && (r - g).abs() < 30 && luma(c) > 70
+    }
+
+    fn wood(c: [u8; 4]) -> bool {
+        c[3] > 200 && c[0] > c[1] && c[1] > c[2] && c[0] > 60 && c[0] < 190 && c[2] < 80
+    }
+
+    #[test]
+    fn a_fire_pit_is_a_ring_of_stones_round_crossed_logs_on_ash() {
+        let p = art(Look::FirePit);
+        assert!(count(&p, grey) > 300, "stones");
+        assert!(count(&p, wood) > 80, "logs");
+        // Ash in the middle, between the logs: dark.
+        let ash = px(&p, p.width / 2, p.height / 2 + p.height / 5);
+        assert!(luma(ash) < 70, "{ash:?}");
+        // The ring: grey stones at the edge, left and right of the middle.
+        let left = (0..p.width / 4).map(|x| px(&p, x, p.height / 2));
+        assert!(left.clone().any(grey), "no stone on the left");
+    }
+
+    #[test]
+    fn a_hearth_is_a_stone_surround_open_to_the_room_with_logs() {
+        let p = art(Look::Hearth);
+        assert!(p.width > p.height, "wider than deep");
+        assert!(count(&p, grey) > 600, "stone");
+        assert!(count(&p, wood) > 40, "logs");
+        // Back wall stone at the top middle, the dark firebox below it, open at the bottom.
+        assert!(grey(px(&p, p.width / 2, 3)));
+        assert!(luma(px(&p, p.width / 2, p.height / 2)) < 90);
+        assert!(!grey(px(&p, p.width / 2, p.height - 2)), "open front");
+        assert!(grey(px(&p, 4, p.height / 2)), "side wall");
+    }
+
+    #[test]
+    fn a_lantern_is_a_dark_frame_round_bright_glass() {
+        let p = art(Look::Lantern);
+        let core = px(&p, p.width / 2, p.height / 2);
+        assert!(luma(core) > 200, "bright flame {core:?}");
+        let frame = count(&p, |c| c[3] > 200 && luma(c) < 50);
+        assert!(frame > 40, "iron frame: {frame}");
+        let glass = count(&p, |c| c[3] > 200 && c[0] > 180 && c[1] > 110 && c[2] < 140);
+        assert!(glass > 60, "amber glass: {glass}");
     }
 
     #[test]
