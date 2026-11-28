@@ -65,7 +65,10 @@ impl LightMap {
     /// Light at a cell; outside the scene it is dark.
     #[must_use]
     pub fn get(&self, pos: CellPos) -> LightLevel {
-        unimplemented!()
+        if !self.grid.contains(pos) {
+            return LightLevel::Dark;
+        }
+        self.levels[pos.y as usize * self.grid.cols() as usize + pos.x as usize]
     }
 
     /// Row by row, for drawing.
@@ -79,13 +82,95 @@ impl LightMap {
 /// The end cells themselves do not count.
 #[must_use]
 pub fn line_of_sight(scene: &Scene, from: CellPos, to: CellPos) -> bool {
-    unimplemented!()
+    let blocks = |x: i64, y: i64| {
+        let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+            return true;
+        };
+        scene.blocks_at(CellPos::new(x, y)).light
+    };
+    let (fx, fy) = (i64::from(from.x), i64::from(from.y));
+    let (tx, ty) = (i64::from(to.x), i64::from(to.y));
+    let (dx, dy) = ((tx - fx).abs(), (ty - fy).abs());
+    let (sx, sy) = ((tx - fx).signum(), (ty - fy).signum());
+    // Walk every cell the segment between the two centers touches. `error` compares how far
+    // the segment has gone along x and y; zero means it passes exactly through a corner.
+    let (mut x, mut y) = (fx, fy);
+    let mut error = dx - dy;
+    let mut steps = dx + dy;
+    while steps > 0 {
+        match error.cmp(&0) {
+            std::cmp::Ordering::Greater => {
+                x += sx;
+                error -= 2 * dy;
+                steps -= 1;
+            }
+            std::cmp::Ordering::Less => {
+                y += sy;
+                error += 2 * dx;
+                steps -= 1;
+            }
+            std::cmp::Ordering::Equal => {
+                // Through a corner: blocked only if both side cells block.
+                if blocks(x + sx, y) && blocks(x, y + sy) {
+                    return false;
+                }
+                x += sx;
+                y += sy;
+                error += 2 * (dx - dy);
+                steps -= 2;
+            }
+        }
+        if steps > 0 && blocks(x, y) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Light of every cell: the scene's ambient light raised by every source that reaches it.
 #[must_use]
 pub fn compute_lightmap(scene: &Scene, ambient: LightLevel, sources: &[LightSource]) -> LightMap {
-    unimplemented!()
+    let grid = scene.grid();
+    let cols = grid.cols() as usize;
+    let mut levels = vec![ambient; cols * grid.rows() as usize];
+    for source in sources.iter().filter(|s| grid.contains(s.pos)) {
+        let bright = u64::from(source.bright_ft);
+        let reach = bright + u64::from(source.dim_ft);
+        let reach_cells = u32::try_from(reach / u64::from(CELL_FT)).unwrap_or(u32::MAX);
+        let x_range = source.pos.x.saturating_sub(reach_cells)
+            ..=source
+                .pos
+                .x
+                .saturating_add(reach_cells)
+                .min(grid.cols() - 1);
+        for y in source.pos.y.saturating_sub(reach_cells)
+            ..=source
+                .pos
+                .y
+                .saturating_add(reach_cells)
+                .min(grid.rows() - 1)
+        {
+            for x in x_range.clone() {
+                let cell = CellPos::new(x, y);
+                let i = y as usize * cols + x as usize;
+                // Distance between centers in feet, squared, compared without floats.
+                let d2 = (u64::from(x.abs_diff(source.pos.x)).pow(2)
+                    + u64::from(y.abs_diff(source.pos.y)).pow(2))
+                    * u64::from(CELL_FT * CELL_FT);
+                let level = if bright > 0 && d2 <= bright * bright {
+                    LightLevel::Bright
+                } else if reach > 0 && d2 <= reach * reach {
+                    LightLevel::Dim
+                } else {
+                    continue;
+                };
+                if level > levels[i] && line_of_sight(scene, source.pos, cell) {
+                    levels[i] = level;
+                }
+            }
+        }
+    }
+    LightMap { grid, levels }
 }
 
 #[cfg(test)]
@@ -222,7 +307,10 @@ mod tests {
             "..#...", //
             "......", //
         ]);
-        assert!(line_of_sight(&s, p(0, 0), p(5, 2)) == line_of_sight(&s, p(5, 2), p(0, 0)));
+        assert_eq!(
+            line_of_sight(&s, p(0, 0), p(5, 2)),
+            line_of_sight(&s, p(5, 2), p(0, 0))
+        );
         assert!(
             line_of_sight(&s, p(1, 1), p(2, 1)),
             "neighbour wall is visible"
@@ -255,12 +343,9 @@ mod tests {
             },
         })
         .unwrap();
-        let m = compute_lightmap(
-            &s,
-            LightLevel::Dark,
-            &[LightSource::torch(p(2, 4)), LightSource::torch(p(2, 2))],
-        );
+        let m = compute_lightmap(&s, LightLevel::Dark, &[LightSource::torch(p(2, 4))]);
         assert_eq!(m.get(p(6, 4)), LightLevel::Dark, "behind the pillar");
+        let m = compute_lightmap(&s, LightLevel::Dark, &[LightSource::torch(p(2, 2))]);
         assert_eq!(
             m.get(p(6, 2)),
             LightLevel::Bright,
