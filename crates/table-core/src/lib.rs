@@ -3,9 +3,11 @@
 
 pub mod calibration;
 pub mod campaign;
+pub mod demo;
 pub mod display;
 pub mod files;
 pub mod grid;
 pub mod light;
+pub mod render;
 pub mod scene;
 pub mod viewport;
