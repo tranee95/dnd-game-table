@@ -88,6 +88,24 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     menus
 }
 
+/// The way back from the map, in the top-left corner before the menus: it saves the scene
+/// and returns to where it was opened from.
+#[must_use]
+pub fn back_button(info: &MenuInfo) -> Button {
+    let to = if info.in_campaign {
+        "к кампании"
+    } else {
+        "в реестр сцен"
+    };
+    Button {
+        label: crate::screens::BACK_LABEL.to_owned(),
+        hint: format!("Сохранить сцену и вернуться {to}."),
+        command: Command::ToRegistry,
+        active: false,
+        group: false,
+    }
+}
+
 /// The buttons that act on the table at once and are never lit.
 const TABLE_BUTTONS: [(&str, &str, Command, bool, bool); 4] = [
     (
@@ -336,6 +354,7 @@ mod tests {
             looks: Vec::new(),
             look: 0,
             placing: None,
+            in_campaign: false,
         }
     }
 
@@ -344,6 +363,19 @@ mod tests {
             .iter()
             .flat_map(|m| m.entries.iter().filter_map(|e| e.command))
             .collect()
+    }
+
+    #[test]
+    fn the_map_goes_back_from_the_top_left_corner() {
+        let back = back_button(&info());
+        assert_eq!(back.label, crate::screens::BACK_LABEL);
+        assert_eq!(back.command, Command::ToRegistry);
+        assert!(back.hint.contains("реестр"));
+        let campaign = back_button(&MenuInfo {
+            in_campaign: true,
+            ..info()
+        });
+        assert!(campaign.hint.contains("кампани"));
     }
 
     #[test]
@@ -369,6 +401,9 @@ mod tests {
                 | Command::HideAt(_)
                 | Command::PlacePropAt(_)
                 | Command::PlaceEffectAt(..)
+                | Command::AddNoteAt(_)
+                | Command::EditNoteAt(_)
+                | Command::RemoveNoteAt(_)
         )));
     }
 

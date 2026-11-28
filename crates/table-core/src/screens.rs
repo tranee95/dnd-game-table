@@ -37,7 +37,7 @@ impl StartItem {
         match self {
             Self::Editor => "Редактор сцен",
             Self::Import => "Импорт сцен",
-            Self::Session => "Загрузить сессию",
+            Self::Session => "Кампании и сессии",
         }
     }
 
@@ -47,14 +47,14 @@ impl StartItem {
         match self {
             Self::Editor => "реестр сцен: создать, найти, изменить",
             Self::Import => "сцены, сделанные другими мастерами",
-            Self::Session => "скоро: вместе с кампаниями",
+            Self::Session => "продолжить игру с места остановки",
         }
     }
 
     /// Loading a session comes with campaigns; until then its button is shown greyed.
     #[must_use]
     pub fn enabled(self) -> bool {
-        !matches!(self, Self::Session)
+        true
     }
 }
 
@@ -96,31 +96,75 @@ pub enum RegistryButton {
     Back,
 }
 
-/// The registry's buttons, right-aligned on the first line, with their labels. In the trash
-/// only the way back is shown.
+/// What the registry screen is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegistryMode {
+    /// Making and changing scenes.
+    Browse,
+    /// Deleted scenes, to bring back.
+    Trash,
+    /// Choosing a scene to copy into the campaign.
+    Pick,
+}
+
+/// The label of the way back, the same on every screen.
+pub const BACK_LABEL: &str = "← Назад";
+
+/// The way back: the first button, in the top-left corner.
+#[must_use]
+pub fn back_rect() -> TileRect {
+    TileRect {
+        x: MARGIN,
+        y: MARGIN,
+        w: button_width(BACK_LABEL),
+        h: BUTTON_HEIGHT,
+    }
+}
+
+/// Where a screen's title starts: after the way back.
+#[must_use]
+pub fn title_left() -> f32 {
+    let back = back_rect();
+    back.x + back.w + 16.0
+}
+
+/// The way back in the corner, then the other buttons right-aligned.
+fn with_back<T>(width: f32, back: T, labels: Vec<(T, String)>) -> Vec<(T, String, TileRect)> {
+    let mut buttons = vec![(back, BACK_LABEL.to_owned(), back_rect())];
+    buttons.extend(right_buttons(width, labels));
+    buttons
+}
+
+fn button_width(label: &str) -> f32 {
+    #[allow(clippy::cast_precision_loss)]
+    let letters = label.chars().count() as f32;
+    letters * 9.0 + 32.0
+}
+
+/// The registry's buttons: the way back in the corner, the rest right-aligned on the first
+/// line. In the trash and while picking only the way back is shown.
 #[must_use]
 pub fn header_buttons(
     width: f32,
-    in_trash: bool,
+    mode: RegistryMode,
     trash_count: usize,
 ) -> Vec<(RegistryButton, String, TileRect)> {
-    let labels = if in_trash {
-        vec![(RegistryButton::Back, "← К сценам".to_owned())]
-    } else {
-        vec![
+    let labels = match mode {
+        RegistryMode::Trash | RegistryMode::Pick => Vec::new(),
+        RegistryMode::Browse => vec![
             (RegistryButton::NewScene, "+ Новая сцена".to_owned()),
             (RegistryButton::Import, "Импорт…".to_owned()),
             (RegistryButton::Trash, format!("Корзина ({trash_count})")),
-            (RegistryButton::Back, "← В меню".to_owned()),
-        ]
+        ],
     };
+    with_back(width, RegistryButton::Back, labels)
+}
+
+/// Buttons laid right-aligned on the first line, in order, each as wide as its label.
+fn right_buttons<T>(width: f32, labels: Vec<(T, String)>) -> Vec<(T, String, TileRect)> {
     let widths: Vec<f32> = labels
         .iter()
-        .map(|(_, label)| {
-            #[allow(clippy::cast_precision_loss)]
-            let letters = label.chars().count() as f32;
-            letters * 9.0 + 32.0
-        })
+        .map(|(_, label)| button_width(label))
         .collect();
     let gap = 10.0;
     #[allow(clippy::cast_precision_loss)]
@@ -140,6 +184,47 @@ pub fn header_buttons(
             (button, label, rect)
         })
         .collect()
+}
+
+/// The buttons of the campaign screens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CampaignButton {
+    NewCampaign,
+    AddScene,
+    Players,
+    /// Opens the scene play stopped on.
+    Continue,
+    Back,
+}
+
+/// The buttons over the list of campaigns.
+#[must_use]
+pub fn campaign_list_buttons(width: f32) -> Vec<(CampaignButton, String, TileRect)> {
+    with_back(
+        width,
+        CampaignButton::Back,
+        vec![(CampaignButton::NewCampaign, "+ Новая кампания".to_owned())],
+    )
+}
+
+/// The buttons inside a campaign; "continue" only when play stopped on a scene.
+#[must_use]
+pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, String, TileRect)> {
+    let mut labels = Vec::new();
+    if can_continue {
+        labels.push((CampaignButton::Continue, "▶ Продолжить игру".to_owned()));
+    }
+    labels.extend([
+        (CampaignButton::AddScene, "+ Сцена из реестра".to_owned()),
+        (CampaignButton::Players, "Игроки…".to_owned()),
+    ]);
+    with_back(width, CampaignButton::Back, labels)
+}
+
+/// The tile menu of a campaign, or of a scene in one.
+#[must_use]
+pub fn campaign_tile_actions() -> Vec<TileAction> {
+    vec![TileAction::Open, TileAction::Rename, TileAction::Delete]
 }
 
 /// The search field under the buttons, across the window.
@@ -307,6 +392,12 @@ pub fn documents_candidates(windows: bool, var: impl Fn(&str) -> Option<String>)
     }
 }
 
+/// The campaigns folder inside Documents.
+#[must_use]
+pub fn campaigns_dir(documents: PathBuf) -> PathBuf {
+    documents.join("DnD Table").join("Кампании")
+}
+
 /// The registry folder inside Documents.
 #[must_use]
 pub fn registry_dir(documents: PathBuf) -> PathBuf {
@@ -339,24 +430,24 @@ mod tests {
         assert_eq!(hit(&buttons, 2.0, 2.0), None);
         assert_eq!(StartItem::Editor.label(), "Редактор сцен");
         assert!(StartItem::Editor.enabled() && StartItem::Import.enabled());
-        assert!(!StartItem::Session.enabled(), "comes with campaigns");
+        assert!(StartItem::Session.enabled(), "campaigns are here");
         assert_ne!(StartItem::Session.note(), "");
     }
 
     #[test]
     fn the_registry_buttons_sit_right_and_the_trash_shows_its_count() {
-        let buttons = header_buttons(1280.0, false, 3);
+        let buttons = header_buttons(1280.0, RegistryMode::Browse, 3);
         let kinds: Vec<RegistryButton> = buttons.iter().map(|(b, _, _)| *b).collect();
         assert_eq!(
             kinds,
             [
+                RegistryButton::Back,
                 RegistryButton::NewScene,
                 RegistryButton::Import,
                 RegistryButton::Trash,
-                RegistryButton::Back
             ]
         );
-        assert!(buttons[2].1.contains('3'));
+        assert!(buttons[3].1.contains('3'));
         let last = buttons[3].2;
         assert!((last.x + last.w - (1280.0 - MARGIN)).abs() < 1.0);
         for pair in buttons.windows(2) {
@@ -367,9 +458,76 @@ mod tests {
             assert!(r.w >= f32::from(letters) * 7.0, "{label} fits");
             assert!(r.y + r.h <= search_rect(1280.0).y, "above the search");
         }
-        let trash = header_buttons(1280.0, true, 3);
-        assert_eq!(trash.len(), 1);
-        assert_eq!(trash[0].0, RegistryButton::Back);
+        for mode in [RegistryMode::Trash, RegistryMode::Pick] {
+            let only = header_buttons(1280.0, mode, 3);
+            assert_eq!(only.len(), 1);
+            assert_eq!(only[0].0, RegistryButton::Back);
+        }
+    }
+
+    #[test]
+    fn every_screen_goes_back_from_the_top_left_corner() {
+        let back = back_rect();
+        assert!((back.x - MARGIN).abs() < f32::EPSILON);
+        assert!((back.y - MARGIN).abs() < f32::EPSILON);
+        assert!(
+            title_left() >= back.x + back.w + 8.0,
+            "the title follows the button"
+        );
+        let registry = [
+            RegistryMode::Browse,
+            RegistryMode::Trash,
+            RegistryMode::Pick,
+        ]
+        .map(|mode| header_buttons(1280.0, mode, 0)[0].clone());
+        for (button, label, rect) in registry {
+            assert_eq!(button, RegistryButton::Back);
+            assert_eq!(label, BACK_LABEL);
+            assert_eq!(rect, back);
+        }
+        for buttons in [
+            campaign_list_buttons(1280.0),
+            campaign_buttons(1280.0, true),
+            campaign_buttons(1280.0, false),
+        ] {
+            let backs: Vec<_> = buttons
+                .iter()
+                .filter(|(b, _, _)| *b == CampaignButton::Back)
+                .collect();
+            assert_eq!(backs.len(), 1);
+            assert_eq!(backs[0].1, BACK_LABEL);
+            assert_eq!(backs[0].2, back);
+        }
+        assert!(BACK_LABEL.contains("Назад"));
+    }
+
+    #[test]
+    fn campaign_screens_have_their_buttons() {
+        let list = campaign_list_buttons(1280.0);
+        let kinds: Vec<CampaignButton> = list.iter().map(|(b, _, _)| *b).collect();
+        assert_eq!(kinds, [CampaignButton::Back, CampaignButton::NewCampaign]);
+        let inside = campaign_buttons(1280.0, true);
+        let kinds: Vec<CampaignButton> = inside.iter().map(|(b, _, _)| *b).collect();
+        assert_eq!(
+            kinds,
+            [
+                CampaignButton::Back,
+                CampaignButton::Continue,
+                CampaignButton::AddScene,
+                CampaignButton::Players,
+            ]
+        );
+        let right_end = inside[3].2;
+        assert!((right_end.x + right_end.w - (1280.0 - MARGIN)).abs() < 1.0);
+        assert!(
+            !campaign_buttons(1280.0, false)
+                .iter()
+                .any(|(b, _, _)| *b == CampaignButton::Continue)
+        );
+        assert_eq!(
+            campaign_tile_actions(),
+            [TileAction::Open, TileAction::Rename, TileAction::Delete]
+        );
     }
 
     #[test]
@@ -479,6 +637,10 @@ mod tests {
             PathBuf::from("/data/docs")
         );
         assert_eq!(documents_candidates(true, |_| None), Vec::<PathBuf>::new());
+        assert_eq!(
+            campaigns_dir(PathBuf::from("docs")),
+            PathBuf::from("docs").join("DnD Table").join("Кампании")
+        );
         assert_eq!(
             registry_dir(PathBuf::from("docs")),
             PathBuf::from("docs").join("DnD Table").join("Сцены")

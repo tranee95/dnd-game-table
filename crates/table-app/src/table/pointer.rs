@@ -124,6 +124,14 @@ pub(super) fn show_pointer(
             prop_size,
             table.stroke_start.filter(|_| table.editing),
         ));
+        // Over a note the tag reads it out, so the GM need not open the menu.
+        if let (Some(look), Some(note)) = (
+            state.look.as_mut(),
+            cell.and_then(|c| table.scene.note_at(c)),
+        ) {
+            let text: String = note.text.chars().take(70).collect();
+            look.tag = format!("Заметка: {text}");
+        }
         state.seen = seen;
     }
     let Some(look) = state.look.clone() else {

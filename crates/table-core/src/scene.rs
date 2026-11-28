@@ -472,6 +472,12 @@ impl Scene {
         &self.notes
     }
 
+    /// The GM's note in a cell, if there is one.
+    #[must_use]
+    pub fn note_at(&self, pos: CellPos) -> Option<&Note> {
+        self.notes.iter().find(|n| n.pos == pos)
+    }
+
     /// # Errors
     /// [`SceneError::OutOfBounds`] outside the grid.
     pub fn add_light(&mut self, source: LightSource) -> Result<LightId, SceneError> {
@@ -1022,6 +1028,14 @@ mod tests {
         s.remove_object(b);
         let c = s.add_object(barrel(1, 0)).unwrap();
         assert_ne!(b, c, "ids are never reused");
+    }
+
+    #[test]
+    fn a_note_is_found_by_its_cell() {
+        let mut s = scene(5, 5);
+        let id = s.add_note(CellPos::new(2, 3), "Тайник").unwrap();
+        assert_eq!(s.note_at(CellPos::new(2, 3)).map(|n| n.id), Some(id));
+        assert!(s.note_at(CellPos::new(3, 2)).is_none());
     }
 
     #[test]

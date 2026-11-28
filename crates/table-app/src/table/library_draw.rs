@@ -1,5 +1,5 @@
-//! Draws the start menu and the scene registry in the GM window, again only when what they
-//! show changed.
+//! Draws the start menu, the registry and the campaign screens in the GM window, and a
+//! dialog over the map, again only when what they show changed.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -10,15 +10,15 @@ use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::light::{LightLevel, compute_lightmap};
 use table_core::preview::preview;
-use table_core::registry::{SceneEntry, TileRect};
+use table_core::registry::TileRect;
 use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::Scene;
 use table_core::screens::{
-    HEADER_HEIGHT, MARGIN, StartItem, dialog_rects, header_buttons, menu_rects, search_rect,
-    start_buttons, tile_actions, tiles_layout,
+    HEADER_HEIGHT, MARGIN, StartItem, dialog_rects, menu_rects, search_rect, start_buttons,
+    tiles_layout, title_left,
 };
 
-use super::library::{Dialog, Hover, Library, SCREEN_LAYER, Screen, theme_names};
+use super::library::{Dialog, Hover, Library, Page, SCREEN_LAYER, Screen, page, theme_names};
 use super::ui_font;
 use crate::textures::Pack;
 
@@ -176,10 +176,17 @@ pub(super) fn draw_screens(
     };
     match *screen {
         Screen::Start => draw_start(&mut pen, &library),
-        Screen::Registry => {
-            draw_registry(&mut pen, &mut library, pack.as_deref(), &mut images);
+        // Over the map only a dialog is drawn.
+        Screen::Edit => draw_dialog(&mut pen, &library),
+        _ => {
+            let themes = theme_names(pack.as_deref());
+            let made = {
+                let page = page(&library, *screen, pen.width, &themes);
+                draw_page(&mut pen, &library, &page, pack.as_deref(), &mut images)
+            };
+            // Not a change to redraw for: the pictures are drawn already.
+            library.bypass_change_detection().previews.extend(made);
         }
-        Screen::Edit => {}
     }
 }
 
@@ -226,35 +233,29 @@ fn draw_start(pen: &mut Pen, library: &Library) {
             Anchor::CENTER_LEFT,
         );
         pen.text(item.note(), x, r.y + 51.0, 13.0, note, Anchor::CENTER_LEFT);
-        if item == StartItem::Editor {
-            pen.rect(
-                TileRect {
-                    x: r.x,
-                    y: r.y,
-                    w: 4.0,
-                    h: r.h,
-                },
-                ACCENT,
-                11.5,
-            );
+        if item != StartItem::Import {
+            let mark = TileRect {
+                x: r.x,
+                y: r.y,
+                w: 4.0,
+                h: r.h,
+            };
+            pen.rect(mark, ACCENT, 11.5);
         }
     }
     draw_notice(pen, library);
 }
 
-fn draw_registry(
+/// A screen of tiles: the tiles, the header over them, then the menu, a dialog and the
+/// notice. Returns the pictures it had to make.
+fn draw_page(
     pen: &mut Pen,
-    library: &mut ResMut<Library>,
+    library: &Library,
+    page: &Page,
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
-) {
-    let themes = theme_names(pack);
-    let shown: Vec<(SceneEntry, Scene)> = library
-        .shown(&themes)
-        .into_iter()
-        .map(|(e, s)| (e.clone(), s.clone()))
-        .collect();
-    draw_tiles(pen, library, &shown, &themes, pack, images);
+) -> Vec<(String, Handle<Image>)> {
+    let made = draw_tiles(pen, library, page, pack, images);
     pen.z = 12.0;
     // The header lies over tiles scrolled under it.
     pen.rect(
@@ -267,33 +268,29 @@ fn draw_registry(
         BACK,
         10.0,
     );
-    let title = if library.in_trash {
-        "Корзина: щелчок по сцене возвращает её"
-    } else {
-        "Реестр сцен"
-    };
     pen.text(
-        title,
-        MARGIN,
+        &clip(&page.title, 40),
+        title_left(),
         MARGIN + 20.0,
         24.0,
         TEXT,
         Anchor::CENTER_LEFT,
     );
-    for (button, label, r) in header_buttons(pen.width, library.in_trash, library.trash.len()) {
-        pen.button(r, &label, library.hover == Some(Hover::Button(button)));
+    for (button, label, r) in &page.buttons {
+        pen.button(*r, label, library.hover == Some(Hover::Button(*button)));
     }
-    if !library.in_trash {
+    if page.search {
         draw_search(pen, library);
     }
-    if shown.is_empty() {
-        let hint = match (library.in_trash, library.search.is_empty()) {
-            (true, _) => "Корзина пуста",
-            (false, true) => "Сцен пока нет: «+ Новая сцена» или перетащите файлы .ron в окно",
-            (false, false) => "Ничего не нашлось: Esc очищает поиск",
-        };
+    let lines = search_rect(pen.width);
+    for (i, line) in page.lines.iter().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let y = lines.y + 9.0 + i as f32 * 19.0;
+        pen.text(&clip(line, 140), MARGIN, y, 14.0, DIM, Anchor::CENTER_LEFT);
+    }
+    if page.tiles.is_empty() {
         pen.text(
-            hint,
+            page.empty,
             pen.width / 2.0,
             HEADER_HEIGHT + 80.0,
             16.0,
@@ -301,9 +298,10 @@ fn draw_registry(
             Anchor::CENTER,
         );
     }
-    draw_menu(pen, library);
+    draw_menu(pen, library, page);
     draw_dialog(pen, library);
     draw_notice(pen, library);
+    made
 }
 
 fn draw_search(pen: &mut Pen, library: &Library) {
@@ -326,92 +324,93 @@ fn draw_search(pen: &mut Pen, library: &Library) {
     }
 }
 
-/// The tiles in view: picture, name, size, theme and tags.
+/// The tiles in view: picture, name and the line about it. Returns the pictures made.
 fn draw_tiles(
     pen: &mut Pen,
-    library: &mut ResMut<Library>,
-    shown: &[(SceneEntry, Scene)],
-    themes: &[String],
+    library: &Library,
+    page: &Page,
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
-) {
-    let layout = tiles_layout(pen.width, pen.height, shown.len(), library.scroll);
-    let prefix = if library.in_trash { "trash/" } else { "" };
+) -> Vec<(String, Handle<Image>)> {
+    let layout = tiles_layout(pen.width, pen.height, page.tiles.len(), library.scroll);
+    let mut made = Vec::new();
     pen.z = 3.0;
-    for (i, (entry, scene)) in shown.iter().enumerate() {
+    for (i, tile) in page.tiles.iter().enumerate() {
         let r = layout.rect(i);
         if r.y + r.h < layout.top - 10.0 || r.y > pen.height {
             continue;
         }
         let lit = library.hover == Some(Hover::Tile(i))
-            || library.menu.as_ref().is_some_and(|(f, _)| *f == entry.file);
+            || library.menu.as_ref().is_some_and(|(k, _)| *k == tile.key);
         pen.rect(r, if lit { HOVER } else { PANEL }, 1.0);
-        let key = format!("{prefix}{}", entry.file);
-        let handle = if let Some(h) = library.previews.get(&key) {
-            h.clone()
+        if tile.marked {
+            let mark = TileRect {
+                x: r.x,
+                y: r.y,
+                w: r.w,
+                h: 4.0,
+            };
+            pen.rect(mark, ACCENT, 1.5);
+        }
+        if let Some(scene) = tile.scene {
+            let key = format!("{}{}", page.preview_prefix, tile.key);
+            let handle = if let Some(h) = library.previews.get(&key) {
+                h.clone()
+            } else {
+                let h = images.add(make_preview(scene, pack));
+                made.push((key, h.clone()));
+                h
+            };
+            // The picture keeps its proportions inside the space at the top of the tile.
+            let (box_w, box_h) = (r.w - 16.0, PREVIEW_HEIGHT);
+            #[allow(clippy::cast_precision_loss)]
+            let (cols, rows) = (
+                scene.grid().cols().max(1) as f32,
+                scene.grid().rows().max(1) as f32,
+            );
+            let scale = (box_w / cols).min(box_h / rows);
+            let (w, h) = (cols * scale, rows * scale);
+            let picture = TileRect {
+                x: r.x + 8.0 + (box_w - w) / 2.0,
+                y: r.y + 8.0 + (box_h - h) / 2.0,
+                w,
+                h,
+            };
+            pen.image(handle, picture, 2.0);
+        }
+        let name = if tile.marked {
+            format!("▶ {}", tile.name)
         } else {
-            let h = images.add(make_preview(scene, pack));
-            // Not a change to redraw for: the picture is drawn right now.
-            library
-                .bypass_change_detection()
-                .previews
-                .insert(key, h.clone());
-            h
+            tile.name.clone()
         };
-        // The picture keeps its proportions inside the space at the top of the tile.
-        let (box_w, box_h) = (r.w - 16.0, PREVIEW_HEIGHT);
-        #[allow(clippy::cast_precision_loss)]
-        let (cols, rows) = (entry.cols.max(1) as f32, entry.rows.max(1) as f32);
-        let scale = (box_w / cols).min(box_h / rows);
-        let (w, h) = (cols * scale, rows * scale);
-        let picture = TileRect {
-            x: r.x + 8.0 + (box_w - w) / 2.0,
-            y: r.y + 8.0 + (box_h - h) / 2.0,
-            w,
-            h,
-        };
-        pen.image(handle, picture, 2.0);
+        let (x, y) = (r.x + 10.0, r.y + PREVIEW_HEIGHT);
         pen.text(
-            &clip(&entry.name, 22),
-            r.x + 10.0,
-            r.y + PREVIEW_HEIGHT + 24.0,
+            &clip(&name, 22),
+            x,
+            y + 24.0,
             15.0,
             TEXT,
             Anchor::CENTER_LEFT,
         );
-        let theme = themes
-            .get(usize::from(entry.theme.0))
-            .cloned()
-            .unwrap_or_default();
-        let mut about = vec![format!("{}×{}", entry.cols, entry.rows)];
-        if !entry.tags.is_empty() {
-            let tags: Vec<String> = entry.tags.iter().map(|t| format!("#{t}")).collect();
-            about.push(tags.join(" "));
-        }
-        // The theme's short name: "Мрачная" of "Мрачная: склеп и пещера".
-        if let Some(short) = theme.split(':').next().filter(|t| !t.is_empty()) {
-            about.push(short.to_owned());
-        }
-        let about = about.join(" · ");
         pen.text(
-            &clip(&about, 30),
-            r.x + 10.0,
-            r.y + PREVIEW_HEIGHT + 44.0,
+            &clip(&tile.about, 30),
+            x,
+            y + 44.0,
             12.0,
             DIM,
             Anchor::CENTER_LEFT,
         );
     }
+    made
 }
 
-fn draw_menu(pen: &mut Pen, library: &Library) {
+fn draw_menu(pen: &mut Pen, library: &Library, page: &Page) {
     let Some((_, at)) = &library.menu else {
         return;
     };
-    let actions = tile_actions(library.in_trash);
-    let rects = menu_rects(at.x, at.y, actions.len(), pen.width, pen.height);
+    let rects = menu_rects(at.x, at.y, page.actions.len(), pen.width, pen.height);
     pen.z = 21.0;
-    for (i, (action, r)) in actions.iter().zip(rects).enumerate() {
+    for (i, (action, r)) in page.actions.iter().zip(rects).enumerate() {
         let lit = library.hover == Some(Hover::MenuItem(i));
         pen.rect(r, if lit { HOVER } else { BUTTON }, 20.0);
         pen.text(
@@ -422,6 +421,38 @@ fn draw_menu(pen: &mut Pen, library: &Library) {
             TEXT,
             Anchor::CENTER_LEFT,
         );
+    }
+}
+
+/// The question a dialog asks, what it says under it, and its "yes" button.
+fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
+    match dialog {
+        Dialog::DeleteScene { name, .. } => (
+            format!("Удалить «{}»?", clip(name, 28)),
+            "Сцена уйдёт в корзину, вернуть её можно оттуда.",
+            "Удалить",
+        ),
+        Dialog::DeleteCampaign { name, .. } => (
+            format!("Удалить кампанию «{}»?", clip(name, 24)),
+            "Файл уйдёт в папку «Кампании\\trash».",
+            "Удалить",
+        ),
+        Dialog::RemoveCopy { name, .. } => (
+            format!("Убрать «{}» из кампании?", clip(name, 24)),
+            "Её изменения в этой кампании пропадут; в реестре сцена останется.",
+            "Убрать",
+        ),
+        Dialog::RenameScene { .. } | Dialog::RenameCopy { .. } | Dialog::RenameCampaign { .. } => {
+            ("Новое название".to_owned(), "", "Готово")
+        }
+        Dialog::Tags { .. } => ("Теги через запятую".to_owned(), "", "Готово"),
+        Dialog::NewCampaign { .. } => ("Название кампании".to_owned(), "", "Создать"),
+        Dialog::Players { .. } => ("Игроки через запятую".to_owned(), "", "Готово"),
+        Dialog::Note { .. } => (
+            "Заметка мастера (видна только вам)".to_owned(),
+            "",
+            "Готово",
+        ),
     }
 }
 
@@ -442,20 +473,11 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
     let (r, answers) = dialog_rects(pen.width, pen.height);
     pen.rect(r, PANEL, 31.0);
     pen.z = 33.0;
-    let (title, body, field, yes) = match dialog {
-        Dialog::Delete { name, .. } => (
-            format!("Удалить «{}»?", clip(name, 28)),
-            "Сцена уйдёт в корзину, вернуть её можно оттуда.",
-            None,
-            "Удалить",
-        ),
-        Dialog::Rename { text, .. } => ("Новое название".to_owned(), "", Some(text), "Готово"),
-        Dialog::Tags { text, .. } => ("Теги через запятую".to_owned(), "", Some(text), "Готово"),
-    };
+    let (title, body, yes) = dialog_words(dialog);
     let x = r.x + MARGIN;
     pen.text(&title, x, r.y + 32.0, 19.0, TEXT, Anchor::CENTER_LEFT);
     pen.text(body, x, r.y + 70.0, 14.0, DIM, Anchor::CENTER_LEFT);
-    if let Some(text) = field {
+    if let Some(text) = dialog.text() {
         let f = TileRect {
             x,
             y: r.y + 58.0,
@@ -463,8 +485,13 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
             h: 36.0,
         };
         pen.rect(f, BACK, 32.0);
+        // The end of a long line stays in view.
+        let shown: String = {
+            let n = text.chars().count();
+            text.chars().skip(n.saturating_sub(44)).collect()
+        };
         pen.text(
-            &format!("{text}|"),
+            &format!("{shown}|"),
             f.x + 10.0,
             f.y + 18.0,
             15.0,

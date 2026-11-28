@@ -3,7 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::files::{FileError, MAX_FILE_BYTES, atomic_write, scene_from_ron, scene_to_ron};
+use crate::campaign::Campaign;
+use crate::files::{
+    FileError, MAX_FILE_BYTES, atomic_write, campaign_from_ron, campaign_to_ron, scene_from_ron,
+    scene_to_ron,
+};
 use crate::registry::{SceneEntry, file_name_for};
 use crate::scene::Scene;
 
@@ -57,8 +61,8 @@ fn scene_files(dir: &Path) -> Vec<(String, PathBuf)> {
     files
 }
 
-/// Reads a scene file, refusing one too large before reading it all.
-fn read_scene(path: &Path) -> Result<Scene, StoreError> {
+/// Reads a file's text, refusing one too large before reading it all.
+fn read_checked(path: &Path) -> Result<String, StoreError> {
     let len = std::fs::metadata(path)?.len();
     if usize::try_from(len).map_or(true, |n| n > MAX_FILE_BYTES) {
         return Err(FileError::TooLarge {
@@ -66,8 +70,12 @@ fn read_scene(path: &Path) -> Result<Scene, StoreError> {
         }
         .into());
     }
-    let text = std::fs::read_to_string(path)?;
-    Ok(scene_from_ron(&text)?)
+    Ok(std::fs::read_to_string(path)?)
+}
+
+/// Reads a scene file, refusing one too large before reading it all.
+fn read_scene(path: &Path) -> Result<Scene, StoreError> {
+    Ok(scene_from_ron(&read_checked(path)?)?)
 }
 
 /// Scenes read from a folder with their entries, and the files that failed with why.
@@ -154,6 +162,35 @@ pub fn import_scene(dir: &Path, source: &Path) -> Result<String, StoreError> {
     Ok(name)
 }
 
+/// Campaigns read from a folder by file name, and the files that failed with why.
+pub type LoadedCampaigns = (Vec<(String, Campaign)>, Vec<(String, StoreError)>);
+
+/// Every campaign in the campaigns folder; a missing folder has none. A deleted campaign is
+/// moved to its `trash` with [`trash_scene`], which moves any file of the folder.
+#[must_use]
+pub fn load_campaigns(dir: &Path) -> LoadedCampaigns {
+    let mut loaded = Vec::new();
+    let mut errors = Vec::new();
+    for (file, path) in scene_files(dir) {
+        match read_checked(&path).and_then(|text| Ok(campaign_from_ron(&text)?)) {
+            Ok(campaign) => loaded.push((file, campaign)),
+            Err(e) => errors.push((file, e)),
+        }
+    }
+    (loaded, errors)
+}
+
+/// Writes a campaign as `file.ron`, creating the folder if needed.
+///
+/// # Errors
+/// Any I/O error; an old file of that name is then untouched.
+pub fn save_campaign(dir: &Path, file: &str, campaign: &Campaign) -> Result<(), StoreError> {
+    std::fs::create_dir_all(dir)?;
+    let text = campaign_to_ron(campaign)?;
+    atomic_write(&scene_path(dir, file), text.as_bytes())?;
+    Ok(())
+}
+
 /// Path of a scene file in a folder.
 #[must_use]
 pub fn scene_path(dir: &Path, file: &str) -> PathBuf {
@@ -224,6 +261,24 @@ mod tests {
         assert_eq!(back, "Башня");
         assert_eq!(load_registry(dir.path()).0.len(), 1);
         assert!(restore_scene(dir.path(), "нет такой").is_err());
+    }
+
+    #[test]
+    fn campaigns_are_saved_loaded_and_trashed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Кампании");
+        assert_eq!(load_campaigns(&root).0.len(), 0);
+        let mut campaign = Campaign::new("Проклятие Страда");
+        let id = campaign.add_scene_copy(&scene("Деревня"), Some("Деревня".into()));
+        campaign.open_scene(id);
+        save_campaign(&root, "Проклятие", &campaign).unwrap();
+        std::fs::write(root.join("сломана.ron"), "(format: 1)").unwrap();
+        let (loaded, errors) = load_campaigns(&root);
+        assert_eq!(loaded, [("Проклятие".to_owned(), campaign)]);
+        assert_eq!(errors.len(), 1);
+        trash_scene(&root, "Проклятие").unwrap();
+        assert_eq!(load_campaigns(&root).0.len(), 0);
+        assert_eq!(trashed(&root), ["Проклятие"]);
     }
 
     #[test]

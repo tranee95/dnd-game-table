@@ -17,6 +17,23 @@ pub struct CampaignScene {
     pub scene: Scene,
 }
 
+/// The calendar date of a moment, as the journal writes it: "2026-11-28" (UTC).
+#[must_use]
+pub fn date_of(unix_secs: u64) -> String {
+    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
+    let days = i64::try_from(unix_secs / 86_400).unwrap_or(0);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
 /// One evening of play.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JournalEntry {
@@ -114,6 +131,28 @@ impl Campaign {
     #[must_use]
     pub fn journal(&self) -> &[JournalEntry] {
         &self.journal
+    }
+
+    /// Takes a scene copy out of the campaign; the next evening then has no scene to
+    /// continue if it was the open one. Returns false if there is no such scene.
+    pub fn remove_scene(&mut self, id: CampaignSceneId) -> bool {
+        let before = self.scenes.len();
+        self.scenes.retain(|s| s.id != id);
+        if self.current == Some(id) {
+            self.current = None;
+        }
+        self.scenes.len() != before
+    }
+
+    /// Renames a scene copy. Returns false if there is no such scene.
+    pub fn rename_scene(&mut self, id: CampaignSceneId, name: impl Into<String>) -> bool {
+        match self.scene_mut(id) {
+            Some(scene) => {
+                scene.name = name.into();
+                true
+            }
+            None => false,
+        }
     }
 
     /// Checks a campaign that came from a file.
@@ -242,6 +281,33 @@ mod tests {
             c.journal().is_empty(),
             "no evening started, nothing to record"
         );
+    }
+
+    #[test]
+    fn dates_are_written_year_month_day() {
+        assert_eq!(date_of(0), "1970-01-01");
+        assert_eq!(date_of(951_782_400), "2000-02-29");
+        assert_eq!(date_of(1_795_910_399), "2026-11-28");
+        assert_eq!(date_of(1_795_910_400), "2026-11-29");
+        assert_eq!(date_of(4_107_542_400), "2100-03-01");
+    }
+
+    #[test]
+    fn scene_copies_can_be_renamed_and_removed() {
+        let mut c = Campaign::new("x");
+        let a = c.add_scene_copy(&crypt(), None);
+        let b = c.add_scene_copy(&crypt(), None);
+        assert!(c.rename_scene(b, "Склеп, второй визит"));
+        assert_eq!(c.scene(b).unwrap().name, "Склеп, второй визит");
+        assert!(!c.rename_scene(CampaignSceneId(9), "нет"));
+        c.open_scene(a);
+        assert!(c.remove_scene(a));
+        assert_eq!(c.current(), None, "the open scene is gone");
+        assert_eq!(c.scenes().len(), 1);
+        assert!(!c.remove_scene(a));
+        assert_eq!(c.validate(), Ok(()));
+        let next = c.add_scene_copy(&crypt(), None);
+        assert!(next != a && next != b, "ids are never reused");
     }
 
     #[test]
