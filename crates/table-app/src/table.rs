@@ -17,7 +17,7 @@ use table_core::calibration::Calibration;
 use table_core::demo::{DEMO_DOOR, demo_tavern};
 use table_core::display::{MonitorInfo, TableMonitor, choose_table_monitor};
 use table_core::grid::CellPos;
-use table_core::light::{LightLevel, compute_lightmap};
+use table_core::light::LightLevel;
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
 use table_core::particles::{effect_clock, flow_offset};
@@ -961,7 +961,7 @@ fn redraw_map(
         return;
     }
     let scene = &table.scene;
-    let light = compute_lightmap(scene, scene.ambient, &scene.light_sources());
+    let light = spells::light(&table);
     light_cache.0 = Some(light.clone());
     let palette = Palette::default();
     if let Some(mut image) = images.get_mut(&table.map_image) {

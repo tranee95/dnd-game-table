@@ -9,9 +9,11 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use table_core::grid::CellPos;
+use table_core::light::LightMap;
 use table_core::menu::{Command, Placing};
 use table_core::spells::{
-    Area, Point, Reach, SPELLS, Shape, angle_to, covered, describe, next_reach, snap_origin,
+    Area, Cast, Lasting, Point, Reach, SPELLS, Shape, angle_to, covered, describe,
+    light_with_casts, next_reach, snap_origin, with_casts,
 };
 
 use super::gm_menu::GmMenu;
@@ -22,6 +24,51 @@ const Z_TABLE: f32 = -0.45;
 /// Over the GM map and its props, under the note marks.
 const Z_GM: f32 = -0.35;
 const ALPHA: f32 = 0.45;
+
+/// How strongly a spell tints its cells: darkness nearly hides the floor, a wall of force
+/// only shimmers, fire leaves most of the work to its flames.
+const fn alpha(lasting: Lasting) -> f32 {
+    match lasting {
+        Lasting::Instant => ALPHA,
+        Lasting::Darkness => 0.82,
+        Lasting::Fire => 0.35,
+        Lasting::Force => 0.22,
+        Lasting::Cloud => 0.6,
+    }
+}
+
+/// How fast and how far the tint breathes.
+const fn breath(lasting: Lasting) -> (f32, f32) {
+    match lasting {
+        Lasting::Instant => (2.2, 0.2),
+        Lasting::Darkness => (0.7, 0.08),
+        Lasting::Fire => (9.0, 0.3),
+        Lasting::Force => (3.5, 0.45),
+        Lasting::Cloud => (0.9, 0.12),
+    }
+}
+
+/// What a placed spell leaves on the map.
+pub(super) fn lasting(spell: usize) -> Lasting {
+    SPELLS.get(spell).map_or(Lasting::Instant, |s| s.lasting)
+}
+
+/// The spells on the map as the rules see them.
+pub(super) fn casts(table: &Table) -> Vec<Cast<'_>> {
+    table
+        .spells
+        .iter()
+        .map(|s| Cast {
+            lasting: lasting(s.spell),
+            cells: &s.cells,
+        })
+        .collect()
+}
+
+/// Light of the map with its spells: darkness, and walls of fire that hide and burn.
+pub(super) fn light(table: &Table) -> LightMap {
+    light_with_casts(&table.scene, &casts(table))
+}
 const PREVIEW_ALPHA: f32 = 0.3;
 
 /// A spell on the map.
@@ -100,12 +147,13 @@ pub(super) struct SpellAim {
     preview: Option<Area>,
 }
 
-/// A drawn cell of a spell; the placed ones glow slowly.
+/// A drawn cell of a spell; the placed ones breathe.
 #[derive(Component)]
 pub(super) struct SpellCell {
     color: [f32; 3],
-    /// Placed spells pulse; the preview stays still.
+    /// Placed spells breathe in their own time; the preview stays still.
     glow: Option<f32>,
+    lasting: Lasting,
 }
 
 fn rgb(color: [u8; 3]) -> [f32; 3] {
@@ -162,7 +210,8 @@ pub(super) fn aim_spell(
         aim.origin = Some(origin);
         return;
     }
-    let cells = covered(&table.scene, &area);
+    // Walls of force already on the map stop the new spell too.
+    let cells = covered(&with_casts(&table.scene, &casts(&table)), &area);
     table.spells.push(PlacedSpell {
         spell: armed.spell,
         cells,
@@ -211,6 +260,7 @@ pub(super) fn draw_spells(
             continue;
         };
         let color = rgb(spell.color);
+        let kind = spell.lasting;
         #[allow(clippy::cast_precision_loss)]
         let phase = n as f32 * 1.7;
         for &pos in &placed.cells {
@@ -218,10 +268,11 @@ pub(super) fn draw_spells(
             commands.spawn((
                 SpellCell {
                     color,
-                    glow: Some(phase),
+                    glow: Some(phase + seed(pos)),
+                    lasting: kind,
                 },
                 Sprite::from_color(
-                    Color::srgba(color[0], color[1], color[2], ALPHA),
+                    Color::srgba(color[0], color[1], color[2], alpha(kind)),
                     Vec2::splat(gm_cell),
                 ),
                 Transform::from_xyz(at.x, at.y, Z_GM),
@@ -230,10 +281,11 @@ pub(super) fn draw_spells(
             commands.spawn((
                 SpellCell {
                     color,
-                    glow: Some(phase),
+                    glow: Some(phase + seed(pos)),
+                    lasting: kind,
                 },
                 Sprite::from_color(
-                    Color::srgba(color[0], color[1], color[2], ALPHA),
+                    Color::srgba(color[0], color[1], color[2], alpha(kind)),
                     Vec2::splat(cell),
                 ),
                 Transform::from_xyz(at.x, at.y, Z_TABLE),
@@ -241,6 +293,25 @@ pub(super) fn draw_spells(
             ));
         }
     }
+    draw_preview(
+        &mut commands,
+        &table,
+        &aim,
+        window,
+        &on_gm,
+        (gm_cell, gm_left, gm_top),
+    );
+}
+
+/// The spell being aimed, on the GM map only, and where a cone or line starts.
+fn draw_preview(
+    commands: &mut Commands,
+    table: &Table,
+    aim: &SpellAim,
+    window: &Window,
+    on_gm: &dyn Fn(CellPos) -> Vec2,
+    (gm_cell, gm_left, gm_top): (f32, f32, f32),
+) {
     let Some(area) = aim.preview else {
         return;
     };
@@ -248,10 +319,14 @@ pub(super) fn draw_spells(
         .armed_spell
         .and_then(|a| SPELLS.get(a.spell))
         .map_or([255, 255, 255], |s| s.color));
-    for pos in covered(&table.scene, &area) {
+    for pos in covered(&with_casts(&table.scene, &casts(table)), &area) {
         let at = on_gm(pos);
         commands.spawn((
-            SpellCell { color, glow: None },
+            SpellCell {
+                color,
+                glow: None,
+                lasting: Lasting::Instant,
+            },
             Sprite::from_color(
                 Color::srgba(color[0], color[1], color[2], PREVIEW_ALPHA),
                 Vec2::splat(gm_cell * 0.9),
@@ -263,7 +338,11 @@ pub(super) fn draw_spells(
     if let Some(origin) = aim.origin {
         let (x, y) = (gm_left + origin.x * gm_cell, gm_top + origin.y * gm_cell);
         commands.spawn((
-            SpellCell { color, glow: None },
+            SpellCell {
+                color,
+                glow: None,
+                lasting: Lasting::Instant,
+            },
             Sprite::from_color(
                 Color::srgb(color[0], color[1], color[2]),
                 Vec2::splat((gm_cell * 0.3).max(4.0)),
@@ -277,12 +356,20 @@ pub(super) fn draw_spells(
     }
 }
 
-/// Placed spells breathe: their cells brighten and fade a little, each spell in its own time.
+/// A small offset per cell, so fire flickers cell by cell and clouds drift across.
+fn seed(pos: CellPos) -> f32 {
+    #[allow(clippy::cast_precision_loss)]
+    let (x, y) = (pos.x as f32, pos.y as f32);
+    (x * 12.9898 + y * 78.233).sin().abs() * 6.0 + x * 0.35
+}
+
+/// Placed spells breathe: their cells brighten and fade a little, each in its own way.
 pub(super) fn glow_spells(time: Res<Time>, mut cells: Query<(&SpellCell, &mut Sprite)>) {
     let t = time.elapsed_secs();
     for (cell, mut sprite) in &mut cells {
         if let Some(phase) = cell.glow {
-            let alpha = ALPHA * (0.8 + 0.2 * (t * 2.2 + phase).sin());
+            let (speed, depth) = breath(cell.lasting);
+            let alpha = alpha(cell.lasting) * (1.0 - depth + depth * (t * speed + phase).sin());
             let [r, g, b] = cell.color;
             sprite.color = Color::srgba(r, g, b, alpha);
         }
