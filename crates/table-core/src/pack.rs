@@ -369,6 +369,18 @@ mod tests {
     }
 
     #[test]
+    fn effect_pictures_name_each_fire_base_once() {
+        let looks: HashSet<_> = EFFECT_ART.iter().map(|(look, _)| *look).collect();
+        assert_eq!(looks.len(), EFFECT_ART.len());
+        for base in [Look::FirePit, Look::Hearth, Look::Lantern] {
+            assert!(looks.contains(&base), "{base:?}");
+        }
+        for (_, file) in EFFECT_ART {
+            assert!(plain_file_name(file) && file.ends_with(".png"), "{file}");
+        }
+    }
+
+    #[test]
     fn a_pack_survives_ron() {
         let p = pack();
         let text = ron::to_string(&p).unwrap();

@@ -475,6 +475,8 @@ mod tests {
             for f in of(EffectKind::Fireplace, Look::Flame, t) {
                 assert!((f.x - CX).abs() < hearth.size * 0.35, "{f:?}");
                 assert!((f.y - CY).abs() < hearth.size * 0.3, "{f:?}");
+                // In the firebox at the back of the hearth, not on the stones in front.
+                assert!(f.y < CY, "{f:?}");
             }
         }
     }
