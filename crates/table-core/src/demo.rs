@@ -10,7 +10,34 @@ pub const DEMO_DOOR: CellPos = CellPos::new(14, 6);
 /// Two rooms divided by a wall with a door, a torch in each room, darkness outside.
 #[must_use]
 pub fn demo_tavern() -> Scene {
-    unimplemented!()
+    const COLS: u32 = 24;
+    const ROWS: u32 = 14;
+    let grid = GridSize::new(COLS, ROWS).unwrap_or_else(|_| unreachable!("constant size"));
+    let mut scene = Scene::new("Таверна (демо)", grid, ThemeId(0));
+    let cell = |kind| Cell {
+        kind,
+        theme: ThemeId(0),
+    };
+    for y in 0..ROWS {
+        for x in 0..COLS {
+            let pos = CellPos::new(x, y);
+            let border = x == 0 || y == 0 || x == COLS - 1 || y == ROWS - 1;
+            let kind = if pos == DEMO_DOOR {
+                CellKind::Door { open: false }
+            } else if border || x == DEMO_DOOR.x {
+                CellKind::Wall
+            } else {
+                CellKind::Floor
+            };
+            // Every position is inside the grid built above.
+            let _ = scene.set_cell(pos, cell(kind));
+        }
+    }
+    for torch in [CellPos::new(11, 6), CellPos::new(20, 10)] {
+        let _ = scene.add_light(LightSource::torch(torch));
+    }
+    scene.ambient = LightLevel::Dark;
+    scene
 }
 
 #[cfg(test)]
