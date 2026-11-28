@@ -44,19 +44,259 @@ pub const MAX_PARTICLES: usize = 40;
 /// The particles of an effect at `t` seconds.
 #[must_use]
 pub fn particles(effect: &PlacedEffect, t: f32) -> Vec<Particle> {
-    let _ = (effect, t);
-    Vec::new()
+    #[allow(clippy::cast_precision_loss)]
+    let (cx, cy) = (effect.pos.x as f32 + 0.5, effect.pos.y as f32 + 0.5);
+    let mut out = Vec::with_capacity(MAX_PARTICLES);
+    let mut fx = Fx {
+        out: &mut out,
+        seed: effect.id.0,
+        cx,
+        cy,
+        t,
+    };
+    match effect.kind {
+        EffectKind::Campfire => {
+            fx.glow(3.0, 0.5);
+            fx.flames(7, 0.48, 0.5);
+            fx.sparks(6);
+            fx.smoke(5, 2.6, 0.55);
+        }
+        EffectKind::Fireplace => {
+            fx.glow(2.6, 0.45);
+            fx.flames(5, 0.38, 0.4);
+            fx.sparks(3);
+        }
+        EffectKind::Lamp => {
+            fx.glow(1.9, 0.45);
+            fx.flames(2, 0.2, 0.15);
+        }
+        EffectKind::Smoke => fx.smoke(10, 3.0, 0.7),
+        EffectKind::Flies => fx.flies(8),
+        EffectKind::Birds => fx.birds(3),
+        EffectKind::Wind => fx.wind(12, 4),
+    }
+    out.truncate(MAX_PARTICLES);
+    out
+}
+
+/// A number from 0 to 1 that depends only on the seed and the index.
+fn noise(seed: u32, i: u32) -> f32 {
+    let mut x = u64::from(seed).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ u64::from(i);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    #[allow(clippy::cast_precision_loss)]
+    let unit = (x >> 40) as f32 / (1u64 << 24) as f32;
+    unit
+}
+
+/// The particle maker for one effect at one moment.
+struct Fx<'a> {
+    out: &'a mut Vec<Particle>,
+    seed: u32,
+    cx: f32,
+    cy: f32,
+    t: f32,
+}
+
+impl Fx<'_> {
+    fn rnd(&self, i: u32, salt: u32) -> f32 {
+        noise(self.seed, i.wrapping_mul(16).wrapping_add(salt))
+    }
+
+    /// Age from 0 to 1 within a repeating life of `life` seconds, offset per particle.
+    fn age(&self, i: u32, life: f32) -> f32 {
+        (self.t / life + self.rnd(i, 0)).fract()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push(&mut self, look: Look, x: f32, y: f32, size: f32, alpha: f32, angle: f32, phase: f32) {
+        self.out.push(Particle {
+            look,
+            x,
+            y,
+            size,
+            alpha: alpha.clamp(0.0, 1.0),
+            angle,
+            phase: phase.clamp(0.0, 1.0),
+        });
+    }
+
+    /// Light that breathes: a few sines of different speeds never repeat in step.
+    fn flicker(&self) -> f32 {
+        let s = self.rnd(99, 1) * 10.0;
+        let t = self.t + s;
+        0.5 + 0.22 * (t * 7.3).sin() + 0.16 * (t * 13.1).sin() + 0.12 * (t * 2.9).sin()
+    }
+
+    fn glow(&mut self, size: f32, alpha: f32) {
+        let f = self.flicker();
+        let (cx, cy) = (self.cx, self.cy);
+        self.push(
+            Look::Glow,
+            cx,
+            cy,
+            size * (0.92 + 0.12 * f),
+            alpha * (0.75 + 0.4 * f),
+            0.0,
+            f,
+        );
+    }
+
+    fn flames(&mut self, count: u32, size: f32, spread: f32) {
+        for i in 0..count {
+            let life = 0.55 + 0.35 * self.rnd(i, 2);
+            let a = self.age(i, life);
+            let offset = (self.rnd(i, 3) - 0.5) * spread;
+            let sway = (self.t * 9.0 + self.rnd(i, 4) * 6.0).sin() * 0.04;
+            let x = self.cx + offset * (1.0 - a * 0.5) + sway;
+            let y = self.cy + 0.2 - a * 0.85;
+            let grow = (a * 6.0).min(1.0);
+            self.push(
+                Look::Flame,
+                x,
+                y,
+                size * (1.0 - a * 0.65) * grow,
+                1.0 - a * a,
+                sway * 3.0,
+                a,
+            );
+        }
+    }
+
+    fn sparks(&mut self, count: u32) {
+        for i in 0..count {
+            let life = 1.1 + 0.9 * self.rnd(i + 50, 2);
+            let a = self.age(i + 50, life);
+            let drift = (self.rnd(i + 50, 3) - 0.5) * 1.2;
+            let wobble = (self.t * 5.0 + self.rnd(i + 50, 4) * 6.0).sin() * 0.12 * a;
+            let x = self.cx + drift * a + wobble;
+            let y = self.cy - 0.2 - a * 1.6;
+            self.push(Look::Spark, x, y, 0.07, (1.0 - a) * 1.2, 0.0, a);
+        }
+    }
+
+    fn smoke(&mut self, count: u32, rise: f32, alpha: f32) {
+        for i in 0..count {
+            let life = 4.0 + 2.0 * self.rnd(i + 100, 2);
+            let a = self.age(i + 100, life);
+            let drift = 0.9 * a * a + (self.rnd(i + 100, 3) - 0.5) * 0.5 * a;
+            let curl = (self.t * 0.9 + self.rnd(i + 100, 4) * 6.0).sin() * 0.15 * a;
+            let x = self.cx + drift + curl;
+            let y = self.cy - 0.3 - a * rise;
+            let fade_in = (a * 6.0).min(1.0);
+            let size = 0.45 + 1.1 * a;
+            let spin = self.rnd(i + 100, 5) * 6.0 + a * 1.5;
+            self.push(Look::Puff, x, y, size, alpha * fade_in * (1.0 - a), spin, a);
+        }
+    }
+
+    fn flies(&mut self, count: u32) {
+        for i in 0..count {
+            let (w1, w2) = (
+                2.0 + 3.0 * self.rnd(i + 200, 1),
+                2.5 + 3.5 * self.rnd(i + 200, 2),
+            );
+            let (p1, p2) = (self.rnd(i + 200, 3) * 6.3, self.rnd(i + 200, 4) * 6.3);
+            let r = 0.25 + 0.55 * self.rnd(i + 200, 5);
+            let jitter = (self.t * 23.0 + p1).sin() * 0.04;
+            let dx = r * (w1 * self.t + p1).sin() + jitter;
+            let dy = r * 0.8 * (w2 * self.t + p2).sin();
+            let (vx, vy) = (
+                r * w1 * (w1 * self.t + p1).cos(),
+                r * 0.8 * w2 * (w2 * self.t + p2).cos(),
+            );
+            let wing = 0.5 + 0.5 * (self.t * 60.0 + p2).sin();
+            let (x, y) = (self.cx + dx, self.cy + dy);
+            self.push(Look::Fly, x, y, 0.11, 1.0, vy.atan2(vx), wing);
+        }
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn birds(&mut self, count: u32) {
+        const SPAN: f32 = 28.0;
+        const SPEED: f32 = 2.6;
+        let heading = self.rnd(300, 1) * std::f32::consts::TAU;
+        let (dx, dy) = (heading.cos(), heading.sin());
+        let a = (self.t * SPEED / SPAN + self.rnd(300, 2)).fract();
+        let fade = ((a * 8.0).min(1.0)).min((1.0 - a) * 8.0);
+        for i in 0..count {
+            // A loose V: the leader in front, the others behind on either side.
+            let rank = (i as f32 / 2.0).ceil();
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let back = rank * 1.1;
+            let wide = side * rank * 0.9;
+            let along = (a - 0.5) * SPAN - back;
+            let bob = (self.t * 1.3 + i as f32).sin() * 0.15;
+            let x = self.cx + dx * along - dy * (wide + bob);
+            let y = self.cy + dy * along + dx * (wide + bob);
+            let flap = 0.5 + 0.5 * (self.t * 7.0 + i as f32 * 1.7).sin();
+            let angle = -heading;
+            self.push(
+                Look::BirdShadow,
+                x + 0.9,
+                y + 1.4,
+                0.75,
+                0.4 * fade,
+                angle,
+                flap,
+            );
+            self.push(Look::Bird, x, y, 0.8, fade, angle, flap);
+        }
+    }
+
+    fn wind(&mut self, streaks: u32, leaves: u32) {
+        const HALF_W: f32 = 4.5;
+        const HALF_H: f32 = 2.5;
+        for i in 0..streaks {
+            let speed = 3.0 + 2.0 * self.rnd(i + 400, 1);
+            let a = (self.t * speed / (2.0 * HALF_W) + self.rnd(i + 400, 2)).fract();
+            let lane = (self.rnd(i + 400, 3) - 0.5) * 2.0 * HALF_H;
+            let wave = (self.t * 2.0 + a * 6.0).sin() * 0.12;
+            let fade = (a * 5.0).min(1.0).min((1.0 - a) * 5.0);
+            let x = self.cx - HALF_W + a * 2.0 * HALF_W;
+            self.push(
+                Look::Streak,
+                x,
+                self.cy + lane + wave,
+                1.1,
+                0.55 * fade,
+                0.0,
+                a,
+            );
+        }
+        for i in 0..leaves {
+            let speed = 2.0 + 1.5 * self.rnd(i + 500, 1);
+            let a = (self.t * speed / (2.0 * HALF_W) + self.rnd(i + 500, 2)).fract();
+            let lane = (self.rnd(i + 500, 3) - 0.5) * 2.0 * (HALF_H - 0.5);
+            let hop = (self.t * 3.0 + self.rnd(i + 500, 4) * 6.0).sin() * 0.35;
+            let fade = (a * 6.0).min(1.0).min((1.0 - a) * 6.0);
+            let x = self.cx - HALF_W + a * 2.0 * HALF_W;
+            let spin = self.t * (3.0 + 3.0 * self.rnd(i + 500, 5));
+            self.push(Look::Leaf, x, self.cy + lane + hop, 0.3, fade, spin, a);
+        }
+    }
 }
 
 /// How far a flowing texture has moved at `t` seconds, in pixels of a tile `tile_px` wide,
 /// always less than one tile.
 #[must_use]
 pub fn flow_offset(t: f32, tile_px: u32) -> (u32, u32) {
-    let _ = (t, tile_px);
-    (0, 0)
+    let tile = tile_px.max(1);
+    // Slow drift with a gentle sideways sway: about 10 px a second along, a few across.
+    let along = f64::from(t) * 10.0;
+    let across = f64::from(t) * 3.0 + (f64::from(t) * 0.7).sin() * 6.0;
+    let wrap = |v: f64| {
+        let v = v.rem_euclid(f64::from(tile));
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let px = v as u32;
+        px.min(tile - 1)
+    };
+    (wrap(along), wrap(across))
 }
 
 #[cfg(test)]
+#[allow(clippy::cast_precision_loss)]
 mod tests {
     use super::*;
     use crate::effects::EffectId;
