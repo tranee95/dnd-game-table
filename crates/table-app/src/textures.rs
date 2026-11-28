@@ -23,8 +23,10 @@ pub struct Tile {
 
 #[derive(Resource, Debug)]
 pub struct Pack {
-    pub pack: TexturePack,
+    pub def: TexturePack,
     pub tiles: HashMap<String, Tile>,
+    /// Prop pictures by prop id. A prop whose picture fails to load is simply not drawn.
+    pub props: HashMap<String, Tile>,
 }
 
 /// The pack folder: next to the program, or in a parent folder (running from `target/release`
@@ -46,14 +48,10 @@ fn find_pack() -> Option<PathBuf> {
         .find(|dir| dir.join("pack.ron").is_file())
 }
 
-fn load_tile(dir: &Path, pack: &TexturePack, file: &str) -> Result<Image, String> {
-    let bytes = fs::read(dir.join("textures").join(file)).map_err(|e| format!("{file}: {e}"))?;
-    let sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        ..ImageSamplerDescriptor::linear()
-    });
-    let image = Image::from_buffer(
+fn decode(path: &Path, sampler: ImageSampler) -> Result<Image, String> {
+    let name = path.display();
+    let bytes = fs::read(path).map_err(|e| format!("{name}: {e}"))?;
+    Image::from_buffer(
         &bytes,
         ImageType::Extension("png"),
         CompressedImageFormats::NONE,
@@ -61,7 +59,16 @@ fn load_tile(dir: &Path, pack: &TexturePack, file: &str) -> Result<Image, String
         sampler,
         RenderAssetUsages::RENDER_WORLD,
     )
-    .map_err(|e| format!("{file}: {e}"))?;
+    .map_err(|e| format!("{name}: {e}"))
+}
+
+fn load_tile(dir: &Path, pack: &TexturePack, file: &str) -> Result<Image, String> {
+    let sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
+        address_mode_u: ImageAddressMode::Repeat,
+        address_mode_v: ImageAddressMode::Repeat,
+        ..ImageSamplerDescriptor::linear()
+    });
+    let image = decode(&dir.join("textures").join(file), sampler)?;
     pack.check_tile(file, image.width(), image.height())
         .map_err(|e| format!("{e:?}"))?;
     Ok(image)
@@ -103,6 +110,36 @@ pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             }
         }
     }
-    info!("texture pack {} loaded from {}", pack.name, dir.display());
-    commands.insert_resource(Pack { pack, tiles });
+    let mut props = HashMap::new();
+    for prop in &pack.props {
+        match decode(
+            &dir.join("objects").join(&prop.file),
+            ImageSampler::linear(),
+        ) {
+            Ok(image) => {
+                let (width, height) = (image.width(), image.height());
+                props.insert(
+                    prop.id.clone(),
+                    Tile {
+                        image: images.add(image),
+                        width,
+                        height,
+                    },
+                );
+            }
+            Err(e) => warn!("prop picture skipped: {e}"),
+        }
+    }
+    info!(
+        "texture pack {} loaded from {}: {} tiles, {} props",
+        pack.name,
+        dir.display(),
+        tiles.len(),
+        props.len()
+    );
+    commands.insert_resource(Pack {
+        def: pack,
+        tiles,
+        props,
+    });
 }

@@ -2,7 +2,7 @@
 
 use crate::grid::{CellPos, GridSize};
 use crate::light::{LightLevel, LightSource};
-use crate::scene::{Cell, CellKind, Scene, ThemeId};
+use crate::scene::{Blocks, Cell, CellKind, NewObject, Rotation, Scene, ThemeId};
 
 /// Door between the two rooms of [`demo_tavern`].
 pub const DEMO_DOOR: CellPos = CellPos::new(14, 6);
@@ -37,6 +37,34 @@ pub fn demo_tavern() -> Scene {
         let _ = scene.add_light(LightSource::torch(torch));
     }
     scene.ambient = LightLevel::Dark;
+    // Props named after the shipped texture pack. Nothing here blocks light.
+    let furniture = [
+        ("bar_counter", 3, 1, 8, 1),
+        ("table_round_chairs", 3, 4, 2, 2),
+        ("table_round_chairs", 8, 8, 2, 2),
+        ("table_round_four", 4, 9, 2, 2),
+        ("barrels_row", 1, 12, 3, 1),
+        ("bench", 9, 12, 4, 1),
+        ("bed", 20, 1, 2, 1),
+        ("bed", 20, 3, 2, 1),
+        ("table_long", 17, 6, 1, 4),
+        ("crate", 15, 12, 1, 1),
+        ("barrel", 16, 12, 1, 1),
+    ];
+    for (prop, x, y, width, height) in furniture {
+        let _ = scene.add_object(NewObject {
+            prop: prop.into(),
+            pos: CellPos::new(x, y),
+            width,
+            height,
+            rotation: Rotation::R0,
+            blocks: Blocks {
+                movement: true,
+                light: false,
+                areas: false,
+            },
+        });
+    }
     let rect =
         |x0: u32, x1: u32| (0..ROWS).flat_map(move |y| (x0..=x1).map(move |x| CellPos::new(x, y)));
     // The door belongs to the first room, which players enter first.

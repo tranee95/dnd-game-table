@@ -20,10 +20,10 @@ use table_core::grid::CellPos;
 use table_core::light::{LightLevel, compute_lightmap};
 use table_core::pack::tile_offset;
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
-use table_core::scene::{CellKind, Scene, ThemeId};
+use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
 use table_core::viewport::{GmMapView, ScreenSize, Viewport};
 
-use crate::textures::{Pack, load_pack};
+use crate::textures::{Pack, Tile, load_pack};
 
 /// Everything drawn for the table lives on this layer, so the GM camera does not see it twice.
 const TABLE_LAYER: usize = 1;
@@ -39,6 +39,7 @@ const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
 const Z_MAP: f32 = -1.0;
 const Z_TILES: f32 = -0.9;
 const Z_DOORS: f32 = -0.8;
+const Z_PROPS: f32 = -0.7;
 const Z_SHADE: f32 = -0.5;
 const Z_FOG: f32 = -0.4;
 
@@ -56,8 +57,10 @@ impl Plugin for TablePlugin {
                         follow_table_size,
                         handle_keys,
                         paint_fog,
+                        place_props,
                         redraw_map,
                         redraw_tiles,
+                        redraw_gm_props,
                         redraw_grid,
                         update_gm_status,
                     )
@@ -86,6 +89,9 @@ struct Table {
     fog_image: Handle<Image>,
     /// Fog brush radius in cells.
     brush: u32,
+    /// Prop placed by the right mouse button: index into the pack's props, and its turn.
+    prop: usize,
+    rotation: Rotation,
     viewport: Viewport,
     monitor: TableMonitor,
     monitor_name: String,
@@ -97,6 +103,10 @@ struct GridLine;
 /// One textured cell (or door leaf) on the table, rebuilt when the view changes.
 #[derive(Component)]
 struct TileSprite;
+
+/// A prop drawn in the GM map preview.
+#[derive(Component)]
+struct GmProp;
 
 #[derive(Component)]
 struct GmStatus;
@@ -256,6 +266,8 @@ fn open_table_window(
         fog,
         fog_image,
         brush: 1,
+        prop: 0,
+        rotation: Rotation::R0,
         viewport: Viewport::new(screen, Calibration::default()),
         monitor: choice,
         monitor_name: info.name.clone(),
@@ -331,12 +343,29 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut tab
     if keys.just_pressed(KeyCode::KeyT)
         && let Some(pack) = &pack
     {
-        let themes = u16::try_from(pack.pack.themes.len()).unwrap_or(1).max(1);
+        let themes = u16::try_from(pack.def.themes.len()).unwrap_or(1).max(1);
         let current = table
             .scene
             .cell(CellPos::new(0, 0))
             .map_or(0, |c| c.theme.0);
         table.scene.paint_theme(ThemeId((current + 1) % themes));
+    }
+    if let Some(pack) = &pack {
+        let count = pack.def.props.len().max(1);
+        if keys.just_pressed(KeyCode::KeyE) {
+            table.prop = (table.prop + 1) % count;
+        }
+        if keys.just_pressed(KeyCode::KeyQ) {
+            table.prop = (table.prop + count - 1) % count;
+        }
+    }
+    if keys.just_pressed(KeyCode::KeyR) {
+        table.rotation = match table.rotation {
+            Rotation::R0 => Rotation::R90,
+            Rotation::R90 => Rotation::R180,
+            Rotation::R180 => Rotation::R270,
+            Rotation::R270 => Rotation::R0,
+        };
     }
     if keys.just_pressed(KeyCode::KeyN) {
         table.scene.ambient = match table.scene.ambient {
@@ -378,6 +407,103 @@ fn paint_fog(
         .brush(grid, cell, brush, reveal);
     if changed > 0 {
         table.set_changed();
+    }
+}
+
+/// Right mouse button over the GM map places the chosen prop with its top-left corner in that
+/// cell; with Shift it removes the prop there.
+fn place_props(
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    pack: Option<Res<Pack>>,
+    mut table: ResMut<Table>,
+) {
+    if !mouse.just_pressed(MouseButton::Right) {
+        return;
+    }
+    let (Ok(window), Some(pack)) = (gm_windows.single(), pack) else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let grid = table.scene.grid();
+    let Some(cell) = gm_map_view(window).cell_at(cursor.x, cursor.y, grid) else {
+        return;
+    };
+    if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
+        if let Some(id) = table.scene.object_at(cell).map(|o| o.id) {
+            table.scene.remove_object(id);
+        }
+    } else if let Some(prop) = pack.def.props.get(table.prop) {
+        let rotation = table.rotation;
+        // A prop that would stick out of the scene is not placed.
+        let _ = table.scene.add_object(prop.place(cell, rotation));
+    }
+}
+
+/// Size and turn of a prop's sprite: the picture keeps its proportions inside the prop's
+/// cells, then turns with the prop.
+fn prop_sprite(object: &MapObject, tile: &Tile, cell: f32) -> (Vec2, Quat, Vec2) {
+    #[allow(clippy::cast_precision_loss)]
+    let (cells_w, cells_h) = (object.width as f32 * cell, object.height as f32 * cell);
+    #[allow(clippy::cast_precision_loss)]
+    let (img_w, img_h) = (tile.width.max(1) as f32, tile.height.max(1) as f32);
+    let scale = (cells_w / img_w).min(cells_h / img_h);
+    let size = Vec2::new(img_w * scale, img_h * scale);
+    let turn = match object.rotation {
+        Rotation::R0 => 0.0,
+        Rotation::R90 => -std::f32::consts::FRAC_PI_2,
+        Rotation::R180 => std::f32::consts::PI,
+        Rotation::R270 => std::f32::consts::FRAC_PI_2,
+    };
+    let (w, h) = object.footprint();
+    #[allow(clippy::cast_precision_loss)]
+    let center = Vec2::new(
+        (object.pos.x as f32 + w as f32 / 2.0) * cell,
+        (object.pos.y as f32 + h as f32 / 2.0) * cell,
+    );
+    (size, Quat::from_rotation_z(turn), center)
+}
+
+/// Props in the GM map preview, so the GM sees what stands where.
+fn redraw_gm_props(
+    mut commands: Commands,
+    table: Res<Table>,
+    pack: Option<Res<Pack>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    old: Query<Entity, With<GmProp>>,
+) {
+    if !table.is_changed() {
+        return;
+    }
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    let (Some(pack), Ok(window)) = (pack, gm_windows.single()) else {
+        return;
+    };
+    let (cell, left, top) = gm_map_view(window).fit(table.scene.grid());
+    for object in table.scene.objects() {
+        let Some(tile) = pack.props.get(&object.prop) else {
+            continue;
+        };
+        let (size, turn, center) = prop_sprite(object, tile, cell);
+        commands.spawn((
+            GmProp,
+            Sprite {
+                image: tile.image.clone(),
+                custom_size: Some(size),
+                ..default()
+            },
+            Transform::from_xyz(
+                left + center.x - window.width() / 2.0,
+                window.height() / 2.0 - (top + center.y),
+                -0.5,
+            )
+            .with_rotation(turn),
+        ));
     }
 }
 
@@ -494,12 +620,12 @@ fn redraw_tiles(
     let grid = scene.grid();
     let (left, top, cell) = map_corner(&table);
     let shown = table.viewport.shown(grid);
-    let src = pack.pack.cell_px;
+    let src = pack.def.cell_px;
     for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
         for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
             let pos = CellPos::new(x, y);
             let Some(c) = scene.cell(pos) else { continue };
-            let material = pack.pack.material_for(c);
+            let material = pack.def.material_for(c);
             let Some(tile) = pack.tiles.get(&material.id) else {
                 continue;
             };
@@ -548,6 +674,22 @@ fn redraw_tiles(
                 ));
             }
         }
+    }
+    for object in scene.objects() {
+        let Some(tile) = pack.props.get(&object.prop) else {
+            continue;
+        };
+        let (size, turn, center) = prop_sprite(object, tile, cell);
+        commands.spawn((
+            TileSprite,
+            Sprite {
+                image: tile.image.clone(),
+                custom_size: Some(size),
+                ..default()
+            },
+            Transform::from_xyz(left + center.x, -(top + center.y), Z_PROPS).with_rotation(turn),
+            RenderLayers::layer(TABLE_LAYER),
+        ));
     }
 }
 
@@ -624,18 +766,34 @@ fn update_gm_status(
                 .scene
                 .cell(CellPos::new(0, 0))
                 .map_or(0, |c| c.theme.0);
-            p.pack
+            p.def
                 .themes
                 .get(usize::from(id))
                 .map_or_else(String::new, |t| format!("{} (T меняет)", t.name))
         },
     );
+    let prop = pack
+        .as_ref()
+        .and_then(|p| p.def.props.get(table.prop))
+        .map_or_else(String::new, |p| {
+            let turn = match table.rotation {
+                Rotation::R0 => "",
+                Rotation::R90 => ", повёрнут на 90°",
+                Rotation::R180 => ", повёрнут на 180°",
+                Rotation::R270 => ", повёрнут на 270°",
+            };
+            format!(
+                "\nПредмет: {}{turn}. Q и E выбирают, R поворачивает, правая кнопка ставит, \
+                 Shift и правая кнопка убирают.",
+                p.name
+            )
+        });
     text.0 = format!(
         "{monitor}\n\nСцена: {}. Тема: {theme}. Клетка: {} px. Видно {}×{} клеток из {}×{}.\n\
          Верхняя левая клетка: {}, {}. Общий свет: {ambient}.\n\n\
          Стрелки двигают карту на столе, + и − меняют размер клетки.\n\
          Туман: левая кнопка мыши на карте открывает, с Shift скрывает. Кисть {} (клавиши [ и ]).\n\
-         1 и 2 открывают и закрывают комнаты целиком. D открывает дверь, N меняет общий свет.",
+         1 и 2 открывают и закрывают комнаты целиком. D открывает дверь, N меняет общий свет.{prop}",
         table.scene.name,
         v.calibration().cell_px(),
         shown.cols,
