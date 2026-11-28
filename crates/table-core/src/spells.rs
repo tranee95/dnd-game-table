@@ -562,7 +562,9 @@ pub const SPELLS: [Spell; 12] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::demo::demo_tavern;
     use crate::grid::GridSize;
+    use crate::light::{LightLevel, LightSource, compute_lightmap};
     use crate::scene::{Cell, ThemeId};
 
     /// A floor field with walls where the picture has `#` and void where it has a space.
@@ -868,6 +870,155 @@ mod tests {
             assert!(spell.reach.fits(spell.shape), "{}", spell.name);
             assert_eq!(SPELLS.iter().filter(|s| s.name == spell.name).count(), 1);
         }
+    }
+
+    fn cells(list: &[(u32, u32)]) -> Vec<CellPos> {
+        list.iter().map(|&(x, y)| CellPos::new(x, y)).collect()
+    }
+
+    fn column(x: u32, rows: std::ops::Range<u32>) -> Vec<CellPos> {
+        rows.map(|y| CellPos::new(x, y)).collect()
+    }
+
+    #[test]
+    fn darkness_puts_out_light_inside_it() {
+        let mut scene = open(12);
+        scene.ambient = LightLevel::Dark;
+        let torch = LightSource::torch(CellPos::new(5, 5));
+        scene.add_light(torch).unwrap();
+        let dark = cells(&[(5, 5), (6, 5), (5, 6), (6, 6)]);
+        let light = light_with_casts(
+            &scene,
+            &[Cast {
+                lasting: Lasting::Darkness,
+                cells: &dark,
+            }],
+        );
+        for c in &dark {
+            assert_eq!(light.get(*c), LightLevel::Dark, "{c:?}");
+        }
+        assert_eq!(
+            light.get(CellPos::new(4, 5)),
+            LightLevel::Bright,
+            "outside it"
+        );
+    }
+
+    #[test]
+    fn a_wall_of_fire_hides_what_is_behind_it_and_burns_bright() {
+        let mut scene = open(20);
+        scene.ambient = LightLevel::Dark;
+        scene
+            .add_light(LightSource {
+                pos: CellPos::new(2, 10),
+                bright_ft: 80,
+                dim_ft: 0,
+            })
+            .unwrap();
+        let far = CellPos::new(14, 10);
+        let before = light_with_casts(&scene, &[]);
+        assert_eq!(before.get(far), LightLevel::Bright);
+        let wall = column(6, 0..20);
+        let fire = [Cast {
+            lasting: Lasting::Fire,
+            cells: &wall,
+        }];
+        let after = light_with_casts(&scene, &fire);
+        assert_eq!(
+            after.get(far),
+            LightLevel::Dark,
+            "the torch is hidden behind the fire"
+        );
+        assert_eq!(
+            after.get(CellPos::new(7, 10)),
+            LightLevel::Bright,
+            "the fire burns"
+        );
+        assert!(
+            with_casts(&scene, &fire)
+                .blocks_at(CellPos::new(6, 3))
+                .light
+        );
+        assert!(
+            !with_casts(&scene, &fire)
+                .blocks_at(CellPos::new(6, 3))
+                .movement
+        );
+    }
+
+    #[test]
+    fn a_wall_of_force_stops_creatures_and_spells_but_not_light() {
+        let mut scene = open(20);
+        scene.ambient = LightLevel::Dark;
+        scene
+            .add_light(LightSource {
+                pos: CellPos::new(2, 10),
+                bright_ft: 80,
+                dim_ft: 0,
+            })
+            .unwrap();
+        let wall = column(6, 0..20);
+        let force = [Cast {
+            lasting: Lasting::Force,
+            cells: &wall,
+        }];
+        let walled = with_casts(&scene, &force);
+        let blocks = walled.blocks_at(CellPos::new(6, 4));
+        assert!(blocks.movement && blocks.areas && !blocks.light);
+        let light = light_with_casts(&scene, &force);
+        assert_eq!(
+            light.get(CellPos::new(14, 10)),
+            LightLevel::Bright,
+            "it is clear"
+        );
+        let ball = covered(&walled, &sphere(20, 5.0, 10.0, Reach::Spread));
+        assert!(
+            has(&ball, 4, 10) && !has(&ball, 7, 10),
+            "the fireball stops at it"
+        );
+    }
+
+    #[test]
+    fn a_cloud_hides_what_is_behind_it_but_can_be_walked_through() {
+        let scene = open(10);
+        let cloud = cells(&[(3, 3), (4, 3)]);
+        let clouded = with_casts(
+            &scene,
+            &[Cast {
+                lasting: Lasting::Cloud,
+                cells: &cloud,
+            }],
+        );
+        let blocks = clouded.blocks_at(CellPos::new(3, 3));
+        assert!(blocks.light && !blocks.movement && !blocks.areas);
+    }
+
+    #[test]
+    fn an_instant_spell_leaves_the_map_as_it_was() {
+        let mut scene = demo_tavern();
+        scene.ambient = LightLevel::Dark;
+        let burst = cells(&[(5, 5), (6, 5)]);
+        let instant = [Cast {
+            lasting: Lasting::Instant,
+            cells: &burst,
+        }];
+        assert_eq!(with_casts(&scene, &instant), scene);
+        assert_eq!(
+            light_with_casts(&scene, &instant),
+            compute_lightmap(&scene, scene.ambient, &scene.light_sources())
+        );
+    }
+
+    #[test]
+    fn lasting_spells_are_in_the_list() {
+        let lasting = |name: &str| SPELLS.iter().find(|s| s.name == name).unwrap().lasting;
+        assert_eq!(lasting("Тьма"), Lasting::Darkness);
+        assert_eq!(lasting("Стена огня"), Lasting::Fire);
+        assert_eq!(lasting("Стена силы"), Lasting::Force);
+        assert_eq!(lasting("Туманное облако"), Lasting::Cloud);
+        assert_eq!(lasting("Огненный шар"), Lasting::Instant);
+        let wall = SPELLS.iter().find(|s| s.name == "Стена огня").unwrap();
+        assert!(matches!(wall.shape, Shape::Line { length_ft: 60, .. }));
     }
 
     #[test]
