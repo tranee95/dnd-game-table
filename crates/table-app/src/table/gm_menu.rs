@@ -1,0 +1,212 @@
+//! The right-click menu in the GM window: every key action, plus actions on the clicked cell.
+//! What the menu holds and where it lies comes from `table-core`; this only draws it and
+//! passes the chosen command on.
+
+use bevy::prelude::*;
+use bevy::sprite::Anchor;
+use bevy::window::PrimaryWindow;
+use table_core::menu::{MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT, context_menu};
+use table_core::scene::Rotation;
+
+use super::{Table, apply, gm_map_view, ui_font};
+use crate::textures::Pack;
+
+const Z_MENU: f32 = 20.0;
+const BORDER: f32 = 1.0;
+const PAD: f32 = 12.0;
+const MENU_BACK: Color = Color::srgba(0.07, 0.065, 0.06, 0.97);
+const MENU_EDGE: Color = Color::srgb(0.45, 0.36, 0.22);
+const HOVER: Color = Color::srgb(0.32, 0.24, 0.13);
+const TITLE: Color = Color::srgb(0.86, 0.7, 0.4);
+const LABEL: Color = Color::srgb(0.93, 0.91, 0.86);
+const KEY: Color = Color::srgb(0.6, 0.58, 0.54);
+
+#[derive(Resource, Default)]
+pub(super) struct GmMenu {
+    open: Option<OpenMenu>,
+    /// The left button chose from or closed the menu: fog painting waits until it is let go.
+    swallow: bool,
+    /// The drawing is out of date.
+    dirty: bool,
+}
+
+struct OpenMenu {
+    layout: MenuLayout,
+    entries: Vec<MenuEntry>,
+    hover: Option<usize>,
+}
+
+impl GmMenu {
+    /// True while the mouse belongs to the menu, not to the map.
+    pub(super) fn blocks_mouse(&self) -> bool {
+        self.open.is_some() || self.swallow
+    }
+
+    fn close(&mut self) {
+        if self.open.take().is_some() {
+            self.dirty = true;
+        }
+    }
+}
+
+/// A piece of the drawn menu.
+#[derive(Component)]
+pub(super) struct MenuPart;
+
+fn shift(keys: &ButtonInput<KeyCode>) -> bool {
+    keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+}
+
+/// Right click opens the menu, a left click on a line does it, anything else closes it.
+pub(super) fn handle_menu(
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    pack: Option<Res<Pack>>,
+    mut table: ResMut<Table>,
+    mut menu: ResMut<GmMenu>,
+) {
+    if menu.swallow && !mouse.pressed(MouseButton::Left) {
+        menu.swallow = false;
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        menu.close();
+    }
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
+        let grid = table.scene.grid();
+        let cell = gm_map_view(window).cell_at(cursor.x, cursor.y, grid);
+        let info = MenuInfo {
+            prop_name: pack
+                .as_ref()
+                .and_then(|p| p.def.props.get(table.prop))
+                .map(|p| p.name.clone()),
+            brush: table.brush,
+            prop_turn: match table.rotation {
+                Rotation::R0 => 0,
+                Rotation::R90 => 90,
+                Rotation::R180 => 180,
+                Rotation::R270 => 270,
+            },
+        };
+        let entries = context_menu(&table.scene, cell, &info);
+        let layout = MenuLayout::place(
+            cursor.x,
+            cursor.y,
+            entries.len(),
+            window.width(),
+            window.height(),
+        );
+        menu.open = Some(OpenMenu {
+            hover: layout.row_at(cursor.x, cursor.y),
+            layout,
+            entries,
+        });
+        menu.dirty = true;
+        return;
+    }
+    let Some(open) = menu.open.as_mut() else {
+        return;
+    };
+    let hover = open
+        .layout
+        .row_at(cursor.x, cursor.y)
+        .filter(|&row| open.entries.get(row).is_some_and(|e| e.command.is_some()));
+    if hover != open.hover {
+        open.hover = hover;
+        menu.dirty = true;
+    }
+    if mouse.just_pressed(MouseButton::Left) {
+        let command = menu
+            .open
+            .as_ref()
+            .and_then(|o| o.hover.and_then(|row| o.entries[row].command));
+        if let Some(command) = command {
+            apply(&mut table, pack.as_deref(), command);
+        }
+        menu.close();
+        menu.swallow = true;
+    }
+}
+
+/// Draws the open menu over the GM window, again only when it changed.
+pub(super) fn redraw_menu(
+    mut commands: Commands,
+    mut menu: ResMut<GmMenu>,
+    old: Query<Entity, With<MenuPart>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+) {
+    if !menu.dirty {
+        return;
+    }
+    menu.dirty = false;
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    let (Some(open), Ok(window)) = (menu.open.as_ref(), gm_windows.single()) else {
+        return;
+    };
+    // GM camera: world origin at the window center, y up.
+    let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
+    let layout = &open.layout;
+    let height = layout.height();
+    let center = to_world(layout.left + MENU_WIDTH / 2.0, layout.top + height / 2.0);
+    commands.spawn((
+        MenuPart,
+        Sprite::from_color(MENU_EDGE, Vec2::new(MENU_WIDTH, height) + 2.0 * BORDER),
+        Transform::from_xyz(center.x, center.y, Z_MENU),
+    ));
+    commands.spawn((
+        MenuPart,
+        Sprite::from_color(MENU_BACK, Vec2::new(MENU_WIDTH, height)),
+        Transform::from_xyz(center.x, center.y, Z_MENU + 0.1),
+    ));
+    for (row, entry) in open.entries.iter().enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let top = layout.top + row as f32 * ROW_HEIGHT;
+        let middle = top + ROW_HEIGHT / 2.0;
+        if open.hover == Some(row) {
+            let at = to_world(layout.left + MENU_WIDTH / 2.0, middle);
+            commands.spawn((
+                MenuPart,
+                Sprite::from_color(HOVER, Vec2::new(MENU_WIDTH, ROW_HEIGHT)),
+                Transform::from_xyz(at.x, at.y, Z_MENU + 0.2),
+            ));
+        }
+        let (size, color) = if entry.command.is_some() {
+            (16.0, LABEL)
+        } else {
+            (14.0, TITLE)
+        };
+        let indent = if entry.command.is_some() {
+            PAD + 8.0
+        } else {
+            PAD
+        };
+        let at = to_world(layout.left + indent, middle);
+        commands.spawn((
+            MenuPart,
+            Text2d::new(entry.label.clone()),
+            ui_font(size),
+            TextColor(color),
+            Anchor::CENTER_LEFT,
+            Transform::from_xyz(at.x, at.y, Z_MENU + 0.3),
+        ));
+        if !entry.key.is_empty() {
+            let at = to_world(layout.left + MENU_WIDTH - PAD, middle);
+            commands.spawn((
+                MenuPart,
+                Text2d::new(entry.key),
+                ui_font(14.0),
+                TextColor(KEY),
+                Anchor::CENTER_RIGHT,
+                Transform::from_xyz(at.x, at.y, Z_MENU + 0.3),
+            ));
+        }
+    }
+}

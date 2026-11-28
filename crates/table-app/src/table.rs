@@ -25,7 +25,11 @@ use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
 use table_core::viewport::{GmMapView, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
+use table_core::menu::Command;
+
 use crate::textures::{Pack, Tile, load_pack};
+
+mod gm_menu;
 
 /// Everything drawn for the table lives on this layer, so the GM camera does not see it twice.
 const TABLE_LAYER: usize = 1;
@@ -33,7 +37,7 @@ const TABLE_BACKGROUND: Color = Color::srgb(0.03, 0.03, 0.04);
 const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
 const UI_FONTS: &str = "Segoe UI, Arial, DejaVu Sans, sans-serif";
 /// Height of the status text above the map preview in the GM window.
-const GM_TEXT_HEIGHT: f32 = 205.0;
+const GM_TEXT_HEIGHT: f32 = 250.0;
 const GM_MARGIN: f32 = 16.0;
 const MAX_BRUSH: u32 = 6;
 const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
@@ -53,6 +57,7 @@ pub struct TablePlugin;
 impl Plugin for TablePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
+            .init_resource::<gm_menu::GmMenu>()
             .add_systems(Startup, (setup_gm_window, load_pack))
             .add_systems(
                 Update,
@@ -62,12 +67,14 @@ impl Plugin for TablePlugin {
                         follow_table_size,
                         handle_keys,
                         paint_fog,
-                        place_props,
+                        remove_props,
+                        gm_menu::handle_menu,
                         redraw_map,
                         redraw_tiles,
                         redraw_gm_props,
                         redraw_grid,
                         update_gm_status,
+                        gm_menu::redraw_menu,
                     )
                         .chain()
                         .run_if(resource_exists::<Table>),
@@ -314,31 +321,37 @@ fn follow_table_size(
     }
 }
 
+/// The keys of the GM window, each turned into the same [`Command`] the menu gives.
 fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut table: ResMut<Table>) {
-    let grid = table.scene.grid();
     let step = |code| i32::from(keys.just_pressed(code));
     let dx = step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
     let dy = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp);
+    let mut commands = Vec::new();
     if dx != 0 || dy != 0 {
-        table.viewport.pan_on_screen(dx, dy, grid);
+        commands.push(Command::Pan { dx, dy });
     }
-    if keys.just_pressed(KeyCode::Period) {
-        table.viewport.turn_clockwise(grid);
-    }
-    if keys.just_pressed(KeyCode::Comma) {
-        table.viewport.turn_counterclockwise(grid);
-    }
-    let calibration = table.viewport.calibration();
-    if keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
-        table.viewport.set_calibration(calibration.bigger(), grid);
-    }
-    if keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
-        table.viewport.set_calibration(calibration.smaller(), grid);
-    }
-    if keys.just_pressed(KeyCode::KeyD) {
-        // The demo door always exists, so this cannot fail.
-        let _ = table.scene.toggle_door(DEMO_DOOR);
-    }
+    let simple = [
+        (KeyCode::Period, Command::TurnClockwise),
+        (KeyCode::Comma, Command::TurnCounterclockwise),
+        (KeyCode::Equal, Command::CellBigger),
+        (KeyCode::NumpadAdd, Command::CellBigger),
+        (KeyCode::Minus, Command::CellSmaller),
+        (KeyCode::NumpadSubtract, Command::CellSmaller),
+        (KeyCode::KeyD, Command::ToggleDoor(DEMO_DOOR)),
+        (KeyCode::BracketLeft, Command::BrushSmaller),
+        (KeyCode::BracketRight, Command::BrushBigger),
+        (KeyCode::KeyT, Command::NextTheme),
+        (KeyCode::KeyE, Command::NextProp),
+        (KeyCode::KeyQ, Command::PrevProp),
+        (KeyCode::KeyR, Command::TurnProp),
+        (KeyCode::KeyN, Command::NextLight),
+    ];
+    commands.extend(
+        simple
+            .into_iter()
+            .filter(|(key, _)| keys.just_pressed(*key))
+            .map(|(_, command)| command),
+    );
     for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
         .into_iter()
         .enumerate()
@@ -346,49 +359,79 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut tab
         if keys.just_pressed(key)
             && let Some(id) = table.scene.fog().areas().get(i).map(|a| a.id)
         {
+            commands.push(Command::ToggleArea(id));
+        }
+    }
+    for command in commands {
+        apply(&mut table, pack.as_deref(), command);
+    }
+}
+
+/// Does one GM command to the table.
+fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
+    let grid = table.scene.grid();
+    let calibration = table.viewport.calibration();
+    let props = pack.map_or(1, |p| p.def.props.len().max(1));
+    match command {
+        Command::TurnClockwise => table.viewport.turn_clockwise(grid),
+        Command::TurnCounterclockwise => table.viewport.turn_counterclockwise(grid),
+        Command::Pan { dx, dy } => table.viewport.pan_on_screen(dx, dy, grid),
+        Command::CenterOn(cell) => table.viewport.center_on(cell, grid),
+        Command::CellBigger => table.viewport.set_calibration(calibration.bigger(), grid),
+        Command::CellSmaller => table.viewport.set_calibration(calibration.smaller(), grid),
+        Command::RevealAt(cell) | Command::HideAt(cell) => {
+            let reveal = matches!(command, Command::RevealAt(_));
+            let brush = table.brush;
+            table.scene.fog_mut().brush(grid, cell, brush, reveal);
+        }
+        Command::ToggleArea(id) => {
             let open = table.scene.fog().area_revealed(grid, id) == Some(true);
             table.scene.fog_mut().set_area(grid, id, !open);
         }
-    }
-    if keys.just_pressed(KeyCode::BracketLeft) {
-        table.brush = table.brush.saturating_sub(1);
-    }
-    if keys.just_pressed(KeyCode::BracketRight) {
-        table.brush = (table.brush + 1).min(MAX_BRUSH);
-    }
-    if keys.just_pressed(KeyCode::KeyT)
-        && let Some(pack) = &pack
-    {
-        let themes = u16::try_from(pack.def.themes.len()).unwrap_or(1).max(1);
-        let current = table
-            .scene
-            .cell(CellPos::new(0, 0))
-            .map_or(0, |c| c.theme.0);
-        table.scene.paint_theme(ThemeId((current + 1) % themes));
-    }
-    if let Some(pack) = &pack {
-        let count = pack.def.props.len().max(1);
-        if keys.just_pressed(KeyCode::KeyE) {
-            table.prop = (table.prop + 1) % count;
+        Command::BrushBigger => table.brush = (table.brush + 1).min(MAX_BRUSH),
+        Command::BrushSmaller => table.brush = table.brush.saturating_sub(1),
+        Command::ToggleDoor(cell) => {
+            // Anything but a door is left as it is.
+            let _ = table.scene.toggle_door(cell);
         }
-        if keys.just_pressed(KeyCode::KeyQ) {
-            table.prop = (table.prop + count - 1) % count;
+        Command::NextLight => {
+            table.scene.ambient = match table.scene.ambient {
+                LightLevel::Dark => LightLevel::Dim,
+                LightLevel::Dim => LightLevel::Bright,
+                LightLevel::Bright => LightLevel::Dark,
+            };
         }
-    }
-    if keys.just_pressed(KeyCode::KeyR) {
-        table.rotation = match table.rotation {
-            Rotation::R0 => Rotation::R90,
-            Rotation::R90 => Rotation::R180,
-            Rotation::R180 => Rotation::R270,
-            Rotation::R270 => Rotation::R0,
-        };
-    }
-    if keys.just_pressed(KeyCode::KeyN) {
-        table.scene.ambient = match table.scene.ambient {
-            LightLevel::Dark => LightLevel::Dim,
-            LightLevel::Dim => LightLevel::Bright,
-            LightLevel::Bright => LightLevel::Dark,
-        };
+        Command::NextTheme => {
+            if let Some(pack) = pack {
+                let themes = u16::try_from(pack.def.themes.len()).unwrap_or(1).max(1);
+                let current = table
+                    .scene
+                    .cell(CellPos::new(0, 0))
+                    .map_or(0, |c| c.theme.0);
+                table.scene.paint_theme(ThemeId((current + 1) % themes));
+            }
+        }
+        Command::NextProp => table.prop = (table.prop + 1) % props,
+        Command::PrevProp => table.prop = (table.prop + props - 1) % props,
+        Command::TurnProp => {
+            table.rotation = match table.rotation {
+                Rotation::R0 => Rotation::R90,
+                Rotation::R90 => Rotation::R180,
+                Rotation::R180 => Rotation::R270,
+                Rotation::R270 => Rotation::R0,
+            };
+        }
+        Command::PlacePropAt(cell) => {
+            if let Some(prop) = pack.and_then(|p| p.def.props.get(table.prop)) {
+                // A prop that would stick out of the scene is not placed.
+                let _ = table.scene.add_object(prop.place(cell, table.rotation));
+            }
+        }
+        Command::RemovePropAt(cell) => {
+            if let Some(id) = table.scene.object_at(cell).map(|o| o.id) {
+                table.scene.remove_object(id);
+            }
+        }
     }
 }
 
@@ -397,9 +440,10 @@ fn paint_fog(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
+    menu: Res<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
 ) {
-    if !mouse.pressed(MouseButton::Left) {
+    if !mouse.pressed(MouseButton::Left) || menu.blocks_mouse() {
         return;
     }
     let Ok(window) = gm_windows.single() else {
@@ -426,36 +470,28 @@ fn paint_fog(
     }
 }
 
-/// Right mouse button over the GM map places the chosen prop with its top-left corner in that
-/// cell; with Shift it removes the prop there.
-fn place_props(
+/// Shift and the right mouse button over the GM map remove the prop there at once; the
+/// right button alone opens the menu.
+fn remove_props(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
-    pack: Option<Res<Pack>>,
     mut table: ResMut<Table>,
 ) {
-    if !mouse.just_pressed(MouseButton::Right) {
+    if !mouse.just_pressed(MouseButton::Right)
+        || !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+    {
         return;
     }
-    let (Ok(window), Some(pack)) = (gm_windows.single(), pack) else {
+    let Ok(window) = gm_windows.single() else {
         return;
     };
     let Some(cursor) = window.cursor_position() else {
         return;
     };
     let grid = table.scene.grid();
-    let Some(cell) = gm_map_view(window).cell_at(cursor.x, cursor.y, grid) else {
-        return;
-    };
-    if keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]) {
-        if let Some(id) = table.scene.object_at(cell).map(|o| o.id) {
-            table.scene.remove_object(id);
-        }
-    } else if let Some(prop) = pack.def.props.get(table.prop) {
-        let rotation = table.rotation;
-        // A prop that would stick out of the scene is not placed.
-        let _ = table.scene.add_object(prop.place(cell, rotation));
+    if let Some(cell) = gm_map_view(window).cell_at(cursor.x, cursor.y, grid) {
+        apply(&mut table, None, Command::RemovePropAt(cell));
     }
 }
 
@@ -885,8 +921,8 @@ fn update_gm_status(
                 Rotation::R270 => ", повёрнут на 270°",
             };
             format!(
-                "\nПредмет: {}{turn}. Q и E выбирают, R поворачивает, правая кнопка ставит, \
-                 Shift и правая кнопка убирают.",
+                "\nПредмет: {}{turn}. Q и E выбирают, R поворачивает, Shift и правая кнопка убирают.\n\
+                 Правая кнопка мыши открывает меню со всеми действиями.",
                 p.name
             )
         });

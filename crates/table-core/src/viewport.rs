@@ -123,7 +123,11 @@ impl Viewport {
 
     /// Moves the view so `cell` is as close to the middle of the table as the scene allows.
     pub fn center_on(&mut self, cell: CellPos, grid: GridSize) {
-        let _ = (cell, grid);
+        self.pan = CellPos::new(
+            cell.x.saturating_sub(self.visible_cols() / 2),
+            cell.y.saturating_sub(self.visible_rows() / 2),
+        );
+        self.clamp_pan(grid);
     }
 
     /// Moves the view by whole cells in screen directions: arrow right always shows what

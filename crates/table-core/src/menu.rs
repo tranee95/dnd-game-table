@@ -3,7 +3,8 @@
 
 use crate::fog::FogAreaId;
 use crate::grid::CellPos;
-use crate::scene::Scene;
+use crate::light::LightLevel;
+use crate::scene::{CellKind, Scene};
 
 /// One thing the GM can do to the table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,13 +56,142 @@ pub struct MenuInfo {
 /// The menu for a right click on `cell` (`None` when the click missed the map).
 #[must_use]
 pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Vec<MenuEntry> {
-    let _ = (scene, cell, info);
-    Vec::new()
+    let here = cell.and_then(|c| scene.cell(c).map(|kind| (c, kind.kind)));
+    let mut menu = Menu(Vec::new());
+    menu.table_section(here.map(|(c, _)| c));
+    menu.fog_section(scene, here.map(|(c, _)| c), info.brush);
+    menu.scene_section(scene, here);
+    menu.props_section(scene, here.map(|(c, _)| c), info);
+    menu.0
+}
+
+/// Keys that open and close the first fog areas.
+const AREA_KEYS: [&str; 3] = ["1", "2", "3"];
+
+struct Menu(Vec<MenuEntry>);
+
+impl Menu {
+    fn title(&mut self, label: &str) {
+        self.0.push(MenuEntry {
+            label: label.to_owned(),
+            key: "",
+            command: None,
+        });
+    }
+
+    fn item(&mut self, label: impl Into<String>, key: &'static str, command: Command) {
+        self.0.push(MenuEntry {
+            label: label.into(),
+            key,
+            command: Some(command),
+        });
+    }
+
+    fn table_section(&mut self, cell: Option<CellPos>) {
+        self.title("Карта на столе");
+        self.item("Повернуть по часовой", ">", Command::TurnClockwise);
+        self.item(
+            "Повернуть против часовой",
+            "<",
+            Command::TurnCounterclockwise,
+        );
+        if let Some(c) = cell {
+            self.item(
+                "Показать эту клетку в центре стола",
+                "",
+                Command::CenterOn(c),
+            );
+        }
+        self.item("Клетка крупнее", "+", Command::CellBigger);
+        self.item("Клетка мельче", "−", Command::CellSmaller);
+    }
+
+    fn fog_section(&mut self, scene: &Scene, cell: Option<CellPos>, brush: u32) {
+        self.title("Туман");
+        if let Some(c) = cell {
+            self.item(
+                format!("Открыть здесь (кисть {brush})"),
+                "ЛКМ",
+                Command::RevealAt(c),
+            );
+            self.item(
+                format!("Скрыть здесь (кисть {brush})"),
+                "Shift+ЛКМ",
+                Command::HideAt(c),
+            );
+        }
+        let grid = scene.grid();
+        for (i, area) in scene.fog().areas().iter().enumerate() {
+            let open = scene.fog().area_revealed(grid, area.id) == Some(true);
+            let verb = if open {
+                "Закрыть"
+            } else {
+                "Открыть"
+            };
+            self.item(
+                format!("{verb} комнату «{}»", area.name),
+                AREA_KEYS.get(i).copied().unwrap_or(""),
+                Command::ToggleArea(area.id),
+            );
+        }
+        self.item("Кисть больше", "]", Command::BrushBigger);
+        self.item("Кисть меньше", "[", Command::BrushSmaller);
+    }
+
+    fn scene_section(&mut self, scene: &Scene, here: Option<(CellPos, CellKind)>) {
+        self.title("Сцена");
+        if let Some((c, CellKind::Door { open })) = here {
+            let label = if open {
+                "Закрыть дверь"
+            } else {
+                "Открыть дверь"
+            };
+            self.item(label, "D", Command::ToggleDoor(c));
+        }
+        let light = match scene.ambient {
+            LightLevel::Dark => "темнота",
+            LightLevel::Dim => "сумерки",
+            LightLevel::Bright => "день",
+        };
+        self.item(
+            format!("Сменить общий свет (сейчас {light})"),
+            "N",
+            Command::NextLight,
+        );
+        self.item("Сменить тему текстур", "T", Command::NextTheme);
+    }
+
+    fn props_section(&mut self, scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) {
+        self.title("Предметы");
+        if let Some(c) = cell {
+            if let Some(name) = &info.prop_name {
+                self.item(
+                    format!("Поставить «{name}» сюда"),
+                    "",
+                    Command::PlacePropAt(c),
+                );
+            }
+            if scene.object_at(c).is_some() {
+                self.item(
+                    "Убрать предмет отсюда",
+                    "Shift+ПКМ",
+                    Command::RemovePropAt(c),
+                );
+            }
+        }
+        self.item("Следующий предмет", "E", Command::NextProp);
+        self.item("Предыдущий предмет", "Q", Command::PrevProp);
+        self.item(
+            format!("Повернуть предмет (сейчас {}°)", info.prop_turn),
+            "R",
+            Command::TurnProp,
+        );
+    }
 }
 
 /// Height of one menu line and the menu's width, in logical pixels of the GM window.
 pub const ROW_HEIGHT: f32 = 26.0;
-pub const MENU_WIDTH: f32 = 400.0;
+pub const MENU_WIDTH: f32 = 460.0;
 
 /// Where an open menu lies in the GM window (logical pixels, origin at the top-left).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -75,24 +205,30 @@ impl MenuLayout {
     /// Opens the menu with its corner at the click, moved so it stays inside the window.
     #[must_use]
     pub fn place(x: f32, y: f32, rows: usize, window_width: f32, window_height: f32) -> Self {
-        let _ = (x, y, window_width, window_height);
+        #[allow(clippy::cast_precision_loss)]
+        let height = rows as f32 * ROW_HEIGHT;
         Self {
-            left: 0.0,
-            top: 0.0,
+            left: x.min(window_width - MENU_WIDTH).max(0.0),
+            top: y.min(window_height - height).max(0.0),
             rows,
         }
     }
 
     #[must_use]
     pub fn height(&self) -> f32 {
-        0.0
+        #[allow(clippy::cast_precision_loss)]
+        let height = self.rows as f32 * ROW_HEIGHT;
+        height
     }
 
     /// The line under a point, if the point is on the menu.
     #[must_use]
     pub fn row_at(&self, x: f32, y: f32) -> Option<usize> {
-        let _ = (x, y);
-        None
+        let inside = (self.left..=self.left + MENU_WIDTH).contains(&x)
+            && (self.top..self.top + self.height()).contains(&y);
+        // Checked to be on the menu, so the row is small and not negative.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        inside.then(|| ((y - self.top) / ROW_HEIGHT) as usize)
     }
 }
 
@@ -117,8 +253,10 @@ mod tests {
         entries
             .iter()
             .find(|e| e.command == Some(command))
-            .map(|e| e.label.clone())
-            .unwrap_or_else(|| panic!("no {command:?} in {entries:#?}"))
+            .map_or_else(
+                || panic!("no {command:?} in {entries:#?}"),
+                |e| e.label.clone(),
+            )
     }
 
     #[test]
