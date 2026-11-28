@@ -199,6 +199,7 @@ mod tests {
                     Cell {
                         kind,
                         theme: ThemeId(0),
+                        look: 0,
                     },
                 )
                 .unwrap();
@@ -393,7 +394,7 @@ mod tests {
             let mut s = open_floor(15);
             for (x, y) in walls {
                 if (x, y) != (sx, sy) {
-                    s.set_cell(p(x, y), Cell { kind: CellKind::Wall, theme: ThemeId(0) }).unwrap();
+                    s.set_cell(p(x, y), Cell { kind: CellKind::Wall, theme: ThemeId(0), look: 0 }).unwrap();
                 }
             }
             let src = LightSource { pos: p(sx, sy), bright_ft: bright, dim_ft: dim };

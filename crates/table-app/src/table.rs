@@ -20,24 +20,31 @@ use table_core::grid::CellPos;
 use table_core::light::{LightLevel, compute_lightmap};
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
+use table_core::particles::{effect_clock, flow_offset};
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
 use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
 use table_core::viewport::{GmMapView, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
-use table_core::menu::Command;
+use table_core::edit::{Paint, Tool};
+use table_core::menu::{Command, Placing};
 
 use crate::textures::{Pack, Tile, load_pack};
 
+mod editor;
+mod gm_bar;
 mod gm_menu;
+mod living;
+mod pointer;
 
 /// Everything drawn for the table lives on this layer, so the GM camera does not see it twice.
 const TABLE_LAYER: usize = 1;
 const TABLE_BACKGROUND: Color = Color::srgb(0.03, 0.03, 0.04);
 const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
 const UI_FONTS: &str = "Segoe UI, Arial, DejaVu Sans, sans-serif";
-/// Height of the status text above the map preview in the GM window.
-const GM_TEXT_HEIGHT: f32 = 250.0;
+/// Height of the status lines between the buttons and the map preview in the GM window.
+const GM_STATUS_HEIGHT: f32 = 48.0;
+const GM_STATUS_FONT: f32 = 15.0;
 const GM_MARGIN: f32 = 16.0;
 const MAX_BRUSH: u32 = 6;
 const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
@@ -58,23 +65,41 @@ impl Plugin for TablePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .init_resource::<gm_menu::GmMenu>()
-            .add_systems(Startup, (setup_gm_window, load_pack))
+            .init_resource::<gm_bar::GmBar>()
+            .init_resource::<pointer::GmPointer>()
+            .init_resource::<living::LightCache>()
+            .add_systems(
+                Startup,
+                (
+                    setup_gm_window,
+                    load_pack,
+                    living::make_art.after(load_pack),
+                ),
+            )
             .add_systems(
                 Update,
                 (
                     open_table_window.run_if(not(resource_exists::<Table>)),
                     (
                         follow_table_size,
+                        follow_gm_size,
                         handle_keys,
-                        paint_fog,
-                        remove_props,
                         gm_menu::handle_menu,
+                        gm_bar::handle_bar,
+                        place_on_click,
+                        paint_fog,
+                        editor::draw_scene,
+                        remove_props,
                         redraw_map,
                         redraw_tiles,
                         redraw_gm_props,
                         redraw_grid,
                         update_gm_status,
+                        gm_bar::redraw_bar,
                         gm_menu::redraw_menu,
+                        pointer::show_pointer,
+                        living::animate_effects,
+                        flow_water,
                     )
                         .chain()
                         .run_if(resource_exists::<Table>),
@@ -99,11 +124,24 @@ struct Table {
     shade_image: Handle<Image>,
     fog: Entity,
     fog_image: Handle<Image>,
-    /// Fog brush radius in cells.
+    /// Fog and drawing brush radius in cells.
     brush: u32,
+    /// The left button draws the scene with `tool` and `paint` instead of painting fog.
+    editing: bool,
+    tool: Tool,
+    paint: Paint,
+    /// Which of the theme's textures drawn cells show: water instead of grass, a rug instead
+    /// of boards.
+    look: u8,
+    /// Where a rectangle or room stroke started, or the last point of a line of points.
+    stroke_start: Option<CellPos>,
+    /// The cell the brush was on last frame while the button is held.
+    brush_last: Option<CellPos>,
     /// Prop placed by the right mouse button: index into the pack's props, and its turn.
     prop: usize,
     rotation: Rotation,
+    /// The left button places this prop or effect instead of painting fog or drawing.
+    placing: Option<Placing>,
     viewport: Viewport,
     monitor: TableMonitor,
     monitor_name: String,
@@ -115,6 +153,27 @@ struct GridLine;
 /// One textured cell (or door leaf) on the table, rebuilt when the view changes.
 #[derive(Component)]
 struct TileSprite;
+
+/// A cell of flowing water: its texture drifts from the corner it shows at rest.
+#[derive(Component)]
+struct Flowing {
+    rest: Vec2,
+    tile: UVec2,
+}
+
+/// Moves the texture of flowing cells. Tiles repeat, so the drift never shows a seam.
+fn flow_water(time: Res<Time>, mut cells: Query<(&Flowing, &mut Sprite)>) {
+    let t = effect_clock(time.elapsed_secs_f64());
+    for (flow, mut sprite) in &mut cells {
+        let (dx, dy) = flow_offset(t, flow.tile.x, flow.tile.y);
+        if let Some(rect) = sprite.rect.as_mut() {
+            #[allow(clippy::cast_precision_loss)]
+            let corner = flow.rest + Vec2::new(dx as f32, dy as f32);
+            let size = rect.size();
+            *rect = Rect::from_corners(corner, corner + size);
+        }
+    }
+}
 
 /// A prop drawn in the GM map preview.
 #[derive(Component)]
@@ -136,7 +195,7 @@ fn setup_gm_window(mut commands: Commands) {
     commands.spawn((
         GmStatus,
         Text2d::new("Ищу монитор для стола..."),
-        ui_font(18.0),
+        ui_font(GM_STATUS_FONT),
         TextColor(Color::srgb(0.9, 0.88, 0.82)),
         Anchor::TOP_LEFT,
         Transform::default(),
@@ -145,11 +204,12 @@ fn setup_gm_window(mut commands: Commands) {
 
 /// Where the map preview goes in the GM window (logical pixels, top-left origin).
 fn gm_map_view(window: &Window) -> GmMapView {
+    let top = gm_bar::bars_bottom(window.width()) + GM_STATUS_HEIGHT;
     GmMapView {
         left: GM_MARGIN,
-        top: GM_TEXT_HEIGHT,
+        top,
         width: (window.width() - 2.0 * GM_MARGIN).max(1.0),
-        height: (window.height() - GM_TEXT_HEIGHT - GM_MARGIN).max(1.0),
+        height: (window.height() - top - GM_MARGIN).max(1.0),
     }
 }
 
@@ -177,6 +237,17 @@ fn smooth_cell_image(scene: &Scene) -> Image {
     image
 }
 
+fn monitor_infos(list: &[(Entity, &Monitor, bool)]) -> Vec<MonitorInfo> {
+    list.iter()
+        .map(|(_, m, primary)| MonitorInfo {
+            name: m.name.clone().unwrap_or_default(),
+            is_primary: *primary,
+            width_px: m.physical_width,
+            height_px: m.physical_height,
+        })
+        .collect()
+}
+
 fn open_table_window(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
@@ -186,15 +257,7 @@ fn open_table_window(
     if list.is_empty() {
         return;
     }
-    let infos: Vec<MonitorInfo> = list
-        .iter()
-        .map(|(_, m, primary)| MonitorInfo {
-            name: m.name.clone().unwrap_or_default(),
-            is_primary: *primary,
-            width_px: m.physical_width,
-            height_px: m.physical_height,
-        })
-        .collect();
+    let infos = monitor_infos(&list);
     // Remembering the TV by name comes with the settings file in a later step.
     let choice = choose_table_monitor(&infos, None);
     let (index, mode) = match choice {
@@ -278,8 +341,15 @@ fn open_table_window(
         fog,
         fog_image,
         brush: 1,
+        editing: false,
+        tool: Tool::Brush,
+        paint: Paint::Floor,
+        look: 0,
+        stroke_start: None,
+        brush_last: None,
         prop: 0,
         rotation: Rotation::R0,
+        placing: None,
         viewport: Viewport::new(screen, Calibration::default()),
         monitor: choice,
         monitor_name: info.name.clone(),
@@ -321,8 +391,29 @@ fn follow_table_size(
     }
 }
 
+/// When the GM window changes size, the map preview moves (the buttons may wrap): redraw it.
+fn follow_gm_size(
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    mut last: Local<Option<(u32, u32)>>,
+    mut table: ResMut<Table>,
+) {
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let size = (window.physical_width(), window.physical_height());
+    if *last != Some(size) {
+        *last = Some(size);
+        table.set_changed();
+    }
+}
+
 /// The keys of the GM window, each turned into the same [`Command`] the menu gives.
-fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut table: ResMut<Table>) {
+fn handle_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    pack: Option<Res<Pack>>,
+    menu: Res<gm_menu::GmMenu>,
+    mut table: ResMut<Table>,
+) {
     let step = |code| i32::from(keys.just_pressed(code));
     let dx = step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
     let dy = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp);
@@ -345,6 +436,16 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut tab
         (KeyCode::KeyQ, Command::PrevProp),
         (KeyCode::KeyR, Command::TurnProp),
         (KeyCode::KeyN, Command::NextLight),
+        (KeyCode::Tab, Command::ToggleEditor),
+        (KeyCode::KeyB, Command::SetTool(Tool::Brush)),
+        (KeyCode::KeyU, Command::SetTool(Tool::Rect)),
+        (KeyCode::KeyK, Command::SetTool(Tool::Room)),
+        (KeyCode::KeyF, Command::SetTool(Tool::Fill)),
+        (KeyCode::KeyL, Command::SetTool(Tool::Line)),
+        (KeyCode::KeyZ, Command::SetPaint(Paint::Floor)),
+        (KeyCode::KeyX, Command::SetPaint(Paint::Wall)),
+        (KeyCode::KeyC, Command::SetPaint(Paint::Door)),
+        (KeyCode::KeyV, Command::SetPaint(Paint::Void)),
     ];
     commands.extend(
         simple
@@ -362,8 +463,63 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut tab
             commands.push(Command::ToggleArea(id));
         }
     }
+    // Esc first closes an open menu; only then does it end placing or a line.
+    if keys.just_pressed(KeyCode::Escape) && !menu.is_open() {
+        if table.placing.is_some() {
+            table.placing = None;
+        }
+        if table.stroke_start.is_some() {
+            table.stroke_start = None;
+        }
+    }
     for command in commands {
         apply(&mut table, pack.as_deref(), command);
+    }
+}
+
+/// What the left button does from now on: fog, drawing with which tool and material, or
+/// placing a prop or effect.
+fn set_mode(table: &mut Table, command: Command) {
+    match command {
+        Command::ToggleEditor => {
+            table.editing = !table.editing;
+            table.placing = None;
+            table.stroke_start = None;
+        }
+        Command::FogMode | Command::DrawMode => {
+            table.editing = matches!(command, Command::DrawMode);
+            table.placing = None;
+            table.stroke_start = None;
+        }
+        Command::ArmProp => {
+            table.placing = Some(Placing::Prop);
+            table.stroke_start = None;
+        }
+        Command::ArmEffect(kind) => {
+            table.placing = Some(Placing::Effect(kind));
+            table.stroke_start = None;
+        }
+        Command::SetTool(tool) => {
+            table.tool = tool;
+            table.editing = true;
+            table.placing = None;
+            table.stroke_start = None;
+        }
+        Command::SetPaint(paint) => {
+            if table.paint != paint {
+                table.look = 0;
+            }
+            table.paint = paint;
+            table.editing = true;
+            table.placing = None;
+            table.stroke_start = None;
+        }
+        Command::SetLook(look) => {
+            table.look = look;
+            table.editing = true;
+            table.placing = None;
+        }
+        _ => {}
     }
 }
 
@@ -413,18 +569,39 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
         }
         Command::NextProp => table.prop = (table.prop + 1) % props,
         Command::PrevProp => table.prop = (table.prop + props - 1) % props,
-        Command::TurnProp => {
-            table.rotation = match table.rotation {
-                Rotation::R0 => Rotation::R90,
-                Rotation::R90 => Rotation::R180,
-                Rotation::R180 => Rotation::R270,
-                Rotation::R270 => Rotation::R0,
-            };
-        }
+        Command::TurnProp => table.rotation = table.rotation.clockwise(),
         Command::PlacePropAt(cell) => {
             if let Some(prop) = pack.and_then(|p| p.def.props.get(table.prop)) {
                 // A prop that would stick out of the scene is not placed.
                 let _ = table.scene.add_object(prop.place(cell, table.rotation));
+            }
+        }
+        Command::ToggleEditor
+        | Command::FogMode
+        | Command::DrawMode
+        | Command::ArmProp
+        | Command::ArmEffect(_)
+        | Command::SetTool(_)
+        | Command::SetPaint(_)
+        | Command::SetLook(_) => set_mode(table, command),
+        Command::PlaceEffectAt(cell, kind) => {
+            // The cell came from the map, so it is inside the scene.
+            let _ = table.scene.add_effect(kind, cell);
+        }
+        Command::TurnPropAt { cell, clockwise } => {
+            if let Some(id) = table.scene.object_at(cell).map(|o| o.id) {
+                // A prop that cannot stand turned here keeps its place.
+                let _ = table.scene.turn_object(id, clockwise);
+            }
+        }
+        Command::TurnEffectAt { cell, clockwise } => {
+            if let Some(id) = table.scene.effect_at(cell).map(|e| e.id) {
+                table.scene.turn_effect(id, clockwise);
+            }
+        }
+        Command::RemoveEffectAt(cell) => {
+            if let Some(id) = table.scene.effect_at(cell).map(|e| e.id) {
+                table.scene.remove_effect(id);
             }
         }
         Command::RemovePropAt(cell) => {
@@ -443,7 +620,11 @@ fn paint_fog(
     menu: Res<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
 ) {
-    if !mouse.pressed(MouseButton::Left) || menu.blocks_mouse() {
+    if !mouse.pressed(MouseButton::Left)
+        || menu.blocks_mouse()
+        || table.editing
+        || table.placing.is_some()
+    {
         return;
     }
     let Ok(window) = gm_windows.single() else {
@@ -468,6 +649,37 @@ fn paint_fog(
     if changed > 0 {
         table.set_changed();
     }
+}
+
+/// While a prop or effect is chosen from the menu, each left click on the GM map places one.
+fn place_on_click(
+    mouse: Res<ButtonInput<MouseButton>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    pack: Option<Res<Pack>>,
+    menu: Res<gm_menu::GmMenu>,
+    mut table: ResMut<Table>,
+) {
+    let Some(placing) = table.placing else {
+        return;
+    };
+    if !mouse.just_pressed(MouseButton::Left) || menu.blocks_mouse() {
+        return;
+    }
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let grid = table.scene.grid();
+    let Some(cell) = gm_map_view(window).cell_at(cursor.x, cursor.y, grid) else {
+        return;
+    };
+    let command = match placing {
+        Placing::Prop => Command::PlacePropAt(cell),
+        Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
+    };
+    apply(&mut table, pack.as_deref(), command);
 }
 
 /// Shift and the right mouse button over the GM map remove the prop there at once; the
@@ -596,6 +808,7 @@ fn pixels(colors: Vec<[u8; 4]>) -> Vec<u8> {
 /// Recomputes light only when something changed, then repaints both one-texel-per-cell images.
 fn redraw_map(
     table: Res<Table>,
+    mut light_cache: ResMut<living::LightCache>,
     pack: Option<Res<Pack>>,
     mut images: ResMut<Assets<Image>>,
     mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility)>,
@@ -606,6 +819,7 @@ fn redraw_map(
     }
     let scene = &table.scene;
     let light = compute_lightmap(scene, scene.ambient, &scene.light_sources());
+    light_cache.0 = Some(light.clone());
     let palette = Palette::default();
     if let Some(mut image) = images.get_mut(&table.map_image) {
         image.data = Some(pixels(cell_colors(scene, &light, &palette, View::Table)));
@@ -783,7 +997,7 @@ fn redraw_tiles(
             );
             #[allow(clippy::cast_precision_loss)]
             let rect = Rect::new(sx as f32, sy as f32, (sx + src) as f32, (sy + src) as f32);
-            commands.spawn((
+            let mut tile_sprite = commands.spawn((
                 TileSprite,
                 Sprite {
                     image: tile.image.clone(),
@@ -794,6 +1008,12 @@ fn redraw_tiles(
                 Transform::from_xyz(cx, cy, Z_TILES),
                 RenderLayers::layer(TABLE_LAYER),
             ));
+            if material.flow {
+                tile_sprite.insert(Flowing {
+                    rest: rect.min,
+                    tile: UVec2::new(tile.width, tile.height),
+                });
+            }
             if let CellKind::Door { open } = c.kind {
                 spawn_door(&mut commands, scene, pos, open, Vec2::new(cx, cy), cell);
             }
@@ -869,7 +1089,7 @@ fn update_gm_status(
     };
     let corner = Vec3::new(
         GM_MARGIN - window.width() / 2.0,
-        window.height() / 2.0 - GM_MARGIN,
+        window.height() / 2.0 - gm_bar::bars_bottom(window.width()),
         0.0,
     );
     if transform.translation != corner {
@@ -882,13 +1102,11 @@ fn update_gm_status(
     let screen = v.screen();
     let monitor = match table.monitor {
         TableMonitor::Separate(_) => format!(
-            "Стол на мониторе «{}», {}×{} px.",
+            "стол: «{}» {}×{}",
             table.monitor_name, screen.width_px, screen.height_px
         ),
-        TableMonitor::OnlyOne(_) => "Виден только один монитор. Если телевизор подключён, \
-             нажмите Win+P и выберите «Расширить»."
-            .to_owned(),
-        TableMonitor::NotFound => "Мониторы не найдены.".to_owned(),
+        TableMonitor::OnlyOne(_) => "один монитор: Win+P → «Расширить»".to_owned(),
+        TableMonitor::NotFound => "мониторы не найдены".to_owned(),
     };
     let grid = table.scene.grid();
     let shown = v.shown(grid);
@@ -898,7 +1116,7 @@ fn update_gm_status(
         LightLevel::Bright => "день",
     };
     let theme = pack.as_ref().map_or_else(
-        || "без текстур (папка assets/packs не найдена)".to_owned(),
+        || "без текстур".to_owned(),
         |p| {
             let id = table
                 .scene
@@ -907,41 +1125,83 @@ fn update_gm_status(
             p.def
                 .themes
                 .get(usize::from(id))
-                .map_or_else(String::new, |t| format!("{} (T меняет)", t.name))
+                .map_or_else(String::new, |t| t.name.clone())
         },
     );
-    let prop = pack
-        .as_ref()
-        .and_then(|p| p.def.props.get(table.prop))
-        .map_or_else(String::new, |p| {
-            let turn = match table.rotation {
-                Rotation::R0 => "",
-                Rotation::R90 => ", повёрнут на 90°",
-                Rotation::R180 => ", повёрнут на 180°",
-                Rotation::R270 => ", повёрнут на 270°",
+    let prop_name = || {
+        pack.as_ref()
+            .and_then(|p| p.def.props.get(table.prop))
+            .map_or_else(String::new, |p| p.name.clone())
+    };
+    let left_button = match table.placing {
+        Some(Placing::Prop) => {
+            format!("ставит «{}» (Esc — хватит)", prop_name())
+        }
+        Some(Placing::Effect(kind)) => {
+            format!("ставит «{}» (Esc — хватит)", kind.name())
+        }
+        None if table.editing => {
+            let tool = match table.tool {
+                Tool::Brush => "кисть",
+                Tool::Rect => "прямоугольник",
+                Tool::Room => "комната",
+                Tool::Line => "по точкам (правая кнопка или Esc — конец)",
+                Tool::Fill => "заливка",
             };
-            format!(
-                "\nПредмет: {}{turn}. Q и E выбирают, R поворачивает, Shift и правая кнопка убирают.\n\
-                 Правая кнопка мыши открывает меню со всеми действиями.",
-                p.name
-            )
-        });
-    text.0 = format!(
-        "{monitor}\n\nСцена: {}. Тема: {theme}. Клетка: {} px. Видно {}×{} клеток из {}×{}.\n\
-         Верхняя левая клетка: {}, {}. Общий свет: {ambient}.\n\n\
-         Стрелки двигают карту на столе, + и − меняют размер клетки.\n\
-         Поворот карты на столе: {}°. Клавиши < и > (Б и Ю) поворачивают против и по часовой.\n\
-         Туман: левая кнопка мыши на карте открывает, с Shift скрывает. Кисть {} (клавиши [ и ]).\n\
-         1 и 2 открывают и закрывают комнаты целиком. D открывает дверь, N меняет общий свет.{prop}",
-        table.scene.name,
-        v.calibration().cell_px(),
-        shown.cols,
-        shown.rows,
-        grid.cols(),
-        grid.rows(),
-        shown.first.x,
-        shown.first.y,
-        u32::from(v.turn()) * 90,
-        table.brush,
-    );
+            let paint = match table.paint {
+                Paint::Floor => "пол",
+                Paint::Wall => "стена",
+                Paint::Door => "дверь",
+                Paint::Void => "пустота",
+            };
+            format!("рисует: {tool}, {paint}, размер {}", table.brush)
+        }
+        None => format!("открывает туман, с Shift скрывает, размер {}", table.brush),
+    };
+    // A narrow window drops the less needed parts instead of running past its edge.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let fits = ((window.width() - 2.0 * GM_MARGIN) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
+    // Shown in this order; dropped from the end of `keep` first.
+    let parts = [
+        table.scene.name.clone(),
+        theme,
+        format!("свет: {ambient}"),
+        format!("клетка {} px", v.calibration().cell_px()),
+        format!(
+            "видно {}×{} из {}×{}",
+            shown.cols,
+            shown.rows,
+            grid.cols(),
+            grid.rows()
+        ),
+        format!("поворот {}°", u32::from(v.turn()) * 90),
+        monitor,
+    ];
+    let first = fit_parts(&parts, &[4, 3, 5, 6, 2], fits);
+    let mut second = format!("Левая кнопка {left_button}.");
+    if second.chars().count() + 30 <= fits {
+        second.push_str(" Правая кнопка — меню клетки.");
+    }
+    text.0 = format!("{first}\n{second}");
+}
+
+/// The parts joined with dots, leaving out parts in `drop_order` until the line fits in
+/// `fits` letters.
+fn fit_parts(parts: &[String], drop_order: &[usize], fits: usize) -> String {
+    let mut keep = vec![true; parts.len()];
+    let kept = |keep: &[bool]| -> Vec<&str> {
+        parts
+            .iter()
+            .zip(keep)
+            .filter(|(_, k)| **k)
+            .map(|(p, _)| p.as_str())
+            .collect()
+    };
+    for &drop in drop_order {
+        if kept(&keep).join(" · ").chars().count() <= fits {
+            break;
+        }
+        keep[drop] = false;
+    }
+    kept(&keep).join(" · ")
 }

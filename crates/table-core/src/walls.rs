@@ -115,6 +115,7 @@ mod tests {
                     Cell {
                         kind,
                         theme: ThemeId(0),
+                        look: 0,
                     },
                 )
                 .unwrap();

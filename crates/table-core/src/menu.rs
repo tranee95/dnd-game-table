@@ -1,6 +1,8 @@
 //! The GM's right-click menu: every action the keys do, plus actions on the clicked cell.
 //! Keys and the menu both produce a [`Command`], so they always do the same thing.
 
+use crate::edit::{Paint, Tool};
+use crate::effects::EffectKind;
 use crate::fog::FogAreaId;
 use crate::grid::CellPos;
 use crate::light::LightLevel;
@@ -32,6 +34,32 @@ pub enum Command {
     NextProp,
     PrevProp,
     TurnProp,
+    /// Switches the left button between fog and drawing the scene.
+    ToggleEditor,
+    /// The left button opens and hides fog.
+    FogMode,
+    /// The left button draws the scene.
+    DrawMode,
+    /// The left button places the chosen prop, one per click.
+    ArmProp,
+    /// The left button places this effect, one per click.
+    ArmEffect(EffectKind),
+    SetTool(Tool),
+    SetPaint(Paint),
+    /// Chooses which of the theme's textures the drawn cells show.
+    SetLook(u8),
+    PlaceEffectAt(CellPos, EffectKind),
+    /// Turns the prop already standing in the cell.
+    TurnPropAt {
+        cell: CellPos,
+        clockwise: bool,
+    },
+    /// Turns the effect in the cell: a fireplace to another wall.
+    TurnEffectAt {
+        cell: CellPos,
+        clockwise: bool,
+    },
+    RemoveEffectAt(CellPos),
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -44,13 +72,29 @@ pub struct MenuEntry {
 }
 
 /// What the menu shows besides the scene: the GM's current tools.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct MenuInfo {
     /// Name of the prop the GM would place, if a texture pack is loaded.
     pub prop_name: Option<String>,
     pub brush: u32,
     /// Turn of the prop the GM would place, in degrees.
     pub prop_turn: u32,
+    /// The left button draws the scene instead of painting fog.
+    pub editing: bool,
+    pub tool: Tool,
+    pub paint: Paint,
+    /// Names of the theme's textures for the chosen material, the default first.
+    pub looks: Vec<String>,
+    pub look: u8,
+    /// What the left button places instead of painting fog or drawing, if anything.
+    pub placing: Option<Placing>,
+}
+
+/// Something the left button puts on the map at every click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placing {
+    Prop,
+    Effect(EffectKind),
 }
 
 /// The menu for a right click on `cell` (`None` when the click missed the map).
@@ -58,10 +102,14 @@ pub struct MenuInfo {
 pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Vec<MenuEntry> {
     let here = cell.and_then(|c| scene.cell(c).map(|kind| (c, kind.kind)));
     let mut menu = Menu(Vec::new());
+    menu.editor_section(info);
     menu.table_section(here.map(|(c, _)| c));
     menu.fog_section(scene, here.map(|(c, _)| c), info.brush);
     menu.scene_section(scene, here);
     menu.props_section(scene, here.map(|(c, _)| c), info);
+    if let Some((c, _)) = here {
+        menu.effects_section(scene, c);
+    }
     menu.0
 }
 
@@ -85,6 +133,50 @@ impl Menu {
             key,
             command: Some(command),
         });
+    }
+
+    fn editor_section(&mut self, info: &MenuInfo) {
+        self.title("Редактор");
+        let toggle = if info.editing {
+            "Выключить рисование (ЛКМ снова открывает туман)"
+        } else {
+            "Включить рисование левой кнопкой"
+        };
+        self.item(toggle, "Tab", Command::ToggleEditor);
+        let mark = |on: bool, label: &str| {
+            if on {
+                format!("• {label}")
+            } else {
+                format!("   {label}")
+            }
+        };
+        for (tool, label, key) in [
+            (Tool::Brush, "Кисть", "B"),
+            (Tool::Rect, "Прямоугольник", "U"),
+            (Tool::Room, "Комната со стенами", "K"),
+            (Tool::Line, "Стена по точкам", "L"),
+            (Tool::Fill, "Заливка", "F"),
+        ] {
+            self.item(mark(info.tool == tool, label), key, Command::SetTool(tool));
+        }
+        for (paint, label, key) in [
+            (Paint::Floor, "Пол", "Z"),
+            (Paint::Wall, "Стена", "X"),
+            (Paint::Door, "Дверь", "C"),
+            (Paint::Void, "Стереть (пустота)", "V"),
+        ] {
+            self.item(
+                mark(info.paint == paint, label),
+                key,
+                Command::SetPaint(paint),
+            );
+        }
+        if info.looks.len() > 1 {
+            for (i, name) in (0..=u8::MAX).zip(&info.looks) {
+                let label = format!("Текстура: {name}");
+                self.item(mark(info.look == i, &label), "", Command::SetLook(i));
+            }
+        }
     }
 
     fn table_section(&mut self, cell: Option<CellPos>) {
@@ -161,6 +253,29 @@ impl Menu {
         self.item("Сменить тему текстур", "T", Command::NextTheme);
     }
 
+    fn effects_section(&mut self, scene: &Scene, cell: CellPos) {
+        self.title("Эффекты");
+        for kind in EffectKind::ALL {
+            self.item(
+                format!("Поставить «{}» сюда", kind.name()),
+                "",
+                Command::PlaceEffectAt(cell, kind),
+            );
+        }
+        if let Some(effect) = scene.effect_at(cell) {
+            let name = effect.kind.name();
+            for (clockwise, way) in [(true, "по часовой"), (false, "против часовой")]
+            {
+                self.item(
+                    format!("Повернуть «{name}» {way}"),
+                    "",
+                    Command::TurnEffectAt { cell, clockwise },
+                );
+            }
+            self.item("Убрать эффект отсюда", "", Command::RemoveEffectAt(cell));
+        }
+    }
+
     fn props_section(&mut self, scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) {
         self.title("Предметы");
         if let Some(c) = cell {
@@ -172,6 +287,14 @@ impl Menu {
                 );
             }
             if scene.object_at(c).is_some() {
+                for (clockwise, way) in [(true, "по часовой"), (false, "против часовой")]
+                {
+                    self.item(
+                        format!("Повернуть этот предмет {way}"),
+                        "",
+                        Command::TurnPropAt { cell: c, clockwise },
+                    );
+                }
                 self.item(
                     "Убрать предмет отсюда",
                     "Shift+ПКМ",
@@ -190,7 +313,7 @@ impl Menu {
 }
 
 /// Height of one menu line and the menu's width, in logical pixels of the GM window.
-pub const ROW_HEIGHT: f32 = 26.0;
+pub const ROW_HEIGHT: f32 = 22.0;
 pub const MENU_WIDTH: f32 = 460.0;
 
 /// Where an open menu lies in the GM window (logical pixels, origin at the top-left).
@@ -199,36 +322,74 @@ pub struct MenuLayout {
     pub left: f32,
     pub top: f32,
     pub rows: usize,
+    /// Lines in one column: a menu taller than the window wraps into more columns.
+    pub per_column: usize,
 }
 
 impl MenuLayout {
     /// Opens the menu with its corner at the click, moved so it stays inside the window.
     #[must_use]
     pub fn place(x: f32, y: f32, rows: usize, window_width: f32, window_height: f32) -> Self {
-        #[allow(clippy::cast_precision_loss)]
-        let height = rows as f32 * ROW_HEIGHT;
-        Self {
-            left: x.min(window_width - MENU_WIDTH).max(0.0),
-            top: y.min(window_height - height).max(0.0),
+        // A window too small for even one line still gets a one-line column.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let fit = (window_height / ROW_HEIGHT).max(1.0) as usize;
+        let mut layout = Self {
+            left: 0.0,
+            top: 0.0,
             rows,
-        }
+            per_column: rows.min(fit).max(1),
+        };
+        layout.left = x.min(window_width - layout.width()).max(0.0);
+        layout.top = y.min(window_height - layout.height()).max(0.0);
+        layout
+    }
+
+    #[must_use]
+    pub fn columns(&self) -> usize {
+        self.rows.div_ceil(self.per_column).max(1)
+    }
+
+    #[must_use]
+    pub fn width(&self) -> f32 {
+        #[allow(clippy::cast_precision_loss)]
+        let width = self.columns() as f32 * MENU_WIDTH;
+        width
+    }
+
+    /// Top-left corner of a line.
+    #[must_use]
+    pub fn row_corner(&self, row: usize) -> (f32, f32) {
+        #[allow(clippy::cast_precision_loss)]
+        let corner = (
+            self.left + (row / self.per_column) as f32 * MENU_WIDTH,
+            self.top + (row % self.per_column) as f32 * ROW_HEIGHT,
+        );
+        corner
     }
 
     #[must_use]
     pub fn height(&self) -> f32 {
         #[allow(clippy::cast_precision_loss)]
-        let height = self.rows as f32 * ROW_HEIGHT;
+        let height = self.per_column as f32 * ROW_HEIGHT;
         height
     }
 
     /// The line under a point, if the point is on the menu.
     #[must_use]
     pub fn row_at(&self, x: f32, y: f32) -> Option<usize> {
-        let inside = (self.left..=self.left + MENU_WIDTH).contains(&x)
+        let inside = (self.left..self.left + self.width()).contains(&x)
             && (self.top..self.top + self.height()).contains(&y);
-        // Checked to be on the menu, so the row is small and not negative.
+        if !inside {
+            return None;
+        }
+        // Checked to be on the menu, so both are small and not negative.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        inside.then(|| ((y - self.top) / ROW_HEIGHT) as usize)
+        let (column, line) = (
+            ((x - self.left) / MENU_WIDTH) as usize,
+            ((y - self.top) / ROW_HEIGHT) as usize,
+        );
+        let row = column * self.per_column + line.min(self.per_column - 1);
+        (row < self.rows).then_some(row)
     }
 }
 
@@ -242,7 +403,59 @@ mod tests {
             prop_name: Some("Бочка".into()),
             brush: 1,
             prop_turn: 0,
+            editing: false,
+            tool: Tool::Brush,
+            paint: Paint::Floor,
+            looks: vec!["Доски".into(), "Ковёр".into(), "Камень".into()],
+            look: 1,
+            placing: None,
         }
+    }
+
+    #[test]
+    fn editor_section_offers_the_textures_of_the_chosen_material() {
+        let entries = context_menu(&demo_tavern(), None, &info());
+        let got = commands(&entries);
+        for i in 0..3 {
+            assert!(got.contains(&Command::SetLook(i)), "{i}");
+        }
+        assert!(label_of(&entries, Command::SetLook(1)).starts_with("• "));
+        assert!(label_of(&entries, Command::SetLook(1)).contains("Ковёр"));
+        assert!(!label_of(&entries, Command::SetLook(0)).starts_with("• "));
+        let single = MenuInfo {
+            looks: vec!["Доски".into()],
+            look: 0,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), None, &single);
+        assert!(
+            !commands(&entries).contains(&Command::SetLook(0)),
+            "nothing to choose from one texture"
+        );
+    }
+
+    #[test]
+    fn editor_section_switches_mode_tool_and_material() {
+        let entries = context_menu(&demo_tavern(), None, &info());
+        assert!(label_of(&entries, Command::ToggleEditor).contains("Включить"));
+        let got = commands(&entries);
+        for tool in [Tool::Brush, Tool::Rect, Tool::Room, Tool::Line, Tool::Fill] {
+            assert!(got.contains(&Command::SetTool(tool)), "{tool:?}");
+        }
+        for paint in [Paint::Floor, Paint::Wall, Paint::Door, Paint::Void] {
+            assert!(got.contains(&Command::SetPaint(paint)), "{paint:?}");
+        }
+        let editing = MenuInfo {
+            editing: true,
+            tool: Tool::Room,
+            paint: Paint::Wall,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), None, &editing);
+        assert!(label_of(&entries, Command::ToggleEditor).contains("Выключить"));
+        assert!(label_of(&entries, Command::SetTool(Tool::Room)).starts_with("• "));
+        assert!(!label_of(&entries, Command::SetTool(Tool::Brush)).starts_with("• "));
+        assert!(label_of(&entries, Command::SetPaint(Paint::Wall)).starts_with("• "));
     }
 
     fn commands(entries: &[MenuEntry]) -> Vec<Command> {
@@ -376,6 +589,93 @@ mod tests {
     }
 
     #[test]
+    fn placed_props_and_effects_turn_both_ways_from_the_menu() {
+        let mut scene = demo_tavern();
+        let empty = CellPos::new(6, 6);
+        let got = commands(&context_menu(&scene, Some(empty), &info()));
+        assert!(
+            !got.iter()
+                .any(|c| matches!(c, Command::TurnPropAt { .. } | Command::TurnEffectAt { .. }))
+        );
+        let table = scene.objects()[0].pos;
+        let got = commands(&context_menu(&scene, Some(table), &info()));
+        for clockwise in [true, false] {
+            assert!(got.contains(&Command::TurnPropAt {
+                cell: table,
+                clockwise
+            }));
+        }
+        scene.add_effect(EffectKind::Fireplace, empty).unwrap();
+        let entries = context_menu(&scene, Some(empty), &info());
+        for clockwise in [true, false] {
+            let label = label_of(
+                &entries,
+                Command::TurnEffectAt {
+                    cell: empty,
+                    clockwise,
+                },
+            );
+            assert!(label.contains("Камин"), "{label}");
+        }
+    }
+
+    #[test]
+    fn effects_are_placed_and_removed_from_the_menu() {
+        let mut scene = demo_tavern();
+        let cell = CellPos::new(6, 6);
+        let got = commands(&context_menu(&scene, Some(cell), &info()));
+        for kind in EffectKind::ALL {
+            assert!(
+                got.contains(&Command::PlaceEffectAt(cell, kind)),
+                "{kind:?}"
+            );
+        }
+        assert!(!got.contains(&Command::RemoveEffectAt(cell)));
+        let entries = context_menu(&scene, Some(cell), &info());
+        assert!(
+            label_of(&entries, Command::PlaceEffectAt(cell, EffectKind::Campfire))
+                .contains("Костёр")
+        );
+        scene.add_effect(EffectKind::Flies, cell).unwrap();
+        let got = commands(&context_menu(&scene, Some(cell), &info()));
+        assert!(got.contains(&Command::RemoveEffectAt(cell)));
+        let none = commands(&context_menu(&scene, None, &info()));
+        assert!(
+            !none
+                .iter()
+                .any(|c| matches!(c, Command::PlaceEffectAt(..) | Command::RemoveEffectAt(_)))
+        );
+    }
+
+    #[test]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    fn tall_menu_wraps_into_columns_that_fit_the_window() {
+        let m = MenuLayout::place(100.0, 50.0, 40, 1280.0, 720.0);
+        let per = (720.0 / ROW_HEIGHT) as usize;
+        assert_eq!(m.per_column, per);
+        assert!((m.width() - 2.0 * MENU_WIDTH).abs() < 1e-3);
+        assert!(m.top + m.height() <= 720.0);
+        assert!(m.left + m.width() <= 1280.0);
+        assert_eq!(m.row_at(m.left + 5.0, m.top + 1.0), Some(0));
+        assert_eq!(m.row_at(m.left + MENU_WIDTH + 5.0, m.top + 1.0), Some(per));
+        assert_eq!(
+            m.row_corner(per + 1),
+            (m.left + MENU_WIDTH, m.top + ROW_HEIGHT)
+        );
+        // Past the last line of the second column there is nothing.
+        let last = m.top + (40 - per) as f32 * ROW_HEIGHT + 1.0;
+        assert_eq!(m.row_at(m.left + MENU_WIDTH + 5.0, last), None);
+        // A short menu is one column.
+        let short = MenuLayout::place(100.0, 50.0, 10, 1280.0, 720.0);
+        assert_eq!(short.per_column, 10);
+        assert_eq!(short.row_corner(3), (100.0, 50.0 + 3.0 * ROW_HEIGHT));
+    }
+
+    #[test]
     fn menu_opens_at_the_click() {
         let m = MenuLayout::place(100.0, 50.0, 10, 1280.0, 720.0);
         assert_eq!((m.left, m.top), (100.0, 50.0));
@@ -387,9 +687,9 @@ mod tests {
         let m = MenuLayout::place(1250.0, 700.0, 10, 1280.0, 720.0);
         assert!(m.left + MENU_WIDTH <= 1280.0 && m.left >= 0.0);
         assert!(m.top + m.height() <= 720.0 && m.top >= 0.0);
-        // Taller than the window: it starts at the top.
+        // Taller than the window: it wraps into columns and still fits.
         let tall = MenuLayout::place(10.0, 300.0, 100, 1280.0, 720.0);
-        assert!(tall.top.abs() < 1e-3);
+        assert!(tall.top + tall.height() <= 720.0);
     }
 
     #[test]

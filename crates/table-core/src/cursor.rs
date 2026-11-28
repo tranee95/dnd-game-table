@@ -1,0 +1,480 @@
+//! What the mouse pointer over the GM map shows: its shape, the cells the left button would
+//! change and a short tag next to it, all from the chosen tool.
+
+use crate::edit::{
+    Paint, Tool, brush_cells, brush_radius, fill_cells_up_to, rect_edge, stroke_cells,
+};
+use crate::grid::CellPos;
+use crate::menu::{MenuInfo, Placing};
+use crate::scene::Scene;
+
+/// The fill shows the cells it would paint only up to this many; past it, just the cell
+/// under the pointer, so a huge open area does not cost a frame.
+pub const FILL_PREVIEW_MAX: usize = 4096;
+
+/// Shape of the system mouse pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pointer {
+    Arrow,
+    /// Drawing and fog: aim at a cell.
+    Crosshair,
+    /// Fill: a whole region.
+    Cell,
+    /// Placing a prop or an effect.
+    Copy,
+    /// The prop would stick out of the scene.
+    NotAllowed,
+}
+
+/// How the cells under the pointer are tinted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Reveal,
+    Hide,
+    Paint(Paint),
+    Place,
+    Blocked,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CursorLook {
+    pub pointer: Pointer,
+    pub mark: Mark,
+    /// Cells the left button would change, inside the scene.
+    pub cells: Vec<CellPos>,
+    /// Shown next to the pointer: what the left button does.
+    pub tag: String,
+    /// A whole rectangle tinted at once, drawn as one piece however big it is.
+    pub block: Option<Block>,
+}
+
+/// A rectangle of cells from `from` to `to` (both included), tinted with `mark`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Block {
+    pub from: CellPos,
+    pub to: CellPos,
+    pub mark: Mark,
+}
+
+/// What the pointer shows over `cell` of the GM map (`None`: off the map).
+/// `prop_size` is the chosen prop's width and height before turning; `shift` is held;
+/// `from` is where a rectangle, room or line being drawn started.
+#[must_use]
+pub fn cursor_look(
+    scene: &Scene,
+    info: &MenuInfo,
+    cell: Option<CellPos>,
+    shift: bool,
+    prop_size: Option<(u32, u32)>,
+    from: Option<CellPos>,
+) -> CursorLook {
+    let Some(cell) = cell else {
+        return look(Pointer::Arrow, Mark::Reveal, Vec::new(), String::new());
+    };
+    let grid = scene.grid();
+    match info.placing {
+        Some(Placing::Prop) => prop_look(grid, info, cell, prop_size),
+        Some(Placing::Effect(kind)) => look(
+            Pointer::Copy,
+            Mark::Place,
+            vec![cell],
+            format!("Ставить: {}", kind.name()),
+        ),
+        None if !info.editing => {
+            let cells = brush_cells(grid, cell, info.brush);
+            if shift {
+                look(
+                    Pointer::Crosshair,
+                    Mark::Hide,
+                    cells,
+                    "Скрыть туман".to_owned(),
+                )
+            } else {
+                look(
+                    Pointer::Crosshair,
+                    Mark::Reveal,
+                    cells,
+                    "Открыть туман".to_owned(),
+                )
+            }
+        }
+        None => drawing_look(scene, info, cell, from),
+    }
+}
+
+fn look(pointer: Pointer, mark: Mark, cells: Vec<CellPos>, tag: String) -> CursorLook {
+    CursorLook {
+        pointer,
+        mark,
+        cells,
+        tag,
+        block: None,
+    }
+}
+
+/// The chosen prop's cells, turned, or the one cell under the pointer if it sticks out.
+fn prop_look(
+    grid: crate::grid::GridSize,
+    info: &MenuInfo,
+    cell: CellPos,
+    prop_size: Option<(u32, u32)>,
+) -> CursorLook {
+    let (w, h) = prop_size.unwrap_or((1, 1));
+    let (w, h) = if info.prop_turn % 180 == 90 {
+        (h, w)
+    } else {
+        (w, h)
+    };
+    let Some(name) = info.prop_name.clone() else {
+        return look(
+            Pointer::NotAllowed,
+            Mark::Blocked,
+            Vec::new(),
+            "Нет набора предметов".to_owned(),
+        );
+    };
+    let cells: Vec<CellPos> = (cell.y..cell.y.saturating_add(h))
+        .flat_map(|y| (cell.x..cell.x.saturating_add(w)).map(move |x| CellPos::new(x, y)))
+        .collect();
+    if cells.iter().all(|&c| grid.contains(c)) {
+        look(
+            Pointer::Copy,
+            Mark::Place,
+            cells,
+            format!("Ставить: {name}"),
+        )
+    } else {
+        look(
+            Pointer::NotAllowed,
+            Mark::Blocked,
+            vec![cell],
+            format!("«{name}» не помещается"),
+        )
+    }
+}
+
+/// What the drawing tool would paint.
+fn drawing_look(
+    scene: &Scene,
+    info: &MenuInfo,
+    cell: CellPos,
+    from: Option<CellPos>,
+) -> CursorLook {
+    let grid = scene.grid();
+    let paint = match info.paint {
+        Paint::Floor => "пол",
+        Paint::Wall => "стена",
+        Paint::Door => "дверь",
+        Paint::Void => "пустота",
+    };
+    let mark = Mark::Paint(info.paint);
+    // A rectangle, room or line under way shows what it would paint; before it starts,
+    // the cell it would start from.
+    let stroke = |tool| {
+        from.map_or_else(
+            || vec![cell],
+            |a| stroke_cells(grid, tool, info.paint, a, cell),
+        )
+    };
+    match info.tool {
+        Tool::Brush => {
+            let cells = brush_cells(grid, cell, brush_radius(info.paint, info.brush));
+            look(Pointer::Crosshair, mark, cells, format!("Кисть: {paint}"))
+        }
+        Tool::Rect => {
+            let tag = if info.paint == Paint::Wall {
+                "Пустой прямоугольник: стена".to_owned()
+            } else {
+                format!("Прямоугольник: {paint}")
+            };
+            match from {
+                // A filled rectangle is one block, however big: no sprite per cell.
+                Some(a) if !matches!(info.paint, Paint::Wall | Paint::Door) => CursorLook {
+                    block: Some(Block {
+                        from: a,
+                        to: cell,
+                        mark,
+                    }),
+                    ..look(Pointer::Crosshair, mark, Vec::new(), tag)
+                },
+                _ => look(Pointer::Crosshair, mark, stroke(Tool::Rect), tag),
+            }
+        }
+        Tool::Room => {
+            let tag = "Комната: стены и пол".to_owned();
+            let wall = Mark::Paint(Paint::Wall);
+            let Some(a) = from else {
+                return look(Pointer::Crosshair, wall, vec![cell], tag);
+            };
+            // Walls on the edge, cell by cell; the floor inside as one block.
+            let (x0, x1) = (a.x.min(cell.x), a.x.max(cell.x));
+            let (y0, y1) = (a.y.min(cell.y), a.y.max(cell.y));
+            let block = (x1 - x0 >= 2 && y1 - y0 >= 2).then(|| Block {
+                from: CellPos::new(x0 + 1, y0 + 1),
+                to: CellPos::new(x1 - 1, y1 - 1),
+                mark: Mark::Paint(Paint::Floor),
+            });
+            CursorLook {
+                block,
+                ..look(Pointer::Crosshair, wall, rect_edge(grid, a, cell), tag)
+            }
+        }
+        Tool::Line => look(
+            Pointer::Crosshair,
+            mark,
+            stroke(Tool::Line),
+            format!("По точкам: {paint}"),
+        ),
+        Tool::Fill => match fill_cells_up_to(scene, cell, FILL_PREVIEW_MAX) {
+            Some(cells) => look(Pointer::Cell, mark, cells, format!("Заливка: {paint}")),
+            None => look(
+                Pointer::Cell,
+                mark,
+                vec![cell],
+                format!("Заливка: {paint}, большая область"),
+            ),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edit::fill_cells;
+    use crate::effects::EffectKind;
+    use crate::scene::{CellKind, Scene};
+
+    fn scene() -> Scene {
+        crate::demo::demo_tavern()
+    }
+
+    fn info() -> MenuInfo {
+        MenuInfo {
+            prop_name: Some("Бочка".to_owned()),
+            brush: 1,
+            ..MenuInfo::default()
+        }
+    }
+
+    #[allow(clippy::unnecessary_wraps)]
+    fn at(x: u32, y: u32) -> Option<CellPos> {
+        Some(CellPos::new(x, y))
+    }
+
+    #[test]
+    fn off_the_map_the_pointer_is_a_plain_arrow() {
+        let look = cursor_look(&scene(), &info(), None, false, Some((1, 1)), None);
+        assert_eq!(look.pointer, Pointer::Arrow);
+        assert_eq!(look.cells, Vec::<CellPos>::new());
+        assert_eq!(look.tag, "");
+    }
+
+    #[test]
+    fn fog_shows_the_brush_and_shift_turns_it_to_hiding() {
+        let s = scene();
+        let open = cursor_look(&s, &info(), at(5, 5), false, None, None);
+        assert_eq!(open.pointer, Pointer::Crosshair);
+        assert_eq!(open.mark, Mark::Reveal);
+        assert_eq!(open.cells, brush_cells(s.grid(), CellPos::new(5, 5), 1));
+        assert!(open.tag.contains("Открыть"), "{}", open.tag);
+        let hide = cursor_look(&s, &info(), at(5, 5), true, None, None);
+        assert_eq!(hide.mark, Mark::Hide);
+        assert!(hide.tag.contains("Скрыть"), "{}", hide.tag);
+    }
+
+    #[test]
+    fn the_drawing_brush_shows_its_size_and_material() {
+        let s = scene();
+        let mut i = info();
+        i.editing = true;
+        i.brush = 2;
+        i.paint = Paint::Floor;
+        let look = cursor_look(&s, &i, at(5, 5), false, None, None);
+        assert_eq!(look.pointer, Pointer::Crosshair);
+        assert_eq!(look.mark, Mark::Paint(Paint::Floor));
+        assert_eq!(look.cells, brush_cells(s.grid(), CellPos::new(5, 5), 2));
+        assert!(
+            look.tag.contains("Кисть") && look.tag.contains("пол"),
+            "{}",
+            look.tag
+        );
+    }
+
+    #[test]
+    fn a_wall_brush_is_one_cell_whatever_its_size() {
+        let mut i = info();
+        i.editing = true;
+        i.brush = 3;
+        i.paint = Paint::Wall;
+        let look = cursor_look(&scene(), &i, at(5, 5), false, None, None);
+        assert_eq!(look.cells, vec![CellPos::new(5, 5)]);
+        assert!(look.tag.contains("стена"), "{}", look.tag);
+    }
+
+    #[test]
+    fn a_started_stroke_shows_what_it_would_paint() {
+        let s = scene();
+        let grid = s.grid();
+        let (start, end) = (CellPos::new(2, 2), CellPos::new(6, 5));
+        for (tool, paint) in [
+            (Tool::Rect, Paint::Wall),
+            (Tool::Rect, Paint::Floor),
+            (Tool::Room, Paint::Floor),
+            (Tool::Line, Paint::Wall),
+        ] {
+            let mut i = info();
+            i.editing = true;
+            i.tool = tool;
+            i.paint = paint;
+            let look = cursor_look(&s, &i, Some(end), false, None, Some(start));
+            match (tool, paint) {
+                (Tool::Rect, Paint::Floor) => {
+                    assert_eq!(look.cells, Vec::<CellPos>::new(), "one block, not cells");
+                    assert_eq!(
+                        look.block,
+                        Some(Block {
+                            from: start,
+                            to: end,
+                            mark: Mark::Paint(Paint::Floor)
+                        })
+                    );
+                }
+                (Tool::Room, _) => {
+                    assert_eq!(look.cells, rect_edge(grid, start, end), "walls on the edge");
+                    assert_eq!(look.mark, Mark::Paint(Paint::Wall));
+                    assert_eq!(
+                        look.block,
+                        Some(Block {
+                            from: CellPos::new(3, 3),
+                            to: CellPos::new(5, 4),
+                            mark: Mark::Paint(Paint::Floor)
+                        }),
+                        "floor inside"
+                    );
+                }
+                _ => {
+                    assert_eq!(
+                        look.cells,
+                        stroke_cells(grid, tool, paint, start, end),
+                        "{tool:?} {paint:?}"
+                    );
+                    assert_eq!(look.block, None);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_huge_fill_previews_one_cell_and_says_so() {
+        let s = Scene::new(
+            "big",
+            crate::grid::GridSize::new(100, 100).unwrap(),
+            crate::scene::ThemeId(0),
+        );
+        let mut i = info();
+        i.editing = true;
+        i.tool = Tool::Fill;
+        let look = cursor_look(&s, &i, at(5, 5), false, None, None);
+        assert_eq!(look.cells, vec![CellPos::new(5, 5)]);
+        assert!(look.tag.contains("большая"), "{}", look.tag);
+    }
+
+    #[test]
+    fn without_props_nothing_can_be_placed() {
+        let mut i = info();
+        i.prop_name = None;
+        i.placing = Some(Placing::Prop);
+        let look = cursor_look(&scene(), &i, at(3, 3), false, None, None);
+        assert_eq!(look.pointer, Pointer::NotAllowed);
+        assert_eq!(look.cells, Vec::<CellPos>::new());
+    }
+
+    #[test]
+    fn walls_by_points_say_so_before_the_first_point() {
+        let mut i = info();
+        i.editing = true;
+        i.tool = Tool::Line;
+        i.paint = Paint::Wall;
+        let look = cursor_look(&scene(), &i, at(4, 3), false, None, None);
+        assert_eq!(look.pointer, Pointer::Crosshair);
+        assert_eq!(look.cells, vec![CellPos::new(4, 3)]);
+        assert!(look.tag.contains("точкам"), "{}", look.tag);
+    }
+
+    #[test]
+    fn a_door_is_always_one_cell() {
+        let mut i = info();
+        i.editing = true;
+        i.brush = 3;
+        i.paint = Paint::Door;
+        let look = cursor_look(&scene(), &i, at(5, 5), false, None, None);
+        assert_eq!(look.cells, vec![CellPos::new(5, 5)]);
+    }
+
+    #[test]
+    fn rectangle_and_room_aim_at_one_cell() {
+        for (tool, word) in [(Tool::Rect, "Прямоугольник"), (Tool::Room, "Комната")]
+        {
+            let mut i = info();
+            i.editing = true;
+            i.tool = tool;
+            let look = cursor_look(&scene(), &i, at(4, 3), false, None, None);
+            assert_eq!(look.pointer, Pointer::Crosshair);
+            assert_eq!(look.cells, vec![CellPos::new(4, 3)]);
+            assert!(look.tag.contains(word), "{}", look.tag);
+        }
+    }
+
+    #[test]
+    fn the_fill_shows_the_region_it_would_paint() {
+        let s = scene();
+        let mut i = info();
+        i.editing = true;
+        i.tool = Tool::Fill;
+        let start = (0..s.grid().rows())
+            .flat_map(|y| (0..s.grid().cols()).map(move |x| CellPos::new(x, y)))
+            .find(|&c| s.cell(c).is_some_and(|c| c.kind == CellKind::Floor))
+            .expect("the demo has floor");
+        let look = cursor_look(&s, &i, Some(start), false, None, None);
+        assert_eq!(look.pointer, Pointer::Cell);
+        assert_eq!(look.cells, fill_cells(&s, start));
+        assert!(look.cells.len() > 1);
+        assert!(look.tag.contains("Заливка"), "{}", look.tag);
+    }
+
+    #[test]
+    fn a_prop_shows_its_turned_footprint_and_whether_it_fits() {
+        let s = scene();
+        let mut i = info();
+        i.placing = Some(Placing::Prop);
+        i.prop_turn = 90;
+        // Three wide and one tall, turned: one wide and three tall.
+        let look = cursor_look(&s, &i, at(2, 2), false, Some((3, 1)), None);
+        assert_eq!(look.pointer, Pointer::Copy);
+        assert_eq!(look.mark, Mark::Place);
+        assert_eq!(
+            look.cells,
+            vec![CellPos::new(2, 2), CellPos::new(2, 3), CellPos::new(2, 4)]
+        );
+        assert!(look.tag.contains("Бочка"), "{}", look.tag);
+        let bottom = s.grid().rows() - 1;
+        let out = cursor_look(&s, &i, at(2, bottom), false, Some((3, 1)), None);
+        assert_eq!(out.pointer, Pointer::NotAllowed);
+        assert_eq!(out.mark, Mark::Blocked);
+        assert_eq!(out.cells, vec![CellPos::new(2, bottom)]);
+    }
+
+    #[test]
+    fn an_effect_marks_its_cell() {
+        let mut i = info();
+        i.placing = Some(Placing::Effect(EffectKind::Campfire));
+        let look = cursor_look(&scene(), &i, at(3, 3), false, None, None);
+        assert_eq!(look.pointer, Pointer::Copy);
+        assert_eq!(look.cells, vec![CellPos::new(3, 3)]);
+        assert!(
+            look.tag.contains(EffectKind::Campfire.name()),
+            "{}",
+            look.tag
+        );
+    }
+}

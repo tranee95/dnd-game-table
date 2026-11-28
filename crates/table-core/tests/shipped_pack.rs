@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use table_core::pack::pack_from_ron;
+use table_core::pack::{EFFECT_ART, pack_from_ron};
 
 fn pack_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs/dndavid")
@@ -46,6 +46,38 @@ fn shipped_props_exist_with_credits() {
             credits.contains(&format!("objects/{}", p.file)),
             "{} has no credit line",
             p.file
+        );
+    }
+}
+
+#[test]
+fn shipped_water_flows_and_floors_stand_still() {
+    let dir = pack_dir();
+    let pack = pack_from_ron(&fs::read_to_string(dir.join("pack.ron")).unwrap()).unwrap();
+    assert!(pack.material("water").unwrap().flow);
+    assert!(pack.material("swamp").unwrap().flow);
+    assert!(!pack.material("wood_warm").unwrap().flow);
+    // Water drawn inside a room is floor, so light falls on it and passes over it.
+    for theme in &pack.themes {
+        let flows = theme
+            .floor
+            .iter()
+            .any(|id| pack.material(id).is_some_and(|m| m.flow));
+        assert!(flows, "{} has no water to draw on the floor", theme.name);
+    }
+}
+
+#[test]
+fn shipped_fire_pictures_come_from_the_maps_with_credits() {
+    let dir = pack_dir();
+    let credits = fs::read_to_string(dir.join("CREDITS.md")).unwrap();
+    for (look, file) in EFFECT_ART {
+        let bytes = fs::read(dir.join("effects").join(file)).unwrap();
+        let (w, h) = png_size(&bytes);
+        assert!(w >= 32 && h >= 32, "{look:?} {file} is too small");
+        assert!(
+            credits.contains(&format!("effects/{file}")),
+            "{file} has no credit line"
         );
     }
 }

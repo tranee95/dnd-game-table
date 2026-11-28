@@ -8,6 +8,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::effects::{EffectId, EffectKind, PlacedEffect};
 use crate::fog::Fog;
 use crate::grid::{CellPos, GridError, GridSize, MAX_SIDE};
 use crate::light::{LightLevel, LightSource};
@@ -67,7 +68,13 @@ impl CellKind {
     pub fn blocks(self) -> Blocks {
         match self {
             Self::Floor | Self::Door { open: true } => Blocks::NONE,
-            Self::Void | Self::Wall | Self::Door { open: false } => Blocks::ALL,
+            // Outside the map: nobody walks there, but light from a campfire in a meadow
+            // spreads over the ground drawn around it.
+            Self::Void => Blocks {
+                light: false,
+                ..Blocks::ALL
+            },
+            Self::Wall | Self::Door { open: false } => Blocks::ALL,
         }
     }
 }
@@ -76,6 +83,9 @@ impl CellKind {
 pub struct Cell {
     pub kind: CellKind,
     pub theme: ThemeId,
+    /// Which of its theme's textures for this kind of cell it shows; 0 is the default.
+    #[serde(default)]
+    pub look: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -88,6 +98,40 @@ pub enum Rotation {
     R90,
     R180,
     R270,
+}
+
+impl Rotation {
+    /// A quarter turn clockwise on screen.
+    #[must_use]
+    pub const fn clockwise(self) -> Self {
+        match self {
+            Self::R0 => Self::R90,
+            Self::R90 => Self::R180,
+            Self::R180 => Self::R270,
+            Self::R270 => Self::R0,
+        }
+    }
+
+    #[must_use]
+    pub const fn counterclockwise(self) -> Self {
+        match self {
+            Self::R0 => Self::R270,
+            Self::R90 => Self::R0,
+            Self::R180 => Self::R90,
+            Self::R270 => Self::R180,
+        }
+    }
+
+    /// How many quarter turns clockwise from upright.
+    #[must_use]
+    pub const fn quarter_turns(self) -> u8 {
+        match self {
+            Self::R0 => 0,
+            Self::R90 => 1,
+            Self::R180 => 2,
+            Self::R270 => 3,
+        }
+    }
 }
 
 /// A prop on the map: a barrel, a table, a statue. `prop` names the art in a texture pack.
@@ -212,6 +256,9 @@ pub struct Scene {
     /// Hidden and revealed cells. Missing in older files: everything starts hidden.
     #[serde(default)]
     fog: Fog,
+    /// Fires, lamps, smoke, flies, birds and wind. Missing in older files.
+    #[serde(default)]
+    effects: Vec<PlacedEffect>,
 }
 
 impl Scene {
@@ -229,6 +276,7 @@ impl Scene {
             ambient: LightLevel::Dark,
             lights: Vec::new(),
             fog: Fog::default(),
+            effects: Vec::new(),
         }
     }
 
@@ -308,6 +356,45 @@ impl Scene {
         let id = placed.id;
         self.objects.push(placed);
         Ok(id)
+    }
+
+    /// Turns a placed prop a quarter turn, keeping its middle where it was as far as the
+    /// scene allows.
+    ///
+    /// # Errors
+    /// [`SceneError::BadObject`] for an unknown prop or one that cannot stand turned in the
+    /// scene; it is then left as it was.
+    pub fn turn_object(&mut self, id: ObjectId, clockwise: bool) -> Result<(), SceneError> {
+        let grid = self.grid;
+        let object = self
+            .objects
+            .iter_mut()
+            .find(|o| o.id == id)
+            .ok_or(SceneError::BadObject)?;
+        let (w, h) = object.footprint();
+        let mut turned = object.clone();
+        turned.rotation = if clockwise {
+            object.rotation.clockwise()
+        } else {
+            object.rotation.counterclockwise()
+        };
+        let (new_w, new_h) = turned.footprint();
+        // The new corner that keeps the middle, measured in half cells, then kept inside.
+        let place = |pos: u32, old: u32, new: u32, side: u32| -> Option<u32> {
+            let room = side.checked_sub(new)?;
+            // Rounded toward zero: a side that shrinks rounds down and one that grows rounds
+            // up, so turning back always lands where the prop started.
+            let corner = i64::from(pos) + (i64::from(old) - i64::from(new)) / 2;
+            u32::try_from(corner.clamp(0, i64::from(room))).ok()
+        };
+        let x = place(object.pos.x, w, new_w, grid.cols()).ok_or(SceneError::BadObject)?;
+        let y = place(object.pos.y, h, new_h, grid.rows()).ok_or(SceneError::BadObject)?;
+        turned.pos = CellPos::new(x, y);
+        if !turned.fits(grid) {
+            return Err(SceneError::BadObject);
+        }
+        *object = turned;
+        Ok(())
     }
 
     pub fn remove_object(&mut self, id: ObjectId) -> Option<MapObject> {
@@ -414,10 +501,92 @@ impl Scene {
         &self.lights
     }
 
-    /// The light sources alone, for [`crate::light::compute_lightmap`].
+    /// # Errors
+    /// [`SceneError::OutOfBounds`] outside the grid.
+    pub fn add_effect(&mut self, kind: EffectKind, pos: CellPos) -> Result<EffectId, SceneError> {
+        if !self.grid.contains(pos) {
+            return Err(SceneError::OutOfBounds(pos));
+        }
+        let id = EffectId(self.take_id());
+        self.effects.push(PlacedEffect {
+            id,
+            kind,
+            pos,
+            rotation: Rotation::R0,
+        });
+        Ok(id)
+    }
+
+    /// Turns a placed effect a quarter turn: a fireplace to another wall, wind to another
+    /// direction. Returns whether there was such an effect.
+    pub fn turn_effect(&mut self, id: EffectId, clockwise: bool) -> bool {
+        let Some(effect) = self.effects.iter_mut().find(|e| e.id == id) else {
+            return false;
+        };
+        effect.rotation = if clockwise {
+            effect.rotation.clockwise()
+        } else {
+            effect.rotation.counterclockwise()
+        };
+        true
+    }
+
+    /// Returns whether there was such an effect.
+    pub fn remove_effect(&mut self, id: EffectId) -> bool {
+        let before = self.effects.len();
+        self.effects.retain(|e| e.id != id);
+        self.effects.len() != before
+    }
+
+    #[must_use]
+    pub fn effects(&self) -> &[PlacedEffect] {
+        &self.effects
+    }
+
+    /// The last effect placed in the cell.
+    #[must_use]
+    pub fn effect_at(&self, pos: CellPos) -> Option<&PlacedEffect> {
+        self.effects.iter().rev().find(|e| e.pos == pos)
+    }
+
+    /// The effects players may see: those on cells the fog does not hide.
+    pub fn shown_effects(&self) -> impl Iterator<Item = &PlacedEffect> {
+        self.effects
+            .iter()
+            .filter(|e| self.fog.is_revealed(self.grid, e.pos))
+    }
+
+    /// Where an effect's light starts: its own cell, or, for a fire set into a wall, the
+    /// open cell in front of it, so it lights the room it faces and not the one behind.
+    fn light_spot(&self, effect: &PlacedEffect) -> CellPos {
+        let pos = effect.pos;
+        if !self.blocks_at(pos).light {
+            return pos;
+        }
+        // Unturned, an effect faces down; each clockwise quarter turns that to the left.
+        let (dx, dy) = match effect.rotation {
+            Rotation::R0 => (0, 1),
+            Rotation::R90 => (-1, 0),
+            Rotation::R180 => (0, -1),
+            Rotation::R270 => (1, 0),
+        };
+        let front = (i64::from(pos.x) + dx, i64::from(pos.y) + dy);
+        match (u32::try_from(front.0), u32::try_from(front.1)) {
+            (Ok(x), Ok(y)) if self.grid.contains(CellPos::new(x, y)) => CellPos::new(x, y),
+            _ => pos,
+        }
+    }
+
+    /// The light sources alone, for [`crate::light::compute_lightmap`]: placed lights and
+    /// the light of fires and lamps.
     #[must_use]
     pub fn light_sources(&self) -> Vec<LightSource> {
-        self.lights.iter().map(|l| l.source).collect()
+        let placed = self.lights.iter().map(|l| l.source);
+        let fires = self
+            .effects
+            .iter()
+            .filter_map(|e| e.kind.light(self.light_spot(e)));
+        placed.chain(fires).collect()
     }
 
     /// Grows the scene so that cell (`x`, `y`) exists. Negative coordinates grow it to the
@@ -445,6 +614,7 @@ impl Scene {
         let shift = |p: &mut CellPos| *p = CellPos::new(p.x + shift_x, p.y + shift_y);
         self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
         self.notes.iter_mut().for_each(|n| shift(&mut n.pos));
+        self.effects.iter_mut().for_each(|e| shift(&mut e.pos));
         self.lights
             .iter_mut()
             .for_each(|l| shift(&mut l.source.pos));
@@ -466,6 +636,9 @@ impl Scene {
         if !self.notes.iter().all(|n| self.grid.contains(n.pos)) {
             return corrupt("a note lies outside the scene");
         }
+        if !self.effects.iter().all(|e| self.grid.contains(e.pos)) {
+            return corrupt("an effect lies outside the scene");
+        }
         if !self.lights.iter().all(|l| self.grid.contains(l.source.pos)) {
             return corrupt("a light lies outside the scene");
         }
@@ -476,6 +649,7 @@ impl Scene {
             .map(|o| o.id.0)
             .chain(self.notes.iter().map(|n| n.id.0))
             .chain(self.lights.iter().map(|l| l.id.0))
+            .chain(self.effects.iter().map(|e| e.id.0))
             .collect();
         ids.sort_unstable();
         if ids.windows(2).any(|w| w[0] == w[1]) {
@@ -515,6 +689,7 @@ fn grow_axis(at: i64, size: u32) -> Result<(u32, u32), SceneError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::light::compute_lightmap;
     use proptest::prelude::*;
 
     fn scene(cols: u32, rows: u32) -> Scene {
@@ -525,6 +700,7 @@ mod tests {
         Cell {
             kind,
             theme: ThemeId(1),
+            look: 0,
         }
     }
 
@@ -543,6 +719,193 @@ mod tests {
         }
     }
 
+    fn bench(x: u32, y: u32) -> NewObject {
+        NewObject {
+            prop: "bench".into(),
+            width: 4,
+            height: 1,
+            ..barrel(x, y)
+        }
+    }
+
+    fn floor_with_wall_row(row: u32) -> Scene {
+        let mut s = scene(10, 10);
+        for y in 0..10 {
+            for x in 0..10 {
+                let kind = if y == row {
+                    CellKind::Wall
+                } else {
+                    CellKind::Floor
+                };
+                s.set_cell(CellPos::new(x, y), cell(kind)).unwrap();
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn a_fire_in_a_wall_lights_only_the_side_it_faces() {
+        let mut s = floor_with_wall_row(5);
+        let id = s
+            .add_effect(EffectKind::Fireplace, CellPos::new(5, 5))
+            .unwrap();
+        // Unturned, a fireplace opens downward.
+        assert_eq!(s.light_sources()[0].pos, CellPos::new(5, 6));
+        let map = compute_lightmap(&s, LightLevel::Dark, &s.light_sources());
+        assert_eq!(map.get(CellPos::new(5, 8)), LightLevel::Bright);
+        assert_eq!(
+            map.get(CellPos::new(5, 2)),
+            LightLevel::Dark,
+            "not through the wall"
+        );
+        s.turn_effect(id, true);
+        s.turn_effect(id, true);
+        assert_eq!(
+            s.light_sources()[0].pos,
+            CellPos::new(5, 4),
+            "turned to face up"
+        );
+        // A fire on open floor lights from where it stands.
+        let mut open = floor_with_wall_row(9);
+        open.add_effect(EffectKind::Campfire, CellPos::new(3, 3))
+            .unwrap();
+        assert_eq!(open.light_sources()[0].pos, CellPos::new(3, 3));
+    }
+
+    #[test]
+    fn light_crosses_outside_ground_but_feet_do_not() {
+        let b = CellKind::Void.blocks();
+        assert!(!b.light, "a campfire in a meadow lights the clearing");
+        assert!(b.movement);
+        let mut s = scene(15, 15);
+        s.add_effect(EffectKind::Campfire, CellPos::new(7, 7))
+            .unwrap();
+        let map = compute_lightmap(&s, LightLevel::Dark, &s.light_sources());
+        assert_eq!(map.get(CellPos::new(7, 10)), LightLevel::Bright);
+    }
+
+    #[test]
+    fn effects_under_the_fog_are_not_shown() {
+        let mut s = scene(6, 6);
+        let grid = s.grid();
+        let hidden = s
+            .add_effect(EffectKind::Campfire, CellPos::new(1, 1))
+            .unwrap();
+        let seen = s.add_effect(EffectKind::Flies, CellPos::new(4, 4)).unwrap();
+        s.fog_mut().set_all(grid, false);
+        s.fog_mut().set_revealed(grid, CellPos::new(4, 4), true);
+        let shown: Vec<_> = s.shown_effects().map(|e| e.id).collect();
+        assert_eq!(shown, vec![seen]);
+        assert!(!shown.contains(&hidden));
+    }
+
+    #[test]
+    fn effects_sharing_an_id_are_corrupt() {
+        let mut s = scene(6, 6);
+        s.add_effect(EffectKind::Campfire, CellPos::new(1, 1))
+            .unwrap();
+        s.add_effect(EffectKind::Lamp, CellPos::new(2, 2)).unwrap();
+        let twin = s.effects[0].id;
+        s.effects[1].id = twin;
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
+    }
+
+    #[test]
+    fn rotations_turn_both_ways_and_come_back() {
+        assert_eq!(Rotation::R0.clockwise(), Rotation::R90);
+        assert_eq!(Rotation::R270.clockwise(), Rotation::R0);
+        assert_eq!(Rotation::R0.counterclockwise(), Rotation::R270);
+        for r in [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270] {
+            assert_eq!(r.clockwise().counterclockwise(), r);
+            assert_eq!(r.clockwise().clockwise().clockwise().clockwise(), r);
+        }
+        assert_eq!(Rotation::R270.quarter_turns(), 3);
+    }
+
+    #[test]
+    fn a_placed_prop_turns_in_place() {
+        let mut s = scene(10, 10);
+        let id = s.add_object(bench(2, 5)).unwrap();
+        s.turn_object(id, true).unwrap();
+        let o = s.objects()[0].clone();
+        assert_eq!(o.rotation, Rotation::R90);
+        assert_eq!(o.footprint(), (1, 4));
+        assert!(o.fits(s.grid()));
+        // It stays where it was: the old middle is still under it.
+        assert!(
+            o.covers(CellPos::new(3, 5)) || o.covers(CellPos::new(4, 5)),
+            "{o:?}"
+        );
+        s.turn_object(id, false).unwrap();
+        assert_eq!(s.objects()[0].rotation, Rotation::R0);
+        assert_eq!(s.objects()[0].footprint(), (4, 1));
+        assert_eq!(
+            s.turn_object(ObjectId(999), true),
+            Err(SceneError::BadObject)
+        );
+    }
+
+    #[test]
+    fn turning_back_and_forth_does_not_walk_a_prop_away() {
+        for (w, h) in [(4, 1), (2, 1), (2, 3), (3, 3)] {
+            let new = NewObject {
+                width: w,
+                height: h,
+                ..barrel(4, 4)
+            };
+            let mut s = scene(12, 12);
+            let id = s.add_object(new).unwrap();
+            s.turn_object(id, true).unwrap();
+            s.turn_object(id, false).unwrap();
+            assert_eq!(
+                s.objects()[0].pos,
+                CellPos::new(4, 4),
+                "{w}x{h} there and back"
+            );
+            for _ in 0..4 {
+                s.turn_object(id, true).unwrap();
+            }
+            assert_eq!(s.objects()[0].pos, CellPos::new(4, 4), "{w}x{h} four turns");
+            for _ in 0..4 {
+                s.turn_object(id, false).unwrap();
+            }
+            assert_eq!(s.objects()[0].pos, CellPos::new(4, 4), "{w}x{h} four back");
+        }
+    }
+
+    #[test]
+    fn a_prop_at_the_edge_turns_and_stays_inside() {
+        let mut s = scene(10, 10);
+        let id = s.add_object(bench(6, 9)).unwrap();
+        s.turn_object(id, true).unwrap();
+        let o = &s.objects()[0];
+        assert_eq!(o.footprint(), (1, 4));
+        assert!(o.fits(s.grid()), "{o:?}");
+        // Too long to stand across a narrow scene: it is left as it was.
+        let mut narrow = scene(6, 2);
+        let id = narrow.add_object(bench(1, 0)).unwrap();
+        assert_eq!(narrow.turn_object(id, true), Err(SceneError::BadObject));
+        assert_eq!(narrow.objects()[0].rotation, Rotation::R0);
+    }
+
+    #[test]
+    fn a_placed_effect_turns_and_old_effects_load_unturned() {
+        let mut s = scene(10, 10);
+        let id = s
+            .add_effect(crate::effects::EffectKind::Fireplace, CellPos::new(3, 3))
+            .unwrap();
+        assert_eq!(s.effects()[0].rotation, Rotation::R0);
+        assert!(s.turn_effect(id, true));
+        assert_eq!(s.effects()[0].rotation, Rotation::R90);
+        assert!(s.turn_effect(id, false));
+        assert!(s.turn_effect(id, false));
+        assert_eq!(s.effects()[0].rotation, Rotation::R270);
+        assert!(!s.turn_effect(crate::effects::EffectId(999), true));
+        let old: crate::effects::PlacedEffect =
+            ron::from_str("(id: (1), kind: Lamp, pos: (x: 2, y: 3))").unwrap();
+        assert_eq!(old.rotation, Rotation::R0);
+    }
+
     #[test]
     fn new_scene_is_all_void() {
         let s = scene(4, 3);
@@ -555,7 +918,7 @@ mod tests {
     fn cell_kinds_block_by_rules() {
         assert_eq!(CellKind::Floor.blocks(), Blocks::NONE);
         assert_eq!(CellKind::Wall.blocks(), Blocks::ALL);
-        assert_eq!(CellKind::Void.blocks(), Blocks::ALL);
+        assert!(CellKind::Void.blocks().movement);
         assert_eq!(CellKind::Door { open: false }.blocks(), Blocks::ALL);
         assert_eq!(CellKind::Door { open: true }.blocks(), Blocks::NONE);
     }

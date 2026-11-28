@@ -191,6 +191,7 @@ mod tests {
             Cell {
                 kind: CellKind::Wall,
                 theme: ThemeId(1),
+                look: 0,
             },
         )
         .unwrap();
@@ -199,6 +200,7 @@ mod tests {
             Cell {
                 kind: CellKind::Door { open: true },
                 theme: ThemeId(1),
+                look: 0,
             },
         )
         .unwrap();

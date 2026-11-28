@@ -5,8 +5,10 @@
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
+use table_core::edit::Tool;
+use table_core::grid::CellPos;
 use table_core::menu::{MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT, context_menu};
-use table_core::scene::Rotation;
+use table_core::scene::{Rotation, ThemeId};
 
 use super::{Table, apply, gm_map_view, ui_font};
 use crate::textures::Pack;
@@ -37,15 +39,67 @@ struct OpenMenu {
 }
 
 impl GmMenu {
+    pub(super) fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
     /// True while the mouse belongs to the menu, not to the map.
     pub(super) fn blocks_mouse(&self) -> bool {
         self.open.is_some() || self.swallow
+    }
+
+    /// Opens a list of entries with its top-left corner here, as a menu-bar title does.
+    pub(super) fn open_at(&mut self, entries: Vec<MenuEntry>, x: f32, y: f32, window: &Window) {
+        let layout = MenuLayout::place(x, y, entries.len(), window.width(), window.height());
+        self.open = Some(OpenMenu {
+            hover: None,
+            layout,
+            entries,
+        });
+        self.dirty = true;
+    }
+
+    /// The left button did something already: fog painting and drawing wait until it is let go.
+    pub(super) fn swallow_click(&mut self) {
+        self.swallow = true;
     }
 
     fn close(&mut self) {
         if self.open.take().is_some() {
             self.dirty = true;
         }
+    }
+}
+
+/// What the menus need to know about the table to say what each line does.
+pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
+    MenuInfo {
+        prop_name: pack
+            .and_then(|p| p.def.props.get(table.prop))
+            .map(|p| p.name.clone()),
+        brush: table.brush,
+        prop_turn: match table.rotation {
+            Rotation::R0 => 0,
+            Rotation::R90 => 90,
+            Rotation::R180 => 180,
+            Rotation::R270 => 270,
+        },
+        editing: table.editing,
+        tool: table.tool,
+        paint: table.paint,
+        looks: pack.map_or_else(Vec::new, |p| {
+            let theme = table
+                .scene
+                .cell(CellPos::new(0, 0))
+                .map_or(ThemeId(0), |c| c.theme);
+            p.def
+                .choices(theme, table.paint.kind())
+                .iter()
+                .map(|m| m.name.clone())
+                .collect()
+        }),
+        look: table.look,
+        placing: table.placing,
     }
 }
 
@@ -76,24 +130,23 @@ pub(super) fn handle_menu(
         return;
     };
     let Some(cursor) = window.cursor_position() else {
+        // Nothing stays lit once the mouse leaves the window.
+        if let Some(open) = menu.open.as_mut()
+            && open.hover.take().is_some()
+        {
+            menu.dirty = true;
+        }
         return;
     };
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
+        // The right button first ends a line of points being drawn.
+        if table.editing && table.tool == Tool::Line && table.stroke_start.is_some() {
+            table.stroke_start = None;
+            return;
+        }
         let grid = table.scene.grid();
         let cell = gm_map_view(window).cell_at(cursor.x, cursor.y, grid);
-        let info = MenuInfo {
-            prop_name: pack
-                .as_ref()
-                .and_then(|p| p.def.props.get(table.prop))
-                .map(|p| p.name.clone()),
-            brush: table.brush,
-            prop_turn: match table.rotation {
-                Rotation::R0 => 0,
-                Rotation::R90 => 90,
-                Rotation::R180 => 180,
-                Rotation::R270 => 270,
-            },
-        };
+        let info = menu_info(&table, pack.as_deref());
         let entries = context_menu(&table.scene, cell, &info);
         let layout = MenuLayout::place(
             cursor.x,
@@ -130,7 +183,12 @@ pub(super) fn handle_menu(
             apply(&mut table, pack.as_deref(), command);
         }
         menu.close();
-        menu.swallow = true;
+        // A click on the menu bar closes this list and goes on to the bar, so another
+        // title or a button works at once; anywhere else the click ends here.
+        let on_bar = cursor.y < super::gm_bar::bars_bottom(window.width());
+        if command.is_some() || !on_bar {
+            menu.swallow = true;
+        }
     }
 }
 
@@ -154,24 +212,23 @@ pub(super) fn redraw_menu(
     // GM camera: world origin at the window center, y up.
     let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
     let layout = &open.layout;
-    let height = layout.height();
-    let center = to_world(layout.left + MENU_WIDTH / 2.0, layout.top + height / 2.0);
+    let (width, height) = (layout.width(), layout.height());
+    let center = to_world(layout.left + width / 2.0, layout.top + height / 2.0);
     commands.spawn((
         MenuPart,
-        Sprite::from_color(MENU_EDGE, Vec2::new(MENU_WIDTH, height) + 2.0 * BORDER),
+        Sprite::from_color(MENU_EDGE, Vec2::new(width, height) + 2.0 * BORDER),
         Transform::from_xyz(center.x, center.y, Z_MENU),
     ));
     commands.spawn((
         MenuPart,
-        Sprite::from_color(MENU_BACK, Vec2::new(MENU_WIDTH, height)),
+        Sprite::from_color(MENU_BACK, Vec2::new(width, height)),
         Transform::from_xyz(center.x, center.y, Z_MENU + 0.1),
     ));
     for (row, entry) in open.entries.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)]
-        let top = layout.top + row as f32 * ROW_HEIGHT;
+        let (row_left, top) = layout.row_corner(row);
         let middle = top + ROW_HEIGHT / 2.0;
         if open.hover == Some(row) {
-            let at = to_world(layout.left + MENU_WIDTH / 2.0, middle);
+            let at = to_world(row_left + MENU_WIDTH / 2.0, middle);
             commands.spawn((
                 MenuPart,
                 Sprite::from_color(HOVER, Vec2::new(MENU_WIDTH, ROW_HEIGHT)),
@@ -179,16 +236,16 @@ pub(super) fn redraw_menu(
             ));
         }
         let (size, color) = if entry.command.is_some() {
-            (16.0, LABEL)
+            (15.0, LABEL)
         } else {
-            (14.0, TITLE)
+            (13.0, TITLE)
         };
         let indent = if entry.command.is_some() {
             PAD + 8.0
         } else {
             PAD
         };
-        let at = to_world(layout.left + indent, middle);
+        let at = to_world(row_left + indent, middle);
         commands.spawn((
             MenuPart,
             Text2d::new(entry.label.clone()),
@@ -198,11 +255,11 @@ pub(super) fn redraw_menu(
             Transform::from_xyz(at.x, at.y, Z_MENU + 0.3),
         ));
         if !entry.key.is_empty() {
-            let at = to_world(layout.left + MENU_WIDTH - PAD, middle);
+            let at = to_world(row_left + MENU_WIDTH - PAD, middle);
             commands.spawn((
                 MenuPart,
                 Text2d::new(entry.key),
-                ui_font(14.0),
+                ui_font(13.0),
                 TextColor(KEY),
                 Anchor::CENTER_RIGHT,
                 Transform::from_xyz(at.x, at.y, Z_MENU + 0.3),
