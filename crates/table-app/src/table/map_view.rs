@@ -1,6 +1,6 @@
 //! The map in the GM window: drawn with the pack's textures as on the table, with the light
 //! and fog laid over it, the grid, the table's frame and a ghost of what the left button
-//! puts down. The wheel zooms about the mouse, and Space with the left button or the middle
+//! puts down. The wheel zooms about the mouse, and Alt with the left button or the middle
 //! button drags the map. What the GM window shows is kept in [`GmView`].
 
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
@@ -95,7 +95,7 @@ pub(super) fn apply_view_wants(
     }
 }
 
-/// The wheel over the map zooms about the mouse, or turns the prop being placed; Space with
+/// The wheel over the map zooms about the mouse, or turns the prop being placed; Alt with
 /// the left button, or the middle button, drags the map.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn zoom_and_drag(
@@ -130,8 +130,9 @@ pub(super) fn zoom_and_drag(
         && cursor.x < view.left + view.width
         && cursor.y < view.top + view.height;
     // Dragging the map.
-    let space = keys.pressed(KeyCode::Space);
-    let holding = mouse.pressed(MouseButton::Middle) || space && mouse.pressed(MouseButton::Left);
+    // Space closes the table's curtain, so Alt goes with the left button.
+    let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
+    let holding = mouse.pressed(MouseButton::Middle) || alt && mouse.pressed(MouseButton::Left);
     if let Some(from) = state.drag_from {
         if holding {
             let d = cursor - from;
@@ -145,8 +146,7 @@ pub(super) fn zoom_and_drag(
         }
     } else if over_map
         && !menu.is_open()
-        && (mouse.just_pressed(MouseButton::Middle)
-            || space && mouse.just_pressed(MouseButton::Left))
+        && (mouse.just_pressed(MouseButton::Middle) || alt && mouse.just_pressed(MouseButton::Left))
     {
         state.drag_from = Some(cursor);
         menu.swallow_click();
@@ -506,6 +506,6 @@ pub(super) fn show_ghost(
                 Transform::from_xyz(at.x, at.y, Z_GHOST),
             ));
         }
-        Some(Placing::Select | Placing::Erase) | None => {}
+        Some(Placing::Select | Placing::Erase | Placing::Spell(_)) | None => {}
     }
 }

@@ -107,6 +107,16 @@ pub fn cursor_look(
             brush_cells(grid, cell, info.brush),
             "Стереть предметы и эффекты".to_owned(),
         ),
+        // The area itself is drawn by the spell preview, which knows its size and aim.
+        Some(Placing::Spell(i)) => look(
+            Pointer::Crosshair,
+            Mark::Place,
+            Vec::new(),
+            crate::spells::SPELLS
+                .get(i)
+                .map(|s| format!("Заклинание: {}", s.name))
+                .unwrap_or_default(),
+        ),
         None if !info.editing => {
             let cells = brush_cells(grid, cell, info.brush);
             if shift {

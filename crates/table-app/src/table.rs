@@ -20,12 +20,13 @@ use table_core::effects::EffectId;
 use table_core::grid::CellPos;
 use table_core::layers::Layers;
 use table_core::layout::{EditorLayout, cell_name};
-use table_core::light::{LightLevel, compute_lightmap};
+use table_core::light::LightLevel;
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
 use table_core::particles::{effect_clock, flow_offset};
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
 use table_core::scene::{CellKind, MapObject, ObjectId, Rotation, Scene, ThemeId};
+use table_core::screens::Curtain;
 use table_core::viewport::{GmMapView, GmZoom, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
@@ -45,6 +46,7 @@ mod map_view;
 mod panel;
 mod pointer;
 mod rulers;
+mod spells;
 
 pub(crate) use library::Screen;
 
@@ -84,6 +86,7 @@ impl Plugin for TablePlugin {
             .init_resource::<rulers::GmRulers>()
             .init_resource::<pointer::GmPointer>()
             .init_resource::<living::LightCache>()
+            .init_resource::<spells::SpellAim>()
             .init_resource::<Screen>()
             .add_systems(
                 Startup,
@@ -123,7 +126,7 @@ impl Plugin for TablePlugin {
                             panel::handle_panel.run_if(in_edit),
                             map_view::apply_view_wants,
                             map_view::zoom_and_drag.run_if(in_edit),
-                            place_on_click.run_if(in_edit),
+                            (place_on_click, spells::aim_spell).run_if(in_edit),
                             paint_fog.run_if(in_edit),
                             editor::draw_scene.run_if(in_edit),
                             remove_props.run_if(in_edit),
@@ -132,7 +135,7 @@ impl Plugin for TablePlugin {
                         redraw_map,
                         map_view::redraw_gm_map,
                         redraw_tiles,
-                        redraw_gm_props,
+                        (redraw_gm_props, spells::draw_spells),
                         redraw_grid,
                         update_gm_status,
                         gm_bar::redraw_bar,
@@ -142,7 +145,7 @@ impl Plugin for TablePlugin {
                         pointer::show_pointer.run_if(in_edit),
                         map_view::show_ghost.run_if(in_edit),
                         living::animate_effects,
-                        flow_water,
+                        (flow_water, spells::glow_spells),
                     )
                         .chain()
                         .run_if(resource_exists::<Table>),
@@ -198,6 +201,12 @@ struct Table {
     carrying: Option<Carry>,
     /// The GM window's view commands, done where the window is known.
     view_wants: Vec<Command>,
+    /// Spells on the map. They are not part of the scene and never saved.
+    spells: Vec<spells::PlacedSpell>,
+    /// The spell the left button places while `placing` is a spell.
+    armed_spell: Option<spells::Armed>,
+    /// The black cover over the table; closed when the program starts.
+    curtain: Curtain,
 }
 
 /// The map and its tools take the mouse and keys only while a scene is open, and not in
@@ -233,6 +242,9 @@ fn open_scene(table: &mut Table, images: &mut Assets<Image>, scene: Scene) {
     table.look = 0;
     table.wants = None;
     table.save_note = None;
+    // Spells dissipate when the GM leaves a scene.
+    table.spells.clear();
+    table.armed_spell = None;
 }
 
 #[derive(Component)]
@@ -441,29 +453,25 @@ fn open_table_window(
             RenderLayers::layer(TABLE_LAYER),
         ))
         .id();
+    // Light shade and fog lie over the map, hidden until a texture pack needs them.
+    let mut overlay = |image: &Handle<Image>| {
+        commands
+            .spawn((
+                Sprite::from_image(image.clone()),
+                Transform::default(),
+                Visibility::Hidden,
+                RenderLayers::layer(TABLE_LAYER),
+            ))
+            .id()
+    };
     let shade_image = images.add(smooth_cell_image(&scene));
-    let shade = commands
-        .spawn((
-            Sprite::from_image(shade_image.clone()),
-            Transform::default(),
-            Visibility::Hidden,
-            RenderLayers::layer(TABLE_LAYER),
-        ))
-        .id();
+    let shade = overlay(&shade_image);
     let fog_image = images.add(cell_image(&scene));
-    let fog = commands
-        .spawn((
-            Sprite::from_image(fog_image.clone()),
-            Transform::default(),
-            Visibility::Hidden,
-            RenderLayers::layer(TABLE_LAYER),
-        ))
-        .id();
+    let fog = overlay(&fog_image);
     let gm_image = images.add(cell_image(&scene));
     let gm_map = commands
         .spawn((Sprite::from_image(gm_image.clone()), Transform::default()))
         .id();
-
     let screen = ScreenSize {
         width_px: width,
         height_px: height,
@@ -498,6 +506,9 @@ fn open_table_window(
         in_campaign: false,
         carrying: None,
         view_wants: Vec::new(),
+        spells: Vec::new(),
+        armed_spell: None,
+        curtain: Curtain::default(),
     });
 }
 
@@ -587,6 +598,7 @@ fn handle_keys(
         (KeyCode::KeyR, Command::TurnProp),
         (KeyCode::KeyN, Command::NextLight),
         (KeyCode::Tab, Command::ToggleEditor),
+        (KeyCode::Space, Command::ToggleCurtain),
         (KeyCode::KeyB, Command::SetTool(Tool::Brush)),
         (KeyCode::KeyU, Command::SetTool(Tool::Rect)),
         (KeyCode::KeyK, Command::SetTool(Tool::Room)),
@@ -672,6 +684,11 @@ fn set_mode(table: &mut Table, command: Command) {
             table.placing = Some(Placing::Effect(kind));
             table.stroke_start = None;
         }
+        Command::ArmSpell(i) => {
+            table.armed_spell = spells::Armed::new(i);
+            table.placing = table.armed_spell.map(|_| Placing::Spell(i));
+            table.stroke_start = None;
+        }
         Command::SetTool(tool) => {
             table.tool = tool;
             table.editing = true;
@@ -699,10 +716,14 @@ fn set_mode(table: &mut Table, command: Command) {
 /// Does one GM command to the table.
 #[allow(clippy::too_many_lines)]
 fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
+    if spells::apply(table, command) {
+        return;
+    }
     let grid = table.scene.grid();
     let calibration = table.viewport.calibration();
     let props = pack.map_or(1, |p| p.def.props.len().max(1));
     match command {
+        Command::ToggleCurtain => table.curtain.toggle(),
         Command::TurnClockwise => table.viewport.turn_clockwise(grid),
         Command::TurnCounterclockwise => table.viewport.turn_counterclockwise(grid),
         Command::Pan { dx, dy } => table.viewport.pan_on_screen(dx, dy, grid),
@@ -769,6 +790,7 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
         | Command::ArmErase
         | Command::ArmProp
         | Command::ArmEffect(_)
+        | Command::ArmSpell(_)
         | Command::SetTool(_)
         | Command::SetPaint(_)
         | Command::SetLook(_) => set_mode(table, command),
@@ -807,6 +829,8 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 table.scene.remove_note(id);
             }
         }
+        // Done by `spells::apply` before this match.
+        Command::RemoveSpellAt(_) | Command::ClearSpells => {}
     }
 }
 
@@ -889,6 +913,8 @@ fn place_on_click(
             erase_at(&mut table, cell);
             return;
         }
+        // Spells aim with fractions of a cell: `spells::aim_spell` places them.
+        Placing::Spell(_) => return,
     };
     apply(&mut table, pack.as_deref(), command);
 }
@@ -1105,7 +1131,7 @@ fn redraw_map(
         return;
     }
     let scene = &table.scene;
-    let light = compute_lightmap(scene, scene.ambient, &scene.light_sources());
+    let light = spells::light(&table);
     light_cache.0 = Some(light.clone());
     let palette = Palette::default();
     if let Some(mut image) = images.get_mut(&table.map_image) {
@@ -1440,7 +1466,21 @@ fn update_gm_status(
         format!("клетка {} px", v.calibration().cell_px()),
         monitor,
     ];
-    text.0 = fit_parts(&parts, &[7, 6, 3, 5, 4, 8, 2], fits);
+    // Notes on the curtain and a failed save come first, the rest fits after them.
+    let mut notes: Vec<String> = Vec::new();
+    if let Some(note) = table.curtain.note() {
+        notes.push(note.to_owned());
+    }
+    if let Some(note) = &table.save_note {
+        notes.push(format!("Не удалось сохранить: {note}"));
+    }
+    let lead: usize = notes.iter().map(|n| n.chars().count() + 3).sum();
+    notes.push(fit_parts(
+        &parts,
+        &[7, 6, 3, 5, 4, 8, 2],
+        fits.saturating_sub(lead),
+    ));
+    text.0 = notes.join(" · ");
 }
 
 /// What the left button does now, for the status line.
@@ -1464,6 +1504,7 @@ fn left_button(table: &Table, pack: Option<&Pack>) -> String {
             }
         }
         Some(Placing::Erase) => format!("стирает предметы и эффекты, размер {}", table.brush),
+        Some(Placing::Spell(_)) => table.armed_spell.map(|a| a.status()).unwrap_or_default(),
         None if table.editing => {
             let tool = match table.tool {
                 Tool::Brush => "кисть",

@@ -71,6 +71,14 @@ impl LightMap {
         self.levels[pos.y as usize * self.grid.cols() as usize + pos.x as usize]
     }
 
+    /// Puts out the light in a cell, as magical darkness does.
+    pub fn darken(&mut self, pos: CellPos) {
+        if self.grid.contains(pos) {
+            self.levels[pos.y as usize * self.grid.cols() as usize + pos.x as usize] =
+                LightLevel::Dark;
+        }
+    }
+
     /// Row by row, for drawing.
     #[must_use]
     pub fn levels(&self) -> &[LightLevel] {

@@ -89,6 +89,13 @@ pub enum Command {
     /// Asks for a new text of the note in the cell.
     EditNoteAt(CellPos),
     RemoveNoteAt(CellPos),
+    /// The left button places this spell from [`crate::spells::SPELLS`].
+    ArmSpell(usize),
+    /// Takes off the spells that cover the cell.
+    RemoveSpellAt(CellPos),
+    ClearSpells,
+    /// Drops the black curtain over the table, or lifts it.
+    ToggleCurtain,
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -128,6 +135,10 @@ pub struct MenuInfo {
     pub grid: bool,
     /// The frame round what the table shows is on the GM's map.
     pub table_frame: bool,
+    /// How many spells are on the map.
+    pub spells: usize,
+    /// The table is closed by the curtain.
+    pub curtain: bool,
 }
 
 /// Something the left button puts on the map at every click.
@@ -139,6 +150,8 @@ pub enum Placing {
     Select,
     /// Wipes props and effects off the cells under the brush.
     Erase,
+    /// A spell from [`crate::spells::SPELLS`].
+    Spell(usize),
 }
 
 /// The menu for a right click on `cell` (`None` when the click missed the map).
@@ -147,12 +160,17 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Ve
     let here = cell.and_then(|c| scene.cell(c).map(|kind| (c, kind.kind)));
     let mut menu = Menu(Vec::new());
     menu.editor_section(info);
-    menu.table_section(here.map(|(c, _)| c));
+    menu.table_section(here.map(|(c, _)| c), info.curtain);
     menu.fog_section(scene, here.map(|(c, _)| c), info.brush);
     menu.scene_section(scene, here, info.in_campaign);
     menu.props_section(scene, here.map(|(c, _)| c), info);
     if let Some((c, _)) = here {
         menu.effects_section(scene, c);
+        if info.spells > 0 {
+            menu.title("Заклинания");
+            menu.item("Убрать заклинание отсюда", "", Command::RemoveSpellAt(c));
+            menu.spells_off(info.spells);
+        }
     }
     menu.0
 }
@@ -160,7 +178,7 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Ve
 /// Keys that open and close the first fog areas.
 const AREA_KEYS: [&str; 3] = ["1", "2", "3"];
 
-struct Menu(Vec<MenuEntry>);
+pub(crate) struct Menu(pub(crate) Vec<MenuEntry>);
 
 impl Menu {
     fn title(&mut self, label: &str) {
@@ -223,8 +241,14 @@ impl Menu {
         }
     }
 
-    fn table_section(&mut self, cell: Option<CellPos>) {
+    fn table_section(&mut self, cell: Option<CellPos>, curtain: bool) {
         self.title("Карта на столе");
+        let label = if curtain {
+            "Открыть стол"
+        } else {
+            "Закрыть стол шторкой"
+        };
+        self.item(label, "Пробел", Command::ToggleCurtain);
         self.item("Повернуть по часовой", ">", Command::TurnClockwise);
         self.item(
             "Повернуть против часовой",
@@ -321,6 +345,15 @@ impl Menu {
                 None => self.item("Заметка мастера сюда…", "", Command::AddNoteAt(c)),
             }
         }
+    }
+
+    /// Takes every spell off the map at once.
+    pub(crate) fn spells_off(&mut self, count: usize) {
+        self.item(
+            format!("Убрать все заклинания ({count})"),
+            "",
+            Command::ClearSpells,
+        );
     }
 
     fn effects_section(&mut self, scene: &Scene, cell: CellPos) {
@@ -484,6 +517,8 @@ mod tests {
             layers: crate::layers::Layers::default(),
             grid: false,
             table_frame: false,
+            spells: 0,
+            curtain: false,
         }
     }
 
@@ -505,6 +540,25 @@ mod tests {
             c,
             Command::AddNoteAt(_) | Command::EditNoteAt(_) | Command::RemoveNoteAt(_)
         )));
+    }
+
+    #[test]
+    fn spells_on_the_map_can_be_taken_off_from_a_cell_or_all_at_once() {
+        let cell = CellPos::new(6, 6);
+        let got = commands(&context_menu(&demo_tavern(), Some(cell), &info()));
+        assert!(
+            !got.contains(&Command::RemoveSpellAt(cell)),
+            "no spells yet"
+        );
+        let with = MenuInfo {
+            spells: 2,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), Some(cell), &with);
+        let got = commands(&entries);
+        assert!(got.contains(&Command::RemoveSpellAt(cell)));
+        assert!(got.contains(&Command::ClearSpells));
+        assert!(label_of(&entries, Command::ClearSpells).contains('2'));
     }
 
     #[test]
@@ -818,5 +872,25 @@ mod tests {
         assert_eq!(m.row_at(110.0, 50.0 + ROW_HEIGHT * 10.0 + 1.0), None);
         assert_eq!(m.row_at(99.0, 60.0), None);
         assert_eq!(m.row_at(100.0 + MENU_WIDTH + 1.0, 60.0), None);
+    }
+
+    #[test]
+    fn the_curtain_closes_and_opens_from_the_table_menu() {
+        let entries = context_menu(&demo_tavern(), None, &info());
+        assert_eq!(
+            label_of(&entries, Command::ToggleCurtain),
+            "Закрыть стол шторкой"
+        );
+        let key = entries
+            .iter()
+            .find(|e| e.command == Some(Command::ToggleCurtain))
+            .map(|e| e.key);
+        assert_eq!(key, Some("Пробел"));
+        let closed = MenuInfo {
+            curtain: true,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), Some(CellPos::new(6, 6)), &closed);
+        assert_eq!(label_of(&entries, Command::ToggleCurtain), "Открыть стол");
     }
 }

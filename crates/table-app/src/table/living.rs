@@ -13,12 +13,14 @@ use bevy::window::PrimaryWindow;
 use table_core::art::art;
 use table_core::grid::CellPos;
 use table_core::light::{LightLevel, LightMap};
-use table_core::particles::{Look, Particle, effect_clock, particles};
+use table_core::particles::{
+    BURST_SECS, Look, Particle, burst_particles, effect_clock, particles, spell_particles,
+};
 
 use super::{GmView, TABLE_LAYER, Table, gm_map_view, map_corner};
 use crate::textures::Pack;
 
-const LOOKS: [Look; 12] = [
+const LOOKS: [Look; 15] = [
     Look::Glow,
     Look::Flame,
     Look::Spark,
@@ -31,6 +33,9 @@ const LOOKS: [Look; 12] = [
     Look::FirePit,
     Look::Hearth,
     Look::Lantern,
+    Look::Frost,
+    Look::Bolt,
+    Look::Ring,
 ];
 
 /// Particle pictures, with their height over width.
@@ -91,7 +96,7 @@ fn depth(look: Look) -> f32 {
         Look::BirdShadow => 0.001,
         Look::Puff => 0.002,
         Look::Flame => 0.003,
-        Look::Spark => 0.004,
+        Look::Spark | Look::Frost | Look::Bolt | Look::Ring => 0.004,
         Look::Fly | Look::Leaf | Look::Streak => 0.005,
         Look::Bird => 0.006,
     }
@@ -102,7 +107,15 @@ fn brightness(look: Look, light: Option<&LightMap>, x: f32, y: f32) -> f32 {
     // Fire lights what it burns on too.
     if matches!(
         look,
-        Look::Glow | Look::Flame | Look::Spark | Look::FirePit | Look::Hearth | Look::Lantern
+        Look::Glow
+            | Look::Flame
+            | Look::Spark
+            | Look::FirePit
+            | Look::Hearth
+            | Look::Lantern
+            | Look::Frost
+            | Look::Bolt
+            | Look::Ring
     ) {
         return 1.0;
     }
@@ -166,6 +179,31 @@ pub(super) fn animate_effects(
         .shown_effects()
         .flat_map(|e| particles(e, t))
         .collect();
+    // Spells: the flash as each is cast, then flames along walls of fire and puffs over
+    // clouds and darkness while they last. The fog over the table covers them where it is
+    // closed.
+    let mut table_all = table_all;
+    let mut gm_all = gm_all;
+    for (n, placed) in table.spells.iter().enumerate() {
+        #[allow(clippy::cast_possible_truncation)]
+        let seed = n as u32 + 1;
+        let mut ps = spell_particles(super::spells::lasting(placed.spell), &placed.cells, seed, t);
+        // The flash as it is cast, for its first moments.
+        #[allow(clippy::cast_possible_truncation)]
+        let age = (time.elapsed_secs_f64() - placed.cast_at) as f32;
+        if age <= BURST_SECS {
+            ps.extend(burst_particles(
+                super::spells::burst(placed.spell),
+                &placed.cells,
+                placed.from,
+                placed.angle,
+                seed,
+                age,
+            ));
+        }
+        table_all.extend_from_slice(&ps);
+        gm_all.extend(ps);
+    }
     let lists = [&table_all, &gm_all];
     // Table: world (0, 0) is the table's top-left pixel, y going down as -y.
     let (left, top, cell) = map_corner(&table);

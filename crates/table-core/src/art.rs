@@ -60,6 +60,13 @@ pub fn art(look: Look) -> Picture {
         Look::FirePit => draw(64, 64, fire_pit),
         Look::Hearth => draw(96, 64, hearth),
         Look::Lantern => draw(32, 32, lantern),
+        Look::Frost => draw(24, 24, frost),
+        Look::Bolt => draw(64, 12, bolt),
+        Look::Ring => draw(48, 48, |u, v| {
+            let r = (u * u + v * v).sqrt();
+            let band = 1.0 - ((r - 0.8) / 0.12).abs();
+            [0.82, 0.9, 1.0, band.max(0.0).powf(0.7)]
+        }),
         Look::Leaf => draw(16, 16, |u, v| {
             let (a, b) = (
                 (u + v) * std::f32::consts::FRAC_1_SQRT_2,
@@ -78,6 +85,53 @@ pub fn art(look: Look) -> Picture {
 }
 
 /// A teardrop flame: white-yellow core, orange body, red edge and a thin dark rim.
+/// Six arms of ice from a bright middle, `u` and `v` from -1 to 1.
+fn frost(u: f32, v: f32) -> [f32; 4] {
+    let r = (u * u + v * v).sqrt();
+    if r >= 0.95 {
+        return [0.0; 4];
+    }
+    // Distance from the nearest of six arms, measured across it.
+    let turn = v.atan2(u).rem_euclid(std::f32::consts::FRAC_PI_3);
+    let off = turn.min(std::f32::consts::FRAC_PI_3 - turn);
+    let across = r * off.sin();
+    let width = 0.13 * (1.0 - r * 0.6);
+    let arm = 1.0 - smoothstep(width * 0.5, width, across);
+    let core = 1.0 - smoothstep(0.12, 0.22, r);
+    let a = arm.max(core);
+    [0.82, 0.94, 1.0, a]
+}
+
+/// A zigzag of lightning across the picture: a white core in a blue glow.
+fn bolt(u: f32, v: f32) -> [f32; 4] {
+    const W: f32 = 64.0;
+    const H: f32 = 12.0;
+    const KNOTS: [(f32, f32); 7] = [
+        (2.0, 6.0),
+        (12.0, 3.0),
+        (22.0, 8.5),
+        (32.0, 4.0),
+        (42.0, 8.0),
+        (52.0, 3.5),
+        (62.0, 6.0),
+    ];
+    let (x, y) = ((u + 1.0) * W / 2.0, (v + 1.0) * H / 2.0);
+    let d = KNOTS
+        .windows(2)
+        .map(|k| {
+            let ((x0, y0), (x1, y1)) = (k[0], k[1]);
+            let (dx, dy) = (x1 - x0, y1 - y0);
+            let t = (((x - x0) * dx + (y - y0) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
+            (x - x0 - t * dx).hypot(y - y0 - t * dy)
+        })
+        .fold(f32::MAX, f32::min);
+    if d < 1.0 {
+        [1.0, 1.0, 1.0, 1.0]
+    } else {
+        [0.6, 0.75, 1.0, (1.0 - (d - 1.0) / 2.5).max(0.0) * 0.8]
+    }
+}
+
 fn flame(u: f32, v: f32) -> [f32; 4] {
     let h = f32::midpoint(v, 1.0); // 0 at the tip, 1 at the base
     let r = 0.92 * (std::f32::consts::PI * h).sin().max(0.0).powf(0.8) * h.powf(0.35);
@@ -306,7 +360,7 @@ fn draw(w: u32, h: u32, f: impl Fn(f32, f32) -> [f32; 4]) -> Picture {
 mod tests {
     use super::*;
 
-    const LOOKS: [Look; 12] = [
+    const LOOKS: [Look; 15] = [
         Look::Glow,
         Look::Flame,
         Look::Spark,
@@ -319,6 +373,9 @@ mod tests {
         Look::FirePit,
         Look::Hearth,
         Look::Lantern,
+        Look::Frost,
+        Look::Bolt,
+        Look::Ring,
     ];
 
     fn px(p: &Picture, x: u32, y: u32) -> [u8; 4] {
@@ -458,5 +515,41 @@ mod tests {
             .min()
             .unwrap();
         assert!(luma(middle) > rim + 30, "middle {middle:?}, rim {rim}");
+    }
+
+    #[test]
+    fn frost_is_pale_and_cold() {
+        let p = art(Look::Frost);
+        let c = px(&p, p.width / 2, p.height / 2);
+        assert!(c[3] > 150 && c[2] > c[0] && luma(c) > 170, "{c:?}");
+    }
+
+    #[test]
+    fn a_bolt_is_a_bright_jagged_streak_along_its_length() {
+        let p = art(Look::Bolt);
+        assert!(p.width >= p.height * 3, "a bolt is long");
+        let bright = |x: u32| {
+            (0..p.height).find(|&y| {
+                let c = px(&p, x, y);
+                c[3] > 200 && luma(c) > 200
+            })
+        };
+        let rows: Vec<u32> = (2..p.width - 2).step_by(4).filter_map(bright).collect();
+        assert!(
+            rows.len() > ((p.width - 4) / 4 - 2) as usize,
+            "the bolt runs end to end"
+        );
+        assert!(rows.iter().max() != rows.iter().min(), "the bolt zigzags");
+    }
+
+    #[test]
+    fn a_ring_is_hollow() {
+        let p = art(Look::Ring);
+        let middle = px(&p, p.width / 2, p.height / 2)[3];
+        let band = (0..p.width / 2)
+            .map(|x| px(&p, x, p.height / 2)[3])
+            .max()
+            .unwrap();
+        assert!(middle < 60 && band > 180, "middle {middle}, band {band}");
     }
 }

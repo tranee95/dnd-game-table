@@ -6,9 +6,10 @@ use crate::effects::EffectKind;
 use crate::layers::Layer;
 use crate::menu::{Command, MenuEntry, MenuInfo, Placing, context_menu};
 use crate::scene::Scene;
+use crate::spells::{SPELLS, describe};
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 8] = [
+pub const MENU_TITLES: [&str; 9] = [
     "Файл",
     "Редактор",
     "Карта",
@@ -16,6 +17,7 @@ pub const MENU_TITLES: [&str; 8] = [
     "Сцена",
     "Предметы",
     "Эффекты",
+    "Заклинания",
     "Вид",
 ];
 
@@ -58,6 +60,7 @@ fn entry(label: String, command: Command) -> MenuEntry {
 /// The menus of the menu bar, in order: the right-click menu's sections without the
 /// actions on a clicked cell, and the effects to place with the left button.
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     let back = if info.in_campaign {
         "Сохранить и вернуться к кампании"
@@ -108,6 +111,24 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
                 entry(label, Command::ArmEffect(kind))
             })
             .collect(),
+    });
+    let mut spells = crate::menu::Menu(
+        SPELLS
+            .iter()
+            .enumerate()
+            .map(|(i, spell)| {
+                let armed = info.placing == Some(Placing::Spell(i));
+                let label = format!("«{}»: {}", spell.name, describe(spell.shape, spell.reach));
+                entry(mark(armed, &label), Command::ArmSpell(i))
+            })
+            .collect(),
+    );
+    if info.spells > 0 {
+        spells.spells_off(info.spells);
+    }
+    menus.push(BarMenu {
+        title: "Заклинания".to_owned(),
+        entries: spells.0,
     });
     let mut view = vec![
         MenuEntry {
@@ -321,6 +342,8 @@ mod tests {
             layers: crate::layers::Layers::default(),
             grid: false,
             table_frame: false,
+            spells: 0,
+            curtain: false,
         }
     }
 
@@ -431,6 +454,41 @@ mod tests {
             let is_it = e.command == Some(Command::ArmEffect(EffectKind::Fireplace));
             assert_eq!(marked, is_it, "{}", e.label);
         }
+    }
+
+    #[test]
+    fn the_spells_menu_arms_every_spell_and_marks_the_armed_one() {
+        let menus = menu_bar(&demo_tavern(), &info());
+        let spells = menus.iter().find(|m| m.title == "Заклинания").unwrap();
+        let armable: Vec<Command> = spells.entries.iter().filter_map(|e| e.command).collect();
+        assert_eq!(
+            armable,
+            (0..crate::spells::SPELLS.len())
+                .map(Command::ArmSpell)
+                .collect::<Vec<_>>()
+        );
+        assert!(spells.entries[0].label.contains("Огненный шар"));
+        assert!(spells.entries[0].label.contains("20 фт"));
+        let armed = MenuInfo {
+            placing: Some(Placing::Spell(1)),
+            spells: 3,
+            ..info()
+        };
+        let menus = menu_bar(&demo_tavern(), &armed);
+        let spells = menus.iter().find(|m| m.title == "Заклинания").unwrap();
+        for e in &spells.entries {
+            let marked = e.label.starts_with("• ");
+            assert_eq!(
+                marked,
+                e.command == Some(Command::ArmSpell(1)),
+                "{}",
+                e.label
+            );
+        }
+        assert_eq!(
+            spells.entries.last().and_then(|e| e.command),
+            Some(Command::ClearSpells)
+        );
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::toolbar::{BarLayout, label_width};
 pub const RIBBON_BUTTON: f32 = 40.0;
 /// Width of a brush size button and of a layer's eye.
 pub const SIZE_WIDTH: f32 = 26.0;
-pub const EYE_WIDTH: f32 = 52.0;
+pub const EYE_WIDTH: f32 = 46.0;
 /// Width of a group's caption, written upwards before it.
 pub const CAPTION_WIDTH: f32 = 12.0;
 pub const TEXT_FONT: f32 = 14.0;
@@ -277,6 +277,15 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
         Command::FogMode,
         !info.editing,
     ));
+    let mut curtain = button(
+        Face::Text("Шторка".to_owned()),
+        "",
+        "Шторка: стол становится чёрным, игроки не видят карту; ещё раз открывает. Клавиша Пробел.",
+        Command::ToggleCurtain,
+        info.curtain,
+    );
+    curtain.group = true;
+    out.push(curtain);
     let mut frame = button(
         Face::Text(format!(
             "▣ Стол: {}",
@@ -605,6 +614,7 @@ mod tests {
             Command::TurnClockwise,
             Command::DrawMode,
             Command::FogMode,
+            Command::ToggleCurtain,
             Command::ToggleTableFrame,
         ];
         assert_eq!(got, want);
@@ -706,6 +716,26 @@ mod tests {
             ..info()
         };
         assert_eq!(label(&on), Face::Text("▣ Стол: рамка видна".into()));
+    }
+
+    #[test]
+    fn the_curtain_button_is_lit_while_the_table_is_closed() {
+        let curtain = |info: &MenuInfo| {
+            ribbon(info)
+                .into_iter()
+                .find(|b| b.command == Some(Command::ToggleCurtain))
+                .expect("a curtain button")
+        };
+        let open = curtain(&info());
+        assert_eq!(open.face, Face::Text("Шторка".into()));
+        assert!(!open.active);
+        assert!(open.group, "it stands apart");
+        assert!(open.hint.contains("Пробел"));
+        let closed = MenuInfo {
+            curtain: true,
+            ..info()
+        };
+        assert!(curtain(&closed).active);
     }
 
     #[test]

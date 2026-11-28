@@ -116,6 +116,8 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
                 Some(effect.kind.name().to_owned())
             }
         }),
+        spells: table.spells.len(),
+        curtain: table.curtain.is_closed(),
         ..MenuInfo::default()
     }
 }

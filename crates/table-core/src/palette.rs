@@ -259,7 +259,7 @@ pub fn tab_of(info: &MenuInfo) -> Option<Tab> {
             Paint::Floor | Paint::Void => Tab::Terrain,
             Paint::Wall | Paint::Door => Tab::Walls,
         }),
-        Some(Placing::Select | Placing::Erase) | None => None,
+        Some(Placing::Select | Placing::Erase | Placing::Spell(_)) | None => None,
     }
 }
 
