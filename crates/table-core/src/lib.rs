@@ -1,2 +1,13 @@
 //! Pure logic of the game table. This crate must never depend on Bevy:
 //! everything here is plain Rust and fully covered by tests.
+
+pub mod calibration;
+pub mod campaign;
+pub mod demo;
+pub mod display;
+pub mod files;
+pub mod grid;
+pub mod light;
+pub mod render;
+pub mod scene;
+pub mod viewport;

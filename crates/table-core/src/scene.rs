@@ -1,0 +1,790 @@
+//! A scene: the map of one place. Cells (void, floor, wall, door), objects such as barrels
+//! and tables, and the GM's notes.
+//!
+//! One cell is 5 ft. A wall or a door takes a whole cell. What stops movement, light and
+//! spell areas is described by [`Blocks`], so lighting and areas never guess from art.
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use crate::grid::{CellPos, GridError, GridSize, MAX_SIDE};
+use crate::light::{LightLevel, LightSource};
+
+/// What a cell or object stops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Blocks {
+    /// Creatures cannot pass.
+    pub movement: bool,
+    /// Light and sight cannot pass.
+    pub light: bool,
+    /// Spell areas (fireball, fog) cannot pass.
+    pub areas: bool,
+}
+
+impl Blocks {
+    pub const NONE: Self = Self {
+        movement: false,
+        light: false,
+        areas: false,
+    };
+    pub const ALL: Self = Self {
+        movement: true,
+        light: true,
+        areas: true,
+    };
+
+    /// Blocks what either one blocks.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            movement: self.movement || other.movement,
+            light: self.light || other.light,
+            areas: self.areas || other.areas,
+        }
+    }
+}
+
+/// Texture theme of a cell, for example a tavern, a dungeon or a crypt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+pub struct ThemeId(pub u16);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum CellKind {
+    /// Nothing drawn yet: outside the map.
+    #[default]
+    Void,
+    Floor,
+    Wall,
+    Door {
+        open: bool,
+    },
+}
+
+impl CellKind {
+    #[must_use]
+    pub fn blocks(self) -> Blocks {
+        match self {
+            Self::Floor | Self::Door { open: true } => Blocks::NONE,
+            Self::Void | Self::Wall | Self::Door { open: false } => Blocks::ALL,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Cell {
+    pub kind: CellKind,
+    pub theme: ThemeId,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct ObjectId(pub u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Rotation {
+    #[default]
+    R0,
+    R90,
+    R180,
+    R270,
+}
+
+/// A prop on the map: a barrel, a table, a statue. `prop` names the art in a texture pack.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MapObject {
+    pub id: ObjectId,
+    pub prop: String,
+    /// Top-left cell it covers.
+    pub pos: CellPos,
+    /// Size in cells before rotation.
+    pub width: u32,
+    pub height: u32,
+    pub rotation: Rotation,
+    pub blocks: Blocks,
+}
+
+impl MapObject {
+    /// Width and height in cells after rotation.
+    #[must_use]
+    pub fn footprint(&self) -> (u32, u32) {
+        match self.rotation {
+            Rotation::R0 | Rotation::R180 => (self.width, self.height),
+            Rotation::R90 | Rotation::R270 => (self.height, self.width),
+        }
+    }
+
+    #[must_use]
+    pub fn covers(&self, cell: CellPos) -> bool {
+        let (w, h) = self.footprint();
+        (self.pos.x..self.pos.x.saturating_add(w)).contains(&cell.x)
+            && (self.pos.y..self.pos.y.saturating_add(h)).contains(&cell.y)
+    }
+
+    fn fits(&self, grid: GridSize) -> bool {
+        let (w, h) = self.footprint();
+        w > 0
+            && h > 0
+            && self.pos.x.checked_add(w).is_some_and(|r| r <= grid.cols())
+            && self.pos.y.checked_add(h).is_some_and(|b| b <= grid.rows())
+    }
+}
+
+/// What the caller asks to place; the scene gives it an id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewObject {
+    pub prop: String,
+    pub pos: CellPos,
+    pub width: u32,
+    pub height: u32,
+    pub rotation: Rotation,
+    pub blocks: Blocks,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct NoteId(pub u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct LightId(pub u32);
+
+/// A light the GM placed on the map. It is saved with the scene.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlacedLight {
+    pub id: LightId,
+    pub source: LightSource,
+}
+
+/// A GM note: a dot on the map with text. Never shown on the table.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Note {
+    pub id: NoteId,
+    pub pos: CellPos,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SceneError {
+    OutOfBounds(CellPos),
+    NotADoor(CellPos),
+    /// An object must cover at least one cell and fit inside the scene.
+    BadObject,
+    Grid(GridError),
+    /// A loaded file is inconsistent, for example the cell count does not match the grid.
+    Corrupt(String),
+}
+
+impl fmt::Display for SceneError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::OutOfBounds(p) => write!(f, "cell {}, {} is outside the scene", p.x, p.y),
+            Self::NotADoor(p) => write!(f, "cell {}, {} is not a door", p.x, p.y),
+            Self::BadObject => write!(f, "object does not fit in the scene"),
+            Self::Grid(e) => write!(f, "{e}"),
+            Self::Corrupt(why) => write!(f, "scene data is corrupt: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for SceneError {}
+
+/// How far the old content moved when the scene grew to the left or up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Growth {
+    pub shift_x: u32,
+    pub shift_y: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Scene {
+    pub name: String,
+    pub theme: ThemeId,
+    grid: GridSize,
+    /// Row by row, `grid.cols() * grid.rows()` cells.
+    cells: Vec<Cell>,
+    objects: Vec<MapObject>,
+    notes: Vec<Note>,
+    next_id: u32,
+    /// Light everywhere before torches: daylight, twilight or darkness.
+    #[serde(default)]
+    pub ambient: LightLevel,
+    #[serde(default)]
+    lights: Vec<PlacedLight>,
+}
+
+impl Scene {
+    /// An empty scene: every cell is void.
+    #[must_use]
+    pub fn new(name: impl Into<String>, grid: GridSize, theme: ThemeId) -> Self {
+        Self {
+            name: name.into(),
+            theme,
+            grid,
+            cells: vec![Cell::default(); cell_count(grid)],
+            objects: Vec::new(),
+            notes: Vec::new(),
+            next_id: 1,
+            ambient: LightLevel::Dark,
+            lights: Vec::new(),
+        }
+    }
+
+    fn index(&self, pos: CellPos) -> Option<usize> {
+        // Both sides are at most MAX_SIDE, so this fits in usize everywhere.
+        self.grid
+            .contains(pos)
+            .then(|| pos.y as usize * self.grid.cols() as usize + pos.x as usize)
+    }
+
+    fn take_id(&mut self) -> u32 {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+
+    #[must_use]
+    pub const fn grid(&self) -> GridSize {
+        self.grid
+    }
+
+    #[must_use]
+    pub fn cell(&self, pos: CellPos) -> Option<Cell> {
+        self.index(pos).map(|i| self.cells[i])
+    }
+
+    /// # Errors
+    /// [`SceneError::OutOfBounds`] outside the grid.
+    pub fn set_cell(&mut self, pos: CellPos, cell: Cell) -> Result<(), SceneError> {
+        let i = self.index(pos).ok_or(SceneError::OutOfBounds(pos))?;
+        self.cells[i] = cell;
+        Ok(())
+    }
+
+    /// Opens a closed door or closes an open one. Returns whether it is open now.
+    ///
+    /// # Errors
+    /// [`SceneError::OutOfBounds`] or [`SceneError::NotADoor`].
+    pub fn toggle_door(&mut self, pos: CellPos) -> Result<bool, SceneError> {
+        let i = self.index(pos).ok_or(SceneError::OutOfBounds(pos))?;
+        let CellKind::Door { open } = &mut self.cells[i].kind else {
+            return Err(SceneError::NotADoor(pos));
+        };
+        *open = !*open;
+        Ok(*open)
+    }
+
+    /// # Errors
+    /// [`SceneError::BadObject`] if it has no size or does not fit inside the scene.
+    pub fn add_object(&mut self, object: NewObject) -> Result<ObjectId, SceneError> {
+        let mut placed = MapObject {
+            id: ObjectId(0),
+            prop: object.prop,
+            pos: object.pos,
+            width: object.width,
+            height: object.height,
+            rotation: object.rotation,
+            blocks: object.blocks,
+        };
+        if !placed.fits(self.grid) {
+            return Err(SceneError::BadObject);
+        }
+        placed.id = ObjectId(self.take_id());
+        let id = placed.id;
+        self.objects.push(placed);
+        Ok(id)
+    }
+
+    pub fn remove_object(&mut self, id: ObjectId) -> Option<MapObject> {
+        let i = self.objects.iter().position(|o| o.id == id)?;
+        Some(self.objects.remove(i))
+    }
+
+    #[must_use]
+    pub fn objects(&self) -> &[MapObject] {
+        &self.objects
+    }
+
+    /// Everything that stops movement, light or areas in this cell: the cell itself and
+    /// every object over it. Outside the scene everything is blocked.
+    #[must_use]
+    pub fn blocks_at(&self, pos: CellPos) -> Blocks {
+        let Some(cell) = self.cell(pos) else {
+            return Blocks::ALL;
+        };
+        self.objects
+            .iter()
+            .filter(|o| o.covers(pos))
+            .fold(cell.kind.blocks(), |acc, o| acc.union(o.blocks))
+    }
+
+    /// # Errors
+    /// [`SceneError::OutOfBounds`] outside the grid.
+    pub fn add_note(
+        &mut self,
+        pos: CellPos,
+        text: impl Into<String>,
+    ) -> Result<NoteId, SceneError> {
+        if !self.grid.contains(pos) {
+            return Err(SceneError::OutOfBounds(pos));
+        }
+        let id = NoteId(self.take_id());
+        self.notes.push(Note {
+            id,
+            pos,
+            text: text.into(),
+        });
+        Ok(id)
+    }
+
+    /// Returns false if there is no such note.
+    pub fn edit_note(&mut self, id: NoteId, text: impl Into<String>) -> bool {
+        match self.notes.iter_mut().find(|n| n.id == id) {
+            Some(note) => {
+                note.text = text.into();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Returns false if there is no such note.
+    pub fn remove_note(&mut self, id: NoteId) -> bool {
+        let before = self.notes.len();
+        self.notes.retain(|n| n.id != id);
+        self.notes.len() != before
+    }
+
+    #[must_use]
+    pub fn notes(&self) -> &[Note] {
+        &self.notes
+    }
+
+    /// # Errors
+    /// [`SceneError::OutOfBounds`] outside the grid.
+    pub fn add_light(&mut self, source: LightSource) -> Result<LightId, SceneError> {
+        if !self.grid.contains(source.pos) {
+            return Err(SceneError::OutOfBounds(source.pos));
+        }
+        let id = LightId(self.take_id());
+        self.lights.push(PlacedLight { id, source });
+        Ok(id)
+    }
+
+    /// Returns false if there is no such light.
+    pub fn remove_light(&mut self, id: LightId) -> bool {
+        let before = self.lights.len();
+        self.lights.retain(|l| l.id != id);
+        self.lights.len() != before
+    }
+
+    #[must_use]
+    pub fn lights(&self) -> &[PlacedLight] {
+        &self.lights
+    }
+
+    /// The light sources alone, for [`crate::light::compute_lightmap`].
+    #[must_use]
+    pub fn light_sources(&self) -> Vec<LightSource> {
+        self.lights.iter().map(|l| l.source).collect()
+    }
+
+    /// Grows the scene so that cell (`x`, `y`) exists. Negative coordinates grow it to the
+    /// left or up and move the old content; the returned [`Growth`] says by how much.
+    ///
+    /// # Errors
+    /// [`SceneError::Grid`] if the scene would exceed [`MAX_SIDE`].
+    pub fn grow_to_include(&mut self, x: i64, y: i64) -> Result<Growth, SceneError> {
+        let (shift_x, cols) = grow_axis(x, self.grid.cols())?;
+        let (shift_y, rows) = grow_axis(y, self.grid.rows())?;
+        let growth = Growth { shift_x, shift_y };
+        if cols == self.grid.cols() && rows == self.grid.rows() {
+            return Ok(growth);
+        }
+        let grid = GridSize::new(cols, rows).map_err(SceneError::Grid)?;
+        let mut cells = vec![Cell::default(); cell_count(grid)];
+        let new_cols = cols as usize;
+        for (row, line) in self.cells.chunks(self.grid.cols() as usize).enumerate() {
+            let start = (row + shift_y as usize) * new_cols + shift_x as usize;
+            cells[start..start + line.len()].copy_from_slice(line);
+        }
+        self.grid = grid;
+        self.cells = cells;
+        let shift = |p: &mut CellPos| *p = CellPos::new(p.x + shift_x, p.y + shift_y);
+        self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
+        self.notes.iter_mut().for_each(|n| shift(&mut n.pos));
+        self.lights
+            .iter_mut()
+            .for_each(|l| shift(&mut l.source.pos));
+        Ok(growth)
+    }
+
+    /// Checks a scene that came from a file.
+    ///
+    /// # Errors
+    /// [`SceneError::Corrupt`] when cells, objects or notes do not fit the grid, or ids repeat.
+    pub fn validate(&self) -> Result<(), SceneError> {
+        let corrupt = |why: &str| Err(SceneError::Corrupt(why.to_owned()));
+        if self.cells.len() != cell_count(self.grid) {
+            return corrupt("cell count does not match the grid");
+        }
+        if !self.objects.iter().all(|o| o.fits(self.grid)) {
+            return corrupt("an object lies outside the scene");
+        }
+        if !self.notes.iter().all(|n| self.grid.contains(n.pos)) {
+            return corrupt("a note lies outside the scene");
+        }
+        if !self.lights.iter().all(|l| self.grid.contains(l.source.pos)) {
+            return corrupt("a light lies outside the scene");
+        }
+        let mut ids: Vec<u32> = self
+            .objects
+            .iter()
+            .map(|o| o.id.0)
+            .chain(self.notes.iter().map(|n| n.id.0))
+            .chain(self.lights.iter().map(|l| l.id.0))
+            .collect();
+        ids.sort_unstable();
+        if ids.windows(2).any(|w| w[0] == w[1]) {
+            return corrupt("two items share an id");
+        }
+        if ids.last().is_some_and(|&max| max >= self.next_id) {
+            return corrupt("next id is not above the used ids");
+        }
+        Ok(())
+    }
+}
+
+fn cell_count(grid: GridSize) -> usize {
+    grid.cols() as usize * grid.rows() as usize
+}
+
+/// New size of one axis and how far old content moves, so that `at` is inside.
+/// Shift and size are checked against [`MAX_SIDE`] before any cast.
+fn grow_axis(at: i64, size: u32) -> Result<(u32, u32), SceneError> {
+    let size = i64::from(size);
+    let (shift, new_size) = if at < 0 {
+        (at.saturating_neg(), size.saturating_sub(at))
+    } else {
+        (0, size.max(at.saturating_add(1)))
+    };
+    let checked = u32::try_from(new_size)
+        .ok()
+        .filter(|&side| side <= MAX_SIDE)
+        .ok_or(SceneError::Grid(GridError::TooLarge {
+            side: u32::try_from(new_size).unwrap_or(u32::MAX),
+        }))?;
+    // shift < new_size <= MAX_SIDE here.
+    let shift = u32::try_from(shift).unwrap_or(0);
+    Ok((shift, checked))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+
+    fn scene(cols: u32, rows: u32) -> Scene {
+        Scene::new("Таверна", GridSize::new(cols, rows).unwrap(), ThemeId(1))
+    }
+
+    fn cell(kind: CellKind) -> Cell {
+        Cell {
+            kind,
+            theme: ThemeId(1),
+        }
+    }
+
+    fn barrel(x: u32, y: u32) -> NewObject {
+        NewObject {
+            prop: "barrel".into(),
+            pos: CellPos::new(x, y),
+            width: 1,
+            height: 1,
+            rotation: Rotation::R0,
+            blocks: Blocks {
+                movement: true,
+                light: false,
+                areas: false,
+            },
+        }
+    }
+
+    #[test]
+    fn new_scene_is_all_void() {
+        let s = scene(4, 3);
+        assert_eq!(s.grid(), GridSize::new(4, 3).unwrap());
+        assert_eq!(s.cell(CellPos::new(3, 2)), Some(Cell::default()));
+        assert_eq!(s.cell(CellPos::new(4, 0)), None);
+    }
+
+    #[test]
+    fn cell_kinds_block_by_rules() {
+        assert_eq!(CellKind::Floor.blocks(), Blocks::NONE);
+        assert_eq!(CellKind::Wall.blocks(), Blocks::ALL);
+        assert_eq!(CellKind::Void.blocks(), Blocks::ALL);
+        assert_eq!(CellKind::Door { open: false }.blocks(), Blocks::ALL);
+        assert_eq!(CellKind::Door { open: true }.blocks(), Blocks::NONE);
+    }
+
+    #[test]
+    fn set_and_read_cells() {
+        let mut s = scene(4, 3);
+        s.set_cell(CellPos::new(1, 2), cell(CellKind::Wall))
+            .unwrap();
+        assert_eq!(s.cell(CellPos::new(1, 2)), Some(cell(CellKind::Wall)));
+        assert_eq!(
+            s.set_cell(CellPos::new(9, 9), cell(CellKind::Floor)),
+            Err(SceneError::OutOfBounds(CellPos::new(9, 9)))
+        );
+    }
+
+    #[test]
+    fn doors_toggle() {
+        let mut s = scene(3, 3);
+        let p = CellPos::new(1, 1);
+        s.set_cell(p, cell(CellKind::Door { open: false })).unwrap();
+        assert_eq!(s.toggle_door(p), Ok(true));
+        assert_eq!(s.blocks_at(p), Blocks::NONE);
+        assert_eq!(s.toggle_door(p), Ok(false));
+        assert_eq!(s.blocks_at(p), Blocks::ALL);
+        assert_eq!(
+            s.toggle_door(CellPos::new(0, 0)),
+            Err(SceneError::NotADoor(CellPos::new(0, 0)))
+        );
+        assert_eq!(
+            s.toggle_door(CellPos::new(5, 0)),
+            Err(SceneError::OutOfBounds(CellPos::new(5, 0)))
+        );
+    }
+
+    #[test]
+    fn objects_add_their_blocks_to_cells() {
+        let mut s = scene(5, 5);
+        let p = CellPos::new(2, 2);
+        s.set_cell(p, cell(CellKind::Floor)).unwrap();
+        let id = s.add_object(barrel(2, 2)).unwrap();
+        assert_eq!(
+            s.blocks_at(p),
+            Blocks {
+                movement: true,
+                light: false,
+                areas: false
+            }
+        );
+        assert!(s.remove_object(id).is_some());
+        assert_eq!(s.blocks_at(p), Blocks::NONE);
+        assert_eq!(s.remove_object(id), None);
+    }
+
+    #[test]
+    fn outside_is_blocked() {
+        let s = scene(2, 2);
+        assert_eq!(s.blocks_at(CellPos::new(2, 0)), Blocks::ALL);
+    }
+
+    #[test]
+    fn rotated_object_covers_swapped_footprint() {
+        let mut s = scene(10, 10);
+        let id = s
+            .add_object(NewObject {
+                prop: "table".into(),
+                pos: CellPos::new(1, 1),
+                width: 3,
+                height: 1,
+                rotation: Rotation::R90,
+                blocks: Blocks::NONE,
+            })
+            .unwrap();
+        let table = s.objects().iter().find(|o| o.id == id).unwrap();
+        assert_eq!(table.footprint(), (1, 3));
+        assert!(table.covers(CellPos::new(1, 3)));
+        assert!(!table.covers(CellPos::new(2, 1)));
+    }
+
+    #[test]
+    fn object_must_fit() {
+        let mut s = scene(3, 3);
+        let mut big = barrel(2, 2);
+        big.width = 2;
+        assert_eq!(s.add_object(big), Err(SceneError::BadObject));
+        let mut empty = barrel(0, 0);
+        empty.height = 0;
+        assert_eq!(s.add_object(empty), Err(SceneError::BadObject));
+    }
+
+    #[test]
+    fn ids_are_unique() {
+        let mut s = scene(5, 5);
+        let a = s.add_object(barrel(0, 0)).unwrap();
+        let b = s.add_object(barrel(1, 0)).unwrap();
+        assert_ne!(a, b);
+        s.remove_object(b);
+        let c = s.add_object(barrel(1, 0)).unwrap();
+        assert_ne!(b, c, "ids are never reused");
+    }
+
+    #[test]
+    fn notes_add_edit_remove() {
+        let mut s = scene(5, 5);
+        let id = s.add_note(CellPos::new(1, 1), "Ловушка").unwrap();
+        assert!(s.edit_note(id, "Ловушка, СЛ 15"));
+        assert_eq!(s.notes()[0].text, "Ловушка, СЛ 15");
+        assert!(s.remove_note(id));
+        assert!(!s.remove_note(id));
+        assert!(!s.edit_note(id, "x"));
+        assert_eq!(
+            s.add_note(CellPos::new(7, 7), "x"),
+            Err(SceneError::OutOfBounds(CellPos::new(7, 7)))
+        );
+    }
+
+    #[test]
+    fn growing_right_and_down_keeps_content() {
+        let mut s = scene(3, 3);
+        s.set_cell(CellPos::new(2, 2), cell(CellKind::Wall))
+            .unwrap();
+        assert_eq!(s.grow_to_include(5, 4), Ok(Growth::default()));
+        assert_eq!(s.grid(), GridSize::new(6, 5).unwrap());
+        assert_eq!(s.cell(CellPos::new(2, 2)), Some(cell(CellKind::Wall)));
+        assert_eq!(s.cell(CellPos::new(5, 4)), Some(Cell::default()));
+    }
+
+    #[test]
+    fn growing_left_and_up_shifts_everything() {
+        let mut s = scene(3, 3);
+        s.set_cell(CellPos::new(0, 0), cell(CellKind::Wall))
+            .unwrap();
+        s.add_object(barrel(1, 1)).unwrap();
+        s.add_note(CellPos::new(2, 2), "сундук").unwrap();
+        assert_eq!(
+            s.grow_to_include(-2, -1),
+            Ok(Growth {
+                shift_x: 2,
+                shift_y: 1
+            })
+        );
+        assert_eq!(s.grid(), GridSize::new(5, 4).unwrap());
+        assert_eq!(s.cell(CellPos::new(2, 1)), Some(cell(CellKind::Wall)));
+        assert_eq!(s.objects()[0].pos, CellPos::new(3, 2));
+        assert_eq!(s.notes()[0].pos, CellPos::new(4, 3));
+    }
+
+    #[test]
+    fn inside_point_does_not_grow() {
+        let mut s = scene(3, 3);
+        assert_eq!(s.grow_to_include(1, 1), Ok(Growth::default()));
+        assert_eq!(s.grid(), GridSize::new(3, 3).unwrap());
+    }
+
+    #[test]
+    fn growth_is_limited() {
+        let mut s = scene(3, 3);
+        assert!(matches!(
+            s.grow_to_include(i64::from(MAX_SIDE), 0),
+            Err(SceneError::Grid(GridError::TooLarge { .. }))
+        ));
+        assert!(matches!(
+            s.grow_to_include(-i64::from(MAX_SIDE), 0),
+            Err(SceneError::Grid(GridError::TooLarge { .. }))
+        ));
+        assert_eq!(s.grid(), GridSize::new(3, 3).unwrap(), "unchanged on error");
+    }
+
+    #[test]
+    fn lights_are_kept_with_the_scene() {
+        let mut s = scene(5, 5);
+        assert_eq!(s.ambient, LightLevel::Dark);
+        let torch = LightSource::torch(CellPos::new(2, 2));
+        let id = s.add_light(torch).unwrap();
+        assert_eq!(s.light_sources(), vec![torch]);
+        assert_eq!(
+            s.add_light(LightSource::torch(CellPos::new(9, 9))),
+            Err(SceneError::OutOfBounds(CellPos::new(9, 9)))
+        );
+        assert!(s.remove_light(id));
+        assert!(!s.remove_light(id));
+        assert_eq!(s.lights(), &[]);
+    }
+
+    #[test]
+    fn growth_moves_lights() {
+        let mut s = scene(3, 3);
+        s.add_light(LightSource::torch(CellPos::new(1, 1))).unwrap();
+        s.grow_to_include(-1, -2).unwrap();
+        assert_eq!(s.lights()[0].source.pos, CellPos::new(2, 3));
+        assert_eq!(s.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validation_catches_broken_lights() {
+        let mut s = scene(4, 4);
+        s.add_light(LightSource::torch(CellPos::new(0, 0))).unwrap();
+        s.lights[0].source.pos = CellPos::new(4, 4);
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
+
+        let mut s = scene(4, 4);
+        let note = s.add_note(CellPos::new(0, 0), "x").unwrap();
+        s.add_light(LightSource::torch(CellPos::new(0, 0))).unwrap();
+        s.lights[0].id = LightId(note.0);
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
+    }
+
+    #[test]
+    fn valid_scene_passes_validation() {
+        let mut s = scene(4, 4);
+        s.add_object(barrel(3, 3)).unwrap();
+        s.add_note(CellPos::new(0, 0), "x").unwrap();
+        assert_eq!(s.validate(), Ok(()));
+    }
+
+    #[test]
+    fn validation_catches_broken_data() {
+        let mut s = scene(4, 4);
+        s.cells.pop();
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
+
+        let mut s = scene(4, 4);
+        s.add_object(barrel(0, 0)).unwrap();
+        s.objects[0].pos = CellPos::new(4, 0);
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
+
+        let mut s = scene(4, 4);
+        s.add_note(CellPos::new(0, 0), "x").unwrap();
+        s.notes[0].pos = CellPos::new(0, 9);
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
+
+        let mut s = scene(4, 4);
+        s.add_object(barrel(0, 0)).unwrap();
+        s.add_object(barrel(1, 0)).unwrap();
+        s.objects[1].id = s.objects[0].id;
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
+
+        let mut s = scene(4, 4);
+        s.add_object(barrel(0, 0)).unwrap();
+        s.next_id = 0;
+        assert!(
+            matches!(s.validate(), Err(SceneError::Corrupt(_))),
+            "next id must be above every used id"
+        );
+    }
+
+    proptest! {
+        #[test]
+        fn growth_keeps_every_cell(
+            cols in 1u32..20, rows in 1u32..20,
+            x in -30i64..50, y in -30i64..50,
+            wx in 0u32..20, wy in 0u32..20,
+        ) {
+            let mut s = scene(cols, rows);
+            let wall = CellPos::new(wx % cols, wy % rows);
+            s.set_cell(wall, cell(CellKind::Wall)).unwrap();
+            let g = s.grow_to_include(x, y).unwrap();
+            let moved = CellPos::new(wall.x + g.shift_x, wall.y + g.shift_y);
+            prop_assert_eq!(s.cell(moved), Some(cell(CellKind::Wall)));
+            let target = CellPos::new(
+                u32::try_from(x + i64::from(g.shift_x)).unwrap(),
+                u32::try_from(y + i64::from(g.shift_y)).unwrap(),
+            );
+            prop_assert!(s.grid().contains(target));
+            prop_assert_eq!(s.validate(), Ok(()));
+        }
+    }
+}

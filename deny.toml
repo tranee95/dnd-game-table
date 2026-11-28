@@ -29,7 +29,8 @@ allow = [
 ignore = true
 
 [bans]
-multiple-versions = "warn"
+# Bevy pulls in many duplicate versions we cannot control; revisit when it settles.
+multiple-versions = "allow"
 wildcards = "deny"
 allow-wildcard-paths = true
 # table-core stays pure logic: Bevy may only come through table-app.
