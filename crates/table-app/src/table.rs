@@ -609,6 +609,7 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 table.scene.remove_object(id);
             }
         }
+        Command::SaveScene | Command::ToRegistry => {}
     }
 }
 

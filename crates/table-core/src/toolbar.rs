@@ -361,6 +361,7 @@ mod tests {
         assert!(got.contains(&Command::ArmProp));
         assert!(got.contains(&Command::NextLight));
         assert!(got.contains(&Command::TurnClockwise));
+        assert!(got.contains(&Command::SaveScene) && got.contains(&Command::ToRegistry));
         assert!(!got.iter().any(|c| matches!(
             c,
             Command::CenterOn(_)

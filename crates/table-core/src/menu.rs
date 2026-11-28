@@ -60,6 +60,10 @@ pub enum Command {
         clockwise: bool,
     },
     RemoveEffectAt(CellPos),
+    /// Writes the scene to its file now.
+    SaveScene,
+    /// Saves the scene and goes back to the registry of scenes.
+    ToRegistry,
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -496,6 +500,18 @@ mod tests {
                 assert!(got.contains(&Command::ToggleArea(area.id)));
             }
         }
+    }
+
+    #[test]
+    fn the_scene_menu_saves_and_goes_back_to_the_registry() {
+        let entries = context_menu(&demo_tavern(), None, &info());
+        assert!(label_of(&entries, Command::SaveScene).contains("Сохранить"));
+        assert!(label_of(&entries, Command::ToRegistry).contains("реестр"));
+        let save = entries
+            .iter()
+            .find(|e| e.command == Some(Command::SaveScene))
+            .map(|e| e.key);
+        assert_eq!(save, Some("Ctrl+S"));
     }
 
     #[test]

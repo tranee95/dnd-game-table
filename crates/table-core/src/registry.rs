@@ -138,6 +138,15 @@ pub struct TileRect {
     pub h: f32,
 }
 
+impl TileRect {
+    /// The point lies inside: left and top edges in, right and bottom out.
+    #[must_use]
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        let _ = (x, y);
+        unimplemented!()
+    }
+}
+
 /// Where the tiles lie in an area of the window, row by row, scrolled by `scroll` pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TileLayout {
@@ -360,6 +369,18 @@ mod tests {
         assert_eq!(l.at(r.x + 5.0, 99.0), None, "above the area");
         let past = l.rect(6);
         assert_eq!(l.at(past.x + 5.0, past.y + 5.0), None, "no tile there");
+    }
+
+    #[test]
+    fn a_rect_holds_its_left_top_edge_but_not_its_right_bottom_one() {
+        let r = TileRect {
+            x: 10.0,
+            y: 20.0,
+            w: 30.0,
+            h: 40.0,
+        };
+        assert!(r.contains(10.0, 20.0) && r.contains(39.0, 59.0));
+        assert!(!r.contains(40.0, 30.0) && !r.contains(20.0, 60.0) && !r.contains(9.0, 30.0));
     }
 
     #[test]
