@@ -472,7 +472,7 @@ pub fn covered(scene: &Scene, area: &Area) -> Vec<CellPos> {
 pub enum Lasting {
     /// Over at once: the area only shows who is hit.
     Instant,
-    /// Magical darkness: no light in it, not even a torch inside.
+    /// Magical darkness: no light in it, not even a torch inside, and nothing seen through.
     Darkness,
     /// A wall of fire: opaque, burns bright, can be walked through.
     Fire,
@@ -487,8 +487,8 @@ impl Lasting {
     #[must_use]
     pub const fn blocks(self) -> Blocks {
         match self {
-            Self::Instant | Self::Darkness => Blocks::NONE,
-            Self::Fire | Self::Cloud => Blocks {
+            Self::Instant => Blocks::NONE,
+            Self::Darkness | Self::Fire | Self::Cloud => Blocks {
                 light: true,
                 ..Blocks::NONE
             },
@@ -660,7 +660,7 @@ pub const SPELLS: [Spell; 14] = [
             length_ft: 60,
             width_ft: 5,
         },
-        reach: Reach::Through,
+        reach: Reach::Sight,
         lasting: Lasting::Fire,
         color: [255, 95, 20],
     },
@@ -670,7 +670,7 @@ pub const SPELLS: [Spell; 14] = [
             length_ft: 50,
             width_ft: 5,
         },
-        reach: Reach::Through,
+        reach: Reach::Sight,
         lasting: Lasting::Force,
         color: [150, 200, 255],
     },

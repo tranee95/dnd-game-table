@@ -124,6 +124,8 @@ pub fn spell_particles(lasting: Lasting, cells: &[CellPos], seed: u32, t: f32) -
                 fx.glow(1.4, 0.45);
                 fx.flames(3, 0.55, 0.4, 0.25, 0.8);
             }
+            // Darkness churns in place, so its puffs stay as dark as it is.
+            Lasting::Darkness => fx.smoke(2, 0.0, 0.55),
             _ => fx.smoke(2, 0.5, 0.55),
         }
     }
