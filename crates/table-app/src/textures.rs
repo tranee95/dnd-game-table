@@ -9,6 +9,8 @@ use bevy::image::{
     CompressedImageFormats, ImageAddressMode, ImageSampler, ImageSamplerDescriptor, ImageType,
 };
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use table_core::outline::{OUTLINE_PX, outline};
 use table_core::pack::{TexturePack, pack_from_ron};
 
 const PACK: &str = "assets/packs/dndavid";
@@ -27,6 +29,8 @@ pub struct Pack {
     pub tiles: HashMap<String, Tile>,
     /// Prop pictures by prop id. A prop whose picture fails to load is simply not drawn.
     pub props: HashMap<String, Tile>,
+    /// Dark outlines of prop pictures by prop id, `OUTLINE_PX` larger on every side.
+    pub outlines: HashMap<String, Tile>,
 }
 
 /// The pack folder: next to the program, or in a parent folder (running from `target/release`
@@ -74,6 +78,25 @@ fn load_tile(dir: &Path, pack: &TexturePack, file: &str) -> Result<Image, String
     Ok(image)
 }
 
+/// The dark outline of a decoded prop picture.
+fn prop_outline(image: &Image) -> Option<Image> {
+    let pixels = image.data.as_ref()?;
+    let picture = outline(pixels, image.width(), image.height(), OUTLINE_PX)?;
+    let mut out = Image::new(
+        Extent3d {
+            width: picture.width,
+            height: picture.height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        picture.pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    out.sampler = ImageSampler::linear();
+    Some(out)
+}
+
 /// Reads the pack once at start. Without it the table falls back to plain colours.
 pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let Some(dir) = find_pack() else {
@@ -111,12 +134,24 @@ pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         }
     }
     let mut props = HashMap::new();
+    let mut outlines = HashMap::new();
     for prop in &pack.props {
         match decode(
             &dir.join("objects").join(&prop.file),
             ImageSampler::linear(),
         ) {
             Ok(image) => {
+                if let Some(shadow) = prop_outline(&image) {
+                    let (width, height) = (shadow.width(), shadow.height());
+                    outlines.insert(
+                        prop.id.clone(),
+                        Tile {
+                            image: images.add(shadow),
+                            width,
+                            height,
+                        },
+                    );
+                }
                 let (width, height) = (image.width(), image.height());
                 props.insert(
                     prop.id.clone(),
@@ -141,5 +176,6 @@ pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         def: pack,
         tiles,
         props,
+        outlines,
     });
 }

@@ -1,6 +1,6 @@
 """Cut props (furniture, trees, barrels...) out of DnDavid's free battle maps.
 
-Usage: python make_objects.py <maps_dir> <out_dir>
+Usage: python make_objects.py <maps_dir> <out_dir> [prop ids...]
 Each prop is a box on one map. GrabCut separates it from the floor around it, the edge is
 softened and the result is rescaled to 64 px per 5 ft cell, keeping transparency.
 """
@@ -57,6 +57,18 @@ OBJECTS = {
     "rowboat": (BANDIT, (1093, 469, 1141, 589), 64, "obstacle", "Лодка", True, False),
 }
 
+# Props GrabCut cannot separate from a floor of the same colour: their outline on the map.
+POLYGONS = {
+    "crate_small": [(289, 341), (315, 382), (276, 401), (253, 364)],
+}
+
+
+def polygon_alpha(oid, X0, Y0, shape):
+    alpha = np.zeros(shape, np.uint8)
+    pts = np.array([(x - X0, y - Y0) for x, y in POLYGONS[oid]], np.int32)
+    cv2.fillPoly(alpha, [pts], 255)
+    return alpha
+
 
 def cut_object(maps, oid):
     f, box, ppc, *_ = OBJECTS[oid]
@@ -69,8 +81,11 @@ def cut_object(maps, oid):
     mask = np.zeros(crop.shape[:2], np.uint8)
     rect = (x0 - X0, y0 - Y0, x1 - x0, y1 - y0)
     bgd, fgd = np.zeros((1, 65), np.float64), np.zeros((1, 65), np.float64)
-    cv2.grabCut(crop, mask, rect, bgd, fgd, 6, cv2.GC_INIT_WITH_RECT)
-    alpha = np.where((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
+    if oid in POLYGONS:
+        alpha = polygon_alpha(oid, X0, Y0, crop.shape[:2])
+    else:
+        cv2.grabCut(crop, mask, rect, bgd, fgd, 6, cv2.GC_INIT_WITH_RECT)
+        alpha = np.where((mask == cv2.GC_FGD) | (mask == cv2.GC_PR_FGD), 255, 0).astype(np.uint8)
     # Keep the largest blobs only, close small holes, soften the edge.
     alpha = cv2.morphologyEx(alpha, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
     n, labels, stats, _ = cv2.connectedComponentsWithStats(alpha)
@@ -100,7 +115,10 @@ def footprint(im):
 def main():
     maps, out = Path(sys.argv[1]), Path(sys.argv[2])
     (out / "objects").mkdir(parents=True, exist_ok=True)
+    only = sys.argv[3:]
     for oid in OBJECTS:
+        if only and oid not in only:
+            continue
         im = cut_object(maps, oid)
         im.save(out / "objects" / f"{oid}.png", optimize=True)
         print(oid, im.size, footprint(im))

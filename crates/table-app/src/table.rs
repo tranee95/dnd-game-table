@@ -39,6 +39,8 @@ const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
 const Z_MAP: f32 = -1.0;
 const Z_TILES: f32 = -0.9;
 const Z_DOORS: f32 = -0.8;
+/// All prop outlines lie under all props, so touching props share one contour.
+const Z_OUTLINES: f32 = -0.75;
 const Z_PROPS: f32 = -0.7;
 const Z_SHADE: f32 = -0.5;
 const Z_FOG: f32 = -0.4;
@@ -467,6 +469,21 @@ fn prop_sprite(object: &MapObject, tile: &Tile, cell: f32) -> (Vec2, Quat, Vec2)
     (size, Quat::from_rotation_z(turn), center)
 }
 
+/// A prop placed later lies on top of earlier ones.
+fn prop_lift(index: usize) -> f32 {
+    #[allow(clippy::cast_precision_loss)]
+    let lift = index.min(10_000) as f32 * 1e-6;
+    lift
+}
+
+/// Size of a prop's outline sprite: the outline picture at the same scale as the prop's.
+fn outline_size(prop_size: Vec2, tile: &Tile, outline: &Tile) -> Vec2 {
+    #[allow(clippy::cast_precision_loss)]
+    let scale = prop_size.x / tile.width.max(1) as f32;
+    #[allow(clippy::cast_precision_loss)]
+    Vec2::new(outline.width as f32 * scale, outline.height as f32 * scale)
+}
+
 /// Props in the GM map preview, so the GM sees what stands where.
 fn redraw_gm_props(
     mut commands: Commands,
@@ -485,11 +502,26 @@ fn redraw_gm_props(
         return;
     };
     let (cell, left, top) = gm_map_view(window).fit(table.scene.grid());
-    for object in table.scene.objects() {
+    for (i, object) in table.scene.objects().iter().enumerate() {
         let Some(tile) = pack.props.get(&object.prop) else {
             continue;
         };
         let (size, turn, center) = prop_sprite(object, tile, cell);
+        let (x, y) = (
+            left + center.x - window.width() / 2.0,
+            window.height() / 2.0 - (top + center.y),
+        );
+        if let Some(shadow) = pack.outlines.get(&object.prop) {
+            commands.spawn((
+                GmProp,
+                Sprite {
+                    image: shadow.image.clone(),
+                    custom_size: Some(outline_size(size, tile, shadow)),
+                    ..default()
+                },
+                Transform::from_xyz(x, y, -0.55).with_rotation(turn),
+            ));
+        }
         commands.spawn((
             GmProp,
             Sprite {
@@ -500,7 +532,7 @@ fn redraw_gm_props(
             Transform::from_xyz(
                 left + center.x - window.width() / 2.0,
                 window.height() / 2.0 - (top + center.y),
-                -0.5,
+                -0.5 + prop_lift(i),
             )
             .with_rotation(turn),
         ));
@@ -675,11 +707,24 @@ fn redraw_tiles(
             }
         }
     }
-    for object in scene.objects() {
+    for (i, object) in scene.objects().iter().enumerate() {
         let Some(tile) = pack.props.get(&object.prop) else {
             continue;
         };
         let (size, turn, center) = prop_sprite(object, tile, cell);
+        let (x, y) = (left + center.x, -(top + center.y));
+        if let Some(shadow) = pack.outlines.get(&object.prop) {
+            commands.spawn((
+                TileSprite,
+                Sprite {
+                    image: shadow.image.clone(),
+                    custom_size: Some(outline_size(size, tile, shadow)),
+                    ..default()
+                },
+                Transform::from_xyz(x, y, Z_OUTLINES).with_rotation(turn),
+                RenderLayers::layer(TABLE_LAYER),
+            ));
+        }
         commands.spawn((
             TileSprite,
             Sprite {
@@ -687,7 +732,7 @@ fn redraw_tiles(
                 custom_size: Some(size),
                 ..default()
             },
-            Transform::from_xyz(left + center.x, -(top + center.y), Z_PROPS).with_rotation(turn),
+            Transform::from_xyz(x, y, Z_PROPS + prop_lift(i)).with_rotation(turn),
             RenderLayers::layer(TABLE_LAYER),
         ));
     }
