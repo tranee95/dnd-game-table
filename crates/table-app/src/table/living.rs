@@ -13,7 +13,7 @@ use bevy::window::PrimaryWindow;
 use table_core::art::art;
 use table_core::grid::CellPos;
 use table_core::light::{LightLevel, LightMap};
-use table_core::particles::{Look, Particle, effect_clock, particles};
+use table_core::particles::{Look, Particle, effect_clock, particles, spell_particles};
 
 use super::{TABLE_LAYER, Table, gm_map_view, map_corner};
 use crate::textures::Pack;
@@ -165,6 +165,17 @@ pub(super) fn animate_effects(
         .shown_effects()
         .flat_map(|e| particles(e, t))
         .collect();
+    // Lasting spells: flames along walls of fire, puffs over clouds and darkness. The fog
+    // over the table covers them where it is closed.
+    let mut table_all = table_all;
+    let mut gm_all = gm_all;
+    for (n, placed) in table.spells.iter().enumerate() {
+        #[allow(clippy::cast_possible_truncation)]
+        let seed = n as u32 + 1;
+        let ps = spell_particles(super::spells::lasting(placed.spell), &placed.cells, seed, t);
+        table_all.extend_from_slice(&ps);
+        gm_all.extend(ps);
+    }
     let lists = [&table_all, &gm_all];
     // Table: world (0, 0) is the table's top-left pixel, y going down as -y.
     let (left, top, cell) = map_corner(&table);

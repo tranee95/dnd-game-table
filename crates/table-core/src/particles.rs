@@ -5,7 +5,9 @@
 //! Coordinates are in cells, from the scene's top-left corner; y grows downwards.
 
 use crate::effects::{EffectKind, PlacedEffect};
+use crate::grid::CellPos;
 use crate::scene::Rotation;
+use crate::spells::Lasting;
 
 /// What a particle looks like; the app has one small picture for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -88,6 +90,46 @@ pub fn particles(effect: &PlacedEffect, t: f32) -> Vec<Particle> {
     }
     turn(&mut out, effect.rotation, cx, cy);
     out.truncate(MAX_PARTICLES);
+    out
+}
+
+/// Most particles one lasting spell ever has, however long the wall or big the cloud.
+pub const MAX_SPELL_PARTICLES: usize = 240;
+
+/// The particles of a lasting spell at `t` seconds: flames all along a wall of fire, slow
+/// puffs over a cloud or darkness. `seed` keeps two spells from moving in step. A big area
+/// shows puffs over a share of its cells, spread evenly, so it stays cheap.
+#[must_use]
+pub fn spell_particles(lasting: Lasting, cells: &[CellPos], seed: u32, t: f32) -> Vec<Particle> {
+    let per_cell = match lasting {
+        Lasting::Fire => 4,
+        Lasting::Cloud | Lasting::Darkness => 2,
+        Lasting::Instant | Lasting::Force => return Vec::new(),
+    };
+    let step = (cells.len() * per_cell)
+        .div_ceil(MAX_SPELL_PARTICLES)
+        .max(1);
+    let mut out = Vec::with_capacity(MAX_SPELL_PARTICLES);
+    for (k, cell) in cells.iter().enumerate().step_by(step) {
+        #[allow(clippy::cast_precision_loss, clippy::cast_possible_truncation)]
+        let mut fx = Fx {
+            out: &mut out,
+            seed: seed.wrapping_mul(7919).wrapping_add(k as u32),
+            cx: cell.x as f32 + 0.5,
+            cy: cell.y as f32 + 0.5,
+            t,
+        };
+        match lasting {
+            Lasting::Fire => {
+                fx.glow(1.4, 0.45);
+                fx.flames(3, 0.55, 0.4, 0.25, 0.8);
+            }
+            // Darkness churns in place, so its puffs stay as dark as it is.
+            Lasting::Darkness => fx.smoke(2, 0.0, 0.55),
+            _ => fx.smoke(2, 0.5, 0.55),
+        }
+    }
+    out.truncate(MAX_SPELL_PARTICLES);
     out
 }
 
@@ -363,7 +405,6 @@ pub fn flow_offset(t: f32, width: u32, height: u32) -> (u32, u32) {
 mod tests {
     use super::*;
     use crate::effects::EffectId;
-    use crate::grid::CellPos;
 
     fn effect(kind: EffectKind) -> PlacedEffect {
         PlacedEffect {
@@ -546,6 +587,48 @@ mod tests {
             .fold((f32::MAX, f32::MIN), |(lo, hi), &s| (lo.min(s), hi.max(s)));
         assert!(hi - lo > 0.1, "glow does not flicker: {lo}..{hi}");
         assert!(hi / lo < 1.5, "glow jumps: {lo}..{hi}");
+    }
+
+    #[test]
+    fn a_wall_of_fire_burns_along_its_whole_length() {
+        let wall: Vec<CellPos> = (2..14).map(|x| CellPos::new(x, 5)).collect();
+        for t in times() {
+            let ps = spell_particles(Lasting::Fire, &wall, 3, t);
+            assert!(ps.len() <= MAX_SPELL_PARTICLES);
+            for cell in &wall {
+                #[allow(clippy::cast_precision_loss)]
+                let (cx, cy) = (cell.x as f32 + 0.5, cell.y as f32 + 0.5);
+                assert!(
+                    ps.iter().any(|p| p.look == Look::Flame
+                        && (p.x - cx).abs() <= 0.6
+                        && (p.y - cy).abs() <= 1.0),
+                    "{cell:?} at {t}"
+                );
+            }
+        }
+        assert_eq!(
+            spell_particles(Lasting::Fire, &wall, 3, 1.5),
+            spell_particles(Lasting::Fire, &wall, 3, 1.5),
+            "the same at the same moment"
+        );
+    }
+
+    #[test]
+    fn clouds_and_darkness_billow_and_the_rest_stay_still() {
+        let big: Vec<CellPos> = (0..40)
+            .flat_map(|y| (0..40).map(move |x| CellPos::new(x, y)))
+            .collect();
+        for lasting in [Lasting::Cloud, Lasting::Darkness] {
+            let ps = spell_particles(lasting, &big, 1, 2.0);
+            assert!(
+                !ps.is_empty() && ps.len() <= MAX_SPELL_PARTICLES,
+                "{lasting:?}"
+            );
+            assert!(ps.iter().all(|p| p.look == Look::Puff));
+        }
+        for lasting in [Lasting::Instant, Lasting::Force] {
+            assert_eq!(spell_particles(lasting, &big, 1, 2.0), Vec::new());
+        }
     }
 
     #[test]

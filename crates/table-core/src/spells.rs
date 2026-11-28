@@ -22,8 +22,8 @@ use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use crate::grid::CellPos;
-use crate::light::CELL_FT;
-use crate::scene::{CellKind, Scene};
+use crate::light::{CELL_FT, LightMap, LightSource, compute_lightmap};
+use crate::scene::{Blocks, CellKind, NewObject, Rotation, Scene};
 
 /// A point on the map in cells: (0, 0) is the top-left corner of the map, (x + 0.5, y + 0.5)
 /// the center of cell (x, y).
@@ -467,64 +467,171 @@ pub fn covered(scene: &Scene, area: &Area) -> Vec<CellPos> {
     cells
 }
 
+/// What a spell leaves on the map while it lasts, by the 5e rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lasting {
+    /// Over at once: the area only shows who is hit.
+    Instant,
+    /// Magical darkness: no light in it, not even a torch inside, and nothing seen through.
+    Darkness,
+    /// A wall of fire: opaque, burns bright, can be walked through.
+    Fire,
+    /// A wall of force: invisible, nothing passes it, not even a spell.
+    Force,
+    /// A cloud of fog or gas: nothing is seen through it, it can be walked through.
+    Cloud,
+}
+
+impl Lasting {
+    /// What it stops in the cells it covers.
+    #[must_use]
+    pub const fn blocks(self) -> Blocks {
+        match self {
+            Self::Instant => Blocks::NONE,
+            Self::Darkness | Self::Fire | Self::Cloud => Blocks {
+                light: true,
+                ..Blocks::NONE
+            },
+            Self::Force => Blocks {
+                movement: true,
+                areas: true,
+                light: false,
+            },
+        }
+    }
+
+    /// The light it gives from every cell: a wall of fire 10 ft bright and 10 ft dim.
+    #[must_use]
+    pub const fn light(self, pos: CellPos) -> Option<LightSource> {
+        match self {
+            Self::Fire => Some(LightSource {
+                pos,
+                bright_ft: 10,
+                dim_ft: 10,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// A spell on the map, as the rules see it: what it leaves and where.
+#[derive(Debug, Clone, Copy)]
+pub struct Cast<'a> {
+    pub lasting: Lasting,
+    pub cells: &'a [CellPos],
+}
+
+/// The scene with what the spells on it stop: walls of force and fire, clouds. It is a copy
+/// for working out light and later spells; the saved scene never holds spells.
+#[must_use]
+pub fn with_casts(scene: &Scene, casts: &[Cast]) -> Scene {
+    let mut scene = scene.clone();
+    for cast in casts {
+        let blocks = cast.lasting.blocks();
+        if blocks == Blocks::NONE {
+            continue;
+        }
+        for &pos in cast.cells {
+            // An invisible one-cell object; one outside the scene is simply left out.
+            let _ = scene.add_object(NewObject {
+                prop: String::new(),
+                pos,
+                width: 1,
+                height: 1,
+                rotation: Rotation::R0,
+                blocks,
+            });
+        }
+    }
+    scene
+}
+
+/// Light of every cell with the spells on the map: what they hide, the fire they burn and
+/// the darkness they spread.
+#[must_use]
+pub fn light_with_casts(scene: &Scene, casts: &[Cast]) -> LightMap {
+    let blocked = with_casts(scene, casts);
+    let mut sources = scene.light_sources();
+    for cast in casts {
+        sources.extend(cast.cells.iter().filter_map(|&c| cast.lasting.light(c)));
+    }
+    let mut light = compute_lightmap(&blocked, scene.ambient, &sources);
+    for cast in casts.iter().filter(|c| c.lasting == Lasting::Darkness) {
+        for &pos in cast.cells {
+            light.darken(pos);
+        }
+    }
+    light
+}
+
 /// A spell from the list: its area, how walls stop it, and its color on the map.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spell {
     pub name: &'static str,
     pub shape: Shape,
     pub reach: Reach,
+    /// What it leaves on the map while it lasts.
+    pub lasting: Lasting,
     /// sRGB.
     pub color: [u8; 3],
 }
 
 /// Spells the GM places most often, with their areas from the 5e rules.
-pub const SPELLS: [Spell; 12] = [
+pub const SPELLS: [Spell; 14] = [
     Spell {
         name: "Огненный шар",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
+        lasting: Lasting::Instant,
         color: [235, 110, 30],
     },
     Spell {
         name: "Тьма",
         shape: Shape::Sphere { radius_ft: 15 },
         reach: Reach::Spread,
+        lasting: Lasting::Darkness,
         color: [20, 10, 35],
     },
     Spell {
         name: "Туманное облако",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
+        lasting: Lasting::Cloud,
         color: [190, 200, 205],
     },
     Spell {
         name: "Зловонное облако",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
+        lasting: Lasting::Cloud,
         color: [140, 170, 50],
     },
     Spell {
         name: "Духовные стражи",
         shape: Shape::Sphere { radius_ft: 15 },
         reach: Reach::Through,
+        lasting: Lasting::Instant,
         color: [240, 220, 120],
     },
     Spell {
         name: "Ледяная буря",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [150, 210, 245],
     },
     Spell {
         name: "Огненные ладони",
         shape: Shape::Cone { length_ft: 15 },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [245, 140, 40],
     },
     Spell {
         name: "Конус холода",
         shape: Shape::Cone { length_ft: 60 },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [120, 190, 240],
     },
     Spell {
@@ -534,6 +641,7 @@ pub const SPELLS: [Spell; 12] = [
             width_ft: 5,
         },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [250, 240, 120],
     },
     Spell {
@@ -543,18 +651,41 @@ pub const SPELLS: [Spell; 12] = [
             width_ft: 10,
         },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [200, 230, 220],
+    },
+    Spell {
+        name: "Стена огня",
+        shape: Shape::Line {
+            length_ft: 60,
+            width_ft: 5,
+        },
+        reach: Reach::Sight,
+        lasting: Lasting::Fire,
+        color: [255, 95, 20],
+    },
+    Spell {
+        name: "Стена силы",
+        shape: Shape::Line {
+            length_ft: 50,
+            width_ft: 5,
+        },
+        reach: Reach::Sight,
+        lasting: Lasting::Force,
+        color: [150, 200, 255],
     },
     Spell {
         name: "Волна грома",
         shape: Shape::Cube { side_ft: 15 },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [120, 150, 230],
     },
     Spell {
         name: "Паутина",
         shape: Shape::Cube { side_ft: 20 },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [225, 225, 215],
     },
 ];
@@ -562,7 +693,9 @@ pub const SPELLS: [Spell; 12] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::demo::demo_tavern;
     use crate::grid::GridSize;
+    use crate::light::{LightLevel, LightSource, compute_lightmap};
     use crate::scene::{Cell, ThemeId};
 
     /// A floor field with walls where the picture has `#` and void where it has a space.
@@ -868,6 +1001,165 @@ mod tests {
             assert!(spell.reach.fits(spell.shape), "{}", spell.name);
             assert_eq!(SPELLS.iter().filter(|s| s.name == spell.name).count(), 1);
         }
+    }
+
+    fn cells(list: &[(u32, u32)]) -> Vec<CellPos> {
+        list.iter().map(|&(x, y)| CellPos::new(x, y)).collect()
+    }
+
+    fn column(x: u32, rows: std::ops::Range<u32>) -> Vec<CellPos> {
+        rows.map(|y| CellPos::new(x, y)).collect()
+    }
+
+    #[test]
+    fn darkness_puts_out_light_inside_it() {
+        let mut scene = open(12);
+        scene.ambient = LightLevel::Dark;
+        let torch = LightSource::torch(CellPos::new(5, 5));
+        scene.add_light(torch).unwrap();
+        let dark = cells(&[(5, 5), (6, 5), (5, 6), (6, 6)]);
+        let light = light_with_casts(
+            &scene,
+            &[Cast {
+                lasting: Lasting::Darkness,
+                cells: &dark,
+            }],
+        );
+        for c in &dark {
+            assert_eq!(light.get(*c), LightLevel::Dark, "{c:?}");
+        }
+        assert_eq!(
+            light.get(CellPos::new(4, 5)),
+            LightLevel::Bright,
+            "outside it"
+        );
+        assert_eq!(
+            light.get(CellPos::new(9, 5)),
+            LightLevel::Dark,
+            "nothing is seen through it, not even the torch's light"
+        );
+    }
+
+    #[test]
+    fn a_wall_of_fire_hides_what_is_behind_it_and_burns_bright() {
+        let mut scene = open(20);
+        scene.ambient = LightLevel::Dark;
+        scene
+            .add_light(LightSource {
+                pos: CellPos::new(2, 10),
+                bright_ft: 80,
+                dim_ft: 0,
+            })
+            .unwrap();
+        let far = CellPos::new(14, 10);
+        let before = light_with_casts(&scene, &[]);
+        assert_eq!(before.get(far), LightLevel::Bright);
+        let wall = column(6, 0..20);
+        let fire = [Cast {
+            lasting: Lasting::Fire,
+            cells: &wall,
+        }];
+        let after = light_with_casts(&scene, &fire);
+        assert_eq!(
+            after.get(far),
+            LightLevel::Dark,
+            "the torch is hidden behind the fire"
+        );
+        assert_eq!(
+            after.get(CellPos::new(7, 10)),
+            LightLevel::Bright,
+            "the fire burns"
+        );
+        assert!(
+            with_casts(&scene, &fire)
+                .blocks_at(CellPos::new(6, 3))
+                .light
+        );
+        assert!(
+            !with_casts(&scene, &fire)
+                .blocks_at(CellPos::new(6, 3))
+                .movement
+        );
+    }
+
+    #[test]
+    fn a_wall_of_force_stops_creatures_and_spells_but_not_light() {
+        let mut scene = open(20);
+        scene.ambient = LightLevel::Dark;
+        scene
+            .add_light(LightSource {
+                pos: CellPos::new(2, 10),
+                bright_ft: 80,
+                dim_ft: 0,
+            })
+            .unwrap();
+        let wall = column(6, 0..20);
+        let force = [Cast {
+            lasting: Lasting::Force,
+            cells: &wall,
+        }];
+        let walled = with_casts(&scene, &force);
+        let blocks = walled.blocks_at(CellPos::new(6, 4));
+        assert!(blocks.movement && blocks.areas && !blocks.light);
+        let light = light_with_casts(&scene, &force);
+        assert_eq!(
+            light.get(CellPos::new(14, 10)),
+            LightLevel::Bright,
+            "it is clear"
+        );
+        let ball = covered(&walled, &sphere(20, 5.0, 10.0, Reach::Spread));
+        assert!(
+            has(&ball, 4, 10) && !has(&ball, 7, 10),
+            "the fireball stops at it"
+        );
+    }
+
+    #[test]
+    fn a_cloud_hides_what_is_behind_it_but_can_be_walked_through() {
+        let scene = open(10);
+        let cloud = cells(&[(3, 3), (4, 3)]);
+        let clouded = with_casts(
+            &scene,
+            &[Cast {
+                lasting: Lasting::Cloud,
+                cells: &cloud,
+            }],
+        );
+        let blocks = clouded.blocks_at(CellPos::new(3, 3));
+        assert!(blocks.light && !blocks.movement && !blocks.areas);
+    }
+
+    #[test]
+    fn an_instant_spell_leaves_the_map_as_it_was() {
+        let mut scene = demo_tavern();
+        scene.ambient = LightLevel::Dark;
+        let burst = cells(&[(5, 5), (6, 5)]);
+        let instant = [Cast {
+            lasting: Lasting::Instant,
+            cells: &burst,
+        }];
+        assert_eq!(with_casts(&scene, &instant), scene);
+        assert_eq!(
+            light_with_casts(&scene, &instant),
+            compute_lightmap(&scene, scene.ambient, &scene.light_sources())
+        );
+    }
+
+    #[test]
+    fn lasting_spells_are_in_the_list() {
+        let lasting = |name: &str| SPELLS.iter().find(|s| s.name == name).unwrap().lasting;
+        assert_eq!(lasting("Тьма"), Lasting::Darkness);
+        assert_eq!(lasting("Стена огня"), Lasting::Fire);
+        assert_eq!(lasting("Стена силы"), Lasting::Force);
+        assert_eq!(lasting("Туманное облако"), Lasting::Cloud);
+        assert_eq!(lasting("Огненный шар"), Lasting::Instant);
+        let wall = SPELLS.iter().find(|s| s.name == "Стена огня").unwrap();
+        assert!(matches!(wall.shape, Shape::Line { length_ft: 60, .. }));
+        assert_eq!(
+            wall.reach,
+            Reach::Sight,
+            "a wall stands where it is seen, not in stone"
+        );
     }
 
     #[test]
