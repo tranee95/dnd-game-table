@@ -15,7 +15,7 @@ use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::Scene;
 use table_core::screens::{
     HEADER_HEIGHT, MARGIN, StartItem, dialog_rects, menu_rects, search_rect, start_buttons,
-    tiles_layout,
+    tiles_layout, title_left,
 };
 
 use super::library::{Dialog, Hover, Library, Page, SCREEN_LAYER, Screen, page, theme_names};
@@ -270,7 +270,7 @@ fn draw_page(
     );
     pen.text(
         &clip(&page.title, 40),
-        MARGIN,
+        title_left(),
         MARGIN + 20.0,
         24.0,
         TEXT,

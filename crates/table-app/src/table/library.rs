@@ -31,7 +31,7 @@ use table_core::screens::{
 use table_core::store::{TRASH, load_campaigns, load_registry, save_scene};
 
 use super::library_actions::{
-    answer_dialog, button_pressed, import_files, poll_picker, start_picker, tile_pressed,
+    answer_dialog, button_pressed, go_back, import_files, poll_picker, start_picker, tile_pressed,
     write_open_scene,
 };
 use super::{GmCamera, TABLE_LAYER, Table};
@@ -623,13 +623,10 @@ fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &m
         *answer = Some(false);
     } else if library.menu.is_some() {
         library.menu = None;
-    } else if library.in_trash {
-        library.in_trash = false;
     } else if !library.search.is_empty() {
         library.search.clear();
-    } else if library.picking {
-        library.picking = false;
-        **screen = Screen::Campaign;
+    } else if **screen != Screen::Start {
+        go_back(library, screen);
     }
 }
 

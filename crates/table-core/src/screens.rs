@@ -107,8 +107,42 @@ pub enum RegistryMode {
     Pick,
 }
 
-/// The registry's buttons, right-aligned on the first line, with their labels. In the trash
-/// and while picking only the way back is shown.
+/// The label of the way back, the same on every screen.
+pub const BACK_LABEL: &str = "← Назад";
+
+/// The way back: the first button, in the top-left corner.
+#[must_use]
+pub fn back_rect() -> TileRect {
+    TileRect {
+        x: MARGIN,
+        y: MARGIN,
+        w: button_width(BACK_LABEL),
+        h: BUTTON_HEIGHT,
+    }
+}
+
+/// Where a screen's title starts: after the way back.
+#[must_use]
+pub fn title_left() -> f32 {
+    let back = back_rect();
+    back.x + back.w + 16.0
+}
+
+/// The way back in the corner, then the other buttons right-aligned.
+fn with_back<T>(width: f32, back: T, labels: Vec<(T, String)>) -> Vec<(T, String, TileRect)> {
+    let mut buttons = vec![(back, BACK_LABEL.to_owned(), back_rect())];
+    buttons.extend(right_buttons(width, labels));
+    buttons
+}
+
+fn button_width(label: &str) -> f32 {
+    #[allow(clippy::cast_precision_loss)]
+    let letters = label.chars().count() as f32;
+    letters * 9.0 + 32.0
+}
+
+/// The registry's buttons: the way back in the corner, the rest right-aligned on the first
+/// line. In the trash and while picking only the way back is shown.
 #[must_use]
 pub fn header_buttons(
     width: f32,
@@ -116,27 +150,21 @@ pub fn header_buttons(
     trash_count: usize,
 ) -> Vec<(RegistryButton, String, TileRect)> {
     let labels = match mode {
-        RegistryMode::Trash => vec![(RegistryButton::Back, "← К сценам".to_owned())],
-        RegistryMode::Pick => vec![(RegistryButton::Back, "← Отмена".to_owned())],
+        RegistryMode::Trash | RegistryMode::Pick => Vec::new(),
         RegistryMode::Browse => vec![
             (RegistryButton::NewScene, "+ Новая сцена".to_owned()),
             (RegistryButton::Import, "Импорт…".to_owned()),
             (RegistryButton::Trash, format!("Корзина ({trash_count})")),
-            (RegistryButton::Back, "← В меню".to_owned()),
         ],
     };
-    right_buttons(width, labels)
+    with_back(width, RegistryButton::Back, labels)
 }
 
 /// Buttons laid right-aligned on the first line, in order, each as wide as its label.
 fn right_buttons<T>(width: f32, labels: Vec<(T, String)>) -> Vec<(T, String, TileRect)> {
     let widths: Vec<f32> = labels
         .iter()
-        .map(|(_, label)| {
-            #[allow(clippy::cast_precision_loss)]
-            let letters = label.chars().count() as f32;
-            letters * 9.0 + 32.0
-        })
+        .map(|(_, label)| button_width(label))
         .collect();
     let gap = 10.0;
     #[allow(clippy::cast_precision_loss)]
@@ -172,12 +200,10 @@ pub enum CampaignButton {
 /// The buttons over the list of campaigns.
 #[must_use]
 pub fn campaign_list_buttons(width: f32) -> Vec<(CampaignButton, String, TileRect)> {
-    right_buttons(
+    with_back(
         width,
-        vec![
-            (CampaignButton::NewCampaign, "+ Новая кампания".to_owned()),
-            (CampaignButton::Back, "← В меню".to_owned()),
-        ],
+        CampaignButton::Back,
+        vec![(CampaignButton::NewCampaign, "+ Новая кампания".to_owned())],
     )
 }
 
@@ -191,9 +217,8 @@ pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, 
     labels.extend([
         (CampaignButton::AddScene, "+ Сцена из реестра".to_owned()),
         (CampaignButton::Players, "Игроки…".to_owned()),
-        (CampaignButton::Back, "← К кампаниям".to_owned()),
     ]);
-    right_buttons(width, labels)
+    with_back(width, CampaignButton::Back, labels)
 }
 
 /// The tile menu of a campaign, or of a scene in one.
@@ -492,8 +517,8 @@ mod tests {
                 CampaignButton::Players,
             ]
         );
-        let last = inside[3].2;
-        assert!((last.x + last.w - (1280.0 - MARGIN)).abs() < 1.0);
+        let right_end = inside[3].2;
+        assert!((right_end.x + right_end.w - (1280.0 - MARGIN)).abs() < 1.0);
         assert!(
             !campaign_buttons(1280.0, false)
                 .iter()

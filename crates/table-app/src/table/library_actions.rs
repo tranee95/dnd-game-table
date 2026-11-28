@@ -314,6 +314,23 @@ fn copy_into_campaign(ctx: &mut Ctx, file: &str) {
     play(ctx, id);
 }
 
+/// The way back, by the button in the corner or by Esc: out of picking or the trash first,
+/// then one screen up.
+pub(super) fn go_back(library: &mut Library, screen: &mut Screen) {
+    library.scroll = 0.0;
+    if library.picking {
+        library.picking = false;
+        *screen = Screen::Campaign;
+    } else if library.in_trash && *screen == Screen::Registry {
+        library.in_trash = false;
+    } else {
+        *screen = match *screen {
+            Screen::Campaign => Screen::Campaigns,
+            _ => Screen::Start,
+        };
+    }
+}
+
 /// A button on top of a screen.
 pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
     let library = &mut *ctx.library;
@@ -324,16 +341,8 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
             library.in_trash = true;
             library.scroll = 0.0;
         }
-        Button::Registry(RegistryButton::Back) => {
-            library.scroll = 0.0;
-            if library.picking {
-                library.picking = false;
-                *ctx.screen = Screen::Campaign;
-            } else if library.in_trash {
-                library.in_trash = false;
-            } else {
-                *ctx.screen = Screen::Start;
-            }
+        Button::Registry(RegistryButton::Back) | Button::Campaign(CampaignButton::Back) => {
+            go_back(library, ctx.screen);
         }
         Button::Campaign(CampaignButton::NewCampaign) => {
             library.dialog = Some(Dialog::NewCampaign {
@@ -357,14 +366,6 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
             if let Some(id) = library.current_campaign().and_then(|(_, c)| c.current()) {
                 play(ctx, id);
             }
-        }
-        Button::Campaign(CampaignButton::Back) => {
-            library.scroll = 0.0;
-            *ctx.screen = if *ctx.screen == Screen::Campaign {
-                Screen::Campaigns
-            } else {
-                Screen::Start
-            };
         }
     }
 }
