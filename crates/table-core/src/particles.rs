@@ -364,6 +364,7 @@ mod tests {
     use super::*;
     use crate::effects::EffectId;
     use crate::grid::CellPos;
+    use crate::spells::Lasting;
 
     fn effect(kind: EffectKind) -> PlacedEffect {
         PlacedEffect {
@@ -546,6 +547,48 @@ mod tests {
             .fold((f32::MAX, f32::MIN), |(lo, hi), &s| (lo.min(s), hi.max(s)));
         assert!(hi - lo > 0.1, "glow does not flicker: {lo}..{hi}");
         assert!(hi / lo < 1.5, "glow jumps: {lo}..{hi}");
+    }
+
+    #[test]
+    fn a_wall_of_fire_burns_along_its_whole_length() {
+        let wall: Vec<CellPos> = (2..14).map(|x| CellPos::new(x, 5)).collect();
+        for t in times() {
+            let ps = spell_particles(Lasting::Fire, &wall, 3, t);
+            assert!(ps.len() <= MAX_SPELL_PARTICLES);
+            for cell in &wall {
+                #[allow(clippy::cast_precision_loss)]
+                let (cx, cy) = (cell.x as f32 + 0.5, cell.y as f32 + 0.5);
+                assert!(
+                    ps.iter().any(|p| p.look == Look::Flame
+                        && (p.x - cx).abs() <= 0.6
+                        && (p.y - cy).abs() <= 1.0),
+                    "{cell:?} at {t}"
+                );
+            }
+        }
+        assert_eq!(
+            spell_particles(Lasting::Fire, &wall, 3, 1.5),
+            spell_particles(Lasting::Fire, &wall, 3, 1.5),
+            "the same at the same moment"
+        );
+    }
+
+    #[test]
+    fn clouds_and_darkness_billow_and_the_rest_stay_still() {
+        let big: Vec<CellPos> = (0..40)
+            .flat_map(|y| (0..40).map(move |x| CellPos::new(x, y)))
+            .collect();
+        for lasting in [Lasting::Cloud, Lasting::Darkness] {
+            let ps = spell_particles(lasting, &big, 1, 2.0);
+            assert!(
+                !ps.is_empty() && ps.len() <= MAX_SPELL_PARTICLES,
+                "{lasting:?}"
+            );
+            assert!(ps.iter().all(|p| p.look == Look::Puff));
+        }
+        for lasting in [Lasting::Instant, Lasting::Force] {
+            assert!(spell_particles(lasting, &big, 1, 2.0).is_empty());
+        }
     }
 
     #[test]
