@@ -1,26 +1,30 @@
-//! The table window: borderless fullscreen on the TV, grid drawn on whole pixels.
+//! The table window: borderless fullscreen on the TV, the map and grid drawn on whole pixels.
 //! All the numbers come from `table-core`; this module only shows them.
 
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::RenderTarget;
 use bevy::camera::visibility::RenderLayers;
+use bevy::image::ImageSampler;
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::text::FontSource;
 use bevy::window::{
     Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow, WindowMode, WindowRef,
     WindowResolution,
 };
 use table_core::calibration::Calibration;
+use table_core::demo::{DEMO_DOOR, demo_tavern};
 use table_core::display::{MonitorInfo, TableMonitor, choose_table_monitor};
-use table_core::grid::GridSize;
+use table_core::light::{LightLevel, compute_lightmap};
+use table_core::render::{Palette, cell_colors};
+use table_core::scene::Scene;
 use table_core::viewport::{ScreenSize, Viewport};
 
 /// Everything drawn for the table lives on this layer, so the GM camera does not see it twice.
 const TABLE_LAYER: usize = 1;
-const TABLE_BACKGROUND: Color = Color::srgb(0.06, 0.05, 0.07);
-const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.35);
+const TABLE_BACKGROUND: Color = Color::srgb(0.03, 0.03, 0.04);
+const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
 const UI_FONTS: &str = "Segoe UI, Arial, DejaVu Sans, sans-serif";
-/// Placeholder scene size until scenes are loaded from files.
-const DEMO_SCENE: (u32, u32) = (60, 40);
 
 pub struct TablePlugin;
 
@@ -35,6 +39,7 @@ impl Plugin for TablePlugin {
                     (
                         follow_table_size,
                         handle_keys,
+                        redraw_map,
                         redraw_grid,
                         update_gm_status,
                     )
@@ -49,7 +54,10 @@ impl Plugin for TablePlugin {
 struct Table {
     window: Entity,
     camera: Entity,
-    grid: GridSize,
+    scene: Scene,
+    /// Sprite showing the map, one texel per cell.
+    map: Entity,
+    map_image: Handle<Image>,
     viewport: Viewport,
     monitor: TableMonitor,
     monitor_name: String,
@@ -81,6 +89,7 @@ fn setup_gm_window(mut commands: Commands) {
 
 fn open_table_window(
     mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
     monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
 ) {
     let list: Vec<(Entity, &Monitor, bool)> = monitors.iter().collect();
@@ -129,7 +138,30 @@ fn open_table_window(
             RenderLayers::layer(TABLE_LAYER),
         ))
         .id();
-    let grid = GridSize::new(DEMO_SCENE.0, DEMO_SCENE.1).unwrap_or_else(|_| unreachable!());
+
+    let scene = demo_tavern();
+    // One texel per cell, scaled up with nearest sampling: cells stay crisp.
+    let mut image = Image::new_fill(
+        Extent3d {
+            width: scene.grid().cols(),
+            height: scene.grid().rows(),
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        &[0, 0, 0, 255],
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::nearest();
+    let map_image = images.add(image);
+    let map = commands
+        .spawn((
+            Sprite::from_image(map_image.clone()),
+            Transform::default(),
+            RenderLayers::layer(TABLE_LAYER),
+        ))
+        .id();
+
     let screen = ScreenSize {
         width_px: width,
         height_px: height,
@@ -137,7 +169,9 @@ fn open_table_window(
     commands.insert_resource(Table {
         window,
         camera,
-        grid,
+        scene,
+        map,
+        map_image,
         viewport: Viewport::new(screen, Calibration::default()),
         monitor: choice,
         monitor_name: info.name.clone(),
@@ -157,7 +191,7 @@ fn follow_table_size(
         height_px: window.physical_height().max(1),
     };
     if screen != table.viewport.screen() {
-        let grid = table.grid;
+        let grid = table.scene.grid();
         table.viewport.set_screen(screen, grid);
     }
     // Put world (0, 0) at the top-left pixel of the table, y going down as -y.
@@ -175,7 +209,7 @@ fn follow_table_size(
 }
 
 fn handle_keys(keys: Res<ButtonInput<KeyCode>>, mut table: ResMut<Table>) {
-    let grid = table.grid;
+    let grid = table.scene.grid();
     let step = |code| i32::from(keys.just_pressed(code));
     let dx = step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
     let dy = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp);
@@ -189,6 +223,53 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, mut table: ResMut<Table>) {
     if keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
         table.viewport.set_calibration(calibration.smaller(), grid);
     }
+    if keys.just_pressed(KeyCode::KeyD) {
+        // The demo door always exists, so this cannot fail.
+        let _ = table.scene.toggle_door(DEMO_DOOR);
+    }
+    if keys.just_pressed(KeyCode::KeyN) {
+        table.scene.ambient = match table.scene.ambient {
+            LightLevel::Dark => LightLevel::Dim,
+            LightLevel::Dim => LightLevel::Bright,
+            LightLevel::Bright => LightLevel::Dark,
+        };
+    }
+}
+
+/// Recomputes light only when something changed, then repaints the one-texel-per-cell image.
+fn redraw_map(
+    table: Res<Table>,
+    mut images: ResMut<Assets<Image>>,
+    mut sprites: Query<(&mut Sprite, &mut Transform)>,
+) {
+    if !table.is_changed() {
+        return;
+    }
+    let scene = &table.scene;
+    let light = compute_lightmap(scene, scene.ambient, &scene.light_sources());
+    let pixels: Vec<u8> = cell_colors(scene, &light, &Palette::default())
+        .into_iter()
+        .flatten()
+        .collect();
+    if let Some(mut image) = images.get_mut(&table.map_image) {
+        image.data = Some(pixels);
+    }
+    let Ok((mut sprite, mut transform)) = sprites.get_mut(table.map) else {
+        return;
+    };
+    let v = &table.viewport;
+    let grid = scene.grid();
+    let cell = v.calibration().cell_px();
+    let (ox, oy) = v.origin_px(grid);
+    #[allow(clippy::cast_precision_loss)]
+    let (w, h, left, top) = (
+        (grid.cols() * cell) as f32,
+        (grid.rows() * cell) as f32,
+        ox as f32 - (v.pan().x * cell) as f32,
+        oy as f32 - (v.pan().y * cell) as f32,
+    );
+    sprite.custom_size = Some(Vec2::new(w, h));
+    *transform = Transform::from_xyz(left + w / 2.0, -(top + h / 2.0), -1.0);
 }
 
 fn redraw_grid(mut commands: Commands, table: Res<Table>, lines: Query<Entity, With<GridLine>>) {
@@ -198,7 +279,7 @@ fn redraw_grid(mut commands: Commands, table: Res<Table>, lines: Query<Entity, W
     for entity in &lines {
         commands.entity(entity).despawn();
     }
-    for rect in table.viewport.grid_lines(table.grid).rects() {
+    for rect in table.viewport.grid_lines(table.scene.grid()).rects() {
         #[allow(clippy::cast_precision_loss)]
         let (x, y, w, h) = (
             rect.x as f32,
@@ -238,15 +319,24 @@ fn update_gm_status(
             .to_owned(),
         TableMonitor::NotFound => "Мониторы не найдены.".to_owned(),
     };
-    let shown = v.shown(table.grid);
+    let grid = table.scene.grid();
+    let shown = v.shown(grid);
+    let ambient = match table.scene.ambient {
+        LightLevel::Dark => "темнота",
+        LightLevel::Dim => "сумерки",
+        LightLevel::Bright => "день",
+    };
     text.0 = format!(
-        "{monitor}\n\nКлетка: {} px. Видно {}×{} клеток из {}×{}.\nВерхняя левая клетка: {}, {}.\n\n\
-         Стрелки двигают карту на столе.\n+ и − меняют размер клетки.",
+        "{monitor}\n\nСцена: {}. Клетка: {} px. Видно {}×{} клеток из {}×{}.\n\
+         Верхняя левая клетка: {}, {}. Общий свет: {ambient}.\n\n\
+         Стрелки двигают карту на столе.\n+ и − меняют размер клетки.\n\
+         D открывает и закрывает дверь, N меняет общий свет.",
+        table.scene.name,
         v.calibration().cell_px(),
         shown.cols,
         shown.rows,
-        table.grid.cols(),
-        table.grid.rows(),
+        grid.cols(),
+        grid.rows(),
         shown.first.x,
         shown.first.y,
     );
