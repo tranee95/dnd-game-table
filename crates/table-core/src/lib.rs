@@ -13,6 +13,7 @@ pub mod files;
 pub mod fog;
 pub mod grid;
 pub mod light;
+pub mod logo;
 pub mod menu;
 pub mod outline;
 pub mod pack;
