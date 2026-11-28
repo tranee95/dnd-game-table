@@ -7,6 +7,7 @@ use bevy::camera::visibility::RenderLayers;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::sprite::Anchor;
 use bevy::text::FontSource;
 use bevy::window::{
     Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow, WindowMode, WindowRef,
@@ -16,15 +17,19 @@ use table_core::calibration::Calibration;
 use table_core::demo::{DEMO_DOOR, demo_tavern};
 use table_core::display::{MonitorInfo, TableMonitor, choose_table_monitor};
 use table_core::light::{LightLevel, compute_lightmap};
-use table_core::render::{Palette, cell_colors};
+use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::Scene;
-use table_core::viewport::{ScreenSize, Viewport};
+use table_core::viewport::{GmMapView, ScreenSize, Viewport};
 
 /// Everything drawn for the table lives on this layer, so the GM camera does not see it twice.
 const TABLE_LAYER: usize = 1;
 const TABLE_BACKGROUND: Color = Color::srgb(0.03, 0.03, 0.04);
 const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
 const UI_FONTS: &str = "Segoe UI, Arial, DejaVu Sans, sans-serif";
+/// Height of the status text above the map preview in the GM window.
+const GM_TEXT_HEIGHT: f32 = 205.0;
+const GM_MARGIN: f32 = 16.0;
+const MAX_BRUSH: u32 = 6;
 
 pub struct TablePlugin;
 
@@ -39,6 +44,7 @@ impl Plugin for TablePlugin {
                     (
                         follow_table_size,
                         handle_keys,
+                        paint_fog,
                         redraw_map,
                         redraw_grid,
                         update_gm_status,
@@ -58,6 +64,11 @@ struct Table {
     /// Sprite showing the map, one texel per cell.
     map: Entity,
     map_image: Handle<Image>,
+    /// Map preview in the GM window, with fog dimmed instead of solid.
+    gm_map: Entity,
+    gm_image: Handle<Image>,
+    /// Fog brush radius in cells.
+    brush: u32,
     viewport: Viewport,
     monitor: TableMonitor,
     monitor_name: String,
@@ -82,9 +93,38 @@ fn setup_gm_window(mut commands: Commands) {
     commands.spawn((
         GmStatus,
         Text2d::new("Ищу монитор для стола..."),
-        ui_font(22.0),
+        ui_font(18.0),
         TextColor(Color::srgb(0.9, 0.88, 0.82)),
+        Anchor::TOP_LEFT,
+        Transform::default(),
     ));
+}
+
+/// Where the map preview goes in the GM window (logical pixels, top-left origin).
+fn gm_map_view(window: &Window) -> GmMapView {
+    GmMapView {
+        left: GM_MARGIN,
+        top: GM_TEXT_HEIGHT,
+        width: (window.width() - 2.0 * GM_MARGIN).max(1.0),
+        height: (window.height() - GM_TEXT_HEIGHT - GM_MARGIN).max(1.0),
+    }
+}
+
+fn cell_image(scene: &Scene) -> Image {
+    // One texel per cell, scaled up with nearest sampling: cells stay crisp.
+    let mut image = Image::new_fill(
+        Extent3d {
+            width: scene.grid().cols(),
+            height: scene.grid().rows(),
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        &[0, 0, 0, 255],
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::nearest();
+    image
 }
 
 fn open_table_window(
@@ -140,26 +180,17 @@ fn open_table_window(
         .id();
 
     let scene = demo_tavern();
-    // One texel per cell, scaled up with nearest sampling: cells stay crisp.
-    let mut image = Image::new_fill(
-        Extent3d {
-            width: scene.grid().cols(),
-            height: scene.grid().rows(),
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        &[0, 0, 0, 255],
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    image.sampler = ImageSampler::nearest();
-    let map_image = images.add(image);
+    let map_image = images.add(cell_image(&scene));
     let map = commands
         .spawn((
             Sprite::from_image(map_image.clone()),
             Transform::default(),
             RenderLayers::layer(TABLE_LAYER),
         ))
+        .id();
+    let gm_image = images.add(cell_image(&scene));
+    let gm_map = commands
+        .spawn((Sprite::from_image(gm_image.clone()), Transform::default()))
         .id();
 
     let screen = ScreenSize {
@@ -172,6 +203,9 @@ fn open_table_window(
         scene,
         map,
         map_image,
+        gm_map,
+        gm_image,
+        brush: 1,
         viewport: Viewport::new(screen, Calibration::default()),
         monitor: choice,
         monitor_name: info.name.clone(),
@@ -227,6 +261,23 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, mut table: ResMut<Table>) {
         // The demo door always exists, so this cannot fail.
         let _ = table.scene.toggle_door(DEMO_DOOR);
     }
+    for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
+        .into_iter()
+        .enumerate()
+    {
+        if keys.just_pressed(key)
+            && let Some(id) = table.scene.fog().areas().get(i).map(|a| a.id)
+        {
+            let open = table.scene.fog().area_revealed(grid, id) == Some(true);
+            table.scene.fog_mut().set_area(grid, id, !open);
+        }
+    }
+    if keys.just_pressed(KeyCode::BracketLeft) {
+        table.brush = table.brush.saturating_sub(1);
+    }
+    if keys.just_pressed(KeyCode::BracketRight) {
+        table.brush = (table.brush + 1).min(MAX_BRUSH);
+    }
     if keys.just_pressed(KeyCode::KeyN) {
         table.scene.ambient = match table.scene.ambient {
             LightLevel::Dark => LightLevel::Dim,
@@ -236,23 +287,77 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, mut table: ResMut<Table>) {
     }
 }
 
-/// Recomputes light only when something changed, then repaints the one-texel-per-cell image.
+/// Left mouse button over the GM map reveals fog with the brush; with Shift it hides.
+fn paint_fog(
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    mut table: ResMut<Table>,
+) {
+    if !mouse.pressed(MouseButton::Left) {
+        return;
+    }
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let grid = table.scene.grid();
+    let Some(cell) = gm_map_view(window).cell_at(cursor.x, cursor.y, grid) else {
+        return;
+    };
+    let reveal = !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let brush = table.brush;
+    // Only mark the table changed when a cell really changed, so light is not recomputed
+    // on every frame while the button is held.
+    let changed = table
+        .bypass_change_detection()
+        .scene
+        .fog_mut()
+        .brush(grid, cell, brush, reveal);
+    if changed > 0 {
+        table.set_changed();
+    }
+}
+
+fn pixels(colors: Vec<[u8; 4]>) -> Vec<u8> {
+    colors.into_iter().flatten().collect()
+}
+
+/// Recomputes light only when something changed, then repaints both one-texel-per-cell images.
 fn redraw_map(
     table: Res<Table>,
     mut images: ResMut<Assets<Image>>,
     mut sprites: Query<(&mut Sprite, &mut Transform)>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     if !table.is_changed() {
         return;
     }
     let scene = &table.scene;
     let light = compute_lightmap(scene, scene.ambient, &scene.light_sources());
-    let pixels: Vec<u8> = cell_colors(scene, &light, &Palette::default())
-        .into_iter()
-        .flatten()
-        .collect();
+    let palette = Palette::default();
     if let Some(mut image) = images.get_mut(&table.map_image) {
-        image.data = Some(pixels);
+        image.data = Some(pixels(cell_colors(scene, &light, &palette, View::Table)));
+    }
+    if let Some(mut image) = images.get_mut(&table.gm_image) {
+        image.data = Some(pixels(cell_colors(scene, &light, &palette, View::Gm)));
+    }
+    if let Ok(window) = gm_windows.single()
+        && let Ok((mut sprite, mut transform)) = sprites.get_mut(table.gm_map)
+    {
+        let grid = scene.grid();
+        let (cell, left, top) = gm_map_view(window).fit(grid);
+        #[allow(clippy::cast_precision_loss)]
+        let (w, h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
+        sprite.custom_size = Some(Vec2::new(w, h));
+        // GM camera: world origin at the window center, y up.
+        *transform = Transform::from_xyz(
+            left + w / 2.0 - window.width() / 2.0,
+            window.height() / 2.0 - (top + h / 2.0),
+            -1.0,
+        );
     }
     let Ok((mut sprite, mut transform)) = sprites.get_mut(table.map) else {
         return;
@@ -298,15 +403,26 @@ fn redraw_grid(mut commands: Commands, table: Res<Table>, lines: Query<Entity, W
 
 fn update_gm_status(
     table: Res<Table>,
-    mut status: Query<&mut Text2d, With<GmStatus>>,
-    gm_window: Query<(), With<PrimaryWindow>>,
+    mut status: Query<(&mut Text2d, &mut Transform), With<GmStatus>>,
+    gm_window: Query<&Window, With<PrimaryWindow>>,
 ) {
-    if !table.is_changed() || gm_window.is_empty() {
-        return;
-    }
-    let Ok(mut text) = status.single_mut() else {
+    let Ok(window) = gm_window.single() else {
         return;
     };
+    let Ok((mut text, mut transform)) = status.single_mut() else {
+        return;
+    };
+    let corner = Vec3::new(
+        GM_MARGIN - window.width() / 2.0,
+        window.height() / 2.0 - GM_MARGIN,
+        0.0,
+    );
+    if transform.translation != corner {
+        transform.translation = corner;
+    }
+    if !table.is_changed() {
+        return;
+    }
     let v = &table.viewport;
     let screen = v.screen();
     let monitor = match table.monitor {
@@ -329,8 +445,9 @@ fn update_gm_status(
     text.0 = format!(
         "{monitor}\n\nСцена: {}. Клетка: {} px. Видно {}×{} клеток из {}×{}.\n\
          Верхняя левая клетка: {}, {}. Общий свет: {ambient}.\n\n\
-         Стрелки двигают карту на столе.\n+ и − меняют размер клетки.\n\
-         D открывает и закрывает дверь, N меняет общий свет.",
+         Стрелки двигают карту на столе, + и − меняют размер клетки.\n\
+         Туман: левая кнопка мыши на карте открывает, с Shift скрывает. Кисть {} (клавиши [ и ]).\n\
+         1 и 2 открывают и закрывают комнаты целиком. D открывает дверь, N меняет общий свет.",
         table.scene.name,
         v.calibration().cell_px(),
         shown.cols,
@@ -339,5 +456,6 @@ fn update_gm_status(
         grid.rows(),
         shown.first.x,
         shown.first.y,
+        table.brush,
     );
 }

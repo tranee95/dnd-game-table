@@ -37,6 +37,15 @@ pub fn demo_tavern() -> Scene {
         let _ = scene.add_light(LightSource::torch(torch));
     }
     scene.ambient = LightLevel::Dark;
+    let rect =
+        |x0: u32, x1: u32| (0..ROWS).flat_map(move |y| (x0..=x1).map(move |x| CellPos::new(x, y)));
+    // The door belongs to the first room, which players enter first.
+    let _ = scene
+        .fog_mut()
+        .add_area(grid, "Общий зал", rect(0, DEMO_DOOR.x));
+    let _ = scene
+        .fog_mut()
+        .add_area(grid, "Задняя комната", rect(DEMO_DOOR.x + 1, COLS - 1));
     scene
 }
 
@@ -55,6 +64,22 @@ mod tests {
         );
         assert_eq!(s.lights().len(), 2);
         assert_eq!(s.ambient, LightLevel::Dark);
+    }
+
+    #[test]
+    fn demo_starts_hidden_with_two_room_areas() {
+        let s = demo_tavern();
+        let g = s.grid();
+        let areas = s.fog().areas();
+        assert_eq!(areas.len(), 2);
+        assert!(!s.fog().is_revealed(g, CellPos::new(5, 5)));
+        assert_eq!(s.fog().area_at(CellPos::new(5, 5)), Some(areas[0].id));
+        assert_eq!(s.fog().area_at(CellPos::new(18, 5)), Some(areas[1].id));
+        assert_eq!(
+            s.fog().area_at(DEMO_DOOR),
+            Some(areas[0].id),
+            "door opens with the first room"
+        );
     }
 
     #[test]
