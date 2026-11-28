@@ -16,6 +16,7 @@ use table_core::light::{LightLevel, LightMap};
 use table_core::particles::{Look, Particle, particles};
 
 use super::{TABLE_LAYER, Table, gm_map_view, map_corner};
+use crate::textures::Pack;
 
 const LOOKS: [Look; 12] = [
     Look::Glow,
@@ -46,9 +47,21 @@ pub(super) struct LivingSprite {
     gm: bool,
 }
 
-pub(super) fn make_art(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
+/// Makes the particle pictures; the pack's own pictures, cut from the maps, win over the
+/// drawn ones.
+pub(super) fn make_art(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    pack: Option<Res<Pack>>,
+) {
     let mut map = HashMap::new();
     for look in LOOKS {
+        if let Some(tile) = pack.as_ref().and_then(|p| p.effects.get(&look)) {
+            #[allow(clippy::cast_precision_loss)]
+            let aspect = tile.height as f32 / tile.width.max(1) as f32;
+            map.insert(look, (tile.image.clone(), aspect));
+            continue;
+        }
         let picture = art(look);
         #[allow(clippy::cast_precision_loss)]
         let aspect = picture.height as f32 / picture.width as f32;

@@ -63,7 +63,14 @@ impl Plugin for TablePlugin {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .init_resource::<gm_menu::GmMenu>()
             .init_resource::<living::LightCache>()
-            .add_systems(Startup, (setup_gm_window, load_pack, living::make_art))
+            .add_systems(
+                Startup,
+                (
+                    setup_gm_window,
+                    load_pack,
+                    living::make_art.after(load_pack),
+                ),
+            )
             .add_systems(
                 Update,
                 (

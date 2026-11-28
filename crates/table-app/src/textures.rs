@@ -11,7 +11,8 @@ use bevy::image::{
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use table_core::outline::{OUTLINE_PX, outline};
-use table_core::pack::{TexturePack, pack_from_ron};
+use table_core::pack::{EFFECT_ART, TexturePack, pack_from_ron};
+use table_core::particles::Look;
 
 const PACK: &str = "assets/packs/dndavid";
 
@@ -31,6 +32,8 @@ pub struct Pack {
     pub props: HashMap<String, Tile>,
     /// Dark outlines of prop pictures by prop id, `OUTLINE_PX` larger on every side.
     pub outlines: HashMap<String, Tile>,
+    /// Pictures under the fires, cut from the maps; a missing one is drawn by the program.
+    pub effects: HashMap<Look, Tile>,
 }
 
 /// The pack folder: next to the program, or in a parent folder (running from `target/release`
@@ -165,6 +168,23 @@ pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             Err(e) => warn!("prop picture skipped: {e}"),
         }
     }
+    let mut effects = HashMap::new();
+    for (look, file) in EFFECT_ART {
+        match decode(&dir.join("effects").join(file), ImageSampler::linear()) {
+            Ok(image) => {
+                let (width, height) = (image.width(), image.height());
+                effects.insert(
+                    look,
+                    Tile {
+                        image: images.add(image),
+                        width,
+                        height,
+                    },
+                );
+            }
+            Err(e) => warn!("effect picture skipped, drawing it instead: {e}"),
+        }
+    }
     info!(
         "texture pack {} loaded from {}: {} tiles, {} props",
         pack.name,
@@ -177,5 +197,6 @@ pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         tiles,
         props,
         outlines,
+        effects,
     });
 }

@@ -75,3 +75,11 @@ Cut out with `tools/make_objects.py` (GrabCut on a box around each prop).
 | objects/stump_big.png | Renovated Bandit Hideout Level 2.jpg |
 | objects/spikes.png | Renovated Bandit Hideout Level 2.jpg |
 | objects/rowboat.png | Renovated Bandit Hideout Level 2.jpg |
+
+Pictures under the fires (cut out by `tools/cut_effects.py`; flames, glow and smoke are drawn by the program):
+
+| Picture | Map |
+| --- | --- |
+| effects/fire_pit.png | Orc Camp (DnDavid).jpg |
+| effects/hearth.png | Cabin With A Secret (DnDavid).jpg |
+| effects/lantern.png | Baku Inn (DnDavid).jpg |

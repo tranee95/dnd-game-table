@@ -9,7 +9,16 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::grid::CellPos;
+use crate::particles::Look;
 use crate::scene::{Blocks, Cell, CellKind, NewObject, Rotation, ThemeId};
+
+/// Pictures a pack may give for what fires stand on, in its `effects` folder. A missing one
+/// is drawn by the program instead.
+pub const EFFECT_ART: [(Look, &str); 3] = [
+    (Look::FirePit, "fire_pit.png"),
+    (Look::Hearth, "hearth.png"),
+    (Look::Lantern, "lantern.png"),
+];
 
 /// Largest `pack.ron` we read.
 pub const MAX_PACK_BYTES: usize = 256 * 1024;
@@ -376,7 +385,13 @@ mod tests {
             assert!(looks.contains(&base), "{base:?}");
         }
         for (_, file) in EFFECT_ART {
-            assert!(plain_file_name(file) && file.ends_with(".png"), "{file}");
+            assert!(
+                plain_file_name(file)
+                    && std::path::Path::new(file)
+                        .extension()
+                        .is_some_and(|e| e == "png"),
+                "{file}"
+            );
         }
     }
 
