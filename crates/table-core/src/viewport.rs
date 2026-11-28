@@ -31,6 +31,23 @@ pub struct GridLines {
     pub ys: Vec<u32>,
 }
 
+/// A rectangle of whole screen pixels, origin at the top-left corner.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PixelRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl GridLines {
+    /// One rectangle per line, ready to draw: vertical lines first, then horizontal.
+    #[must_use]
+    pub fn rects(&self) -> Vec<PixelRect> {
+        unimplemented!()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Viewport {
     screen: ScreenSize,
@@ -283,6 +300,58 @@ mod tests {
         assert_eq!(v.cell_at(65, 16 + 64, g), Some(CellPos::new(11, 3)));
         assert_eq!(v.cell_at(0, 0, g), None, "inside the top margin");
         assert_eq!(v.cell_at(5000, 20, g), None);
+    }
+
+    #[test]
+    fn line_rects_cover_the_shown_grid() {
+        let lines = GridLines {
+            xs: vec![10, 74, 138],
+            ys: vec![5, 69],
+        };
+        assert_eq!(
+            lines.rects(),
+            vec![
+                PixelRect {
+                    x: 10,
+                    y: 5,
+                    width: 1,
+                    height: 65
+                },
+                PixelRect {
+                    x: 74,
+                    y: 5,
+                    width: 1,
+                    height: 65
+                },
+                PixelRect {
+                    x: 138,
+                    y: 5,
+                    width: 1,
+                    height: 65
+                },
+                PixelRect {
+                    x: 10,
+                    y: 5,
+                    width: 129,
+                    height: 1
+                },
+                PixelRect {
+                    x: 10,
+                    y: 69,
+                    width: 129,
+                    height: 1
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn no_lines_no_rects() {
+        let lines = GridLines {
+            xs: vec![],
+            ys: vec![],
+        };
+        assert!(lines.rects().is_empty());
     }
 
     proptest! {
