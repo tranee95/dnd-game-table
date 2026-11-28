@@ -5,6 +5,7 @@ pub mod calibration;
 pub mod campaign;
 pub mod demo;
 pub mod display;
+pub mod edit;
 pub mod files;
 pub mod fog;
 pub mod grid;
