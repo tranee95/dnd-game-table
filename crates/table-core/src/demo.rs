@@ -83,6 +83,21 @@ mod tests {
     }
 
     #[test]
+    fn demo_furniture_stands_on_the_floor() {
+        let s = demo_tavern();
+        assert!(s.objects().len() >= 6);
+        for o in s.objects() {
+            let (w, h) = o.footprint();
+            for y in o.pos.y..o.pos.y + h {
+                for x in o.pos.x..o.pos.x + w {
+                    let kind = s.cell(CellPos::new(x, y)).unwrap().kind;
+                    assert_eq!(kind, CellKind::Floor, "{} at {x}, {y}", o.prop);
+                }
+            }
+        }
+    }
+
+    #[test]
     fn opening_the_door_lets_light_into_the_corridor() {
         let mut s = demo_tavern();
         let behind = CellPos::new(DEMO_DOOR.x + 1, DEMO_DOOR.y);
