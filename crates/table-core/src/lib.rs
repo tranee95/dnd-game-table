@@ -6,5 +6,6 @@ pub mod campaign;
 pub mod display;
 pub mod files;
 pub mod grid;
+pub mod light;
 pub mod scene;
 pub mod viewport;
