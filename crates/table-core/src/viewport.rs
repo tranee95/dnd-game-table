@@ -73,6 +73,8 @@ pub struct Viewport {
     screen: ScreenSize,
     calibration: Calibration,
     pan: CellPos,
+    /// Quarter turns of the map clockwise on the table, 0 to 3.
+    turn: u8,
 }
 
 impl Viewport {
@@ -82,7 +84,38 @@ impl Viewport {
             screen,
             calibration,
             pan: CellPos::new(0, 0),
+            turn: 0,
         }
+    }
+
+    /// Quarter turns of the map clockwise on the table, 0 to 3.
+    #[must_use]
+    pub const fn turn(&self) -> u8 {
+        self.turn
+    }
+
+    /// Turns the map a quarter clockwise on the table.
+    pub fn turn_clockwise(&mut self, grid: GridSize) {
+        let _ = grid;
+    }
+
+    /// Turns the map a quarter counterclockwise on the table.
+    pub fn turn_counterclockwise(&mut self, grid: GridSize) {
+        let _ = grid;
+    }
+
+    /// The screen as the map sees it: width and height swap when the map lies on its side.
+    /// Origins, grid lines and pixel positions of the viewport are in this turned frame;
+    /// the app turns its camera by [`Self::turn`] to show it.
+    #[must_use]
+    pub const fn view_size(&self) -> ScreenSize {
+        self.screen
+    }
+
+    /// Moves the view by whole cells in screen directions: arrow right always shows what
+    /// lies to the right on the table, however the map is turned.
+    pub fn pan_on_screen(&mut self, dx: i32, dy: i32, grid: GridSize) {
+        self.pan_by(dx, dy, grid);
     }
 
     #[must_use]
@@ -451,6 +484,103 @@ mod tests {
             "above the centered scene"
         );
         assert_eq!(view.cell_at(f32::NAN, 160.0, g), None);
+    }
+
+    fn turned(turns: u8) -> Viewport {
+        let mut v = Viewport::new(QHD, cal(64));
+        for _ in 0..turns {
+            v.turn_clockwise(grid(100, 100));
+        }
+        v
+    }
+
+    #[test]
+    fn turns_go_round_both_ways() {
+        let g = grid(100, 100);
+        let mut v = Viewport::new(QHD, cal(64));
+        v.turn_clockwise(g);
+        assert_eq!(v.turn(), 1);
+        v.turn_counterclockwise(g);
+        v.turn_counterclockwise(g);
+        assert_eq!(v.turn(), 3);
+        for _ in 0..3 {
+            v.turn_clockwise(g);
+        }
+        assert_eq!(v.turn(), 2);
+    }
+
+    #[test]
+    fn map_on_its_side_sees_a_tall_screen() {
+        assert_eq!(turned(0).view_size(), QHD);
+        let side = ScreenSize {
+            width_px: 1440,
+            height_px: 2560,
+        };
+        assert_eq!(turned(1).view_size(), side);
+        assert_eq!(turned(2).view_size(), QHD);
+        assert_eq!(turned(3).view_size(), side);
+        let v = turned(1);
+        assert_eq!((v.visible_cols(), v.visible_rows()), (22, 40));
+        assert_eq!(v.origin_px(grid(100, 100)), (16, 0));
+    }
+
+    #[test]
+    fn turning_keeps_the_view_inside_the_scene() {
+        let g = grid(100, 30);
+        let mut v = Viewport::new(QHD, cal(64));
+        v.pan_by(1000, 1000, g);
+        assert_eq!(v.pan(), CellPos::new(60, 8));
+        v.turn_clockwise(g);
+        // On its side 22 columns and 40 rows fit: the 30 rows all show.
+        assert_eq!(v.pan(), CellPos::new(60, 0));
+    }
+
+    #[test]
+    fn arrows_follow_the_screen_when_turned() {
+        let g = grid(100, 100);
+        // Turned clockwise, the map's north points right on the screen.
+        let mut v = turned(1);
+        v.pan_by(10, 10, g);
+        v.pan_on_screen(1, 0, g);
+        assert_eq!(v.pan(), CellPos::new(10, 9));
+        v.pan_on_screen(0, 1, g);
+        assert_eq!(v.pan(), CellPos::new(11, 9));
+        let mut v = turned(2);
+        v.pan_by(10, 10, g);
+        v.pan_on_screen(1, 1, g);
+        assert_eq!(v.pan(), CellPos::new(9, 9));
+        let mut v = turned(3);
+        v.pan_by(10, 10, g);
+        v.pan_on_screen(1, 0, g);
+        assert_eq!(v.pan(), CellPos::new(10, 11));
+        let mut v = turned(0);
+        v.pan_by(10, 10, g);
+        v.pan_on_screen(1, 0, g);
+        assert_eq!(v.pan(), CellPos::new(11, 10));
+    }
+
+    #[test]
+    fn cell_under_a_screen_pixel_follows_the_turn() {
+        let g = grid(10, 5);
+        // Not turned: the 10x5 scene is centered, cell (0, 0) at its top-left.
+        let v = turned(0);
+        let (ox, oy) = v.origin_px(g);
+        assert_eq!(v.cell_at(ox, oy, g), Some(CellPos::new(0, 0)));
+        // Turned clockwise: cell (0, 0) lies at the top-right of the scene on the screen.
+        let v = turned(1);
+        let (ox, oy) = v.origin_px(g);
+        // In the turned frame the scene is 10 wide and 5 tall; on screen it is 5 wide.
+        let right = 2560 - 1 - oy;
+        assert_eq!(v.cell_at(right, ox, g), Some(CellPos::new(0, 0)));
+        assert_eq!(v.cell_at(right - 64, ox, g), Some(CellPos::new(0, 1)));
+        assert_eq!(v.cell_at(right, ox + 64, g), Some(CellPos::new(1, 0)));
+        // Upside down: cell (0, 0) is at the bottom-right.
+        let v = turned(2);
+        let (ox, oy) = v.origin_px(g);
+        assert_eq!(
+            v.cell_at(2560 - 1 - ox, 1440 - 1 - oy, g),
+            Some(CellPos::new(0, 0))
+        );
     }
 
     proptest! {
