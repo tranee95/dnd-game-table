@@ -141,7 +141,24 @@ pub const GM_FOG: Rgba = [14, 18, 34, 150];
 /// tinted when `fog` is on.
 #[must_use]
 pub fn gm_shade(scene: &Scene, light_map: &LightMap, light: bool, fog: bool) -> Vec<Rgba> {
-    unimplemented!()
+    let grid = scene.grid();
+    (0..grid.rows())
+        .flat_map(|y| (0..grid.cols()).map(move |x| CellPos::new(x, y)))
+        .map(|pos| {
+            if fog && !scene.fog().is_revealed(grid, pos) {
+                return GM_FOG;
+            }
+            if !light {
+                return [0, 0, 0, 0];
+            }
+            let alpha = match light_map.get(pos) {
+                LightLevel::Bright => 0,
+                LightLevel::Dim => 70,
+                LightLevel::Dark => 130,
+            };
+            [SHADE[0], SHADE[1], SHADE[2], alpha]
+        })
+        .collect()
 }
 
 #[cfg(test)]

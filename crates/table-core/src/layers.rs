@@ -25,17 +25,38 @@ impl Layer {
     /// The short name under its eye on the ribbon.
     #[must_use]
     pub const fn name(self) -> &'static str {
-        unimplemented!()
+        match self {
+            Self::Floor => "Пол",
+            Self::Walls => "Стены",
+            Self::Props => "Предм.",
+            Self::Effects => "Эффекты",
+            Self::Light => "Свет",
+            Self::Fog => "Туман",
+        }
     }
 
     /// What it hides, for the hint.
     #[must_use]
     pub const fn hint(self) -> &'static str {
-        unimplemented!()
+        match self {
+            Self::Floor => "пол и землю",
+            Self::Walls => "стены и двери",
+            Self::Props => "предметы",
+            Self::Effects => "огонь, дым и прочие эффекты",
+            Self::Light => "тени от освещения",
+            Self::Fog => "туман войны",
+        }
     }
 
     const fn bit(self) -> u8 {
-        unimplemented!()
+        match self {
+            Self::Floor => 1,
+            Self::Walls => 2,
+            Self::Props => 4,
+            Self::Effects => 8,
+            Self::Light => 16,
+            Self::Fog => 32,
+        }
     }
 }
 
@@ -45,18 +66,18 @@ pub struct Layers(u8);
 
 impl Default for Layers {
     fn default() -> Self {
-        unimplemented!()
+        Self(0b11_1111)
     }
 }
 
 impl Layers {
     #[must_use]
     pub const fn shows(self, layer: Layer) -> bool {
-        unimplemented!()
+        self.0 & layer.bit() != 0
     }
 
     pub fn toggle(&mut self, layer: Layer) {
-        unimplemented!()
+        self.0 ^= layer.bit();
     }
 }
 

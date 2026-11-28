@@ -10,10 +10,11 @@ use table_core::edit::{
 };
 
 use super::gm_menu::GmMenu;
-use super::{Table, gm_map_view};
+use super::{GmView, Table, gm_map_view};
 
 /// Draws with the chosen tool and material while the editor is on.
 pub(super) fn draw_scene(
+    gm_view: Res<GmView>,
     mouse: Res<ButtonInput<MouseButton>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     menu: Res<GmMenu>,
@@ -23,7 +24,7 @@ pub(super) fn draw_scene(
         return;
     };
     let grid = table.scene.grid();
-    let view = gm_map_view(window);
+    let view = gm_map_view(window, &gm_view);
     let cursor = window.cursor_position();
     let cell = cursor.and_then(|c| view.cell_at(c.x, c.y, grid));
     let held = mouse.pressed(MouseButton::Left);

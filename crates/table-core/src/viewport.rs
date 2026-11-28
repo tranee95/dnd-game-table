@@ -282,31 +282,72 @@ impl GmZoom {
     /// point `(x, y)` where it is.
     #[must_use]
     pub fn zoomed_at(self, view: GmMapView, grid: GridSize, x: f32, y: f32, factor: f32) -> Self {
-        unimplemented!()
+        let zoom = (self.zoom * factor).clamp(1.0, MAX_GM_ZOOM);
+        let before = view.with(self);
+        let (cell, left, top) = before.fit(grid);
+        if cell <= 0.0 {
+            return self;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let (w, h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
+        // The scene point under the mouse, as a share of the scene.
+        let (px, py) = ((x - left) / w, (y - top) / h);
+        let scale = zoom / self.zoom;
+        let (w2, h2) = (w * scale, h * scale);
+        // Where the view's middle falls once that point stays under the mouse.
+        let (mx, my) = (view.left + view.width / 2.0, view.top + view.height / 2.0);
+        let focus = (px + (mx - x) / w2, py + (my - y) / h2);
+        Self { zoom, focus }.clamped(view, grid)
     }
 
     /// Moves the scene by this many window pixels, as a hand drags it.
     #[must_use]
     pub fn dragged(self, view: GmMapView, grid: GridSize, dx: f32, dy: f32) -> Self {
-        unimplemented!()
+        let (cell, _, _) = view.with(self).fit(grid);
+        if cell <= 0.0 {
+            return self;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let (w, h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
+        Self {
+            zoom: self.zoom,
+            focus: (self.focus.0 - dx / w, self.focus.1 - dy / h),
+        }
+        .clamped(view, grid)
     }
 
     /// Puts this scene point, as a share of the scene, at the view's middle.
     #[must_use]
     pub fn centered(self, view: GmMapView, grid: GridSize, fx: f32, fy: f32) -> Self {
-        unimplemented!()
+        Self {
+            zoom: self.zoom,
+            focus: (fx, fy),
+        }
+        .clamped(view, grid)
     }
 
     /// The focus moved so the scene never leaves a gap at a side of the view it overfills.
     #[must_use]
     pub fn clamped(self, view: GmMapView, grid: GridSize) -> Self {
-        unimplemented!()
+        let (cell, left, top) = view.with(self).fit(grid);
+        if cell <= 0.0 {
+            return self;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let (w, h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
+        let (mx, my) = (view.left + view.width / 2.0, view.top + view.height / 2.0);
+        let focus = ((mx - left) / w, (my - top) / h);
+        let ok = |v: f32| if v.is_finite() { v } else { 0.5 };
+        Self {
+            zoom: self.zoom.clamp(1.0, MAX_GM_ZOOM),
+            focus: (ok(focus.0), ok(focus.1)),
+        }
     }
 }
 
 impl Default for GmZoom {
     fn default() -> Self {
-        unimplemented!()
+        Self::FIT
     }
 }
 
@@ -326,7 +367,7 @@ impl GmMapView {
     /// The same rectangle looked at as close as `zoom` says.
     #[must_use]
     pub const fn with(self, zoom: GmZoom) -> Self {
-        unimplemented!()
+        Self { zoom, ..self }
     }
 
     /// Side of a cell and the top-left corner of the scene. A scene smaller than the view is
@@ -358,11 +399,22 @@ impl GmMapView {
     /// The part of the scene in sight: first and past-last column and row, in cells.
     #[must_use]
     pub fn visible(&self, grid: GridSize) -> (f32, f32, f32, f32) {
-        unimplemented!()
+        let (cell, left, top) = self.fit(grid);
+        if cell <= 0.0 {
+            return (0.0, 0.0, 0.0, 0.0);
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let (cols, rows) = (grid.cols() as f32, grid.rows() as f32);
+        (
+            ((self.left - left) / cell).clamp(0.0, cols),
+            ((self.top - top) / cell).clamp(0.0, rows),
+            ((self.left + self.width - left) / cell).clamp(0.0, cols),
+            ((self.top + self.height - top) / cell).clamp(0.0, rows),
+        )
     }
 
     fn holds(&self, x: f32, y: f32) -> bool {
-        unimplemented!()
+        x >= self.left && y >= self.top && x < self.left + self.width && y < self.top + self.height
     }
 
     /// The scene cell nearest a point of the GM window: a stroke dragged past the map's edge

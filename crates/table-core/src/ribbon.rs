@@ -92,17 +92,38 @@ fn button(
     command: Command,
     active: bool,
 ) -> RibbonButton {
-    unimplemented!()
+    RibbonButton {
+        face,
+        key,
+        hint: hint.to_owned(),
+        command: Some(command),
+        active,
+        group: false,
+        right: false,
+    }
 }
 
 fn caption(name: &'static str) -> RibbonButton {
-    unimplemented!()
+    RibbonButton {
+        face: Face::Caption(name),
+        key: "",
+        hint: String::new(),
+        command: None,
+        active: false,
+        group: true,
+        right: false,
+    }
 }
 
 /// The paint's short name under its swatch.
 #[must_use]
 pub const fn paint_name(paint: Paint) -> &'static str {
-    unimplemented!()
+    match paint {
+        Paint::Floor => "Пол",
+        Paint::Wall => "Стена",
+        Paint::Door => "Дверь",
+        Paint::Void => "Пусто",
+    }
 }
 
 /// The ribbon's buttons, left to right.
@@ -279,7 +300,13 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
 /// Width of a ribbon button.
 #[must_use]
 pub fn button_width(face: &Face) -> f32 {
-    unimplemented!()
+    match face {
+        Face::Caption(_) => CAPTION_WIDTH,
+        Face::Icon(_) | Face::Swatch(_) => RIBBON_BUTTON,
+        Face::Size(_) => SIZE_WIDTH,
+        Face::Eye(..) => EYE_WIDTH,
+        Face::Text(t) => label_width(t, TEXT_FONT),
+    }
 }
 
 /// Where each ribbon button lies, wrapping onto a new row in a narrow window; the buttons

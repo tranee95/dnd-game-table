@@ -1,0 +1,511 @@
+//! The map in the GM window: drawn with the pack's textures as on the table, with the light
+//! and fog laid over it, the grid, the table's frame and a ghost of what the left button
+//! puts down. The wheel zooms about the mouse, and Space with the left button or the middle
+//! button drags the map. What the GM window shows is kept in [`GmView`].
+
+use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
+use bevy::prelude::*;
+use bevy::sprite::Anchor;
+use bevy::window::PrimaryWindow;
+use table_core::grid::CellPos;
+use table_core::layers::Layer;
+use table_core::menu::{Command, Placing};
+use table_core::pack::tile_offset;
+use table_core::palette::effect_look;
+use table_core::render::gm_shade;
+use table_core::scene::{CellKind, Rotation};
+use table_core::toolbar::Rect as UiRect;
+use table_core::viewport::{GmMapView, GmZoom};
+
+use super::gm_menu::GmMenu;
+use super::living::{Art, LightCache};
+use super::panel::{TABLE_FRAME, dashed};
+use super::{
+    DOOR_COLOR, Flowing, GmView, Table, apply, cell_image, gm_map_view, is_wall, pixels, ui_font,
+};
+use crate::textures::Pack;
+
+const Z_TILES: f32 = -0.95;
+const Z_DOORS: f32 = -0.9;
+const Z_SHADE: f32 = -0.35;
+const Z_GRID: f32 = -0.33;
+const Z_FRAME: f32 = -0.25;
+/// Over the tinted cells under the pointer, under the bars.
+const Z_GHOST: f32 = 4.5;
+const GRID_LINE: Color = Color::srgba(0.0, 0.0, 0.0, 0.35);
+/// Cells smaller than this get no grid lines: they would hide the map.
+const GRID_MIN_CELL: f32 = 5.0;
+const GHOST_ALPHA: f32 = 0.6;
+/// How much one notch of the wheel zooms.
+const ZOOM_STEP: f32 = 1.15;
+/// Pixels of a touchpad's scroll that make one notch.
+const PIXELS_PER_NOTCH: f32 = 60.0;
+/// How much the menu's zoom commands zoom.
+const MENU_ZOOM: f32 = 1.25;
+
+#[derive(Resource, Default)]
+pub(super) struct GmMapState {
+    /// What the map drawing shows.
+    drawn_for: Option<String>,
+    shade: Option<(Entity, Handle<Image>)>,
+    /// Where the mouse was last frame while dragging the map.
+    drag_from: Option<Vec2>,
+    ghost_for: Option<String>,
+}
+
+#[derive(Component)]
+pub(super) struct GmTile;
+
+#[derive(Component)]
+pub(super) struct GmGhost;
+
+/// The menu's and the keys' view commands: layers, grid, the table's frame and zoom.
+pub(super) fn apply_view_wants(
+    mut table: ResMut<Table>,
+    mut gm_view: ResMut<GmView>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+) {
+    if table.view_wants.is_empty() {
+        return;
+    }
+    let wants = std::mem::take(&mut table.view_wants);
+    let grid = table.scene.grid();
+    let view = gm_windows.single().ok().map(|w| gm_map_view(w, &gm_view));
+    for command in wants {
+        let zoom_by = |factor: f32, zoom: GmZoom| {
+            view.map_or(zoom, |v: GmMapView| {
+                zoom.zoomed_at(
+                    v,
+                    grid,
+                    v.left + v.width / 2.0,
+                    v.top + v.height / 2.0,
+                    factor,
+                )
+            })
+        };
+        match command {
+            Command::ToggleLayer(layer) => gm_view.layers.toggle(layer),
+            Command::ToggleGrid => gm_view.grid = !gm_view.grid,
+            Command::ToggleTableFrame => gm_view.table_frame = !gm_view.table_frame,
+            Command::ZoomIn => gm_view.zoom = zoom_by(MENU_ZOOM, gm_view.zoom),
+            Command::ZoomOut => gm_view.zoom = zoom_by(1.0 / MENU_ZOOM, gm_view.zoom),
+            Command::ZoomFit => gm_view.zoom = GmZoom::FIT,
+            _ => {}
+        }
+    }
+}
+
+/// The wheel over the map zooms about the mouse, or turns the prop being placed; Space with
+/// the left button, or the middle button, drags the map.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn zoom_and_drag(
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut wheel: MessageReader<MouseWheel>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    pack: Option<Res<Pack>>,
+    mut table: ResMut<Table>,
+    mut gm_view: ResMut<GmView>,
+    mut menu: ResMut<GmMenu>,
+    mut state: ResMut<GmMapState>,
+) {
+    let notches: f32 = wheel
+        .read()
+        .map(|m| match m.unit {
+            MouseScrollUnit::Line => m.y,
+            MouseScrollUnit::Pixel => m.y / PIXELS_PER_NOTCH,
+        })
+        .sum();
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        state.drag_from = None;
+        return;
+    };
+    let grid = table.scene.grid();
+    let view = gm_map_view(window, &gm_view);
+    let over_map = cursor.x >= view.left
+        && cursor.y >= view.top
+        && cursor.x < view.left + view.width
+        && cursor.y < view.top + view.height;
+    // Dragging the map.
+    let space = keys.pressed(KeyCode::Space);
+    let holding = mouse.pressed(MouseButton::Middle) || space && mouse.pressed(MouseButton::Left);
+    if let Some(from) = state.drag_from {
+        if holding {
+            let d = cursor - from;
+            if d != Vec2::ZERO {
+                gm_view.zoom = gm_view.zoom.dragged(view, grid, d.x, d.y);
+            }
+            state.drag_from = Some(cursor);
+            menu.swallow_click();
+        } else {
+            state.drag_from = None;
+        }
+    } else if over_map
+        && !menu.is_open()
+        && (mouse.just_pressed(MouseButton::Middle)
+            || space && mouse.just_pressed(MouseButton::Left))
+    {
+        state.drag_from = Some(cursor);
+        menu.swallow_click();
+    }
+    if notches == 0.0 || !over_map || menu.is_open() {
+        return;
+    }
+    if table.placing == Some(Placing::Prop) {
+        apply(&mut table, pack.as_deref(), Command::TurnProp);
+        return;
+    }
+    let zoom = gm_view
+        .zoom
+        .zoomed_at(view, grid, cursor.x, cursor.y, ZOOM_STEP.powf(notches));
+    if zoom != gm_view.zoom {
+        gm_view.zoom = zoom;
+    }
+}
+
+/// A door leaf on the GM map: across the doorway when shut, along one side when open.
+fn door_leaf(table: &Table, pos: CellPos, open: bool, cell: f32) -> (Vec2, Vec2) {
+    let scene = &table.scene;
+    let vertical = is_wall(scene, i64::from(pos.x), i64::from(pos.y) - 1)
+        || is_wall(scene, i64::from(pos.x), i64::from(pos.y) + 1);
+    let (long, thick) = (cell, cell * 0.22);
+    match (vertical, open) {
+        (true, false) => (Vec2::new(thick, long), Vec2::ZERO),
+        (false, false) => (Vec2::new(long, thick), Vec2::ZERO),
+        (true, true) => (
+            Vec2::new(long, thick * 0.6),
+            Vec2::new(0.0, (cell - thick * 0.6) / 2.0),
+        ),
+        (false, true) => (
+            Vec2::new(thick * 0.6, long),
+            Vec2::new(-(cell - thick * 0.6) / 2.0, 0.0),
+        ),
+    }
+}
+
+/// Draws the GM map again when the scene, the GM's view or the window changed: a textured
+/// sprite for each cell in sight, door leaves, the light and fog over them, the grid and
+/// the table's frame. Without a pack the flat one-texel-per-cell picture is shown instead.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub(super) fn redraw_gm_map(
+    mut commands: Commands,
+    table: Res<Table>,
+    gm_view: Res<GmView>,
+    pack: Option<Res<Pack>>,
+    light: Res<LightCache>,
+    mut images: ResMut<Assets<Image>>,
+    mut state: ResMut<GmMapState>,
+    mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility), Without<GmTile>>,
+    old: Query<Entity, With<GmTile>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+) {
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let key = format!(
+        "{}x{} {:?} {:?} {} {} {}",
+        window.width(),
+        window.height(),
+        gm_view.zoom,
+        gm_view.layers,
+        gm_view.grid,
+        gm_view.table_frame,
+        pack.is_some()
+    );
+    if !table.is_changed() && state.drawn_for.as_ref() == Some(&key) {
+        return;
+    }
+    state.drawn_for = Some(key);
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    let scene = &table.scene;
+    let grid = scene.grid();
+    let view = gm_map_view(window, &gm_view);
+    let (cell, left, top) = view.fit(grid);
+    #[allow(clippy::cast_precision_loss)]
+    let (w, h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
+    // GM camera: world origin at the window center, y up.
+    let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
+    let middle = to_world(left + w / 2.0, top + h / 2.0);
+    let textured = pack.is_some();
+    if let Ok((mut sprite, mut transform, mut visibility)) = sprites.get_mut(table.gm_map) {
+        sprite.custom_size = Some(Vec2::new(w, h));
+        *transform = Transform::from_xyz(middle.x, middle.y, -1.0);
+        *visibility = if textured {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        };
+    }
+    let (x0, y0, x1, y1) = view.visible(grid);
+    // In sight, so small and non-negative.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let (cx0, cy0, cx1, cy1) = (
+        x0.floor() as u32,
+        y0.floor() as u32,
+        (x1.ceil() as u32).min(grid.cols()),
+        (y1.ceil() as u32).min(grid.rows()),
+    );
+    if let Some(pack) = pack.as_deref() {
+        let floor = gm_view.layers.shows(Layer::Floor);
+        let walls = gm_view.layers.shows(Layer::Walls);
+        let src = pack.def.cell_px;
+        for y in cy0..cy1 {
+            for x in cx0..cx1 {
+                let pos = CellPos::new(x, y);
+                let Some(c) = scene.cell(pos) else { continue };
+                let wall = c.kind == CellKind::Wall;
+                #[allow(clippy::cast_precision_loss)]
+                let at = to_world(
+                    left + (x as f32 + 0.5) * cell,
+                    top + (y as f32 + 0.5) * cell,
+                );
+                if (wall && walls) || (!wall && floor) {
+                    let material = pack.def.material_for(c);
+                    if let Some(tile) = pack.tiles.get(&material.id) {
+                        let (sx, sy) = tile_offset(pos, src, tile.width, tile.height);
+                        #[allow(clippy::cast_precision_loss)]
+                        let rect =
+                            Rect::new(sx as f32, sy as f32, (sx + src) as f32, (sy + src) as f32);
+                        let mut sprite = commands.spawn((
+                            GmTile,
+                            Sprite {
+                                image: tile.image.clone(),
+                                rect: Some(rect),
+                                // A hair bigger, so no seams show between cells.
+                                custom_size: Some(Vec2::splat(cell + 0.5)),
+                                ..default()
+                            },
+                            Transform::from_xyz(at.x, at.y, Z_TILES),
+                        ));
+                        if material.flow {
+                            sprite.insert(Flowing {
+                                rest: rect.min,
+                                tile: UVec2::new(tile.width, tile.height),
+                            });
+                        }
+                    }
+                }
+                if let (CellKind::Door { open }, true) = (c.kind, walls) {
+                    let (size, offset) = door_leaf(&table, pos, open, cell);
+                    commands.spawn((
+                        GmTile,
+                        Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.6), size + 2.0),
+                        Transform::from_xyz(at.x + offset.x, at.y + offset.y, Z_DOORS - 0.01),
+                    ));
+                    commands.spawn((
+                        GmTile,
+                        Sprite::from_color(DOOR_COLOR, size),
+                        Transform::from_xyz(at.x + offset.x, at.y + offset.y, Z_DOORS),
+                    ));
+                }
+            }
+        }
+        // Light and fog over the tiles, one texel per cell.
+        let lit = gm_view.layers.shows(Layer::Light);
+        let fog = gm_view.layers.shows(Layer::Fog);
+        if let Some(map) = light.0.as_ref() {
+            let handle = match &state.shade {
+                Some((_, handle)) => handle.clone(),
+                None => images.add(cell_image(scene)),
+            };
+            let fits = images
+                .get(&handle)
+                .is_some_and(|i| i.width() == grid.cols() && i.height() == grid.rows());
+            if !fits {
+                let _ = images.insert(&handle, cell_image(scene));
+            }
+            if let Some(mut image) = images.get_mut(&handle) {
+                image.data = Some(pixels(gm_shade(scene, map, lit, fog)));
+            }
+            let shade = Sprite {
+                image: handle.clone(),
+                custom_size: Some(Vec2::new(w, h)),
+                ..default()
+            };
+            let place = Transform::from_xyz(middle.x, middle.y, Z_SHADE);
+            if let Some((entity, _)) = state.shade {
+                commands
+                    .entity(entity)
+                    .insert((shade, place, Visibility::Inherited));
+            } else {
+                let entity = commands.spawn((shade, place)).id();
+                state.shade = Some((entity, handle));
+            }
+        }
+    } else if let Some((entity, _)) = state.shade {
+        commands.entity(entity).insert(Visibility::Hidden);
+    }
+    // The grid.
+    if gm_view.grid && cell >= GRID_MIN_CELL {
+        let (vy0, vy1) = (top.max(view.top), (top + h).min(view.top + view.height));
+        let (vx0, vx1) = (left.max(view.left), (left + w).min(view.left + view.width));
+        for x in cx0..=cx1 {
+            #[allow(clippy::cast_precision_loss)]
+            let px = left + x as f32 * cell;
+            let at = to_world(px, f32::midpoint(vy0, vy1));
+            commands.spawn((
+                GmTile,
+                Sprite::from_color(GRID_LINE, Vec2::new(1.0, (vy1 - vy0).max(0.0))),
+                Transform::from_xyz(at.x, at.y, Z_GRID),
+            ));
+        }
+        for y in cy0..=cy1 {
+            #[allow(clippy::cast_precision_loss)]
+            let py = top + y as f32 * cell;
+            let at = to_world(f32::midpoint(vx0, vx1), py);
+            commands.spawn((
+                GmTile,
+                Sprite::from_color(GRID_LINE, Vec2::new((vx1 - vx0).max(0.0), 1.0)),
+                Transform::from_xyz(at.x, at.y, Z_GRID),
+            ));
+        }
+    }
+    // What the table shows: a gold dashed frame, named in its corner.
+    if gm_view.table_frame {
+        let shown = table.viewport.shown(grid);
+        #[allow(clippy::cast_precision_loss)]
+        let frame = UiRect {
+            x: left + shown.first.x as f32 * cell,
+            y: top + shown.first.y as f32 * cell,
+            w: shown.cols as f32 * cell,
+            h: shown.rows as f32 * cell,
+        };
+        for r in dashed(frame, 2.0, 10.0, 6.0) {
+            let at = to_world(r.x + r.w / 2.0, r.y + r.h / 2.0);
+            commands.spawn((
+                GmTile,
+                Sprite::from_color(TABLE_FRAME, Vec2::new(r.w, r.h)),
+                Transform::from_xyz(at.x, at.y, Z_FRAME),
+            ));
+        }
+        let at = to_world(frame.x + 6.0, frame.y + 4.0);
+        commands.spawn((
+            GmTile,
+            Sprite::from_color(Color::srgba(0.05, 0.045, 0.04, 0.85), Vec2::new(46.0, 16.0)),
+            Anchor::TOP_LEFT,
+            Transform::from_xyz(at.x, at.y, Z_FRAME + 0.01),
+        ));
+        let at = to_world(frame.x + 11.0, frame.y + 12.0);
+        commands.spawn((
+            GmTile,
+            Text2d::new("▣ стол"),
+            ui_font(11.0),
+            TextColor(TABLE_FRAME),
+            Anchor::CENTER_LEFT,
+            Transform::from_xyz(at.x, at.y, Z_FRAME + 0.02),
+        ));
+    }
+}
+
+/// A see-through picture of the prop or effect the left button puts down, on the cell under
+/// the mouse, turned as it will stand.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn show_ghost(
+    mut commands: Commands,
+    table: Res<Table>,
+    gm_view: Res<GmView>,
+    pack: Option<Res<Pack>>,
+    art: Option<Res<Art>>,
+    menu: Res<GmMenu>,
+    mut state: ResMut<GmMapState>,
+    old: Query<Entity, With<GmGhost>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+) {
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let grid = table.scene.grid();
+    let view = gm_map_view(window, &gm_view);
+    let cell = window
+        .cursor_position()
+        .filter(|_| !menu.blocks_mouse())
+        .and_then(|c| view.cell_at(c.x, c.y, grid));
+    let key = format!(
+        "{cell:?} {:?} {} {:?} {:?} {}x{}",
+        table.placing,
+        table.prop,
+        table.rotation,
+        gm_view.zoom,
+        window.width(),
+        window.height()
+    );
+    if state.ghost_for.as_ref() == Some(&key) {
+        return;
+    }
+    state.ghost_for = Some(key);
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    let Some(pos) = cell else {
+        return;
+    };
+    let (side, left, top) = view.fit(grid);
+    let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
+    let faint = Color::srgba(1.0, 1.0, 1.0, GHOST_ALPHA);
+    match table.placing {
+        Some(Placing::Prop) => {
+            let Some((def, tile)) = pack.as_deref().and_then(|p| {
+                let def = p.def.props.get(table.prop)?;
+                Some((def, p.props.get(&def.id)?))
+            }) else {
+                return;
+            };
+            #[allow(clippy::cast_precision_loss)]
+            let (cells_w, cells_h) = (def.width as f32 * side, def.height as f32 * side);
+            #[allow(clippy::cast_precision_loss)]
+            let (img_w, img_h) = (tile.width.max(1) as f32, tile.height.max(1) as f32);
+            let scale = (cells_w / img_w).min(cells_h / img_h);
+            let (turn, (fw, fh)) = match table.rotation {
+                Rotation::R0 => (0.0, (def.width, def.height)),
+                Rotation::R90 => (-std::f32::consts::FRAC_PI_2, (def.height, def.width)),
+                Rotation::R180 => (std::f32::consts::PI, (def.width, def.height)),
+                Rotation::R270 => (std::f32::consts::FRAC_PI_2, (def.height, def.width)),
+            };
+            #[allow(clippy::cast_precision_loss)]
+            let at = to_world(
+                left + (pos.x as f32 + fw as f32 / 2.0) * side,
+                top + (pos.y as f32 + fh as f32 / 2.0) * side,
+            );
+            commands.spawn((
+                GmGhost,
+                Sprite {
+                    image: tile.image.clone(),
+                    custom_size: Some(Vec2::new(img_w * scale, img_h * scale)),
+                    color: faint,
+                    ..default()
+                },
+                Transform::from_xyz(at.x, at.y, Z_GHOST).with_rotation(Quat::from_rotation_z(turn)),
+            ));
+        }
+        Some(Placing::Effect(kind)) => {
+            let Some((image, aspect)) = art.as_deref().and_then(|a| a.0.get(&effect_look(kind)))
+            else {
+                return;
+            };
+            #[allow(clippy::cast_precision_loss)]
+            let at = to_world(
+                left + (pos.x as f32 + 0.5) * side,
+                top + (pos.y as f32 + 0.5) * side,
+            );
+            // The aspect is height over width.
+            let scale = side.min(side / aspect.max(0.01));
+            let fit = Vec2::new(scale, aspect * scale);
+            commands.spawn((
+                GmGhost,
+                Sprite {
+                    image: image.clone(),
+                    custom_size: Some(fit),
+                    color: faint,
+                    ..default()
+                },
+                Transform::from_xyz(at.x, at.y, Z_GHOST),
+            ));
+        }
+        Some(Placing::Select | Placing::Erase) | None => {}
+    }
+}

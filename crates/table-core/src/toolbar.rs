@@ -147,7 +147,12 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
 /// What the menu bar shows at its right end: the scene, its theme and size.
 #[must_use]
 pub fn scene_line(name: &str, theme: &str, cols: u32, rows: u32) -> String {
-    unimplemented!()
+    let theme = theme.split(':').next().unwrap_or(theme).trim();
+    if theme.is_empty() {
+        format!("Сцена: {name} · {cols}×{rows} клеток")
+    } else {
+        format!("Сцена: {name} · тема: {theme} · {cols}×{rows} клеток")
+    }
 }
 
 /// The way back from the map, in the top-left corner before the menus: it saves the scene
@@ -244,7 +249,18 @@ impl BarLayout {
 
     /// Moves a button to end at `right_edge`, if nothing else on its row is in the way.
     pub fn push_right(&mut self, i: usize, right_edge: f32) {
-        unimplemented!()
+        let Some(&r) = self.rects.get(i) else {
+            return;
+        };
+        let x = right_edge - r.w;
+        let blocked = self
+            .rects
+            .iter()
+            .enumerate()
+            .any(|(j, o)| j != i && (o.y - r.y).abs() < 0.5 && o.x + o.w > x && o.x >= r.x);
+        if x > r.x && !blocked {
+            self.rects[i].x = x;
+        }
     }
 
     /// # Panics

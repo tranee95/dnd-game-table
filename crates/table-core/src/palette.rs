@@ -120,11 +120,26 @@ pub const fn effect_look(kind: EffectKind) -> Look {
 /// The name of a group on its filter chip.
 #[must_use]
 pub fn group_name(group: &str) -> String {
-    unimplemented!()
+    match group {
+        "floor" => "Пол",
+        "outside" => "Снаружи",
+        "wall" => "Стены",
+        "door" => "Двери",
+        "furniture" => "Мебель",
+        "container" => "Склад",
+        "nature" => "Природа",
+        "decor" => "Декор",
+        "obstacle" => "Препятствия",
+        "source" => "Огни",
+        "ambient" => "Общий свет",
+        "living" => "Живое",
+        other => other,
+    }
+    .to_owned()
 }
 
 fn gives_light(kind: EffectKind) -> bool {
-    unimplemented!()
+    kind.light(CellPos::new(0, 0)).is_some()
 }
 
 /// The tiles of a tab for a scene of this theme. `prop` is the index of the chosen prop,
@@ -261,13 +276,32 @@ pub enum Filter {
 /// favourites.
 #[must_use]
 pub fn chips(items: &[PaletteItem]) -> Vec<(String, Filter)> {
-    unimplemented!()
+    let mut groups: Vec<&str> = Vec::new();
+    for item in items {
+        if !groups.contains(&item.group.as_str()) {
+            groups.push(&item.group);
+        }
+    }
+    let mut out = vec![("Все".to_owned(), Filter::All)];
+    if groups.len() > 1 {
+        out.extend(
+            groups
+                .iter()
+                .map(|g| (group_name(g), Filter::Group((*g).to_owned()))),
+        );
+    }
+    out.push(("★ Избранное".to_owned(), Filter::Favorites));
+    out
 }
 
 /// The caption over the tiles: the chosen chip's name, or the tab's.
 #[must_use]
 pub fn caption(tab: Tab, filter: &Filter) -> String {
-    unimplemented!()
+    match filter {
+        Filter::All => tab.name().to_uppercase(),
+        Filter::Group(g) => group_name(g).to_uppercase(),
+        Filter::Favorites => "ИЗБРАННОЕ".to_owned(),
+    }
 }
 
 /// The indices of the items shown: those under the filter whose name holds the search text,
@@ -279,18 +313,35 @@ pub fn shown(
     search: &str,
     favorites: &[String],
 ) -> Vec<usize> {
-    unimplemented!()
+    let search = search.trim().to_lowercase();
+    items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| match filter {
+            Filter::All => true,
+            Filter::Group(g) => &item.group == g,
+            Filter::Favorites => favorites.contains(&item.key),
+        })
+        .filter(|(_, item)| search.is_empty() || item.name.to_lowercase().contains(&search))
+        .map(|(i, _)| i)
+        .collect()
 }
 
 /// Remembers a chosen tile among the recent ones: first, without repeating, at most
 /// [`RECENT_MAX`].
 pub fn remember(recent: &mut Vec<PaletteItem>, item: &PaletteItem) {
-    unimplemented!()
+    recent.retain(|r| r.key != item.key);
+    recent.insert(0, item.clone());
+    recent.truncate(RECENT_MAX);
 }
 
 /// Adds a tile to the favourites, or takes it away.
 pub fn toggle_favorite(favorites: &mut Vec<String>, key: &str) {
-    unimplemented!()
+    if let Some(i) = favorites.iter().position(|k| k == key) {
+        favorites.remove(i);
+    } else {
+        favorites.push(key.to_owned());
+    }
 }
 
 /// Most favourites kept, and the file they are kept in, next to the scenes.
@@ -300,14 +351,22 @@ pub const FAVORITES_FILE: &str = "palette-favorites.txt";
 /// The favourites as a file: one key per line.
 #[must_use]
 pub fn favorites_to_text(favorites: &[String]) -> String {
-    unimplemented!()
+    let mut text = favorites.join("\n");
+    text.push('\n');
+    text
 }
 
 /// The favourites read back from their file: blank lines and repeats dropped, at most
 /// [`MAX_FAVORITES`].
 #[must_use]
 pub fn favorites_from_text(text: &str) -> Vec<String> {
-    unimplemented!()
+    let mut out: Vec<String> = Vec::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        if out.len() < MAX_FAVORITES && !out.iter().any(|k| k == line) {
+            out.push(line.to_owned());
+        }
+    }
+    out
 }
 
 /// What lies under a point of the panel.
@@ -441,7 +500,10 @@ impl PaletteLayout {
     }
 
     fn rows_in(height: f32) -> usize {
-        unimplemented!()
+        // Non-negative and small.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let rows = ((height + GAP) / (TILE_HEIGHT + GAP)).floor().max(0.0) as usize;
+        rows
     }
 
     /// The rows of tiles that fit.
@@ -466,12 +528,12 @@ impl PaletteLayout {
 
     #[must_use]
     pub fn chip(&self, i: usize) -> Option<Rect> {
-        unimplemented!()
+        self.chips.get(i).copied()
     }
 
     #[must_use]
     pub fn recent(&self, i: usize) -> Option<Rect> {
-        unimplemented!()
+        self.recent.get(i).copied()
     }
 
     /// The tile at this place among the shown ones, if it is in sight.
@@ -484,7 +546,9 @@ impl PaletteLayout {
     /// the keys 1 to 9.
     #[must_use]
     pub fn in_sight(&self) -> Vec<usize> {
-        unimplemented!()
+        (0..self.tiles.len())
+            .filter(|&i| self.tiles[i].is_some())
+            .collect()
     }
 
     #[must_use]
@@ -515,14 +579,30 @@ impl PaletteLayout {
 /// `cols × rows` cells fitted and centered in it.
 #[must_use]
 pub fn minimap_point(minimap: Rect, cols: u32, rows: u32, x: f32, y: f32) -> (f32, f32) {
-    unimplemented!()
+    let (cell, left, top) = minimap_fit(minimap, cols, rows);
+    #[allow(clippy::cast_precision_loss)]
+    let (w, h) = (cols as f32 * cell, rows as f32 * cell);
+    if w <= 0.0 || h <= 0.0 {
+        return (0.5, 0.5);
+    }
+    (
+        ((x - left) / w).clamp(0.0, 1.0),
+        ((y - top) / h).clamp(0.0, 1.0),
+    )
 }
 
 /// Side of a cell and the top-left corner of a scene of `cols × rows` cells fitted and
 /// centered in the minimap.
 #[must_use]
 pub fn minimap_fit(minimap: Rect, cols: u32, rows: u32) -> (f32, f32, f32) {
-    unimplemented!()
+    #[allow(clippy::cast_precision_loss)]
+    let (c, r) = (cols.max(1) as f32, rows.max(1) as f32);
+    let cell = (minimap.w / c).min(minimap.h / r).max(0.0);
+    (
+        cell,
+        minimap.x + (minimap.w - c * cell) / 2.0,
+        minimap.y + (minimap.h - r * cell) / 2.0,
+    )
 }
 
 #[cfg(test)]

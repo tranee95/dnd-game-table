@@ -9,7 +9,7 @@ use table_core::layout::{column_name, row_name, ruler_marks};
 use table_core::toolbar::Rect;
 
 use super::gm_menu::GmMenu;
-use super::{Table, editor_layout, gm_map_view, ui_font};
+use super::{GmView, Table, editor_layout, gm_map_view, ui_font};
 
 pub(super) const Z_RULERS: f32 = 14.0;
 const STRIP: Color = Color::srgb(0.07, 0.065, 0.06);
@@ -22,7 +22,7 @@ const FONT: f32 = 11.0;
 #[derive(Resource, Default)]
 pub(super) struct GmRulers {
     /// Window size, grid size and the cell under the mouse the drawing shows.
-    drawn_for: Option<(u32, u32, u32, u32, Option<CellPos>)>,
+    drawn_for: Option<(u32, u32, u32, u32, Option<CellPos>, String)>,
 }
 
 #[derive(Component)]
@@ -32,6 +32,7 @@ pub(super) struct RulerPart;
 /// cell under the mouse changed.
 #[allow(clippy::too_many_lines)]
 pub(super) fn redraw_rulers(
+    gm_view: Res<GmView>,
     mut commands: Commands,
     table: Res<Table>,
     menu: Res<GmMenu>,
@@ -43,7 +44,7 @@ pub(super) fn redraw_rulers(
         return;
     };
     let grid = table.scene.grid();
-    let view = gm_map_view(window);
+    let view = gm_map_view(window, &gm_view);
     let cell = window
         .cursor_position()
         .filter(|_| !menu.is_open())
@@ -55,8 +56,9 @@ pub(super) fn redraw_rulers(
         grid.cols(),
         grid.rows(),
         cell,
+        format!("{:?}", gm_view.zoom),
     );
-    if rulers.drawn_for == Some(key) {
+    if rulers.drawn_for.as_ref() == Some(&key) {
         return;
     }
     rulers.drawn_for = Some(key);

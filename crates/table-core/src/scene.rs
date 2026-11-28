@@ -412,7 +412,19 @@ impl Scene {
     /// # Errors
     /// [`SceneError::BadObject`] when there is no such object or it does not fit at `to`.
     pub fn move_object(&mut self, id: ObjectId, to: CellPos) -> Result<(), SceneError> {
-        unimplemented!()
+        let grid = self.grid;
+        let object = self
+            .objects
+            .iter_mut()
+            .find(|o| o.id == id)
+            .ok_or(SceneError::BadObject)?;
+        let mut moved = object.clone();
+        moved.pos = to;
+        if !moved.fits(grid) {
+            return Err(SceneError::BadObject);
+        }
+        *object = moved;
+        Ok(())
     }
 
     /// The object drawn on top in this cell: the last one placed that covers it.
@@ -562,7 +574,13 @@ impl Scene {
     /// # Errors
     /// [`SceneError::OutOfBounds`] when `to` is outside the scene; nothing moves then.
     pub fn move_effect(&mut self, id: EffectId, to: CellPos) -> Result<(), SceneError> {
-        unimplemented!()
+        if !self.grid.contains(to) {
+            return Err(SceneError::OutOfBounds(to));
+        }
+        if let Some(e) = self.effects.iter_mut().find(|e| e.id == id) {
+            e.pos = to;
+        }
+        Ok(())
     }
 
     #[must_use]
