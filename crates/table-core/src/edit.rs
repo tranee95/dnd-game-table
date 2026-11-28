@@ -45,35 +45,104 @@ pub enum Tool {
 /// Cells whose centers lie within `radius` cells of `center`'s center, inside the grid.
 #[must_use]
 pub fn brush_cells(grid: GridSize, center: CellPos, radius: u32) -> Vec<CellPos> {
-    let _ = (grid, center, radius);
-    Vec::new()
+    let r2 = u64::from(radius) * u64::from(radius);
+    let mut cells = Vec::new();
+    for y in center.y.saturating_sub(radius)..=center.y.saturating_add(radius) {
+        for x in center.x.saturating_sub(radius)..=center.x.saturating_add(radius) {
+            let d2 =
+                u64::from(x.abs_diff(center.x)).pow(2) + u64::from(y.abs_diff(center.y)).pow(2);
+            let pos = CellPos::new(x, y);
+            if d2 <= r2 && grid.contains(pos) {
+                cells.push(pos);
+            }
+        }
+    }
+    cells
 }
 
 /// Cells of the rectangle with corners `a` and `b` (both included), inside the grid.
 #[must_use]
 pub fn rect_cells(grid: GridSize, a: CellPos, b: CellPos) -> Vec<CellPos> {
-    let _ = (grid, a, b);
-    Vec::new()
+    let (x0, x1) = (
+        a.x.min(b.x),
+        a.x.max(b.x).min(grid.cols().saturating_sub(1)),
+    );
+    let (y0, y1) = (
+        a.y.min(b.y),
+        a.y.max(b.y).min(grid.rows().saturating_sub(1)),
+    );
+    let mut cells = Vec::new();
+    for y in y0..=y1 {
+        for x in x0..=x1 {
+            cells.push(CellPos::new(x, y));
+        }
+    }
+    cells.retain(|&c| grid.contains(c));
+    cells
 }
 
 /// The cells connected to `start` (sideways, not diagonally) that are the same kind of cell.
 /// Doors count as one kind whether open or not.
 #[must_use]
 pub fn fill_cells(scene: &Scene, start: CellPos) -> Vec<CellPos> {
-    let _ = (scene, start);
-    Vec::new()
+    let grid = scene.grid();
+    let same = |kind: CellKind| std::mem::discriminant(&kind);
+    let Some(first) = scene.cell(start) else {
+        return Vec::new();
+    };
+    let target = same(first.kind);
+    let cols = grid.cols() as usize;
+    let mut seen = vec![false; cols * grid.rows() as usize];
+    let at = |c: CellPos| c.y as usize * cols + c.x as usize;
+    let mut stack = vec![start];
+    seen[at(start)] = true;
+    let mut cells = Vec::new();
+    while let Some(c) = stack.pop() {
+        cells.push(c);
+        let neighbours = [
+            c.x.checked_sub(1).map(|x| CellPos::new(x, c.y)),
+            c.y.checked_sub(1).map(|y| CellPos::new(c.x, y)),
+            Some(CellPos::new(c.x + 1, c.y)),
+            Some(CellPos::new(c.x, c.y + 1)),
+        ];
+        for n in neighbours.into_iter().flatten() {
+            if let Some(cell) = scene.cell(n)
+                && !seen[at(n)]
+                && same(cell.kind) == target
+            {
+                seen[at(n)] = true;
+                stack.push(n);
+            }
+        }
+    }
+    cells
 }
 
 /// Paints the cells, keeping each cell's theme. Returns how many cells changed.
 pub fn paint(scene: &mut Scene, cells: &[CellPos], what: Paint) -> usize {
-    let _ = (scene, cells, what);
-    0
+    let kind = what.kind();
+    let mut changed = 0;
+    for &pos in cells {
+        if let Some(mut cell) = scene.cell(pos)
+            && cell.kind != kind
+        {
+            cell.kind = kind;
+            // Inside the grid: the cell was just read from it.
+            let _ = scene.set_cell(pos, cell);
+            changed += 1;
+        }
+    }
+    changed
 }
 
 /// Paints a room: walls on the rectangle's edge, floor inside. Returns how many cells changed.
 pub fn paint_room(scene: &mut Scene, a: CellPos, b: CellPos) -> usize {
-    let _ = (scene, a, b);
-    0
+    let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
+    let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
+    let (walls, floor): (Vec<CellPos>, Vec<CellPos>) = rect_cells(scene.grid(), a, b)
+        .into_iter()
+        .partition(|c| c.x == x0 || c.x == x1 || c.y == y0 || c.y == y1);
+    paint(scene, &walls, Paint::Wall) + paint(scene, &floor, Paint::Floor)
 }
 
 #[cfg(test)]
