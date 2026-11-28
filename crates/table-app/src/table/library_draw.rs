@@ -280,7 +280,7 @@ fn draw_registry(
         TEXT,
         Anchor::CENTER_LEFT,
     );
-    for (button, label, r) in header_buttons(pen.width, library.in_trash, library.trash.len()) {
+    for (button, label, r) in header_buttons(pen.width, library.mode(), library.trash.len()) {
         pen.button(r, &label, library.hover == Some(Hover::Button(button)));
     }
     if !library.in_trash {

@@ -679,6 +679,7 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
             }
         }
         Command::SaveScene | Command::ToRegistry => table.wants = Some(command),
+        Command::AddNoteAt(_) | Command::EditNoteAt(_) | Command::RemoveNoteAt(_) => {}
     }
 }
 

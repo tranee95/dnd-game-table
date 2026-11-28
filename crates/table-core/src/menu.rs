@@ -62,8 +62,13 @@ pub enum Command {
     RemoveEffectAt(CellPos),
     /// Writes the scene to its file now.
     SaveScene,
-    /// Saves the scene and goes back to the registry of scenes.
+    /// Saves the scene and goes back to the registry of scenes, or to the campaign in play.
     ToRegistry,
+    /// Asks for the text of a new GM note in the cell.
+    AddNoteAt(CellPos),
+    /// Asks for a new text of the note in the cell.
+    EditNoteAt(CellPos),
+    RemoveNoteAt(CellPos),
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -92,6 +97,8 @@ pub struct MenuInfo {
     pub look: u8,
     /// What the left button places instead of painting fog or drawing, if anything.
     pub placing: Option<Placing>,
+    /// The scene is a campaign's copy in play, not a registry scene.
+    pub in_campaign: bool,
 }
 
 /// Something the left button puts on the map at every click.
@@ -415,7 +422,38 @@ mod tests {
             looks: vec!["Доски".into(), "Ковёр".into(), "Камень".into()],
             look: 1,
             placing: None,
+            in_campaign: false,
         }
+    }
+
+    #[test]
+    fn a_cell_offers_a_note_or_the_note_it_has() {
+        let mut scene = demo_tavern();
+        let cell = CellPos::new(6, 6);
+        let got = commands(&context_menu(&scene, Some(cell), &info()));
+        assert!(got.contains(&Command::AddNoteAt(cell)));
+        assert!(!got.contains(&Command::EditNoteAt(cell)));
+        scene.add_note(cell, "Под половицей кошель").unwrap();
+        let entries = context_menu(&scene, Some(cell), &info());
+        let got = commands(&entries);
+        assert!(!got.contains(&Command::AddNoteAt(cell)));
+        assert!(got.contains(&Command::RemoveNoteAt(cell)));
+        assert!(label_of(&entries, Command::EditNoteAt(cell)).contains("Под половицей"));
+        let none = commands(&context_menu(&scene, None, &info()));
+        assert!(!none.iter().any(|c| matches!(
+            c,
+            Command::AddNoteAt(_) | Command::EditNoteAt(_) | Command::RemoveNoteAt(_)
+        )));
+    }
+
+    #[test]
+    fn in_a_campaign_the_way_back_leads_to_the_campaign() {
+        let playing = MenuInfo {
+            in_campaign: true,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), None, &playing);
+        assert!(label_of(&entries, Command::ToRegistry).contains("кампании"));
     }
 
     #[test]

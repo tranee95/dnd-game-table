@@ -336,6 +336,7 @@ mod tests {
             looks: Vec::new(),
             look: 0,
             placing: None,
+            in_campaign: false,
         }
     }
 
@@ -369,6 +370,9 @@ mod tests {
                 | Command::HideAt(_)
                 | Command::PlacePropAt(_)
                 | Command::PlaceEffectAt(..)
+                | Command::AddNoteAt(_)
+                | Command::EditNoteAt(_)
+                | Command::RemoveNoteAt(_)
         )));
     }
 

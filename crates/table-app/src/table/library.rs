@@ -22,8 +22,9 @@ use table_core::menu::Command;
 use table_core::registry::{SceneEntry, file_name_for, filtered, parse_tags};
 use table_core::scene::{Scene, ThemeId};
 use table_core::screens::{
-    Autosave, RegistryButton, StartItem, TileAction, dialog_rects, documents_candidates, edit_text,
-    header_buttons, hit, menu_rects, registry_dir, start_buttons, tile_actions, tiles_layout,
+    Autosave, RegistryButton, RegistryMode, StartItem, TileAction, dialog_rects,
+    documents_candidates, edit_text, header_buttons, hit, menu_rects, registry_dir, start_buttons,
+    tile_actions, tiles_layout,
 };
 use table_core::store::{
     TRASH, import_scene, load_registry, restore_scene, save_scene, trash_scene,
@@ -142,6 +143,15 @@ impl Library {
             .filter_map(|e| list.iter().find(|(x, _)| x.file == e.file))
             .map(|(e, s)| (e, s))
             .collect()
+    }
+
+    /// What the registry screen shows now.
+    pub fn mode(&self) -> RegistryMode {
+        if self.in_trash {
+            RegistryMode::Trash
+        } else {
+            RegistryMode::Browse
+        }
     }
 
     fn scene(&self, file: &str) -> Option<&Scene> {
@@ -520,7 +530,7 @@ fn registry_hover(library: &Library, window: &Window, cursor: Vec2, count: usize
             .map(Hover::MenuItem);
     }
     let trash = library.trash.len();
-    let buttons: Vec<_> = header_buttons(w, library.in_trash, trash)
+    let buttons: Vec<_> = header_buttons(w, library.mode(), trash)
         .into_iter()
         .map(|(b, _, r)| (b, r))
         .collect();
