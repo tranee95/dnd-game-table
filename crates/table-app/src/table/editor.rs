@@ -4,7 +4,7 @@
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
-use table_core::edit::{Tool, brush_cells, fill_cells, paint, paint_room, rect_cells};
+use table_core::edit::{Paint, Tool, brush_cells, fill_cells, paint, paint_room, rect_cells};
 
 use super::gm_menu::GmMenu;
 use super::{Table, gm_map_view};
@@ -36,7 +36,9 @@ pub(super) fn draw_scene(
     match tool {
         Tool::Brush => {
             if let (true, Some(cell)) = (mouse.pressed(MouseButton::Left), cell) {
-                let cells = brush_cells(grid, cell, table.brush);
+                // A door is always one cell, whatever the brush size.
+                let radius = if what == Paint::Door { 0 } else { table.brush };
+                let cells = brush_cells(grid, cell, radius);
                 // Only mark the table changed when a cell really changed, so light is not
                 // recomputed on every frame while the button is held.
                 if paint(&mut table.bypass_change_detection().scene, &cells, what) > 0 {
