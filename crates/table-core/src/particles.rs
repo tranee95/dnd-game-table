@@ -405,6 +405,7 @@ pub fn flow_offset(t: f32, width: u32, height: u32) -> (u32, u32) {
 mod tests {
     use super::*;
     use crate::effects::EffectId;
+    use crate::spells::{Burst, Point};
 
     fn effect(kind: EffectKind) -> PlacedEffect {
         PlacedEffect {
@@ -740,5 +741,126 @@ mod tests {
             flow_offset(2.0, 256, 256),
             "water flows"
         );
+    }
+
+    // Bursts: the flash of a spell as it is cast.
+
+    const FROM: Point = Point::new(20.5, 20.5);
+
+    fn square(r: u32) -> Vec<CellPos> {
+        (20 - r..=20 + r)
+            .flat_map(|y| (20 - r..=20 + r).map(move |x| CellPos::new(x, y)))
+            .collect()
+    }
+
+    fn burst(kind: Burst, age: f32) -> Vec<Particle> {
+        burst_particles(kind, &square(6), FROM, 0.0, 3, age)
+    }
+
+    fn ages() -> impl Iterator<Item = f32> {
+        (0..40).map(|i| i as f32 * BURST_SECS / 40.0)
+    }
+
+    #[test]
+    fn a_burst_is_bounded_and_sane() {
+        for kind in Burst::ALL {
+            for age in ages() {
+                let ps = burst(kind, age);
+                assert!(ps.len() <= MAX_BURST_PARTICLES, "{kind:?}: {}", ps.len());
+                for p in ps {
+                    assert!((0.0..=1.0).contains(&p.alpha), "{kind:?} {p:?}");
+                    assert!((0.0..=1.0).contains(&p.phase), "{kind:?} {p:?}");
+                    assert!(p.size > 0.0 && p.size < 6.0, "{kind:?} {p:?}");
+                    assert!(p.x.is_finite() && p.y.is_finite() && p.angle.is_finite());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_burst_but_none_shows_and_then_is_over() {
+        for kind in Burst::ALL {
+            let shown = ages().any(|age| !burst(kind, age).is_empty());
+            assert_eq!(shown, kind != Burst::None, "{kind:?}");
+            assert!(burst(kind, BURST_SECS + 0.01).is_empty(), "{kind:?} lingers");
+            assert!(burst(kind, -0.1).is_empty(), "{kind:?} before the cast");
+        }
+    }
+
+    #[test]
+    fn a_huge_area_stays_cheap_but_flashes_all_over() {
+        let cells: Vec<CellPos> = (0..60)
+            .flat_map(|y| (0..60).map(move |x| CellPos::new(x, y)))
+            .collect();
+        let ps = burst_particles(Burst::Fire, &cells, Point::new(30.0, 30.0), 0.0, 1, 1.2);
+        assert!(ps.len() <= MAX_BURST_PARTICLES);
+        assert!(ps.iter().any(|p| p.x < 15.0) && ps.iter().any(|p| p.x > 45.0));
+    }
+
+    #[test]
+    fn the_front_spreads_from_where_the_spell_starts() {
+        let far = |ps: &[Particle]| {
+            ps.iter()
+                .map(|p| ((p.x - FROM.x).powi(2) + (p.y - FROM.y).powi(2)).sqrt())
+                .fold(0.0_f32, f32::max)
+        };
+        let early = burst(Burst::Fire, 0.05);
+        assert!(!early.is_empty());
+        assert!(far(&early) < 2.5, "early front at {}", far(&early));
+        assert!(far(&burst(Burst::Fire, 0.6)) > 4.0);
+    }
+
+    #[test]
+    fn every_burst_looks_like_its_magic() {
+        let has = |kind: Burst, look: Look| ages().any(|a| burst(kind, a).iter().any(|p| p.look == look));
+        assert!(has(Burst::Fire, Look::Flame) && has(Burst::Fire, Look::Glow));
+        assert!(has(Burst::Frost, Look::Frost));
+        assert!(has(Burst::Lightning, Look::Bolt));
+        assert!(has(Burst::Thunder, Look::Ring));
+        assert!(has(Burst::Force, Look::Ring));
+        assert!(has(Burst::Wind, Look::Streak) && has(Burst::Wind, Look::Leaf));
+        assert!(has(Burst::Radiant, Look::Spark));
+    }
+
+    #[test]
+    fn lightning_lies_along_the_line_and_flickers() {
+        let line: Vec<CellPos> = (20..40).map(|x| CellPos::new(x, 20)).collect();
+        let bolts = |age: f32| {
+            burst_particles(Burst::Lightning, &line, FROM, 0.4, 1, age)
+                .into_iter()
+                .filter(|p| p.look == Look::Bolt)
+                .collect::<Vec<_>>()
+        };
+        let all: Vec<Particle> = ages().flat_map(bolts).collect();
+        assert!(!all.is_empty());
+        // The aim is clockwise on screen (y goes down), a particle turns counterclockwise.
+        for p in &all {
+            assert!((p.angle + 0.4).abs() < 0.35, "bolt turned {}", p.angle);
+        }
+        let brightness: Vec<f32> = ages()
+            .map(|a| bolts(a).iter().map(|p| p.alpha).sum::<f32>())
+            .collect();
+        let dips = brightness.windows(2).filter(|w| w[1] < w[0]).count();
+        let rises = brightness.windows(2).filter(|w| w[1] > w[0]).count();
+        assert!(dips >= 2 && rises >= 2, "a bolt flickers: {brightness:?}");
+    }
+
+    #[test]
+    fn wind_blows_where_the_spell_points() {
+        let mean_x = |age: f32| {
+            let ps: Vec<Particle> = burst_particles(Burst::Wind, &square(3), FROM, 0.0, 2, age)
+                .into_iter()
+                .filter(|p| p.look == Look::Streak)
+                .collect();
+            ps.iter().map(|p| p.x).sum::<f32>() / ps.len().max(1) as f32
+        };
+        // Pointing right: the streaks go right as the gust passes.
+        assert!(mean_x(0.7) > mean_x(0.3));
+    }
+
+    #[test]
+    fn same_burst_same_picture() {
+        assert_eq!(burst(Burst::Frost, 0.5), burst(Burst::Frost, 0.5));
+        assert_ne!(burst(Burst::Frost, 0.5), burst(Burst::Frost, 0.6));
     }
 }

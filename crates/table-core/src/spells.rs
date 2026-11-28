@@ -1170,4 +1170,24 @@ mod tests {
         assert!(cells.len() > 1000);
         assert!(start.elapsed().as_millis() < 500);
     }
+
+    #[test]
+    fn every_spell_bursts_as_its_magic_looks() {
+        let burst = |name: &str| SPELLS.iter().find(|s| s.name == name).unwrap().burst;
+        for name in ["Огненный шар", "Огненные ладони", "Стена огня"] {
+            assert_eq!(burst(name), Burst::Fire, "{name}");
+        }
+        for name in ["Ледяная буря", "Конус холода"] {
+            assert_eq!(burst(name), Burst::Frost, "{name}");
+        }
+        assert_eq!(burst("Молния"), Burst::Lightning);
+        assert_eq!(burst("Волна грома"), Burst::Thunder);
+        assert_eq!(burst("Порыв ветра"), Burst::Wind);
+        assert_eq!(burst("Духовные стражи"), Burst::Radiant);
+        assert_eq!(burst("Стена силы"), Burst::Force);
+        // Darkness, clouds and webs already show themselves while they last.
+        for name in ["Тьма", "Туманное облако", "Зловонное облако", "Паутина"] {
+            assert_eq!(burst(name), Burst::None, "{name}");
+        }
+    }
 }

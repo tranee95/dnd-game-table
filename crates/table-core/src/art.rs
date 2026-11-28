@@ -306,7 +306,7 @@ fn draw(w: u32, h: u32, f: impl Fn(f32, f32) -> [f32; 4]) -> Picture {
 mod tests {
     use super::*;
 
-    const LOOKS: [Look; 12] = [
+    const LOOKS: [Look; 15] = [
         Look::Glow,
         Look::Flame,
         Look::Spark,
@@ -319,6 +319,9 @@ mod tests {
         Look::FirePit,
         Look::Hearth,
         Look::Lantern,
+        Look::Frost,
+        Look::Bolt,
+        Look::Ring,
     ];
 
     fn px(p: &Picture, x: u32, y: u32) -> [u8; 4] {
@@ -458,5 +461,30 @@ mod tests {
             .min()
             .unwrap();
         assert!(luma(middle) > rim + 30, "middle {middle:?}, rim {rim}");
+    }
+
+    #[test]
+    fn frost_is_pale_and_cold() {
+        let p = art(Look::Frost);
+        let c = px(&p, p.width / 2, p.height / 2);
+        assert!(c[3] > 150 && c[2] > c[0] && luma(c) > 170, "{c:?}");
+    }
+
+    #[test]
+    fn a_bolt_is_a_bright_jagged_streak_along_its_length() {
+        let p = art(Look::Bolt);
+        assert!(p.width >= p.height * 3, "a bolt is long");
+        let bright = |x: u32| (0..p.height).find(|&y| { let c = px(&p, x, y); c[3] > 200 && luma(c) > 200 });
+        let rows: Vec<u32> = (2..p.width - 2).step_by(4).filter_map(bright).collect();
+        assert!(rows.len() as u32 > (p.width - 4) / 4 - 2, "the bolt runs end to end");
+        assert!(rows.iter().max() != rows.iter().min(), "the bolt zigzags");
+    }
+
+    #[test]
+    fn a_ring_is_hollow() {
+        let p = art(Look::Ring);
+        let middle = px(&p, p.width / 2, p.height / 2)[3];
+        let band = (0..p.width / 2).map(|x| px(&p, x, p.height / 2)[3]).max().unwrap();
+        assert!(middle < 60 && band > 180, "middle {middle}, band {band}");
     }
 }
