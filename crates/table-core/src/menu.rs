@@ -1,6 +1,7 @@
 //! The GM's right-click menu: every action the keys do, plus actions on the clicked cell.
 //! Keys and the menu both produce a [`Command`], so they always do the same thing.
 
+use crate::edit::{Paint, Tool};
 use crate::fog::FogAreaId;
 use crate::grid::CellPos;
 use crate::light::LightLevel;
@@ -32,6 +33,10 @@ pub enum Command {
     NextProp,
     PrevProp,
     TurnProp,
+    /// Switches the left button between fog and drawing the scene.
+    ToggleEditor,
+    SetTool(Tool),
+    SetPaint(Paint),
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -51,6 +56,10 @@ pub struct MenuInfo {
     pub brush: u32,
     /// Turn of the prop the GM would place, in degrees.
     pub prop_turn: u32,
+    /// The left button draws the scene instead of painting fog.
+    pub editing: bool,
+    pub tool: Tool,
+    pub paint: Paint,
 }
 
 /// The menu for a right click on `cell` (`None` when the click missed the map).
@@ -242,7 +251,34 @@ mod tests {
             prop_name: Some("Бочка".into()),
             brush: 1,
             prop_turn: 0,
+            editing: false,
+            tool: Tool::Brush,
+            paint: Paint::Floor,
         }
+    }
+
+    #[test]
+    fn editor_section_switches_mode_tool_and_material() {
+        let entries = context_menu(&demo_tavern(), None, &info());
+        assert!(label_of(&entries, Command::ToggleEditor).contains("Включить"));
+        let got = commands(&entries);
+        for tool in [Tool::Brush, Tool::Rect, Tool::Room, Tool::Fill] {
+            assert!(got.contains(&Command::SetTool(tool)), "{tool:?}");
+        }
+        for paint in [Paint::Floor, Paint::Wall, Paint::Door, Paint::Void] {
+            assert!(got.contains(&Command::SetPaint(paint)), "{paint:?}");
+        }
+        let editing = MenuInfo {
+            editing: true,
+            tool: Tool::Room,
+            paint: Paint::Wall,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), None, &editing);
+        assert!(label_of(&entries, Command::ToggleEditor).contains("Выключить"));
+        assert!(label_of(&entries, Command::SetTool(Tool::Room)).starts_with("• "));
+        assert!(!label_of(&entries, Command::SetTool(Tool::Brush)).starts_with("• "));
+        assert!(label_of(&entries, Command::SetPaint(Paint::Wall)).starts_with("• "));
     }
 
     fn commands(entries: &[MenuEntry]) -> Vec<Command> {
