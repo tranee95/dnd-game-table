@@ -4,4 +4,5 @@
 pub mod calibration;
 pub mod display;
 pub mod grid;
+pub mod scene;
 pub mod viewport;

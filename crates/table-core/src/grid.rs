@@ -2,11 +2,13 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 /// Largest side of a scene, in cells. Keeps memory and lighting work bounded on weak PCs.
 pub const MAX_SIDE: u32 = 512;
 
 /// A cell on the grid, counted from the top-left corner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct CellPos {
     pub x: u32,
     pub y: u32,
@@ -40,8 +42,9 @@ impl fmt::Display for GridError {
 
 impl std::error::Error for GridError {}
 
-/// Size of a scene grid in cells.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Size of a scene grid in cells. Files with a zero or oversized side are rejected on load.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawGridSize")]
 pub struct GridSize {
     cols: u32,
     rows: u32,
@@ -84,6 +87,20 @@ impl GridSize {
     }
 }
 
+#[derive(Deserialize)]
+struct RawGridSize {
+    cols: u32,
+    rows: u32,
+}
+
+impl TryFrom<RawGridSize> for GridSize {
+    type Error = GridError;
+
+    fn try_from(raw: RawGridSize) -> Result<Self, GridError> {
+        Self::new(raw.cols, raw.rows)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -118,6 +135,19 @@ mod tests {
         assert!(grid.contains(CellPos::new(2, 1)));
         assert!(!grid.contains(CellPos::new(3, 0)));
         assert!(!grid.contains(CellPos::new(0, 2)));
+    }
+
+    #[test]
+    fn grid_round_trips_through_ron() {
+        let grid = GridSize::new(12, 7).unwrap();
+        let text = ron::to_string(&grid).unwrap();
+        assert_eq!(ron::from_str::<GridSize>(&text).unwrap(), grid);
+    }
+
+    #[test]
+    fn invalid_grid_in_file_is_rejected() {
+        assert!(ron::from_str::<GridSize>("(cols: 0, rows: 5)").is_err());
+        assert!(ron::from_str::<GridSize>("(cols: 5, rows: 100000)").is_err());
     }
 
     proptest! {
