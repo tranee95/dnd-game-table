@@ -544,6 +544,12 @@ impl Scene {
     /// The light sources alone, for [`crate::light::compute_lightmap`]: placed lights and
     /// the light of fires and lamps.
     #[must_use]
+    /// The effects players may see: those on cells the fog does not hide.
+    pub fn shown_effects(&self) -> impl Iterator<Item = &PlacedEffect> {
+        let _ = self;
+        std::iter::empty()
+    }
+
     pub fn light_sources(&self) -> Vec<LightSource> {
         let placed = self.lights.iter().map(|l| l.source);
         let fires = self.effects.iter().filter_map(|e| e.kind.light(e.pos));
@@ -649,6 +655,7 @@ fn grow_axis(at: i64, size: u32) -> Result<(u32, u32), SceneError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::light::compute_lightmap;
     use proptest::prelude::*;
 
     fn scene(cols: u32, rows: u32) -> Scene {
@@ -687,6 +694,88 @@ mod tests {
         }
     }
 
+    fn floor_with_wall_row(row: u32) -> Scene {
+        let mut s = scene(10, 10);
+        for y in 0..10 {
+            for x in 0..10 {
+                let kind = if y == row {
+                    CellKind::Wall
+                } else {
+                    CellKind::Floor
+                };
+                s.set_cell(CellPos::new(x, y), cell(kind)).unwrap();
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn a_fire_in_a_wall_lights_only_the_side_it_faces() {
+        let mut s = floor_with_wall_row(5);
+        let id = s
+            .add_effect(EffectKind::Fireplace, CellPos::new(5, 5))
+            .unwrap();
+        // Unturned, a fireplace opens downward.
+        assert_eq!(s.light_sources()[0].pos, CellPos::new(5, 6));
+        let map = compute_lightmap(&s, LightLevel::Dark, &s.light_sources());
+        assert_eq!(map.get(CellPos::new(5, 8)), LightLevel::Bright);
+        assert_eq!(
+            map.get(CellPos::new(5, 2)),
+            LightLevel::Dark,
+            "not through the wall"
+        );
+        s.turn_effect(id, true);
+        s.turn_effect(id, true);
+        assert_eq!(
+            s.light_sources()[0].pos,
+            CellPos::new(5, 4),
+            "turned to face up"
+        );
+        // A fire on open floor lights from where it stands.
+        let mut open = floor_with_wall_row(9);
+        open.add_effect(EffectKind::Campfire, CellPos::new(3, 3))
+            .unwrap();
+        assert_eq!(open.light_sources()[0].pos, CellPos::new(3, 3));
+    }
+
+    #[test]
+    fn light_crosses_outside_ground_but_feet_do_not() {
+        let b = CellKind::Void.blocks();
+        assert!(!b.light, "a campfire in a meadow lights the clearing");
+        assert!(b.movement);
+        let mut s = scene(15, 15);
+        s.add_effect(EffectKind::Campfire, CellPos::new(7, 7))
+            .unwrap();
+        let map = compute_lightmap(&s, LightLevel::Dark, &s.light_sources());
+        assert_eq!(map.get(CellPos::new(7, 10)), LightLevel::Bright);
+    }
+
+    #[test]
+    fn effects_under_the_fog_are_not_shown() {
+        let mut s = scene(6, 6);
+        let grid = s.grid();
+        let hidden = s
+            .add_effect(EffectKind::Campfire, CellPos::new(1, 1))
+            .unwrap();
+        let seen = s.add_effect(EffectKind::Flies, CellPos::new(4, 4)).unwrap();
+        s.fog_mut().set_all(grid, false);
+        s.fog_mut().set_revealed(grid, CellPos::new(4, 4), true);
+        let shown: Vec<_> = s.shown_effects().map(|e| e.id).collect();
+        assert_eq!(shown, vec![seen]);
+        assert!(!shown.contains(&hidden));
+    }
+
+    #[test]
+    fn effects_sharing_an_id_are_corrupt() {
+        let mut s = scene(6, 6);
+        s.add_effect(EffectKind::Campfire, CellPos::new(1, 1))
+            .unwrap();
+        s.add_effect(EffectKind::Lamp, CellPos::new(2, 2)).unwrap();
+        let twin = s.effects[0].id;
+        s.effects[1].id = twin;
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
+    }
+
     #[test]
     fn rotations_turn_both_ways_and_come_back() {
         assert_eq!(Rotation::R0.clockwise(), Rotation::R90);
@@ -720,6 +809,34 @@ mod tests {
             s.turn_object(ObjectId(999), true),
             Err(SceneError::BadObject)
         );
+    }
+
+    #[test]
+    fn turning_back_and_forth_does_not_walk_a_prop_away() {
+        for (w, h) in [(4, 1), (2, 1), (2, 3), (3, 3)] {
+            let new = NewObject {
+                width: w,
+                height: h,
+                ..barrel(4, 4)
+            };
+            let mut s = scene(12, 12);
+            let id = s.add_object(new).unwrap();
+            s.turn_object(id, true).unwrap();
+            s.turn_object(id, false).unwrap();
+            assert_eq!(
+                s.objects()[0].pos,
+                CellPos::new(4, 4),
+                "{w}x{h} there and back"
+            );
+            for _ in 0..4 {
+                s.turn_object(id, true).unwrap();
+            }
+            assert_eq!(s.objects()[0].pos, CellPos::new(4, 4), "{w}x{h} four turns");
+            for _ in 0..4 {
+                s.turn_object(id, false).unwrap();
+            }
+            assert_eq!(s.objects()[0].pos, CellPos::new(4, 4), "{w}x{h} four back");
+        }
     }
 
     #[test]

@@ -281,6 +281,14 @@ impl GmMapView {
         (cell, left, top)
     }
 
+    /// The scene cell nearest a point of the GM window: a stroke dragged past the map's edge
+    /// ends on its last row or column.
+    #[must_use]
+    pub fn cell_at_clamped(&self, x: f32, y: f32, grid: GridSize) -> Option<CellPos> {
+        let _ = (x, y, grid);
+        todo!()
+    }
+
     /// The scene cell under a point of the GM window, if any.
     #[must_use]
     pub fn cell_at(&self, x: f32, y: f32, grid: GridSize) -> Option<CellPos> {
@@ -303,6 +311,35 @@ impl GmMapView {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn a_point_past_the_gm_map_edge_takes_the_nearest_cell() {
+        let view = GmMapView {
+            left: 0.0,
+            top: 0.0,
+            width: 100.0,
+            height: 100.0,
+        };
+        let grid = GridSize::new(10, 10).unwrap();
+        assert_eq!(
+            view.cell_at_clamped(55.0, 25.0, grid),
+            Some(CellPos::new(5, 2))
+        );
+        assert_eq!(
+            view.cell_at_clamped(400.0, 25.0, grid),
+            Some(CellPos::new(9, 2))
+        );
+        assert_eq!(
+            view.cell_at_clamped(-30.0, -5.0, grid),
+            Some(CellPos::new(0, 0))
+        );
+        assert_eq!(
+            view.cell_at_clamped(55.0, 900.0, grid),
+            Some(CellPos::new(5, 9))
+        );
+        let none = GmMapView { width: 0.0, ..view };
+        assert_eq!(none.cell_at_clamped(5.0, 5.0, grid), None);
+    }
 
     const QHD: ScreenSize = ScreenSize {
         width_px: 2560,

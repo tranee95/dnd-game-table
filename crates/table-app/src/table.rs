@@ -157,14 +157,14 @@ struct TileSprite;
 #[derive(Component)]
 struct Flowing {
     rest: Vec2,
-    tile_px: u32,
+    tile: UVec2,
 }
 
 /// Moves the texture of flowing cells. Tiles repeat, so the drift never shows a seam.
 fn flow_water(time: Res<Time>, mut cells: Query<(&Flowing, &mut Sprite)>) {
     let t = time.elapsed_secs();
     for (flow, mut sprite) in &mut cells {
-        let (dx, dy) = flow_offset(t, flow.tile_px);
+        let (dx, dy) = flow_offset(t, flow.tile.x, flow.tile.y);
         if let Some(rect) = sprite.rect.as_mut() {
             #[allow(clippy::cast_precision_loss)]
             let corner = flow.rest + Vec2::new(dx as f32, dy as f32);
@@ -987,7 +987,7 @@ fn redraw_tiles(
             if material.flow {
                 tile_sprite.insert(Flowing {
                     rest: rect.min,
-                    tile_px: tile.width.min(tile.height),
+                    tile: UVec2::new(tile.width, tile.height),
                 });
             }
             if let CellKind::Door { open } = c.kind {

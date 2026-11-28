@@ -161,6 +161,13 @@ pub fn rect_cells(grid: GridSize, a: CellPos, b: CellPos) -> Vec<CellPos> {
     cells
 }
 
+/// Like [`fill_cells`], but gives up past `max` cells: a preview need not flood a huge map.
+#[must_use]
+pub fn fill_cells_up_to(scene: &Scene, start: CellPos, max: usize) -> Option<Vec<CellPos>> {
+    let _ = (scene, start, max);
+    todo!()
+}
+
 /// The cells connected to `start` (sideways, not diagonally) that are the same kind of cell.
 /// Doors count as one kind whether open or not.
 #[must_use]
@@ -468,6 +475,33 @@ mod tests {
         assert_eq!(
             stroke_cells(g, Tool::Line, Paint::Wall, p(1, 1), p(4, 2)),
             line_cells(p(1, 1), p(4, 2))
+        );
+    }
+
+    #[test]
+    fn a_door_stroke_is_one_door() {
+        let g = grid(10, 10);
+        for tool in [Tool::Rect, Tool::Line, Tool::Room] {
+            if tool == Tool::Room {
+                continue;
+            }
+            assert_eq!(
+                stroke_cells(g, tool, Paint::Door, p(1, 1), p(5, 3)),
+                vec![p(5, 3)],
+                "{tool:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fill_preview_gives_up_on_huge_regions() {
+        let s = Scene::new("t", grid(20, 20), ThemeId(0));
+        let all = fill_cells(&s, p(3, 3));
+        assert_eq!(fill_cells_up_to(&s, p(3, 3), 1000), Some(all));
+        assert_eq!(fill_cells_up_to(&s, p(3, 3), 399), None);
+        assert_eq!(
+            fill_cells_up_to(&s, p(3, 3), 400).map(|c| c.len()),
+            Some(400)
         );
     }
 

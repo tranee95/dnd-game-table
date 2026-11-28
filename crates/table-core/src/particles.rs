@@ -332,11 +332,20 @@ impl Fx<'_> {
     }
 }
 
-/// How far a flowing texture has moved at `t` seconds, in pixels of a tile `tile_px` wide,
+/// The clock effects run on: seconds since start, wrapped every hour so `f32` stays
+/// precise in a long evening's game.
+#[must_use]
+pub fn effect_clock(secs: f64) -> f32 {
+    let _ = secs;
+    todo!()
+}
+
+/// How far a flowing texture has moved at `t` seconds, in pixels of a tile `width` × `height`,
 /// always less than one tile.
 #[must_use]
-pub fn flow_offset(t: f32, tile_px: u32) -> (u32, u32) {
-    let tile = tile_px.max(1);
+pub fn flow_offset(t: f32, width: u32, height: u32) -> (u32, u32) {
+    let _ = height;
+    let tile = width.max(1);
     // Slow drift with a gentle sideways sway: about 10 px a second along, a few across.
     let along = f64::from(t) * 10.0;
     let across = f64::from(t) * 3.0 + (f64::from(t) * 0.7).sin() * 6.0;
@@ -616,11 +625,37 @@ mod tests {
     }
 
     #[test]
+    fn the_effect_clock_stays_small_and_precise() {
+        assert!((effect_clock(10.5) - 10.5).abs() < 1e-6);
+        let late = effect_clock(10.0 * 3600.0 + 1.25);
+        assert!((late - 1.25).abs() < 1e-3, "{late}");
+        for h in [0.0, 1.0, 5.0, 40.0] {
+            let t = effect_clock(h * 3600.0 + 3599.9);
+            assert!((0.0..3600.0).contains(&t));
+        }
+    }
+
+    #[test]
+    fn flow_wraps_each_side_of_a_long_tile_on_its_own() {
+        let mut beyond = false;
+        for i in 0..400 {
+            let (x, y) = flow_offset(i as f32 * 0.5, 512, 256);
+            assert!(x < 512 && y < 256);
+            beyond |= x >= 256;
+        }
+        assert!(beyond, "the long side uses all of its length");
+    }
+
+    #[test]
     fn flow_wraps_inside_the_tile() {
         for t in times() {
-            let (x, y) = flow_offset(t * 10.0, 256);
+            let (x, y) = flow_offset(t * 10.0, 256, 256);
             assert!(x < 256 && y < 256);
         }
-        assert_ne!(flow_offset(0.0, 256), flow_offset(2.0, 256), "water flows");
+        assert_ne!(
+            flow_offset(0.0, 256, 256),
+            flow_offset(2.0, 256, 256),
+            "water flows"
+        );
     }
 }

@@ -42,6 +42,16 @@ pub struct CursorLook {
     pub cells: Vec<CellPos>,
     /// Shown next to the pointer: what the left button does.
     pub tag: String,
+    /// A whole rectangle tinted at once, drawn as one piece however big it is.
+    pub block: Option<Block>,
+}
+
+/// A rectangle of cells from `from` to `to` (both included), tinted with `mark`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Block {
+    pub from: CellPos,
+    pub to: CellPos,
+    pub mark: Mark,
 }
 
 /// What the pointer shows over `cell` of the GM map (`None`: off the map).
@@ -57,12 +67,7 @@ pub fn cursor_look(
     from: Option<CellPos>,
 ) -> CursorLook {
     let Some(cell) = cell else {
-        return CursorLook {
-            pointer: Pointer::Arrow,
-            mark: Mark::Reveal,
-            cells: Vec::new(),
-            tag: String::new(),
-        };
+        return look(Pointer::Arrow, Mark::Reveal, Vec::new(), String::new());
     };
     let grid = scene.grid();
     match info.placing {
@@ -101,6 +106,7 @@ fn look(pointer: Pointer, mark: Mark, cells: Vec<CellPos>, tag: String) -> Curso
         mark,
         cells,
         tag,
+        block: None,
     }
 }
 
@@ -199,6 +205,7 @@ fn drawing_look(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::edit::rect_edge;
     use crate::effects::EffectKind;
     use crate::scene::{CellKind, Scene};
 
@@ -285,12 +292,66 @@ mod tests {
             i.tool = tool;
             i.paint = paint;
             let look = cursor_look(&s, &i, Some(end), false, None, Some(start));
-            assert_eq!(
-                look.cells,
-                stroke_cells(grid, tool, paint, start, end),
-                "{tool:?} {paint:?}"
-            );
+            match (tool, paint) {
+                (Tool::Rect, Paint::Floor) => {
+                    assert_eq!(look.cells, Vec::<CellPos>::new(), "one block, not cells");
+                    assert_eq!(
+                        look.block,
+                        Some(Block {
+                            from: start,
+                            to: end,
+                            mark: Mark::Paint(Paint::Floor)
+                        })
+                    );
+                }
+                (Tool::Room, _) => {
+                    assert_eq!(look.cells, rect_edge(grid, start, end), "walls on the edge");
+                    assert_eq!(look.mark, Mark::Paint(Paint::Wall));
+                    assert_eq!(
+                        look.block,
+                        Some(Block {
+                            from: CellPos::new(3, 3),
+                            to: CellPos::new(5, 4),
+                            mark: Mark::Paint(Paint::Floor)
+                        }),
+                        "floor inside"
+                    );
+                }
+                _ => {
+                    assert_eq!(
+                        look.cells,
+                        stroke_cells(grid, tool, paint, start, end),
+                        "{tool:?} {paint:?}"
+                    );
+                    assert_eq!(look.block, None);
+                }
+            }
         }
+    }
+
+    #[test]
+    fn a_huge_fill_previews_one_cell_and_says_so() {
+        let s = Scene::new(
+            "big",
+            crate::grid::GridSize::new(100, 100).unwrap(),
+            crate::scene::ThemeId(0),
+        );
+        let mut i = info();
+        i.editing = true;
+        i.tool = Tool::Fill;
+        let look = cursor_look(&s, &i, at(5, 5), false, None, None);
+        assert_eq!(look.cells, vec![CellPos::new(5, 5)]);
+        assert!(look.tag.contains("большая"), "{}", look.tag);
+    }
+
+    #[test]
+    fn without_props_nothing_can_be_placed() {
+        let mut i = info();
+        i.prop_name = None;
+        i.placing = Some(Placing::Prop);
+        let look = cursor_look(&scene(), &i, at(3, 3), false, None, None);
+        assert_eq!(look.pointer, Pointer::NotAllowed);
+        assert_eq!(look.cells, Vec::<CellPos>::new());
     }
 
     #[test]
