@@ -35,7 +35,8 @@ pub const GM_MIN_FACTOR: u16 = 110;
 impl Default for Palette {
     fn default() -> Self {
         Self {
-            void: [8, 7, 10, 255],
+            // Outside ground: dark earth, so an empty scene is not a black hole.
+            void: [40, 44, 30, 255],
             floor: [92, 84, 74, 255],
             wall: [150, 128, 100, 255],
             door: [120, 72, 36, 255],

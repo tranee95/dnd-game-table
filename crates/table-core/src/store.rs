@@ -1,0 +1,247 @@
+//! The registry folder on disk: one `.ron` file per scene, deleted scenes moved to `trash`
+//! inside it, scenes from other GMs copied in after a check.
+
+use std::path::{Path, PathBuf};
+
+use crate::files::{FileError, MAX_FILE_BYTES, atomic_write, scene_from_ron, scene_to_ron};
+use crate::registry::{SceneEntry, file_name_for};
+use crate::scene::Scene;
+
+/// Extension of scene files.
+pub const SCENE_EXT: &str = "ron";
+/// Folder inside the registry where deleted scenes wait.
+pub const TRASH: &str = "trash";
+
+/// Why a registry file could not be read or written.
+#[derive(Debug)]
+pub enum StoreError {
+    Io(std::io::Error),
+    File(FileError),
+}
+
+impl std::fmt::Display for StoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Io(e) => write!(f, "{e}"),
+            Self::File(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+impl From<std::io::Error> for StoreError {
+    fn from(e: std::io::Error) -> Self {
+        Self::Io(e)
+    }
+}
+
+impl From<FileError> for StoreError {
+    fn from(e: FileError) -> Self {
+        Self::File(e)
+    }
+}
+
+/// The scene files directly in a folder, by name without the extension.
+fn scene_files(dir: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(read) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(String, PathBuf)> = read
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.is_file() && p.extension().is_some_and(|e| e == SCENE_EXT))
+        .filter_map(|p| Some((p.file_stem()?.to_str()?.to_owned(), p)))
+        .collect();
+    files.sort();
+    files
+}
+
+/// Reads a scene file, refusing one too large before reading it all.
+fn read_scene(path: &Path) -> Result<Scene, StoreError> {
+    let len = std::fs::metadata(path)?.len();
+    if usize::try_from(len).map_or(true, |n| n > MAX_FILE_BYTES) {
+        return Err(FileError::TooLarge {
+            bytes: usize::try_from(len).unwrap_or(usize::MAX),
+        }
+        .into());
+    }
+    let text = std::fs::read_to_string(path)?;
+    Ok(scene_from_ron(&text)?)
+}
+
+/// Scenes read from a folder with their entries, and the files that failed with why.
+pub type Loaded = (Vec<(SceneEntry, Scene)>, Vec<(String, StoreError)>);
+
+/// Every scene in the registry folder, and the files that could not be read with why.
+/// A missing folder is an empty registry.
+#[must_use]
+pub fn load_registry(dir: &Path) -> Loaded {
+    let mut loaded = Vec::new();
+    let mut errors = Vec::new();
+    for (file, path) in scene_files(dir) {
+        match read_scene(&path) {
+            Ok(scene) => loaded.push((SceneEntry::of(file, &scene), scene)),
+            Err(e) => errors.push((file, e)),
+        }
+    }
+    (loaded, errors)
+}
+
+/// Writes a scene into the registry folder as `file.ron`, creating the folder if needed.
+///
+/// # Errors
+/// Any I/O error; an old file of that name is then untouched.
+pub fn save_scene(dir: &Path, file: &str, scene: &Scene) -> Result<(), StoreError> {
+    std::fs::create_dir_all(dir)?;
+    let text = scene_to_ron(scene)?;
+    atomic_write(&scene_path(dir, file), text.as_bytes())?;
+    Ok(())
+}
+
+/// Moves a scene to the trash folder. A scene already there under that name is kept: the
+/// newcomer gets a number.
+///
+/// # Errors
+/// Any I/O error.
+pub fn trash_scene(dir: &Path, file: &str) -> Result<(), StoreError> {
+    let bin = dir.join(TRASH);
+    std::fs::create_dir_all(&bin)?;
+    let taken: Vec<String> = scene_files(&bin).into_iter().map(|(n, _)| n).collect();
+    let name = file_name_for(file, &taken);
+    std::fs::rename(scene_path(dir, file), scene_path(&bin, &name))?;
+    Ok(())
+}
+
+/// The names of the scenes in the trash.
+#[must_use]
+pub fn trashed(dir: &Path) -> Vec<String> {
+    scene_files(&dir.join(TRASH))
+        .into_iter()
+        .map(|(n, _)| n)
+        .collect()
+}
+
+/// Puts a scene back from the trash, under a free name; returns that name.
+///
+/// # Errors
+/// Any I/O error, or no such scene in the trash.
+pub fn restore_scene(dir: &Path, file: &str) -> Result<String, StoreError> {
+    let from = scene_path(&dir.join(TRASH), file);
+    if !from.is_file() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::NotFound,
+            "no such scene in the trash",
+        )
+        .into());
+    }
+    let taken: Vec<String> = scene_files(dir).into_iter().map(|(n, _)| n).collect();
+    let name = file_name_for(file, &taken);
+    std::fs::rename(from, scene_path(dir, &name))?;
+    Ok(name)
+}
+
+/// Copies a scene file made by another GM into the registry after checking it whole; the
+/// copy is named after the scene. Returns its file name.
+///
+/// # Errors
+/// The file is too large, not a scene, from a newer program or broken; or an I/O error.
+pub fn import_scene(dir: &Path, source: &Path) -> Result<String, StoreError> {
+    let scene = read_scene(source)?;
+    let taken: Vec<String> = scene_files(dir).into_iter().map(|(n, _)| n).collect();
+    let name = file_name_for(&scene.name, &taken);
+    save_scene(dir, &name, &scene)?;
+    Ok(name)
+}
+
+/// Path of a scene file in a folder.
+#[must_use]
+pub fn scene_path(dir: &Path, file: &str) -> PathBuf {
+    dir.join(format!("{file}.{SCENE_EXT}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::files::scene_to_ron;
+    use crate::grid::GridSize;
+    use crate::scene::ThemeId;
+
+    fn scene(name: &str) -> Scene {
+        Scene::new(name, GridSize::new(8, 6).unwrap(), ThemeId(1))
+    }
+
+    #[test]
+    fn saved_scenes_load_back_with_their_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Сцены");
+        save_scene(&root, "Таверна", &scene("Таверна")).unwrap();
+        save_scene(&root, "Склеп", &scene("Склеп")).unwrap();
+        let (mut loaded, errors) = load_registry(&root);
+        assert!(errors.is_empty(), "{errors:?}");
+        loaded.sort_by(|a, b| a.0.file.cmp(&b.0.file));
+        let files: Vec<&str> = loaded.iter().map(|(e, _)| e.file.as_str()).collect();
+        assert_eq!(files, ["Склеп", "Таверна"]);
+        assert_eq!(loaded[1].1, scene("Таверна"));
+    }
+
+    #[test]
+    fn a_missing_folder_is_an_empty_registry() {
+        let dir = tempfile::tempdir().unwrap();
+        let (loaded, errors) = load_registry(&dir.path().join("нет"));
+        assert!(loaded.is_empty() && errors.is_empty());
+    }
+
+    #[test]
+    fn broken_files_are_reported_and_others_still_load() {
+        let dir = tempfile::tempdir().unwrap();
+        save_scene(dir.path(), "good", &scene("Хорошая")).unwrap();
+        std::fs::write(dir.path().join("bad.ron"), "не сцена").unwrap();
+        std::fs::write(dir.path().join("notes.txt"), "не трогать").unwrap();
+        let (loaded, errors) = load_registry(dir.path());
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(errors.len(), 1);
+        assert_eq!(errors[0].0, "bad");
+    }
+
+    #[test]
+    fn deleted_scenes_wait_in_the_trash_and_come_back() {
+        let dir = tempfile::tempdir().unwrap();
+        save_scene(dir.path(), "Башня", &scene("Башня")).unwrap();
+        trash_scene(dir.path(), "Башня").unwrap();
+        assert!(
+            load_registry(dir.path()).0.is_empty(),
+            "not in the registry"
+        );
+        assert_eq!(trashed(dir.path()), ["Башня"]);
+        // A second scene of that name deleted later does not overwrite the first.
+        save_scene(dir.path(), "Башня", &scene("Башня 2")).unwrap();
+        trash_scene(dir.path(), "Башня").unwrap();
+        let mut bin = trashed(dir.path());
+        bin.sort();
+        assert_eq!(bin, ["Башня", "Башня (2)"]);
+        let back = restore_scene(dir.path(), "Башня").unwrap();
+        assert_eq!(back, "Башня");
+        assert_eq!(load_registry(dir.path()).0.len(), 1);
+        assert!(restore_scene(dir.path(), "нет такой").is_err());
+    }
+
+    #[test]
+    fn imports_are_checked_and_named_after_the_scene() {
+        let dir = tempfile::tempdir().unwrap();
+        let reg = dir.path().join("reg");
+        save_scene(&reg, "Пещера", &scene("Пещера")).unwrap();
+        let incoming = dir.path().join("от друга.ron");
+        std::fs::write(&incoming, scene_to_ron(&scene("Пещера")).unwrap()).unwrap();
+        let name = import_scene(&reg, &incoming).unwrap();
+        assert_eq!(name, "Пещера (2)", "the registry's own scene is kept");
+        assert_eq!(load_registry(&reg).0.len(), 2);
+        let junk = dir.path().join("junk.ron");
+        std::fs::write(&junk, "(format: 1, scene: ())").unwrap();
+        assert!(matches!(
+            import_scene(&reg, &junk),
+            Err(StoreError::File(_))
+        ));
+        assert_eq!(load_registry(&reg).0.len(), 2, "nothing written");
+    }
+}

@@ -259,6 +259,9 @@ pub struct Scene {
     /// Fires, lamps, smoke, flies, birds and wind. Missing in older files.
     #[serde(default)]
     effects: Vec<PlacedEffect>,
+    /// Words the GM finds the scene by in the registry: "город", "ночь", "бой".
+    #[serde(default)]
+    pub tags: Vec<String>,
 }
 
 impl Scene {
@@ -277,6 +280,7 @@ impl Scene {
             lights: Vec::new(),
             fog: Fog::default(),
             effects: Vec::new(),
+            tags: Vec::new(),
         }
     }
 

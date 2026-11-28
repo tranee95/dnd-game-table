@@ -10,9 +10,12 @@ use bevy::image::{
 };
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use table_core::grid::CellPos;
 use table_core::outline::{OUTLINE_PX, outline};
-use table_core::pack::{EFFECT_ART, TexturePack, pack_from_ron};
+use table_core::pack::{EFFECT_ART, TexturePack, pack_from_ron, tile_offset};
 use table_core::particles::Look;
+use table_core::preview::shrink;
+use table_core::render::Rgba;
 
 const PACK: &str = "assets/packs/dndavid";
 
@@ -34,6 +37,43 @@ pub struct Pack {
     pub outlines: HashMap<String, Tile>,
     /// Pictures under the fires, cut from the maps; a missing one is drawn by the program.
     pub effects: HashMap<Look, Tile>,
+    /// Each material's texture cut into cells and shrunk, for the scene previews.
+    pub minis: HashMap<String, Minis>,
+}
+
+/// A texture's cells shrunk to [`table_core::preview::MINI`] pixels, row by row.
+#[derive(Debug, Clone, Default)]
+pub struct Minis {
+    pub width: u32,
+    pub height: u32,
+    pub cells: Vec<Vec<Rgba>>,
+}
+
+impl Minis {
+    fn of(pixels: &[u8], width: u32, height: u32, cell_px: u32) -> Self {
+        let side = cell_px.max(1);
+        let mut cells = Vec::new();
+        for y in (0..height).step_by(side as usize) {
+            for x in (0..width).step_by(side as usize) {
+                cells.push(shrink(pixels, width, height, x, y, side));
+            }
+        }
+        Self {
+            width,
+            height,
+            cells,
+        }
+    }
+
+    /// The shrunk square a cell at `pos` shows, like the table does.
+    pub fn at(&self, pos: CellPos, cell_px: u32) -> Option<&[Rgba]> {
+        let (x, y) = tile_offset(pos, cell_px, self.width, self.height);
+        let side = cell_px.max(1);
+        let cols = self.width.div_ceil(side);
+        self.cells
+            .get((y / side * cols + x / side) as usize)
+            .map(Vec::as_slice)
+    }
 }
 
 /// The pack folder: next to the program, or in a parent folder (running from `target/release`
@@ -100,6 +140,32 @@ fn prop_outline(image: &Image) -> Option<Image> {
     Some(out)
 }
 
+/// Material tiles by id, and their shrunk copies for scene previews.
+type Tiles = (HashMap<String, Tile>, HashMap<String, Minis>);
+
+/// Every material's tile; one that fails breaks the pack.
+fn load_tiles(dir: &Path, pack: &TexturePack, images: &mut Assets<Image>) -> Result<Tiles, String> {
+    let mut tiles = HashMap::new();
+    let mut minis = HashMap::new();
+    for material in &pack.materials {
+        let image = load_tile(dir, pack, &material.file)?;
+        let (width, height) = (image.width(), image.height());
+        if let Some(data) = image.data.as_ref() {
+            let side = pack.cell_px;
+            minis.insert(material.id.clone(), Minis::of(data, width, height, side));
+        }
+        tiles.insert(
+            material.id.clone(),
+            Tile {
+                image: images.add(image),
+                width,
+                height,
+            },
+        );
+    }
+    Ok((tiles, minis))
+}
+
 /// Reads the pack once at start. Without it the table falls back to plain colours.
 pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let Some(dir) = find_pack() else {
@@ -116,26 +182,13 @@ pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             return;
         }
     };
-    let mut tiles = HashMap::new();
-    for material in &pack.materials {
-        match load_tile(&dir, &pack, &material.file) {
-            Ok(image) => {
-                let (width, height) = (image.width(), image.height());
-                tiles.insert(
-                    material.id.clone(),
-                    Tile {
-                        image: images.add(image),
-                        width,
-                        height,
-                    },
-                );
-            }
-            Err(e) => {
-                warn!("texture pack is broken, drawing plain colours: {e}");
-                return;
-            }
+    let (tiles, minis) = match load_tiles(&dir, &pack, &mut images) {
+        Ok(loaded) => loaded,
+        Err(e) => {
+            warn!("texture pack is broken, drawing plain colours: {e}");
+            return;
         }
-    }
+    };
     let mut props = HashMap::new();
     let mut outlines = HashMap::new();
     for prop in &pack.props {
@@ -198,5 +251,6 @@ pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         props,
         outlines,
         effects,
+        minis,
     });
 }
