@@ -74,6 +74,8 @@ pub enum Command {
     /// Takes off the spells that cover the cell.
     RemoveSpellAt(CellPos),
     ClearSpells,
+    /// Drops the black curtain over the table, or lifts it.
+    ToggleCurtain,
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -106,6 +108,8 @@ pub struct MenuInfo {
     pub in_campaign: bool,
     /// How many spells are on the map.
     pub spells: usize,
+    /// The table is closed by the curtain.
+    pub curtain: bool,
 }
 
 /// Something the left button puts on the map at every click.
@@ -123,7 +127,7 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Ve
     let here = cell.and_then(|c| scene.cell(c).map(|kind| (c, kind.kind)));
     let mut menu = Menu(Vec::new());
     menu.editor_section(info);
-    menu.table_section(here.map(|(c, _)| c));
+    menu.table_section(here.map(|(c, _)| c), info.curtain);
     menu.fog_section(scene, here.map(|(c, _)| c), info.brush);
     menu.scene_section(scene, here, info.in_campaign);
     menu.props_section(scene, here.map(|(c, _)| c), info);
@@ -204,8 +208,14 @@ impl Menu {
         }
     }
 
-    fn table_section(&mut self, cell: Option<CellPos>) {
+    fn table_section(&mut self, cell: Option<CellPos>, curtain: bool) {
         self.title("Карта на столе");
+        let label = if curtain {
+            "Открыть стол"
+        } else {
+            "Закрыть стол шторкой"
+        };
+        self.item(label, "Пробел", Command::ToggleCurtain);
         self.item("Повернуть по часовой", ">", Command::TurnClockwise);
         self.item(
             "Повернуть против часовой",
@@ -471,6 +481,7 @@ mod tests {
             placing: None,
             in_campaign: false,
             spells: 0,
+            curtain: false,
         }
     }
 
@@ -823,5 +834,25 @@ mod tests {
         assert_eq!(m.row_at(110.0, 50.0 + ROW_HEIGHT * 10.0 + 1.0), None);
         assert_eq!(m.row_at(99.0, 60.0), None);
         assert_eq!(m.row_at(100.0 + MENU_WIDTH + 1.0, 60.0), None);
+    }
+
+    #[test]
+    fn the_curtain_closes_and_opens_from_the_table_menu() {
+        let entries = context_menu(&demo_tavern(), None, &info());
+        assert_eq!(
+            label_of(&entries, Command::ToggleCurtain),
+            "Закрыть стол шторкой"
+        );
+        let key = entries
+            .iter()
+            .find(|e| e.command == Some(Command::ToggleCurtain))
+            .map(|e| e.key);
+        assert_eq!(key, Some("Пробел"));
+        let closed = MenuInfo {
+            curtain: true,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), Some(CellPos::new(6, 6)), &closed);
+        assert_eq!(label_of(&entries, Command::ToggleCurtain), "Открыть стол");
     }
 }

@@ -404,6 +404,46 @@ pub fn registry_dir(documents: PathBuf) -> PathBuf {
     documents.join("DnD Table").join("Сцены")
 }
 
+/// The black cover the GM drops over the table so players see nothing: while the GM looks
+/// for something on the map, or before the game starts. The program starts with it closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Curtain {
+    closed: bool,
+}
+
+impl Default for Curtain {
+    fn default() -> Self {
+        Self { closed: true }
+    }
+}
+
+impl Curtain {
+    #[must_use]
+    pub const fn is_closed(self) -> bool {
+        self.closed
+    }
+
+    pub const fn toggle(&mut self) {
+        self.closed = !self.closed;
+    }
+
+    /// The table is black: the curtain is closed, or no map is open yet.
+    #[must_use]
+    pub const fn covers(self, map_open: bool) -> bool {
+        self.closed || !map_open
+    }
+
+    /// What the GM's status line says while the table is closed.
+    #[must_use]
+    pub const fn note(self) -> Option<&'static str> {
+        if self.closed {
+            Some("Шторка закрыта: игроки видят чёрный стол. Пробел открывает.")
+        } else {
+            None
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -645,5 +685,38 @@ mod tests {
             registry_dir(PathBuf::from("docs")),
             PathBuf::from("docs").join("DnD Table").join("Сцены")
         );
+    }
+
+    #[test]
+    fn the_program_starts_with_the_table_closed() {
+        let curtain = Curtain::default();
+        assert!(curtain.is_closed());
+        assert!(curtain.covers(true), "even with a scene open");
+    }
+
+    #[test]
+    fn the_curtain_opens_and_closes_again() {
+        let mut curtain = Curtain::default();
+        curtain.toggle();
+        assert!(!curtain.is_closed());
+        assert!(!curtain.covers(true), "the map shows");
+        curtain.toggle();
+        assert!(curtain.covers(true));
+    }
+
+    #[test]
+    fn the_table_stays_black_while_the_gm_is_in_the_menus() {
+        let mut curtain = Curtain::default();
+        curtain.toggle();
+        assert!(curtain.covers(false));
+    }
+
+    #[test]
+    fn the_gm_is_told_the_table_is_closed() {
+        let mut curtain = Curtain::default();
+        let note = curtain.note().expect("a closed curtain is shown");
+        assert!(note.contains("Шторка") && note.contains("Пробел"), "{note}");
+        curtain.toggle();
+        assert_eq!(curtain.note(), None);
     }
 }

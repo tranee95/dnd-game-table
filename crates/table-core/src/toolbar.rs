@@ -165,6 +165,17 @@ const TABLE_BUTTONS: [(&str, &str, Command, bool, bool); 4] = [
     ),
 ];
 
+/// The curtain's button, lit while the table is closed.
+const fn curtain_row(closed: bool) -> (&'static str, &'static str, Command, bool, bool) {
+    (
+        "Шторка",
+        "Стол становится чёрным, игроки не видят карту; ещё раз открывает. Клавиша Пробел.",
+        Command::ToggleCurtain,
+        closed,
+        true,
+    )
+}
+
 /// The button row: what the left button does, drawing tools and materials, and the table.
 #[must_use]
 pub fn toolbar(info: &MenuInfo) -> Vec<Button> {
@@ -254,6 +265,7 @@ pub fn toolbar(info: &MenuInfo) -> Vec<Button> {
     ];
     rows.into_iter()
         .chain(TABLE_BUTTONS)
+        .chain([curtain_row(info.curtain)])
         .map(|(label, hint, command, active, group)| Button {
             label: label.to_owned(),
             hint: hint.to_owned(),
@@ -383,6 +395,7 @@ mod tests {
             placing: None,
             in_campaign: false,
             spells: 0,
+            curtain: false,
         }
     }
 
@@ -585,5 +598,25 @@ mod tests {
     fn a_label_is_wide_enough_for_its_text() {
         assert!(label_width("Комната", 15.0) > label_width("Пол", 15.0));
         assert!(label_width("Пол", 15.0) >= 3.0 * 7.0);
+    }
+
+    #[test]
+    fn the_curtain_button_is_lit_while_the_table_is_closed() {
+        let curtain = |info: &MenuInfo| {
+            toolbar(info)
+                .into_iter()
+                .find(|b| b.command == Command::ToggleCurtain)
+                .expect("a curtain button")
+        };
+        let open = curtain(&info());
+        assert_eq!(open.label, "Шторка");
+        assert!(!open.active);
+        assert!(open.group, "it stands apart");
+        assert!(open.hint.contains("Пробел"));
+        let closed = MenuInfo {
+            curtain: true,
+            ..info()
+        };
+        assert!(curtain(&closed).active);
     }
 }
