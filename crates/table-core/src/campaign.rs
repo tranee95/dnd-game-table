@@ -1,0 +1,214 @@
+//! A campaign keeps its own copies of scenes. Changes made during play stay in the copy and
+//! never go back to the scene registry; registry edits never touch the copies.
+
+use serde::{Deserialize, Serialize};
+
+use crate::scene::Scene;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct CampaignSceneId(pub u32);
+
+/// A scene copy owned by the campaign.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampaignScene {
+    pub id: CampaignSceneId,
+    /// Registry scene this copy came from, if any. Only a label: nothing is synced.
+    pub source: Option<String>,
+    pub scene: Scene,
+}
+
+/// One evening of play.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct JournalEntry {
+    /// Date as the app writes it, for example "2026-11-28".
+    pub date: String,
+    /// Names of the scenes played, in order, without repeats.
+    pub scenes: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Campaign {
+    pub name: String,
+    pub players: Vec<String>,
+    scenes: Vec<CampaignScene>,
+    journal: Vec<JournalEntry>,
+    /// Scene that was open when play stopped; the next evening starts there.
+    current: Option<CampaignSceneId>,
+    next_id: u32,
+}
+
+impl Campaign {
+    #[must_use]
+    pub fn new(name: impl Into<String>) -> Self {
+        unimplemented!()
+    }
+
+    /// Adds an independent copy of `scene`. The same registry scene may be added many times.
+    pub fn add_scene_copy(&mut self, scene: &Scene, source: Option<String>) -> CampaignSceneId {
+        unimplemented!()
+    }
+
+    #[must_use]
+    pub fn scenes(&self) -> &[CampaignScene] {
+        &self.scenes
+    }
+
+    #[must_use]
+    pub fn scene(&self, id: CampaignSceneId) -> Option<&Scene> {
+        unimplemented!()
+    }
+
+    pub fn scene_mut(&mut self, id: CampaignSceneId) -> Option<&mut Scene> {
+        unimplemented!()
+    }
+
+    #[must_use]
+    pub const fn current(&self) -> Option<CampaignSceneId> {
+        self.current
+    }
+
+    /// Opens a scene for play and records it in today's journal entry.
+    /// Returns false if the campaign has no such scene.
+    pub fn open_scene(&mut self, id: CampaignSceneId) -> bool {
+        unimplemented!()
+    }
+
+    /// Starts an evening. A second call with the same date continues that entry.
+    pub fn start_session(&mut self, date: impl Into<String>) {
+        unimplemented!()
+    }
+
+    #[must_use]
+    pub fn journal(&self) -> &[JournalEntry] {
+        &self.journal
+    }
+
+    /// Checks a campaign that came from a file.
+    ///
+    /// # Errors
+    /// A message when ids repeat, the current scene is missing, or a scene is invalid.
+    pub fn validate(&self) -> Result<(), String> {
+        unimplemented!()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grid::{CellPos, GridSize};
+    use crate::scene::{Cell, CellKind, ThemeId};
+
+    fn crypt() -> Scene {
+        Scene::new("Склеп", GridSize::new(8, 8).unwrap(), ThemeId(3))
+    }
+
+    #[test]
+    fn copies_are_independent_of_the_registry_scene() {
+        let mut registry_scene = crypt();
+        let mut c = Campaign::new("Проклятие");
+        let id = c.add_scene_copy(&registry_scene, Some("crypt-1".into()));
+        let wall = Cell {
+            kind: CellKind::Wall,
+            theme: ThemeId(3),
+        };
+        registry_scene.set_cell(CellPos::new(0, 0), wall).unwrap();
+        assert_eq!(
+            c.scene(id).unwrap().cell(CellPos::new(0, 0)),
+            Some(Cell::default())
+        );
+
+        c.scene_mut(id)
+            .unwrap()
+            .set_cell(CellPos::new(1, 1), wall)
+            .unwrap();
+        assert_eq!(
+            registry_scene.cell(CellPos::new(1, 1)),
+            Some(Cell::default())
+        );
+    }
+
+    #[test]
+    fn same_scene_can_be_added_twice() {
+        let mut c = Campaign::new("x");
+        let a = c.add_scene_copy(&crypt(), None);
+        let b = c.add_scene_copy(&crypt(), None);
+        assert_ne!(a, b);
+        assert_eq!(c.scenes().len(), 2);
+    }
+
+    #[test]
+    fn unknown_scene_cannot_be_opened() {
+        let mut c = Campaign::new("x");
+        assert!(!c.open_scene(CampaignSceneId(42)));
+        assert_eq!(c.current(), None);
+        assert!(c.scene(CampaignSceneId(42)).is_none());
+    }
+
+    #[test]
+    fn journal_records_evenings_and_scenes() {
+        let mut c = Campaign::new("x");
+        let crypt_id = c.add_scene_copy(&crypt(), None);
+        let tavern = Scene::new("Таверна", GridSize::new(4, 4).unwrap(), ThemeId(1));
+        let tavern_id = c.add_scene_copy(&tavern, None);
+
+        c.start_session("2026-11-28");
+        assert!(c.open_scene(tavern_id));
+        assert!(c.open_scene(crypt_id));
+        assert!(c.open_scene(tavern_id));
+        c.start_session("2026-11-28");
+        assert_eq!(c.current(), Some(tavern_id));
+
+        c.start_session("2026-12-05");
+        assert_eq!(
+            c.current(),
+            Some(tavern_id),
+            "next evening continues where we stopped"
+        );
+
+        assert_eq!(
+            c.journal(),
+            &[
+                JournalEntry {
+                    date: "2026-11-28".into(),
+                    scenes: vec!["Таверна".into(), "Склеп".into()],
+                },
+                JournalEntry {
+                    date: "2026-12-05".into(),
+                    scenes: vec![],
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn opening_before_a_session_starts_one_without_date() {
+        let mut c = Campaign::new("x");
+        let id = c.add_scene_copy(&crypt(), None);
+        assert!(c.open_scene(id));
+        assert_eq!(c.current(), Some(id));
+        assert!(
+            c.journal().is_empty(),
+            "no evening started, nothing to record"
+        );
+    }
+
+    #[test]
+    fn validation() {
+        let mut c = Campaign::new("x");
+        let id = c.add_scene_copy(&crypt(), None);
+        c.open_scene(id);
+        assert_eq!(c.validate(), Ok(()));
+
+        let mut broken = c.clone();
+        broken.current = Some(CampaignSceneId(99));
+        assert!(broken.validate().is_err());
+
+        let mut broken = c.clone();
+        broken.scenes.push(broken.scenes[0].clone());
+        assert!(broken.validate().is_err());
+
+        let mut broken = c.clone();
+        broken.next_id = 0;
+        assert!(broken.validate().is_err());
+    }
+}

@@ -2,7 +2,9 @@
 //! everything here is plain Rust and fully covered by tests.
 
 pub mod calibration;
+pub mod campaign;
 pub mod display;
+pub mod files;
 pub mod grid;
 pub mod scene;
 pub mod viewport;
