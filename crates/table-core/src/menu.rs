@@ -471,6 +471,7 @@ mod tests {
             placing: None,
             in_campaign: false,
             spells: 0,
+            curtain: false,
         }
     }
 
@@ -823,5 +824,25 @@ mod tests {
         assert_eq!(m.row_at(110.0, 50.0 + ROW_HEIGHT * 10.0 + 1.0), None);
         assert_eq!(m.row_at(99.0, 60.0), None);
         assert_eq!(m.row_at(100.0 + MENU_WIDTH + 1.0, 60.0), None);
+    }
+
+    #[test]
+    fn the_curtain_closes_and_opens_from_the_table_menu() {
+        let entries = context_menu(&demo_tavern(), None, &info());
+        assert_eq!(
+            label_of(&entries, Command::ToggleCurtain),
+            "Закрыть стол шторкой"
+        );
+        let key = entries
+            .iter()
+            .find(|e| e.command == Some(Command::ToggleCurtain))
+            .map(|e| e.key.clone());
+        assert_eq!(key.as_deref(), Some("Пробел"));
+        let closed = MenuInfo {
+            curtain: true,
+            ..info()
+        };
+        let entries = context_menu(&demo_tavern(), Some(CellPos::new(6, 6)), &closed);
+        assert_eq!(label_of(&entries, Command::ToggleCurtain), "Открыть стол");
     }
 }

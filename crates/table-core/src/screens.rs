@@ -646,4 +646,37 @@ mod tests {
             PathBuf::from("docs").join("DnD Table").join("Сцены")
         );
     }
+
+    #[test]
+    fn the_program_starts_with_the_table_closed() {
+        let curtain = Curtain::default();
+        assert!(curtain.is_closed());
+        assert!(curtain.covers(true), "even with a scene open");
+    }
+
+    #[test]
+    fn the_curtain_opens_and_closes_again() {
+        let mut curtain = Curtain::default();
+        curtain.toggle();
+        assert!(!curtain.is_closed());
+        assert!(!curtain.covers(true), "the map shows");
+        curtain.toggle();
+        assert!(curtain.covers(true));
+    }
+
+    #[test]
+    fn the_table_stays_black_while_the_gm_is_in_the_menus() {
+        let mut curtain = Curtain::default();
+        curtain.toggle();
+        assert!(curtain.covers(false));
+    }
+
+    #[test]
+    fn the_gm_is_told_the_table_is_closed() {
+        let mut curtain = Curtain::default();
+        let note = curtain.note().expect("a closed curtain is shown");
+        assert!(note.contains("Шторка") && note.contains("Пробел"), "{note}");
+        curtain.toggle();
+        assert_eq!(curtain.note(), None);
+    }
 }
