@@ -35,7 +35,7 @@ const LOOKS: [Look; 12] = [
 
 /// Particle pictures, with their height over width.
 #[derive(Resource)]
-pub(super) struct Art(HashMap<Look, (Handle<Image>, f32)>);
+pub(super) struct Art(pub(super) HashMap<Look, (Handle<Image>, f32)>);
 
 /// The light of the last redraw, so living things in the dark are dim too.
 #[derive(Resource, Default)]

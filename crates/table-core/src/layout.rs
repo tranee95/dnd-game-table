@@ -31,39 +31,103 @@ impl EditorLayout {
     /// The parts of a window this big whose bars on top end at `bars_bottom`.
     #[must_use]
     pub fn new(width: f32, height: f32, bars_bottom: f32) -> Self {
-        unimplemented!()
+        let width = width.max(1.0);
+        let height = height.max(bars_bottom + 1.0);
+        let status_top = (height - STATUS_HEIGHT).max(bars_bottom);
+        let middle = (status_top - bars_bottom).max(0.0);
+        let side = (width >= SIDE_WIDTH + MIN_MAP_WIDTH).then_some(Rect {
+            x: width - SIDE_WIDTH,
+            y: bars_bottom,
+            w: SIDE_WIDTH,
+            h: middle,
+        });
+        let right = side.map_or(width, |s| s.x);
+        let ruler = RULER.min(middle).min(right);
+        Self {
+            side,
+            ruler_top: Rect {
+                x: ruler,
+                y: bars_bottom,
+                w: (right - ruler).max(0.0),
+                h: ruler,
+            },
+            ruler_left: Rect {
+                x: 0.0,
+                y: bars_bottom + ruler,
+                w: ruler,
+                h: (middle - ruler).max(0.0),
+            },
+            map: Rect {
+                x: ruler,
+                y: bars_bottom + ruler,
+                w: (right - ruler).max(1.0),
+                h: (middle - ruler).max(1.0),
+            },
+            status: Rect {
+                x: 0.0,
+                y: status_top,
+                w: width,
+                h: height - status_top,
+            },
+        }
     }
 }
 
 /// The name of a column on the rulers: A to Z, then AA, AB and on.
 #[must_use]
 pub fn column_name(index: u32) -> String {
-        unimplemented!()
+    let mut n = u64::from(index) + 1;
+    let mut letters = Vec::new();
+    while n > 0 {
+        n -= 1;
+        // Always below 26.
+        #[allow(clippy::cast_possible_truncation)]
+        letters.push(char::from(b'A' + (n % 26) as u8));
+        n /= 26;
+    }
+    letters.iter().rev().collect()
 }
 
 /// The name of a row on the rulers: counted from 1.
 #[must_use]
 pub fn row_name(index: u32) -> String {
-        unimplemented!()
+    (u64::from(index) + 1).to_string()
 }
 
 /// The name of a cell the GM can say aloud: column letters and row number, "I8".
 #[must_use]
 pub fn cell_name(pos: CellPos) -> String {
-        unimplemented!()
+    format!("{}{}", column_name(pos.x), row_name(pos.y))
 }
 
 /// Every how many cells a ruler is labelled when cells are this big: 1, 2, 5, 10, 20, 50...
 #[must_use]
 pub fn label_step(cell: f32, min_gap: f32) -> u32 {
-        unimplemented!()
+    if cell <= 0.0 {
+        return 1;
+    }
+    let mut tens: u32 = 1;
+    loop {
+        for step in [tens, 2 * tens, 5 * tens] {
+            #[allow(clippy::cast_precision_loss)]
+            if step as f32 * cell >= min_gap || tens >= 100_000_000 {
+                return step;
+            }
+        }
+        tens *= 10;
+    }
 }
 
 /// The labelled cells of a ruler: index and the center of the cell along the ruler, for
 /// `count` cells of side `cell` starting at `start`.
 #[must_use]
 pub fn ruler_marks(count: u32, cell: f32, start: f32) -> Vec<(u32, f32)> {
-        unimplemented!()
+    let step = label_step(cell, RULER_GAP);
+    #[allow(clippy::cast_precision_loss)]
+    (0..count)
+        .filter(|i| i % step == 0)
+        .map(|i| (i, start + (i as f32 + 0.5) * cell))
+        .collect()
 }
 
 #[cfg(test)]
@@ -102,12 +166,27 @@ mod tests {
                 assert!(!overlap(*a, *b), "{a:?} and {b:?}");
             }
         }
-        assert!((side.x + side.w - 1600.0).abs() < 0.01, "panel on the right");
-        assert!((l.status.y + l.status.h - 900.0).abs() < 0.01, "status at the bottom");
-        assert!((l.map.x - l.ruler_left.w).abs() < 0.01, "ruler left of the map");
+        assert!(
+            (side.x + side.w - 1600.0).abs() < 0.01,
+            "panel on the right"
+        );
+        assert!(
+            (l.status.y + l.status.h - 900.0).abs() < 0.01,
+            "status at the bottom"
+        );
+        assert!(
+            (l.map.x - l.ruler_left.w).abs() < 0.01,
+            "ruler left of the map"
+        );
         assert!((l.map.y - (l.ruler_top.y + l.ruler_top.h)).abs() < 0.01);
-        assert!((l.map.x + l.map.w - side.x).abs() < 0.01, "map up to the panel");
-        assert!((l.map.y + l.map.h - l.status.y).abs() < 0.01, "map down to the status");
+        assert!(
+            (l.map.x + l.map.w - side.x).abs() < 0.01,
+            "map up to the panel"
+        );
+        assert!(
+            (l.map.y + l.map.h - l.status.y).abs() < 0.01,
+            "map down to the status"
+        );
         assert!(l.map.w > 1000.0 && l.map.h > 600.0, "{:?}", l.map);
     }
 
@@ -168,6 +247,6 @@ mod tests {
         for pair in dense.windows(2) {
             assert!(pair[1].1 - pair[0].1 >= RULER_GAP, "{pair:?}");
         }
-        assert!(ruler_marks(0, 60.0, 0.0).is_empty());
+        assert_eq!(ruler_marks(0, 60.0, 0.0), []);
     }
 }

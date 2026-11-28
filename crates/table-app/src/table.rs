@@ -17,6 +17,7 @@ use table_core::calibration::Calibration;
 use table_core::demo::{DEMO_DOOR, demo_tavern};
 use table_core::display::{MonitorInfo, TableMonitor, choose_table_monitor};
 use table_core::grid::CellPos;
+use table_core::layout::{EditorLayout, cell_name};
 use table_core::light::{LightLevel, compute_lightmap};
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
@@ -38,7 +39,9 @@ mod library;
 mod library_actions;
 mod library_draw;
 mod living;
+mod panel;
 mod pointer;
+mod rulers;
 
 pub(crate) use library::Screen;
 
@@ -47,9 +50,7 @@ const TABLE_LAYER: usize = 1;
 const TABLE_BACKGROUND: Color = Color::srgb(0.03, 0.03, 0.04);
 const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
 const UI_FONTS: &str = "Segoe UI, Arial, DejaVu Sans, sans-serif";
-/// Height of the status lines between the buttons and the map preview in the GM window.
-const GM_STATUS_HEIGHT: f32 = 48.0;
-const GM_STATUS_FONT: f32 = 15.0;
+const GM_STATUS_FONT: f32 = 14.0;
 const GM_MARGIN: f32 = 16.0;
 const MAX_BRUSH: u32 = 6;
 const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
@@ -74,6 +75,8 @@ impl Plugin for TablePlugin {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .init_resource::<gm_menu::GmMenu>()
             .init_resource::<gm_bar::GmBar>()
+            .init_resource::<panel::GmPanel>()
+            .init_resource::<rulers::GmRulers>()
             .init_resource::<pointer::GmPointer>()
             .init_resource::<living::LightCache>()
             .init_resource::<Screen>()
@@ -83,6 +86,7 @@ impl Plugin for TablePlugin {
                     setup_gm_window,
                     load_pack,
                     living::make_art.after(load_pack),
+                    gm_bar::make_icons,
                     library::setup_library,
                 ),
             )
@@ -105,21 +109,27 @@ impl Plugin for TablePlugin {
                 (
                     open_table_window.run_if(not(resource_exists::<Table>)),
                     (
-                        follow_table_size,
-                        follow_gm_size,
-                        handle_keys.run_if(in_edit),
-                        gm_menu::handle_menu.run_if(in_edit),
-                        gm_bar::handle_bar.run_if(in_edit),
-                        place_on_click.run_if(in_edit),
-                        paint_fog.run_if(in_edit),
-                        editor::draw_scene.run_if(in_edit),
-                        remove_props.run_if(in_edit),
+                        (
+                            follow_table_size,
+                            follow_gm_size,
+                            handle_keys.run_if(in_edit),
+                            gm_menu::handle_menu.run_if(in_edit),
+                            gm_bar::handle_bar.run_if(in_edit),
+                            panel::handle_panel.run_if(in_edit),
+                            place_on_click.run_if(in_edit),
+                            paint_fog.run_if(in_edit),
+                            editor::draw_scene.run_if(in_edit),
+                            remove_props.run_if(in_edit),
+                        )
+                            .chain(),
                         redraw_map,
                         redraw_tiles,
                         redraw_gm_props,
                         redraw_grid,
                         update_gm_status,
                         gm_bar::redraw_bar,
+                        panel::redraw_panel,
+                        rulers::redraw_rulers,
                         gm_menu::redraw_menu,
                         pointer::show_pointer.run_if(in_edit),
                         living::animate_effects,
@@ -266,20 +276,39 @@ fn setup_gm_window(mut commands: Commands) {
         Text2d::new("Ищу монитор для стола..."),
         ui_font(GM_STATUS_FONT),
         TextColor(Color::srgb(0.9, 0.88, 0.82)),
-        Anchor::TOP_LEFT,
+        Anchor::CENTER_LEFT,
         Transform::default(),
     ));
 }
 
-/// Where the map preview goes in the GM window (logical pixels, top-left origin).
+/// Where the rulers, the map, the palette panel and the status bar lie in the GM window.
+fn editor_layout(window: &Window) -> EditorLayout {
+    EditorLayout::new(
+        window.width(),
+        window.height(),
+        gm_bar::bars_bottom(window.width()),
+    )
+}
+
+/// Where the map preview goes in the GM window (logical pixels, top-left origin): inside the
+/// rulers, a little away from the panel and the status bar.
 fn gm_map_view(window: &Window) -> GmMapView {
-    let top = gm_bar::bars_bottom(window.width()) + GM_STATUS_HEIGHT;
+    let map = editor_layout(window).map;
+    let pad = 4.0;
     GmMapView {
-        left: GM_MARGIN,
-        top,
-        width: (window.width() - 2.0 * GM_MARGIN).max(1.0),
-        height: (window.height() - top - GM_MARGIN).max(1.0),
+        left: map.x + pad,
+        top: map.y + pad,
+        width: (map.w - 2.0 * pad).max(1.0),
+        height: (map.h - 2.0 * pad).max(1.0),
     }
+}
+
+/// The scene's theme: the one its first cell has.
+fn scene_theme(table: &Table) -> ThemeId {
+    table
+        .scene
+        .cell(CellPos::new(0, 0))
+        .map_or(ThemeId(0), |c| c.theme)
 }
 
 fn cell_image(scene: &Scene) -> Image {
@@ -642,6 +671,10 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                     .map_or(0, |c| c.theme.0);
                 table.scene.paint_theme(ThemeId((current + 1) % themes));
             }
+        }
+        Command::ChooseProp(i) => {
+            table.prop = i.min(props - 1);
+            set_mode(table, Command::ArmProp);
         }
         Command::NextProp => table.prop = (table.prop + 1) % props,
         Command::PrevProp => table.prop = (table.prop + props - 1) % props,
@@ -1198,32 +1231,41 @@ fn update_gm_status(
     table: Res<Table>,
     screen: Res<Screen>,
     mut fresh: Local<u8>,
+    mut last_cell: Local<Option<CellPos>>,
     pack: Option<Res<Pack>>,
-    mut status: Query<(&mut Text2d, &mut Transform), With<GmStatus>>,
+    mut status: Query<(&mut Text2d, &mut Transform, &mut Anchor), With<GmStatus>>,
     gm_window: Query<&Window, With<PrimaryWindow>>,
 ) {
     let Ok(window) = gm_window.single() else {
         return;
     };
-    let Ok((mut text, mut transform)) = status.single_mut() else {
+    let Ok((mut text, mut transform, mut anchor)) = status.single_mut() else {
         return;
     };
+    let bar = editor_layout(window).status;
     let corner = Vec3::new(
-        GM_MARGIN - window.width() / 2.0,
-        window.height() / 2.0 - gm_bar::bars_bottom(window.width()),
-        0.0,
+        bar.x + 12.0 - window.width() / 2.0,
+        window.height() / 2.0 - (bar.y + bar.h / 2.0),
+        rulers::Z_RULERS + 0.2,
     );
     if transform.translation != corner {
         transform.translation = corner;
+    }
+    if *anchor != Anchor::CENTER_LEFT {
+        *anchor = Anchor::CENTER_LEFT;
     }
     // Text drawn while the map was hidden may not show: write it again for a few frames
     // after the map comes back.
     if screen.is_changed() && *screen == Screen::Edit {
         *fresh = 3;
     }
-    if !table.is_changed() && *fresh == 0 {
+    let cell = window
+        .cursor_position()
+        .and_then(|c| gm_map_view(window).cell_at(c.x, c.y, table.scene.grid()));
+    if !table.is_changed() && *fresh == 0 && *last_cell == cell {
         return;
     }
+    *last_cell = cell;
     *fresh = fresh.saturating_sub(1);
     let v = &table.viewport;
     let screen = v.screen();
@@ -1245,45 +1287,38 @@ fn update_gm_status(
     let theme = pack.as_ref().map_or_else(
         || "без текстур".to_owned(),
         |p| {
-            let id = table
-                .scene
-                .cell(CellPos::new(0, 0))
-                .map_or(0, |c| c.theme.0);
             p.def
                 .themes
-                .get(usize::from(id))
+                .get(usize::from(scene_theme(&table).0))
                 .map_or_else(String::new, |t| t.name.clone())
         },
     );
-    let left_button = left_button(&table, pack.as_deref());
+    let left_button = table.save_note.as_ref().map_or_else(
+        || format!("Левая кнопка {}", left_button(&table, pack.as_deref())),
+        |note| format!("Не удалось сохранить: {note}"),
+    );
     // A narrow window drops the less needed parts instead of running past its edge.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let fits = ((window.width() - 2.0 * GM_MARGIN) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
-    // Shown in this order; dropped from the end of `keep` first.
+    let fits = ((bar.w - 24.0) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
+    // Shown in this order; dropped in `drop_order` first.
     let parts = [
+        cell.map_or_else(|| "—".to_owned(), |c| format!("клетка {}", cell_name(c))),
+        left_button,
         table.scene.name.clone(),
         theme,
         format!("свет: {ambient}"),
-        format!("клетка {} px", v.calibration().cell_px()),
         format!(
-            "видно {}×{} из {}×{}",
+            "стол {}×{} из {}×{}",
             shown.cols,
             shown.rows,
             grid.cols(),
             grid.rows()
         ),
         format!("поворот {}°", u32::from(v.turn()) * 90),
+        format!("клетка {} px", v.calibration().cell_px()),
         monitor,
     ];
-    let first = fit_parts(&parts, &[4, 3, 5, 6, 2], fits);
-    let mut second = table.save_note.as_ref().map_or_else(
-        || format!("Левая кнопка {left_button}."),
-        |note| format!("Не удалось сохранить: {note}"),
-    );
-    if second.chars().count() + 30 <= fits {
-        second.push_str(" Правая кнопка — меню клетки.");
-    }
-    text.0 = format!("{first}\n{second}");
+    text.0 = fit_parts(&parts, &[7, 6, 3, 5, 4, 8, 2], fits);
 }
 
 /// What the left button does now, for the status line.

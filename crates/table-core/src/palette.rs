@@ -36,7 +36,12 @@ impl Tab {
 
     #[must_use]
     pub const fn name(self) -> &'static str {
-        unimplemented!()
+        match self {
+            Self::Terrain => "Местность",
+            Self::Walls => "Стены",
+            Self::Props => "Предметы",
+            Self::Effects => "Эффекты",
+        }
     }
 }
 
@@ -68,7 +73,15 @@ pub struct PaletteItem {
 /// The picture that shows an effect in the palette.
 #[must_use]
 pub const fn effect_look(kind: EffectKind) -> Look {
-        unimplemented!()
+    match kind {
+        EffectKind::Campfire => Look::FirePit,
+        EffectKind::Fireplace => Look::Hearth,
+        EffectKind::Lamp => Look::Lantern,
+        EffectKind::Smoke => Look::Puff,
+        EffectKind::Flies => Look::Fly,
+        EffectKind::Birds => Look::Bird,
+        EffectKind::Wind => Look::Leaf,
+    }
 }
 
 /// The tiles of a tab for a scene of this theme. `prop` is the index of the chosen prop.
@@ -80,13 +93,77 @@ pub fn palette(
     info: &MenuInfo,
     prop: usize,
 ) -> Vec<PaletteItem> {
-        unimplemented!()
+    let drawing = info.editing && info.placing.is_none();
+    let materials = |kind: CellKind, paint: Paint| -> Vec<PaletteItem> {
+        pack.choices(theme, kind)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(i, m)| {
+                let look = u8::try_from(i).ok()?;
+                Some(PaletteItem {
+                    name: m.name.clone(),
+                    picture: Picture::Material(m.id.clone()),
+                    cells: None,
+                    commands: vec![Command::SetPaint(paint), Command::SetLook(look)],
+                    active: drawing && info.paint == paint && info.look == look,
+                })
+            })
+            .collect()
+    };
+    match tab {
+        Tab::Terrain => {
+            let mut items = materials(CellKind::Floor, Paint::Floor);
+            items.extend(materials(CellKind::Void, Paint::Void));
+            items
+        }
+        Tab::Walls => {
+            let mut items = materials(CellKind::Wall, Paint::Wall);
+            items.push(PaletteItem {
+                name: "Дверь".to_owned(),
+                picture: Picture::Door,
+                cells: None,
+                commands: vec![Command::SetPaint(Paint::Door)],
+                active: drawing && info.paint == Paint::Door,
+            });
+            items
+        }
+        Tab::Props => pack
+            .props
+            .iter()
+            .enumerate()
+            .map(|(i, p)| PaletteItem {
+                name: p.name.clone(),
+                picture: Picture::Prop(p.id.clone()),
+                cells: Some((p.width, p.height)),
+                commands: vec![Command::ChooseProp(i)],
+                active: info.placing == Some(Placing::Prop) && prop == i,
+            })
+            .collect(),
+        Tab::Effects => EffectKind::ALL
+            .into_iter()
+            .map(|kind| PaletteItem {
+                name: kind.name().to_owned(),
+                picture: Picture::Effect(effect_look(kind)),
+                cells: None,
+                commands: vec![Command::ArmEffect(kind)],
+                active: info.placing == Some(Placing::Effect(kind)),
+            })
+            .collect(),
+    }
 }
 
 /// The tab that holds what the left button puts on the map now, so the panel opens on it.
 #[must_use]
 pub fn tab_of(info: &MenuInfo) -> Option<Tab> {
-        unimplemented!()
+    match info.placing {
+        Some(Placing::Prop) => Some(Tab::Props),
+        Some(Placing::Effect(_)) => Some(Tab::Effects),
+        None if info.editing => Some(match info.paint {
+            Paint::Floor | Paint::Void => Tab::Terrain,
+            Paint::Wall | Paint::Door => Tab::Walls,
+        }),
+        None => None,
+    }
 }
 
 /// What lies under a point of the panel.
@@ -108,36 +185,78 @@ impl PaletteLayout {
     /// The rows of tiles that fit in the panel under the tabs.
     #[must_use]
     pub fn rows_shown(panel: Rect) -> usize {
-        unimplemented!()
+        let room = panel.h - TAB_HEIGHT - 2.0 * PAD + GAP;
+        // Non-negative and small.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let rows = (room / (TILE_HEIGHT + GAP)).floor().max(0.0) as usize;
+        rows
     }
 
     /// The last first row worth scrolling to: the last tiles just fit.
     #[must_use]
     pub fn max_first_row(panel: Rect, items: usize) -> usize {
-        unimplemented!()
+        items
+            .div_ceil(COLUMNS)
+            .saturating_sub(Self::rows_shown(panel).max(1))
     }
 
     #[must_use]
     pub fn place(panel: Rect, items: usize, first_row: usize) -> Self {
-        unimplemented!()
+        #[allow(clippy::cast_precision_loss)]
+        let tab_w = (panel.w - 2.0 * PAD) / Tab::ALL.len() as f32;
+        #[allow(clippy::cast_precision_loss)]
+        let tabs = (0..Tab::ALL.len())
+            .map(|i| Rect {
+                x: panel.x + PAD + i as f32 * tab_w,
+                y: panel.y,
+                w: tab_w,
+                h: TAB_HEIGHT,
+            })
+            .collect();
+        #[allow(clippy::cast_precision_loss)]
+        let tile_w = (panel.w - 2.0 * PAD - (COLUMNS as f32 - 1.0) * GAP) / COLUMNS as f32;
+        let first_row = first_row.min(Self::max_first_row(panel, items));
+        let rows = Self::rows_shown(panel);
+        let top = panel.y + TAB_HEIGHT + PAD;
+        let tiles = (0..items)
+            .map(|i| {
+                let (row, col) = (i / COLUMNS, i % COLUMNS);
+                let shown = row.checked_sub(first_row).filter(|&r| r < rows)?;
+                #[allow(clippy::cast_precision_loss)]
+                Some(Rect {
+                    x: panel.x + PAD + col as f32 * (tile_w + GAP),
+                    y: top + shown as f32 * (TILE_HEIGHT + GAP),
+                    w: tile_w,
+                    h: TILE_HEIGHT,
+                })
+            })
+            .collect();
+        Self { tabs, tiles }
     }
 
     /// # Panics
     /// When there is no such tab.
     #[must_use]
     pub fn tab(&self, tab: Tab) -> Rect {
-        unimplemented!()
+        let i = Tab::ALL.iter().position(|&t| t == tab).unwrap_or(0);
+        self.tabs[i]
     }
 
     /// The tile of an item, if it is shown.
     #[must_use]
     pub fn tile(&self, item: usize) -> Option<Rect> {
-        unimplemented!()
+        self.tiles.get(item).copied().flatten()
     }
 
     #[must_use]
     pub fn at(&self, x: f32, y: f32) -> Option<PanelHit> {
-        unimplemented!()
+        if let Some(i) = self.tabs.iter().position(|r| r.contains(x, y)) {
+            return Some(PanelHit::Tab(Tab::ALL[i]));
+        }
+        self.tiles
+            .iter()
+            .position(|r| r.is_some_and(|r| r.contains(x, y)))
+            .map(PanelHit::Item)
     }
 }
 
@@ -231,7 +350,10 @@ mod tests {
         let lit: Vec<usize> = (0..items.len()).filter(|&i| items[i].active).collect();
         assert_eq!(lit, [2]);
         let drawing = palette(Tab::Props, &p, ThemeId(0), &info(), 2);
-        assert!(!drawing.iter().any(|i| i.active), "not placing: nothing lit");
+        assert!(
+            !drawing.iter().any(|i| i.active),
+            "not placing: nothing lit"
+        );
     }
 
     #[test]
@@ -260,7 +382,11 @@ mod tests {
             ..info()
         };
         for tab in Tab::ALL {
-            assert!(!palette(tab, &p, ThemeId(0), &fog, 0).iter().any(|i| i.active));
+            assert!(
+                !palette(tab, &p, ThemeId(0), &fog, 0)
+                    .iter()
+                    .any(|i| i.active)
+            );
         }
     }
 
@@ -304,10 +430,7 @@ mod tests {
         for r in &t {
             assert!(r.x >= panel().x && r.x + r.w <= panel().x + panel().w + 0.01);
         }
-        assert_eq!(
-            l.at(t[5].x + 1.0, t[5].y + 1.0),
-            Some(PanelHit::Item(5))
-        );
+        assert_eq!(l.at(t[5].x + 1.0, t[5].y + 1.0), Some(PanelHit::Item(5)));
         assert_eq!(
             l.at(effects.x + 2.0, effects.y + 2.0),
             Some(PanelHit::Tab(Tab::Effects))
