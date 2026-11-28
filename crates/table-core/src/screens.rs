@@ -416,13 +416,13 @@ mod tests {
         assert_eq!(
             kinds,
             [
+                RegistryButton::Back,
                 RegistryButton::NewScene,
                 RegistryButton::Import,
                 RegistryButton::Trash,
-                RegistryButton::Back
             ]
         );
-        assert!(buttons[2].1.contains('3'));
+        assert!(buttons[3].1.contains('3'));
         let last = buttons[3].2;
         assert!((last.x + last.w - (1280.0 - MARGIN)).abs() < 1.0);
         for pair in buttons.windows(2) {
@@ -433,33 +433,67 @@ mod tests {
             assert!(r.w >= f32::from(letters) * 7.0, "{label} fits");
             assert!(r.y + r.h <= search_rect(1280.0).y, "above the search");
         }
-        let trash = header_buttons(1280.0, RegistryMode::Trash, 3);
-        assert_eq!(trash.len(), 1);
-        assert_eq!(trash[0].0, RegistryButton::Back);
-        let pick = header_buttons(1280.0, RegistryMode::Pick, 3);
-        assert_eq!(pick.len(), 1);
-        assert_eq!(pick[0].0, RegistryButton::Back);
-        assert!(pick[0].1.contains("Отмена"));
+        for mode in [RegistryMode::Trash, RegistryMode::Pick] {
+            let only = header_buttons(1280.0, mode, 3);
+            assert_eq!(only.len(), 1);
+            assert_eq!(only[0].0, RegistryButton::Back);
+        }
+    }
+
+    #[test]
+    fn every_screen_goes_back_from_the_top_left_corner() {
+        let back = back_rect();
+        assert!((back.x - MARGIN).abs() < f32::EPSILON);
+        assert!((back.y - MARGIN).abs() < f32::EPSILON);
+        assert!(
+            title_left() >= back.x + back.w + 8.0,
+            "the title follows the button"
+        );
+        let registry = [
+            RegistryMode::Browse,
+            RegistryMode::Trash,
+            RegistryMode::Pick,
+        ]
+        .map(|mode| header_buttons(1280.0, mode, 0)[0].clone());
+        for (button, label, rect) in registry {
+            assert_eq!(button, RegistryButton::Back);
+            assert_eq!(label, BACK_LABEL);
+            assert_eq!(rect, back);
+        }
+        for buttons in [
+            campaign_list_buttons(1280.0),
+            campaign_buttons(1280.0, true),
+            campaign_buttons(1280.0, false),
+        ] {
+            let backs: Vec<_> = buttons
+                .iter()
+                .filter(|(b, _, _)| *b == CampaignButton::Back)
+                .collect();
+            assert_eq!(backs.len(), 1);
+            assert_eq!(backs[0].1, BACK_LABEL);
+            assert_eq!(backs[0].2, back);
+        }
+        assert!(BACK_LABEL.contains("Назад"));
     }
 
     #[test]
     fn campaign_screens_have_their_buttons() {
         let list = campaign_list_buttons(1280.0);
         let kinds: Vec<CampaignButton> = list.iter().map(|(b, _, _)| *b).collect();
-        assert_eq!(kinds, [CampaignButton::NewCampaign, CampaignButton::Back]);
+        assert_eq!(kinds, [CampaignButton::Back, CampaignButton::NewCampaign]);
         let inside = campaign_buttons(1280.0, true);
         let kinds: Vec<CampaignButton> = inside.iter().map(|(b, _, _)| *b).collect();
         assert_eq!(
             kinds,
             [
+                CampaignButton::Back,
                 CampaignButton::Continue,
                 CampaignButton::AddScene,
                 CampaignButton::Players,
-                CampaignButton::Back
             ]
         );
-        let back = inside[3].2;
-        assert!((back.x + back.w - (1280.0 - MARGIN)).abs() < 1.0);
+        let last = inside[3].2;
+        assert!((last.x + last.w - (1280.0 - MARGIN)).abs() < 1.0);
         assert!(
             !campaign_buttons(1280.0, false)
                 .iter()

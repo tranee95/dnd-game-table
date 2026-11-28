@@ -348,6 +348,19 @@ mod tests {
     }
 
     #[test]
+    fn the_map_goes_back_from_the_top_left_corner() {
+        let back = back_button(&info());
+        assert_eq!(back.label, crate::screens::BACK_LABEL);
+        assert_eq!(back.command, Command::ToRegistry);
+        assert!(back.hint.contains("реестр"));
+        let campaign = back_button(&MenuInfo {
+            in_campaign: true,
+            ..info()
+        });
+        assert!(campaign.hint.contains("кампани"));
+    }
+
+    #[test]
     fn the_menu_bar_has_every_section_and_nothing_tied_to_a_cell() {
         let menus = menu_bar(&demo_tavern(), &info());
         let titles: Vec<&str> = menus.iter().map(|m| m.title.as_str()).collect();
