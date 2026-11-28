@@ -1113,6 +1113,7 @@ fn update_gm_status(
                 Tool::Brush => "кисть",
                 Tool::Rect => "прямоугольник",
                 Tool::Room => "комната",
+                Tool::Line => "стена по точкам",
                 Tool::Fill => "заливка",
             };
             let paint = match table.paint {

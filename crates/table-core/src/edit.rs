@@ -40,6 +40,52 @@ pub enum Tool {
     Room,
     /// Every connected cell of the same kind as the clicked one.
     Fill,
+    /// A line through points clicked one after another: each click joins the last point.
+    Line,
+}
+
+/// The brush radius a material is drawn with: walls and doors always go one cell at a time.
+#[must_use]
+pub const fn brush_radius(what: Paint, brush: u32) -> u32 {
+    let _ = (what, brush);
+    todo!()
+}
+
+/// Cells from `a` to `b` in order, each one beside the last (never only corner to corner),
+/// so a wall drawn this way has no gaps light could slip through.
+#[must_use]
+pub fn line_cells(a: CellPos, b: CellPos) -> Vec<CellPos> {
+    let _ = (a, b);
+    todo!()
+}
+
+/// The edge of the rectangle with corners `a` and `b`, inside the grid: empty inside.
+#[must_use]
+pub fn rect_edge(grid: GridSize, a: CellPos, b: CellPos) -> Vec<CellPos> {
+    let _ = (grid, a, b);
+    todo!()
+}
+
+/// Cells a two-point stroke from `a` to `b` paints with `tool`: a rectangle of walls is
+/// empty inside, a line joins the points, a room is the whole rectangle.
+#[must_use]
+pub fn stroke_cells(
+    grid: GridSize,
+    tool: Tool,
+    what: Paint,
+    a: CellPos,
+    b: CellPos,
+) -> Vec<CellPos> {
+    let _ = (grid, tool, what, a, b);
+    todo!()
+}
+
+/// Cells the brush covers when dragged from `from` (the last frame's cell) to `to`: the brush
+/// at every cell between them, so a fast mouse leaves no gaps.
+#[must_use]
+pub fn drag_cells(grid: GridSize, from: Option<CellPos>, to: CellPos, radius: u32) -> Vec<CellPos> {
+    let _ = (grid, from, to, radius);
+    todo!()
 }
 
 /// Cells whose centers lie within `radius` cells of `center`'s center, inside the grid.
@@ -319,5 +365,94 @@ mod tests {
     fn fill_outside_the_grid_is_empty() {
         let s = Scene::new("t", grid(3, 3), ThemeId(0));
         assert_eq!(fill_cells(&s, p(7, 7)), Vec::new());
+    }
+
+    #[test]
+    fn walls_and_doors_are_drawn_one_cell_at_a_time() {
+        assert_eq!(brush_radius(Paint::Wall, 3), 0);
+        assert_eq!(brush_radius(Paint::Door, 2), 0);
+        assert_eq!(brush_radius(Paint::Floor, 2), 2);
+        assert_eq!(brush_radius(Paint::Void, 1), 1);
+    }
+
+    fn side_by_side(cells: &[CellPos]) -> bool {
+        cells
+            .windows(2)
+            .all(|w| w[0].x.abs_diff(w[1].x) + w[0].y.abs_diff(w[1].y) == 1)
+    }
+
+    #[test]
+    fn a_line_goes_cell_by_cell_from_end_to_end() {
+        let line = line_cells(p(1, 1), p(6, 3));
+        assert_eq!(line.first(), Some(&p(1, 1)));
+        assert_eq!(line.last(), Some(&p(6, 3)));
+        assert!(side_by_side(&line), "{line:?}");
+        // As short as a gapless line can be.
+        assert_eq!(line.len(), 5 + 2 + 1);
+        let back = line_cells(p(6, 3), p(1, 1));
+        assert_eq!(sorted(back), sorted(line));
+        assert_eq!(line_cells(p(2, 2), p(2, 2)), vec![p(2, 2)]);
+        let straight = line_cells(p(0, 4), p(0, 0));
+        assert_eq!(straight, vec![p(0, 4), p(0, 3), p(0, 2), p(0, 1), p(0, 0)]);
+    }
+
+    #[test]
+    fn a_diagonal_line_stays_close_to_the_diagonal() {
+        let line = line_cells(p(0, 0), p(4, 4));
+        assert!(side_by_side(&line));
+        assert!(line.iter().all(|c| c.x.abs_diff(c.y) <= 1), "{line:?}");
+    }
+
+    #[test]
+    fn a_rectangle_edge_is_empty_inside() {
+        let edge = sorted(rect_edge(grid(10, 10), p(5, 4), p(1, 1)));
+        assert_eq!(edge.len(), 2 * 5 + 2 * 2);
+        assert!(!edge.contains(&p(2, 2)));
+        assert!(edge.contains(&p(1, 1)) && edge.contains(&p(5, 4)));
+        assert_eq!(rect_edge(grid(10, 10), p(3, 3), p(3, 3)), vec![p(3, 3)]);
+        let thin = sorted(rect_edge(grid(10, 10), p(1, 1), p(1, 4)));
+        assert_eq!(thin, vec![p(1, 1), p(1, 2), p(1, 3), p(1, 4)], "no doubles");
+        let clipped = rect_edge(grid(4, 4), p(1, 1), p(8, 8));
+        assert!(clipped.iter().all(|c| c.x < 4 && c.y < 4));
+    }
+
+    #[test]
+    fn strokes_of_walls_are_hollow_and_lines_join_the_points() {
+        let g = grid(10, 10);
+        assert_eq!(
+            sorted(stroke_cells(g, Tool::Rect, Paint::Wall, p(1, 1), p(4, 4))),
+            sorted(rect_edge(g, p(1, 1), p(4, 4)))
+        );
+        assert_eq!(
+            sorted(stroke_cells(g, Tool::Rect, Paint::Floor, p(1, 1), p(4, 4))),
+            sorted(rect_cells(g, p(1, 1), p(4, 4)))
+        );
+        assert_eq!(
+            sorted(stroke_cells(g, Tool::Room, Paint::Floor, p(1, 1), p(4, 4))),
+            sorted(rect_cells(g, p(1, 1), p(4, 4)))
+        );
+        assert_eq!(
+            stroke_cells(g, Tool::Line, Paint::Wall, p(1, 1), p(4, 2)),
+            line_cells(p(1, 1), p(4, 2))
+        );
+    }
+
+    #[test]
+    fn a_fast_drag_leaves_no_gaps() {
+        let g = grid(10, 10);
+        let cells = drag_cells(g, Some(p(1, 1)), p(7, 1), 0);
+        assert_eq!(sorted(cells), (1..=7).map(|x| p(x, 1)).collect::<Vec<_>>());
+        assert_eq!(drag_cells(g, None, p(3, 3), 0), vec![p(3, 3)]);
+        let wide = drag_cells(g, Some(p(2, 5)), p(4, 5), 1);
+        for x in 2..=4 {
+            assert!(
+                wide.contains(&p(x, 4)) && wide.contains(&p(x, 6)),
+                "{wide:?}"
+            );
+        }
+        let mut unique = wide.clone();
+        unique.sort_unstable_by_key(|c| (c.y, c.x));
+        unique.dedup();
+        assert_eq!(unique.len(), wide.len(), "each cell once");
     }
 }

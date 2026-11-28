@@ -102,7 +102,7 @@ pub(super) fn show_pointer(
         .and_then(|p| p.def.props.get(table.prop))
         .map(|p| (p.width, p.height));
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    let look = cursor_look(&table.scene, &info, cell, shift, prop_size);
+    let look = cursor_look(&table.scene, &info, cell, shift, prop_size, None);
 
     let wanted = CursorIcon::System(icon(look.pointer));
     if current != Some(&wanted) {

@@ -154,6 +154,7 @@ impl Menu {
             (Tool::Brush, "Кисть", "B"),
             (Tool::Rect, "Прямоугольник", "U"),
             (Tool::Room, "Комната со стенами", "K"),
+            (Tool::Line, "Стена по точкам", "L"),
             (Tool::Fill, "Заливка", "F"),
         ] {
             self.item(mark(info.tool == tool, label), key, Command::SetTool(tool));
@@ -438,7 +439,7 @@ mod tests {
         let entries = context_menu(&demo_tavern(), None, &info());
         assert!(label_of(&entries, Command::ToggleEditor).contains("Включить"));
         let got = commands(&entries);
-        for tool in [Tool::Brush, Tool::Rect, Tool::Room, Tool::Fill] {
+        for tool in [Tool::Brush, Tool::Rect, Tool::Room, Tool::Line, Tool::Fill] {
             assert!(got.contains(&Command::SetTool(tool)), "{tool:?}");
         }
         for paint in [Paint::Floor, Paint::Wall, Paint::Door, Paint::Void] {

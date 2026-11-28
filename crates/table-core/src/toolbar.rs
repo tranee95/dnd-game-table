@@ -393,7 +393,7 @@ mod tests {
         ] {
             assert!(got.contains(&c), "{c:?}");
         }
-        for tool in [Tool::Brush, Tool::Rect, Tool::Room, Tool::Fill] {
+        for tool in [Tool::Brush, Tool::Rect, Tool::Room, Tool::Line, Tool::Fill] {
             assert!(got.contains(&Command::SetTool(tool)), "{tool:?}");
         }
         for paint in [Paint::Floor, Paint::Wall, Paint::Door, Paint::Void] {
@@ -447,6 +447,11 @@ mod tests {
             .find(|b| b.command == Command::SetTool(Tool::Room))
             .unwrap();
         assert!(room.hint.contains('K'), "{}", room.hint);
+        let line = buttons
+            .iter()
+            .find(|b| b.command == Command::SetTool(Tool::Line))
+            .unwrap();
+        assert!(line.hint.contains('L'), "{}", line.hint);
     }
 
     #[test]

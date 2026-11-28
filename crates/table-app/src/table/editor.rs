@@ -52,6 +52,7 @@ pub(super) fn draw_scene(
                 }
             }
         }
+        Tool::Line => {}
         Tool::Fill => {
             if let (true, Some(cell)) = (mouse.just_pressed(MouseButton::Left), cell) {
                 let cells = fill_cells(&table.scene, cell);
