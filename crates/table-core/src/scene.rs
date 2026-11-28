@@ -263,6 +263,19 @@ impl Scene {
         Ok(())
     }
 
+    /// Gives every cell the theme, so the whole scene changes look at once. Returns how many
+    /// cells changed.
+    pub fn paint_theme(&mut self, theme: ThemeId) -> usize {
+        let mut changed = 0;
+        for cell in &mut self.cells {
+            if cell.theme != theme {
+                cell.theme = theme;
+                changed += 1;
+            }
+        }
+        changed
+    }
+
     /// Opens a closed door or closes an open one. Returns whether it is open now.
     ///
     /// # Errors
@@ -300,6 +313,12 @@ impl Scene {
     pub fn remove_object(&mut self, id: ObjectId) -> Option<MapObject> {
         let i = self.objects.iter().position(|o| o.id == id)?;
         Some(self.objects.remove(i))
+    }
+
+    /// The object drawn on top in this cell: the last one placed that covers it.
+    #[must_use]
+    pub fn object_at(&self, pos: CellPos) -> Option<&MapObject> {
+        self.objects.iter().rev().find(|o| o.covers(pos))
     }
 
     #[must_use]
@@ -838,5 +857,36 @@ mod tests {
             prop_assert!(s.grid().contains(target));
             prop_assert_eq!(s.validate(), Ok(()));
         }
+    }
+
+    #[test]
+    fn paint_theme_changes_every_cell_but_not_kinds() {
+        let mut s = scene(3, 2);
+        s.set_cell(CellPos::new(1, 1), cell(CellKind::Wall))
+            .unwrap();
+        assert_eq!(s.paint_theme(ThemeId(2)), 6);
+        assert!(
+            (0..2).all(|y| (0..3).all(|x| s.cell(CellPos::new(x, y)).unwrap().theme == ThemeId(2)))
+        );
+        assert_eq!(s.cell(CellPos::new(1, 1)).unwrap().kind, CellKind::Wall);
+        assert_eq!(s.paint_theme(ThemeId(2)), 0, "nothing left to change");
+    }
+
+    #[test]
+    fn object_at_finds_the_topmost_object_covering_a_cell() {
+        let mut s = scene(6, 6);
+        let table = s
+            .add_object(NewObject {
+                width: 3,
+                height: 2,
+                ..barrel(1, 1)
+            })
+            .unwrap();
+        let on_top = s.add_object(barrel(2, 2)).unwrap();
+        assert_eq!(s.object_at(CellPos::new(1, 1)).map(|o| o.id), Some(table));
+        assert_eq!(s.object_at(CellPos::new(3, 2)).map(|o| o.id), Some(table));
+        assert_eq!(s.object_at(CellPos::new(2, 2)).map(|o| o.id), Some(on_top));
+        assert_eq!(s.object_at(CellPos::new(4, 1)), None);
+        assert_eq!(s.object_at(CellPos::new(0, 0)), None);
     }
 }
