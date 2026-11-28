@@ -625,7 +625,11 @@ fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &m
         library.menu = None;
     } else if !library.search.is_empty() {
         library.search.clear();
-    } else if **screen != Screen::Start {
+    } else if matches!(
+        **screen,
+        Screen::Registry | Screen::Campaigns | Screen::Campaign
+    ) {
+        // On the map Esc ends placing or a line; only the menu screens go back with it.
         go_back(library, screen);
     }
 }
