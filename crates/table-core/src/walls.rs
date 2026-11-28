@@ -2,7 +2,8 @@
 //! the same way props do. Walls that touch share one contour: the line runs only where a wall
 //! meets something that is not a wall.
 
-use crate::scene::Scene;
+use crate::grid::CellPos;
+use crate::scene::{CellKind, Scene};
 
 /// Thickness of the wall line, in cells (4 px of a 64 px cell, like the prop outline).
 pub const WALL_LINE: f32 = 4.0 / 64.0;
@@ -19,15 +20,80 @@ pub struct Strip {
 /// The wall line of a scene, `thickness` cells wide, as few strips as possible.
 #[must_use]
 pub fn wall_outline(scene: &Scene, thickness: f32) -> Vec<Strip> {
-    let _ = (scene, thickness);
-    Vec::new()
+    let grid = scene.grid();
+    let (cols, rows) = (i64::from(grid.cols()), i64::from(grid.rows()));
+    let inside = |x: i64, y: i64| x >= 0 && y >= 0 && x < cols && y < rows;
+    let wall = |x: i64, y: i64| {
+        let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
+            return false;
+        };
+        scene
+            .cell(CellPos::new(x, y))
+            .is_some_and(|c| c.kind == CellKind::Wall)
+    };
+    // A wall side gets the line when the cell beyond it is inside the scene and not a wall.
+    let open = |x: i64, y: i64| inside(x, y) && !wall(x, y);
+    let t = thickness;
+    let mut strips = Vec::new();
+    // Above and below walls: runs along each row. A run's end reaches past the wall's
+    // corner when the corner is outside (nothing beside the wall on either side there), so
+    // the line turns the corner without a gap.
+    for dy in [-1_i64, 1] {
+        for y in 0..rows {
+            let mut x = 0;
+            while x < cols {
+                if !(wall(x, y) && open(x, y + dy)) {
+                    x += 1;
+                    continue;
+                }
+                let start = x;
+                while x < cols && wall(x, y) && open(x, y + dy) {
+                    x += 1;
+                }
+                let reach = |side: i64| open(side, y) && open(side, y + dy);
+                let before = if reach(start - 1) { t } else { 0.0 };
+                let after = if reach(x) { t } else { 0.0 };
+                #[allow(clippy::cast_precision_loss)]
+                strips.push(Strip {
+                    left: start as f32 - before,
+                    top: if dy < 0 { y as f32 - t } else { (y + 1) as f32 },
+                    width: (x - start) as f32 + before + after,
+                    height: t,
+                });
+            }
+        }
+    }
+    // Left and right of walls: runs along each column, ending at the wall's ends.
+    for dx in [-1_i64, 1] {
+        for x in 0..cols {
+            let mut y = 0;
+            while y < rows {
+                if !(wall(x, y) && open(x + dx, y)) {
+                    y += 1;
+                    continue;
+                }
+                let start = y;
+                while y < rows && wall(x, y) && open(x + dx, y) {
+                    y += 1;
+                }
+                #[allow(clippy::cast_precision_loss)]
+                strips.push(Strip {
+                    left: if dx < 0 { x as f32 - t } else { (x + 1) as f32 },
+                    top: start as f32,
+                    width: t,
+                    height: (y - start) as f32,
+                });
+            }
+        }
+    }
+    strips
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::grid::{CellPos, GridSize};
-    use crate::scene::{Cell, CellKind, ThemeId};
+    use crate::grid::GridSize;
+    use crate::scene::{Cell, ThemeId};
 
     const T: f32 = 0.1;
 
@@ -87,15 +153,15 @@ mod tests {
     }
 
     /// Area a strip covers inside cell (x, y).
-    fn overlap(s: &Strip, x: f32, y: f32) -> f32 {
-        let w = (s.left + s.width).min(x + 1.0) - s.left.max(x);
-        let h = (s.top + s.height).min(y + 1.0) - s.top.max(y);
-        w.max(0.0) * h.max(0.0)
+    fn overlap(strip: &Strip, x: f32, y: f32) -> f32 {
+        let across = (strip.left + strip.width).min(x + 1.0) - strip.left.max(x);
+        let down = (strip.top + strip.height).min(y + 1.0) - strip.top.max(y);
+        across.max(0.0) * down.max(0.0)
     }
 
     #[test]
     fn no_walls_no_line() {
-        assert!(wall_outline(&scene(&["...", "..."]), T).is_empty());
+        assert_eq!(wall_outline(&scene(&["...", "..."]), T), Vec::new());
     }
 
     #[test]
@@ -137,7 +203,7 @@ mod tests {
         let rows = ["......", ".####.", ".#....", ".#.##.", "......", "..#..#"];
         let s = scene(&rows);
         let strips = wall_outline(&s, T);
-        assert!(!strips.is_empty());
+        assert_ne!(strips, Vec::new());
         for (y, row) in rows.iter().enumerate() {
             for (x, ch) in row.chars().enumerate() {
                 if ch != '#' {

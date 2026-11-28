@@ -18,10 +18,12 @@ use table_core::demo::{DEMO_DOOR, demo_tavern};
 use table_core::display::{MonitorInfo, TableMonitor, choose_table_monitor};
 use table_core::grid::CellPos;
 use table_core::light::{LightLevel, compute_lightmap};
+use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
 use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
 use table_core::viewport::{GmMapView, ScreenSize, Viewport};
+use table_core::walls::{WALL_LINE, wall_outline};
 
 use crate::textures::{Pack, Tile, load_pack};
 
@@ -38,6 +40,7 @@ const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
 // Draw order on the table, back to front.
 const Z_MAP: f32 = -1.0;
 const Z_TILES: f32 = -0.9;
+const Z_WALL_LINE: f32 = -0.85;
 const Z_DOORS: f32 = -0.8;
 /// All prop outlines lie under all props, so touching props share one contour.
 const Z_OUTLINES: f32 = -0.75;
@@ -633,6 +636,24 @@ fn is_wall(scene: &Scene, x: i64, y: i64) -> bool {
 
 /// Spawns one textured sprite per visible cell, plus door leaves. Only visible cells get a
 /// sprite, so even a 512×512 scene costs about a screenful of sprites.
+/// Dark line along the walls on the table, so they stand out from the floor.
+fn spawn_wall_line(commands: &mut Commands, scene: &Scene, left: f32, top: f32, cell: f32) {
+    let [red, green, blue] = OUTLINE_RGB;
+    let line = Color::srgba_u8(red, green, blue, OUTLINE_ALPHA);
+    for strip in wall_outline(scene, WALL_LINE) {
+        commands.spawn((
+            TileSprite,
+            Sprite::from_color(line, Vec2::new(strip.width * cell, strip.height * cell)),
+            Transform::from_xyz(
+                left + (strip.left + strip.width / 2.0) * cell,
+                -(top + (strip.top + strip.height / 2.0) * cell),
+                Z_WALL_LINE,
+            ),
+            RenderLayers::layer(TABLE_LAYER),
+        ));
+    }
+}
+
 fn redraw_tiles(
     mut commands: Commands,
     table: Res<Table>,
@@ -707,6 +728,7 @@ fn redraw_tiles(
             }
         }
     }
+    spawn_wall_line(&mut commands, scene, left, top, cell);
     for (i, object) in scene.objects().iter().enumerate() {
         let Some(tile) = pack.props.get(&object.prop) else {
             continue;
