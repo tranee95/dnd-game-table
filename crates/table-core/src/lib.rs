@@ -4,6 +4,7 @@
 pub mod art;
 pub mod calibration;
 pub mod campaign;
+pub mod cursor;
 pub mod demo;
 pub mod display;
 pub mod edit;
