@@ -13,7 +13,7 @@ use bevy::window::PrimaryWindow;
 use table_core::art::art;
 use table_core::grid::CellPos;
 use table_core::light::{LightLevel, LightMap};
-use table_core::particles::{Look, Particle, particles};
+use table_core::particles::{Look, Particle, effect_clock, particles};
 
 use super::{TABLE_LAYER, Table, gm_map_view, map_corner};
 use crate::textures::Pack;
@@ -152,13 +152,20 @@ pub(super) fn animate_effects(
     let Some(art) = art else {
         return;
     };
-    let t = time.elapsed_secs();
-    let all: Vec<Particle> = table
+    let t = effect_clock(time.elapsed_secs_f64());
+    // The GM sees every effect; the table only those the fog does not hide.
+    let gm_all: Vec<Particle> = table
         .scene
         .effects()
         .iter()
         .flat_map(|e| particles(e, t))
         .collect();
+    let table_all: Vec<Particle> = table
+        .scene
+        .shown_effects()
+        .flat_map(|e| particles(e, t))
+        .collect();
+    let lists = [&table_all, &gm_all];
     // Table: world (0, 0) is the table's top-left pixel, y going down as -y.
     let (left, top, cell) = map_corner(&table);
     let table_origin = Vec2::new(left, -top);
@@ -171,13 +178,13 @@ pub(super) fn animate_effects(
             cell,
         )
     });
-    let mut wanted = [all.len(), if gm.is_some() { all.len() } else { 0 }];
+    let mut wanted = [table_all.len(), if gm.is_some() { gm_all.len() } else { 0 }];
     let mut next = [0_usize; 2];
     for (living, mut sprite, mut transform, mut visibility) in &mut pool {
         let which = usize::from(living.gm);
         let index = next[which];
         next[which] += 1;
-        let Some(p) = all.get(index).filter(|_| index < wanted[which]) else {
+        let Some(p) = lists[which].get(index).filter(|_| index < wanted[which]) else {
             *visibility = Visibility::Hidden;
             continue;
         };

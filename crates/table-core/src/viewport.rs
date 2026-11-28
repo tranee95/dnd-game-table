@@ -285,8 +285,22 @@ impl GmMapView {
     /// ends on its last row or column.
     #[must_use]
     pub fn cell_at_clamped(&self, x: f32, y: f32, grid: GridSize) -> Option<CellPos> {
-        let _ = (x, y, grid);
-        todo!()
+        let (cell, left, top) = self.fit(grid);
+        if cell <= 0.0 {
+            return None;
+        }
+        let clamp = |v: f32, n: u32| {
+            #[allow(clippy::cast_precision_loss)]
+            let last = (n - 1) as f32;
+            // Clamped into 0..=last above, so the cast keeps the value.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let i = v.floor().clamp(0.0, last) as u32;
+            i
+        };
+        Some(CellPos::new(
+            clamp((x - left) / cell, grid.cols()),
+            clamp((y - top) / cell, grid.rows()),
+        ))
     }
 
     /// The scene cell under a point of the GM window, if any.

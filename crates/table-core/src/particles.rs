@@ -336,26 +336,26 @@ impl Fx<'_> {
 /// precise in a long evening's game.
 #[must_use]
 pub fn effect_clock(secs: f64) -> f32 {
-    let _ = secs;
-    todo!()
+    #[allow(clippy::cast_possible_truncation)]
+    let t = secs.rem_euclid(3600.0) as f32;
+    t
 }
 
 /// How far a flowing texture has moved at `t` seconds, in pixels of a tile `width` × `height`,
 /// always less than one tile.
 #[must_use]
 pub fn flow_offset(t: f32, width: u32, height: u32) -> (u32, u32) {
-    let _ = height;
-    let tile = width.max(1);
+    let (width, height) = (width.max(1), height.max(1));
     // Slow drift with a gentle sideways sway: about 10 px a second along, a few across.
     let along = f64::from(t) * 10.0;
     let across = f64::from(t) * 3.0 + (f64::from(t) * 0.7).sin() * 6.0;
-    let wrap = |v: f64| {
-        let v = v.rem_euclid(f64::from(tile));
+    let wrap = |v: f64, side: u32| {
+        let v = v.rem_euclid(f64::from(side));
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let px = v as u32;
-        px.min(tile - 1)
+        px.min(side - 1)
     };
-    (wrap(along), wrap(across))
+    (wrap(along, width), wrap(across, height))
 }
 
 #[cfg(test)]

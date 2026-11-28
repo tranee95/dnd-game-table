@@ -6,7 +6,7 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use table_core::edit::{
-    Tool, brush_radius, drag_cells, fill_cells, paint_look, paint_room, stroke_cells,
+    Paint, Tool, brush_radius, drag_cells, fill_cells, paint_look, paint_room, stroke_cells,
 };
 
 use super::gm_menu::GmMenu;
@@ -19,25 +19,38 @@ pub(super) fn draw_scene(
     menu: Res<GmMenu>,
     mut table: ResMut<Table>,
 ) {
-    if !mouse.pressed(MouseButton::Left) && table.brush_last.is_some() {
-        table.bypass_change_detection().brush_last = None;
-    }
-    if !table.editing || table.placing.is_some() || menu.blocks_mouse() {
-        return;
-    }
     let Ok(window) = gm_windows.single() else {
         return;
     };
     let grid = table.scene.grid();
-    let cell = window
-        .cursor_position()
-        .and_then(|c| gm_map_view(window).cell_at(c.x, c.y, grid));
+    let view = gm_map_view(window);
+    let cursor = window.cursor_position();
+    let cell = cursor.and_then(|c| view.cell_at(c.x, c.y, grid));
+    let held = mouse.pressed(MouseButton::Left);
+    // A brush stroke that leaves the map starts afresh when it comes back, so no stray line
+    // joins where it left and where it came in.
+    if (!held || cell.is_none()) && table.brush_last.is_some() {
+        table.bypass_change_detection().brush_last = None;
+    }
+    // A rectangle whose release went to a menu is dropped, not left hanging.
+    if !held
+        && !mouse.just_released(MouseButton::Left)
+        && matches!(table.tool, Tool::Rect | Tool::Room)
+        && table.stroke_start.is_some()
+    {
+        table.stroke_start = None;
+    }
+    if !table.editing || table.placing.is_some() || menu.blocks_mouse() {
+        return;
+    }
     let (tool, what, look) = (table.tool, table.paint, table.look);
     match tool {
         Tool::Brush => {
-            if let (true, Some(cell)) = (mouse.pressed(MouseButton::Left), cell) {
+            if let (true, Some(cell)) = (held, cell) {
                 let radius = brush_radius(what, table.brush);
-                let cells = drag_cells(grid, table.brush_last, cell, radius);
+                // A door goes where the mouse is; a dragged line of doors is not a door.
+                let from = table.brush_last.filter(|_| what != Paint::Door);
+                let cells = drag_cells(grid, from, cell, radius);
                 // Only mark the table changed when a cell really changed, so light is not
                 // recomputed on every frame while the button is held.
                 let quiet = table.bypass_change_detection();
@@ -55,10 +68,10 @@ pub(super) fn draw_scene(
         }
         Tool::Line => {
             if let (true, Some(cell)) = (mouse.just_pressed(MouseButton::Left), cell) {
-                if let Some(start) = table.stroke_start {
-                    let cells = stroke_cells(grid, Tool::Line, what, start, cell);
-                    paint_look(&mut table.scene, &cells, what, look);
-                }
+                // The first point is painted too, so a single click leaves a mark.
+                let start = table.stroke_start.unwrap_or(cell);
+                let cells = stroke_cells(grid, Tool::Line, what, start, cell);
+                paint_look(&mut table.scene, &cells, what, look);
                 table.stroke_start = Some(cell);
             }
         }
@@ -69,7 +82,10 @@ pub(super) fn draw_scene(
             if mouse.just_released(MouseButton::Left)
                 && let Some(start) = table.stroke_start.take()
             {
-                let end = cell.unwrap_or(start);
+                // Released past the edge: the stroke ends on the nearest cell of the map.
+                let end = cursor
+                    .and_then(|c| view.cell_at_clamped(c.x, c.y, grid))
+                    .unwrap_or(start);
                 if tool == Tool::Room {
                     paint_room(&mut table.scene, start, end);
                 } else {

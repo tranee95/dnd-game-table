@@ -39,6 +39,10 @@ struct OpenMenu {
 }
 
 impl GmMenu {
+    pub(super) fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
     /// True while the mouse belongs to the menu, not to the map.
     pub(super) fn blocks_mouse(&self) -> bool {
         self.open.is_some() || self.swallow
@@ -126,6 +130,12 @@ pub(super) fn handle_menu(
         return;
     };
     let Some(cursor) = window.cursor_position() else {
+        // Nothing stays lit once the mouse leaves the window.
+        if let Some(open) = menu.open.as_mut()
+            && open.hover.take().is_some()
+        {
+            menu.dirty = true;
+        }
         return;
     };
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
@@ -173,7 +183,12 @@ pub(super) fn handle_menu(
             apply(&mut table, pack.as_deref(), command);
         }
         menu.close();
-        menu.swallow = true;
+        // A click on the menu bar closes this list and goes on to the bar, so another
+        // title or a button works at once; anywhere else the click ends here.
+        let on_bar = cursor.y < super::gm_bar::bars_bottom(window.width());
+        if command.is_some() || !on_bar {
+            menu.swallow = true;
+        }
     }
 }
 

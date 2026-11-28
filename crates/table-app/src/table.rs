@@ -20,7 +20,7 @@ use table_core::grid::CellPos;
 use table_core::light::{LightLevel, compute_lightmap};
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
-use table_core::particles::flow_offset;
+use table_core::particles::{effect_clock, flow_offset};
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
 use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
 use table_core::viewport::{GmMapView, ScreenSize, Viewport};
@@ -82,6 +82,7 @@ impl Plugin for TablePlugin {
                     open_table_window.run_if(not(resource_exists::<Table>)),
                     (
                         follow_table_size,
+                        follow_gm_size,
                         handle_keys,
                         gm_menu::handle_menu,
                         gm_bar::handle_bar,
@@ -162,7 +163,7 @@ struct Flowing {
 
 /// Moves the texture of flowing cells. Tiles repeat, so the drift never shows a seam.
 fn flow_water(time: Res<Time>, mut cells: Query<(&Flowing, &mut Sprite)>) {
-    let t = time.elapsed_secs();
+    let t = effect_clock(time.elapsed_secs_f64());
     for (flow, mut sprite) in &mut cells {
         let (dx, dy) = flow_offset(t, flow.tile.x, flow.tile.y);
         if let Some(rect) = sprite.rect.as_mut() {
@@ -390,8 +391,29 @@ fn follow_table_size(
     }
 }
 
+/// When the GM window changes size, the map preview moves (the buttons may wrap): redraw it.
+fn follow_gm_size(
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    mut last: Local<Option<(u32, u32)>>,
+    mut table: ResMut<Table>,
+) {
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let size = (window.physical_width(), window.physical_height());
+    if *last != Some(size) {
+        *last = Some(size);
+        table.set_changed();
+    }
+}
+
 /// The keys of the GM window, each turned into the same [`Command`] the menu gives.
-fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut table: ResMut<Table>) {
+fn handle_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    pack: Option<Res<Pack>>,
+    menu: Res<gm_menu::GmMenu>,
+    mut table: ResMut<Table>,
+) {
     let step = |code| i32::from(keys.just_pressed(code));
     let dx = step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
     let dy = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp);
@@ -441,7 +463,8 @@ fn handle_keys(keys: Res<ButtonInput<KeyCode>>, pack: Option<Res<Pack>>, mut tab
             commands.push(Command::ToggleArea(id));
         }
     }
-    if keys.just_pressed(KeyCode::Escape) {
+    // Esc first closes an open menu; only then does it end placing or a line.
+    if keys.just_pressed(KeyCode::Escape) && !menu.is_open() {
         if table.placing.is_some() {
             table.placing = None;
         }
@@ -489,6 +512,7 @@ fn set_mode(table: &mut Table, command: Command) {
             table.paint = paint;
             table.editing = true;
             table.placing = None;
+            table.stroke_start = None;
         }
         Command::SetLook(look) => {
             table.look = look;
@@ -1134,16 +1158,50 @@ fn update_gm_status(
         }
         None => format!("открывает туман, с Shift скрывает, размер {}", table.brush),
     };
-    text.0 = format!(
-        "{} · {theme} · свет: {ambient} · клетка {} px · видно {}×{} из {}×{} · \
-         поворот {}° · {monitor}\n\
-         Левая кнопка {left_button}. Правая кнопка — меню клетки.",
-        table.scene.name,
-        v.calibration().cell_px(),
-        shown.cols,
-        shown.rows,
-        grid.cols(),
-        grid.rows(),
-        u32::from(v.turn()) * 90,
-    );
+    // A narrow window drops the less needed parts instead of running past its edge.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let fits = ((window.width() - 2.0 * GM_MARGIN) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
+    // Shown in this order; dropped from the end of `keep` first.
+    let parts = [
+        table.scene.name.clone(),
+        theme,
+        format!("свет: {ambient}"),
+        format!("клетка {} px", v.calibration().cell_px()),
+        format!(
+            "видно {}×{} из {}×{}",
+            shown.cols,
+            shown.rows,
+            grid.cols(),
+            grid.rows()
+        ),
+        format!("поворот {}°", u32::from(v.turn()) * 90),
+        monitor,
+    ];
+    let first = fit_parts(&parts, &[4, 3, 5, 6, 2], fits);
+    let mut second = format!("Левая кнопка {left_button}.");
+    if second.chars().count() + 30 <= fits {
+        second.push_str(" Правая кнопка — меню клетки.");
+    }
+    text.0 = format!("{first}\n{second}");
+}
+
+/// The parts joined with dots, leaving out parts in `drop_order` until the line fits in
+/// `fits` letters.
+fn fit_parts(parts: &[String], drop_order: &[usize], fits: usize) -> String {
+    let mut keep = vec![true; parts.len()];
+    let kept = |keep: &[bool]| -> Vec<&str> {
+        parts
+            .iter()
+            .zip(keep)
+            .filter(|(_, k)| **k)
+            .map(|(p, _)| p.as_str())
+            .collect()
+    };
+    for &drop in drop_order {
+        if kept(&keep).join(" · ").chars().count() <= fits {
+            break;
+        }
+        keep[drop] = false;
+    }
+    kept(&keep).join(" · ")
 }

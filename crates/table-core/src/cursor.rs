@@ -1,7 +1,9 @@
 //! What the mouse pointer over the GM map shows: its shape, the cells the left button would
 //! change and a short tag next to it, all from the chosen tool.
 
-use crate::edit::{Paint, Tool, brush_cells, brush_radius, fill_cells, stroke_cells};
+use crate::edit::{
+    Paint, Tool, brush_cells, brush_radius, fill_cells_up_to, rect_edge, stroke_cells,
+};
 use crate::grid::CellPos;
 use crate::menu::{MenuInfo, Placing};
 use crate::scene::Scene;
@@ -123,7 +125,14 @@ fn prop_look(
     } else {
         (w, h)
     };
-    let name = info.prop_name.clone().unwrap_or_default();
+    let Some(name) = info.prop_name.clone() else {
+        return look(
+            Pointer::NotAllowed,
+            Mark::Blocked,
+            Vec::new(),
+            "Нет набора предметов".to_owned(),
+        );
+    };
     let cells: Vec<CellPos> = (cell.y..cell.y.saturating_add(h))
         .flat_map(|y| (cell.x..cell.x.saturating_add(w)).map(move |x| CellPos::new(x, y)))
         .collect();
@@ -178,34 +187,60 @@ fn drawing_look(
             } else {
                 format!("Прямоугольник: {paint}")
             };
-            look(Pointer::Crosshair, mark, stroke(Tool::Rect), tag)
+            match from {
+                // A filled rectangle is one block, however big: no sprite per cell.
+                Some(a) if !matches!(info.paint, Paint::Wall | Paint::Door) => CursorLook {
+                    block: Some(Block {
+                        from: a,
+                        to: cell,
+                        mark,
+                    }),
+                    ..look(Pointer::Crosshair, mark, Vec::new(), tag)
+                },
+                _ => look(Pointer::Crosshair, mark, stroke(Tool::Rect), tag),
+            }
         }
-        Tool::Room => look(
-            Pointer::Crosshair,
-            Mark::Paint(Paint::Wall),
-            stroke(Tool::Room),
-            "Комната: стены и пол".to_owned(),
-        ),
+        Tool::Room => {
+            let tag = "Комната: стены и пол".to_owned();
+            let wall = Mark::Paint(Paint::Wall);
+            let Some(a) = from else {
+                return look(Pointer::Crosshair, wall, vec![cell], tag);
+            };
+            // Walls on the edge, cell by cell; the floor inside as one block.
+            let (x0, x1) = (a.x.min(cell.x), a.x.max(cell.x));
+            let (y0, y1) = (a.y.min(cell.y), a.y.max(cell.y));
+            let block = (x1 - x0 >= 2 && y1 - y0 >= 2).then(|| Block {
+                from: CellPos::new(x0 + 1, y0 + 1),
+                to: CellPos::new(x1 - 1, y1 - 1),
+                mark: Mark::Paint(Paint::Floor),
+            });
+            CursorLook {
+                block,
+                ..look(Pointer::Crosshair, wall, rect_edge(grid, a, cell), tag)
+            }
+        }
         Tool::Line => look(
             Pointer::Crosshair,
             mark,
             stroke(Tool::Line),
             format!("По точкам: {paint}"),
         ),
-        Tool::Fill => {
-            let mut cells = fill_cells(scene, cell);
-            if cells.len() > FILL_PREVIEW_MAX {
-                cells = vec![cell];
-            }
-            look(Pointer::Cell, mark, cells, format!("Заливка: {paint}"))
-        }
+        Tool::Fill => match fill_cells_up_to(scene, cell, FILL_PREVIEW_MAX) {
+            Some(cells) => look(Pointer::Cell, mark, cells, format!("Заливка: {paint}")),
+            None => look(
+                Pointer::Cell,
+                mark,
+                vec![cell],
+                format!("Заливка: {paint}, большая область"),
+            ),
+        },
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::edit::rect_edge;
+    use crate::edit::fill_cells;
     use crate::effects::EffectKind;
     use crate::scene::{CellKind, Scene};
 

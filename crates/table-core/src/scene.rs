@@ -68,7 +68,13 @@ impl CellKind {
     pub fn blocks(self) -> Blocks {
         match self {
             Self::Floor | Self::Door { open: true } => Blocks::NONE,
-            Self::Void | Self::Wall | Self::Door { open: false } => Blocks::ALL,
+            // Outside the map: nobody walks there, but light from a campfire in a meadow
+            // spreads over the ground drawn around it.
+            Self::Void => Blocks {
+                light: false,
+                ..Blocks::ALL
+            },
+            Self::Wall | Self::Door { open: false } => Blocks::ALL,
         }
     }
 }
@@ -376,7 +382,9 @@ impl Scene {
         // The new corner that keeps the middle, measured in half cells, then kept inside.
         let place = |pos: u32, old: u32, new: u32, side: u32| -> Option<u32> {
             let room = side.checked_sub(new)?;
-            let corner = (i64::from(pos) * 2 + i64::from(old) - i64::from(new)).div_euclid(2);
+            // Rounded toward zero: a side that shrinks rounds down and one that grows rounds
+            // up, so turning back always lands where the prop started.
+            let corner = i64::from(pos) + (i64::from(old) - i64::from(new)) / 2;
             u32::try_from(corner.clamp(0, i64::from(room))).ok()
         };
         let x = place(object.pos.x, w, new_w, grid.cols()).ok_or(SceneError::BadObject)?;
@@ -541,18 +549,43 @@ impl Scene {
         self.effects.iter().rev().find(|e| e.pos == pos)
     }
 
+    /// The effects players may see: those on cells the fog does not hide.
+    pub fn shown_effects(&self) -> impl Iterator<Item = &PlacedEffect> {
+        self.effects
+            .iter()
+            .filter(|e| self.fog.is_revealed(self.grid, e.pos))
+    }
+
+    /// Where an effect's light starts: its own cell, or, for a fire set into a wall, the
+    /// open cell in front of it, so it lights the room it faces and not the one behind.
+    fn light_spot(&self, effect: &PlacedEffect) -> CellPos {
+        let pos = effect.pos;
+        if !self.blocks_at(pos).light {
+            return pos;
+        }
+        // Unturned, an effect faces down; each clockwise quarter turns that to the left.
+        let (dx, dy) = match effect.rotation {
+            Rotation::R0 => (0, 1),
+            Rotation::R90 => (-1, 0),
+            Rotation::R180 => (0, -1),
+            Rotation::R270 => (1, 0),
+        };
+        let front = (i64::from(pos.x) + dx, i64::from(pos.y) + dy);
+        match (u32::try_from(front.0), u32::try_from(front.1)) {
+            (Ok(x), Ok(y)) if self.grid.contains(CellPos::new(x, y)) => CellPos::new(x, y),
+            _ => pos,
+        }
+    }
+
     /// The light sources alone, for [`crate::light::compute_lightmap`]: placed lights and
     /// the light of fires and lamps.
     #[must_use]
-    /// The effects players may see: those on cells the fog does not hide.
-    pub fn shown_effects(&self) -> impl Iterator<Item = &PlacedEffect> {
-        let _ = self;
-        std::iter::empty()
-    }
-
     pub fn light_sources(&self) -> Vec<LightSource> {
         let placed = self.lights.iter().map(|l| l.source);
-        let fires = self.effects.iter().filter_map(|e| e.kind.light(e.pos));
+        let fires = self
+            .effects
+            .iter()
+            .filter_map(|e| e.kind.light(self.light_spot(e)));
         placed.chain(fires).collect()
     }
 
@@ -616,6 +649,7 @@ impl Scene {
             .map(|o| o.id.0)
             .chain(self.notes.iter().map(|n| n.id.0))
             .chain(self.lights.iter().map(|l| l.id.0))
+            .chain(self.effects.iter().map(|e| e.id.0))
             .collect();
         ids.sort_unstable();
         if ids.windows(2).any(|w| w[0] == w[1]) {
@@ -884,7 +918,7 @@ mod tests {
     fn cell_kinds_block_by_rules() {
         assert_eq!(CellKind::Floor.blocks(), Blocks::NONE);
         assert_eq!(CellKind::Wall.blocks(), Blocks::ALL);
-        assert_eq!(CellKind::Void.blocks(), Blocks::ALL);
+        assert!(CellKind::Void.blocks().movement);
         assert_eq!(CellKind::Door { open: false }.blocks(), Blocks::ALL);
         assert_eq!(CellKind::Door { open: true }.blocks(), Blocks::NONE);
     }

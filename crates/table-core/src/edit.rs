@@ -78,8 +78,9 @@ pub fn line_cells(a: CellPos, b: CellPos) -> Vec<CellPos> {
 /// The edge of the rectangle with corners `a` and `b`, inside the grid: empty inside.
 #[must_use]
 pub fn rect_edge(grid: GridSize, a: CellPos, b: CellPos) -> Vec<CellPos> {
-    let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
-    let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
+    // The edge of the part inside the grid, so a corner past it still gets that side.
+    let (x0, x1) = (a.x.min(b.x), a.x.max(b.x).min(grid.cols() - 1));
+    let (y0, y1) = (a.y.min(b.y), a.y.max(b.y).min(grid.rows() - 1));
     rect_cells(grid, a, b)
         .into_iter()
         .filter(|c| c.x == x0 || c.x == x1 || c.y == y0 || c.y == y1)
@@ -97,6 +98,10 @@ pub fn stroke_cells(
     b: CellPos,
 ) -> Vec<CellPos> {
     match tool {
+        // A door is one door, however far the stroke went.
+        Tool::Rect | Tool::Line if what == Paint::Door => {
+            [b].into_iter().filter(|&c| grid.contains(c)).collect()
+        }
         Tool::Rect if what == Paint::Wall => rect_edge(grid, a, b),
         Tool::Rect | Tool::Room => rect_cells(grid, a, b),
         Tool::Line => line_cells(a, b)
@@ -164,18 +169,10 @@ pub fn rect_cells(grid: GridSize, a: CellPos, b: CellPos) -> Vec<CellPos> {
 /// Like [`fill_cells`], but gives up past `max` cells: a preview need not flood a huge map.
 #[must_use]
 pub fn fill_cells_up_to(scene: &Scene, start: CellPos, max: usize) -> Option<Vec<CellPos>> {
-    let _ = (scene, start, max);
-    todo!()
-}
-
-/// The cells connected to `start` (sideways, not diagonally) that are the same kind of cell.
-/// Doors count as one kind whether open or not.
-#[must_use]
-pub fn fill_cells(scene: &Scene, start: CellPos) -> Vec<CellPos> {
     let grid = scene.grid();
     let same = |kind: CellKind| std::mem::discriminant(&kind);
     let Some(first) = scene.cell(start) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let target = same(first.kind);
     let cols = grid.cols() as usize;
@@ -186,6 +183,9 @@ pub fn fill_cells(scene: &Scene, start: CellPos) -> Vec<CellPos> {
     let mut cells = Vec::new();
     while let Some(c) = stack.pop() {
         cells.push(c);
+        if cells.len() > max {
+            return None;
+        }
         let neighbours = [
             c.x.checked_sub(1).map(|x| CellPos::new(x, c.y)),
             c.y.checked_sub(1).map(|y| CellPos::new(c.x, y)),
@@ -202,7 +202,14 @@ pub fn fill_cells(scene: &Scene, start: CellPos) -> Vec<CellPos> {
             }
         }
     }
-    cells
+    Some(cells)
+}
+
+/// The cells connected to `start` (sideways, not diagonally) that are the same kind of cell.
+/// Doors count as one kind whether open or not.
+#[must_use]
+pub fn fill_cells(scene: &Scene, start: CellPos) -> Vec<CellPos> {
+    fill_cells_up_to(scene, start, usize::MAX).unwrap_or_default()
 }
 
 /// Paints the cells, keeping each cell's theme. Returns how many cells changed.

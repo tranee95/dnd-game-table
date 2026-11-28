@@ -110,6 +110,8 @@ pub(super) fn handle_bar(
             }
             menu.swallow_click();
         }
+        // A press on the bar between buttons must not reach the map below it.
+        None if cursor.y < bars_bottom(window.width()) => menu.swallow_click(),
         None => {}
     }
 }

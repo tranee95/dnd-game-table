@@ -5,8 +5,9 @@
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
-use table_core::cursor::{CursorLook, Mark, Pointer, cursor_look};
+use table_core::cursor::{Block, CursorLook, Mark, Pointer, cursor_look};
 use table_core::edit::Paint;
+use table_core::grid::CellPos;
 
 use super::gm_menu::{GmMenu, menu_info};
 use super::{Table, gm_map_view, ui_font};
@@ -20,10 +21,18 @@ const TAG_FONT: f32 = 14.0;
 /// The tag sits this far right of and below the pointer's tip.
 const TAG_OFFSET: Vec2 = Vec2::new(18.0, 20.0);
 
+/// Tinted cells, their mark, the block and the window size they were drawn for.
+type MarksKey = (Vec<CellPos>, Mark, Option<Block>, (u32, u32));
+
 #[derive(Resource, Default)]
 pub(super) struct GmPointer {
-    /// What the drawing shows, so it is rebuilt only when that changes.
-    drawn: Option<(CursorLook, u32, u32)>,
+    /// What the look was worked out from, and the look: it is worked out again only when
+    /// the cell, Shift, the window or the table change.
+    seen: Option<(Option<CellPos>, bool, (u32, u32))>,
+    look: Option<CursorLook>,
+    /// What the tinted cells and the tag on screen show.
+    marks_for: Option<MarksKey>,
+    tag_for: Option<String>,
 }
 
 /// A tinted cell under the pointer.
@@ -96,20 +105,30 @@ pub(super) fn show_pointer(
     let cell = cursor
         .filter(|_| !menu.blocks_mouse())
         .and_then(|c| view.cell_at(c.x, c.y, grid));
-    let info = menu_info(&table, pack.as_deref());
-    let prop_size = pack
-        .as_ref()
-        .and_then(|p| p.def.props.get(table.prop))
-        .map(|p| (p.width, p.height));
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    let look = cursor_look(
-        &table.scene,
-        &info,
-        cell,
-        shift,
-        prop_size,
-        table.stroke_start.filter(|_| table.editing),
-    );
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let size = (window.width() as u32, window.height() as u32);
+    let seen = Some((cell, shift, size));
+    let fresh = table.is_changed() || pack.as_ref().is_some_and(Res::is_changed);
+    if fresh || state.seen != seen || state.look.is_none() {
+        let info = menu_info(&table, pack.as_deref());
+        let prop_size = pack
+            .as_ref()
+            .and_then(|p| p.def.props.get(table.prop))
+            .map(|p| (p.width, p.height));
+        state.look = Some(cursor_look(
+            &table.scene,
+            &info,
+            cell,
+            shift,
+            prop_size,
+            table.stroke_start.filter(|_| table.editing),
+        ));
+        state.seen = seen;
+    }
+    let Some(look) = state.look.clone() else {
+        return;
+    };
 
     let wanted = CursorIcon::System(icon(look.pointer));
     if current != Some(&wanted) {
@@ -123,54 +142,93 @@ pub(super) fn show_pointer(
             transform.translation.y = at.y;
         }
     }
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let key = (look, window.width() as u32, window.height() as u32);
-    if state.drawn.as_ref() == Some(&key) {
-        return;
+    let marks_for = Some((look.cells.clone(), look.mark, look.block, size));
+    if state.marks_for != marks_for {
+        state.marks_for = marks_for;
+        for entity in &marks {
+            commands.entity(entity).despawn();
+        }
+        draw_marks(&mut commands, &look, window, view.fit(grid));
     }
-    for entity in marks.iter().chain(tags.iter().map(|(e, _, _)| e)) {
-        commands.entity(entity).despawn();
+    if state.tag_for.as_deref() != Some(look.tag.as_str()) {
+        for (entity, _, _) in &tags {
+            commands.entity(entity).despawn();
+        }
+        state.tag_for = Some(look.tag.clone());
+        if let (false, Some(c)) = (look.tag.is_empty(), cursor) {
+            spawn_tag(&mut commands, &look.tag, c, window);
+        }
     }
-    let look = &key.0;
-    let (cell_px, left, top) = view.fit(grid);
+}
+
+/// Tints the cells one by one and a block in one piece.
+fn draw_marks(
+    commands: &mut Commands,
+    look: &CursorLook,
+    window: &Window,
+    (cell_px, left, top): (f32, f32, f32),
+) {
+    // GM camera: world origin at the window center, y up.
+    #[allow(clippy::cast_precision_loss)]
+    let center = |x: f32, y: f32| {
+        Vec2::new(
+            left + x * cell_px - window.width() / 2.0,
+            window.height() / 2.0 - (top + y * cell_px),
+        )
+    };
     let color = tint(look.mark);
     for c in &look.cells {
         #[allow(clippy::cast_precision_loss)]
-        let (x, y) = (c.x as f32, c.y as f32);
-        let at = Vec2::new(
-            left + (x + 0.5) * cell_px - window.width() / 2.0,
-            window.height() / 2.0 - (top + (y + 0.5) * cell_px),
-        );
+        let at = center(c.x as f32 + 0.5, c.y as f32 + 0.5);
         commands.spawn((
             PointerMark,
             Sprite::from_color(color, Vec2::splat(cell_px)),
             Transform::from_xyz(at.x, at.y, Z_MARK),
         ));
     }
-    if let (false, Some(c)) = (look.tag.is_empty(), cursor) {
+    if let Some(block) = look.block {
         #[allow(clippy::cast_precision_loss)]
-        let width = look.tag.chars().count() as f32 * TAG_FONT * 0.58 + 14.0;
-        let at = tag_at(c, width, window).extend(Z_TAG);
-        commands
-            .spawn((
-                PointerTag(width),
-                Transform::from_translation(at),
-                Visibility::default(),
-            ))
-            .with_children(|tag| {
-                tag.spawn((
-                    Sprite::from_color(TAG_BACK, Vec2::new(width, 22.0)),
-                    Anchor::CENTER_LEFT,
-                    Transform::default(),
-                ));
-                tag.spawn((
-                    Text2d::new(look.tag.clone()),
-                    ui_font(TAG_FONT),
-                    TextColor(TAG_TEXT),
-                    Anchor::CENTER_LEFT,
-                    Transform::from_xyz(7.0, 0.0, 0.1),
-                ));
-            });
+        let (x0, y0, x1, y1) = (
+            block.from.x.min(block.to.x) as f32,
+            block.from.y.min(block.to.y) as f32,
+            (block.from.x.max(block.to.x) + 1) as f32,
+            (block.from.y.max(block.to.y) + 1) as f32,
+        );
+        let at = center(f32::midpoint(x0, x1), f32::midpoint(y0, y1));
+        commands.spawn((
+            PointerMark,
+            Sprite::from_color(
+                tint(block.mark),
+                Vec2::new((x1 - x0) * cell_px, (y1 - y0) * cell_px),
+            ),
+            Transform::from_xyz(at.x, at.y, Z_MARK),
+        ));
     }
-    state.drawn = Some(key);
+}
+
+/// The tag next to the pointer: a dark back and the text.
+fn spawn_tag(commands: &mut Commands, text: &str, cursor: Vec2, window: &Window) {
+    #[allow(clippy::cast_precision_loss)]
+    let width = text.chars().count() as f32 * TAG_FONT * 0.6 + 14.0;
+    let at = tag_at(cursor, width, window).extend(Z_TAG);
+    commands
+        .spawn((
+            PointerTag(width),
+            Transform::from_translation(at),
+            Visibility::default(),
+        ))
+        .with_children(|tag| {
+            tag.spawn((
+                Sprite::from_color(TAG_BACK, Vec2::new(width, 22.0)),
+                Anchor::CENTER_LEFT,
+                Transform::default(),
+            ));
+            tag.spawn((
+                Text2d::new(text.to_owned()),
+                ui_font(TAG_FONT),
+                TextColor(TAG_TEXT),
+                Anchor::CENTER_LEFT,
+                Transform::from_xyz(7.0, 0.0, 0.1),
+            ));
+        });
 }
