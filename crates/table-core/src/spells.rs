@@ -22,8 +22,8 @@ use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use crate::grid::CellPos;
-use crate::light::CELL_FT;
-use crate::scene::{CellKind, Scene};
+use crate::light::{CELL_FT, LightMap, LightSource, compute_lightmap};
+use crate::scene::{Blocks, CellKind, NewObject, Rotation, Scene};
 
 /// A point on the map in cells: (0, 0) is the top-left corner of the map, (x + 0.5, y + 0.5)
 /// the center of cell (x, y).
@@ -467,64 +467,171 @@ pub fn covered(scene: &Scene, area: &Area) -> Vec<CellPos> {
     cells
 }
 
+/// What a spell leaves on the map while it lasts, by the 5e rules.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lasting {
+    /// Over at once: the area only shows who is hit.
+    Instant,
+    /// Magical darkness: no light in it, not even a torch inside.
+    Darkness,
+    /// A wall of fire: opaque, burns bright, can be walked through.
+    Fire,
+    /// A wall of force: invisible, nothing passes it, not even a spell.
+    Force,
+    /// A cloud of fog or gas: nothing is seen through it, it can be walked through.
+    Cloud,
+}
+
+impl Lasting {
+    /// What it stops in the cells it covers.
+    #[must_use]
+    pub const fn blocks(self) -> Blocks {
+        match self {
+            Self::Instant | Self::Darkness => Blocks::NONE,
+            Self::Fire | Self::Cloud => Blocks {
+                light: true,
+                ..Blocks::NONE
+            },
+            Self::Force => Blocks {
+                movement: true,
+                areas: true,
+                light: false,
+            },
+        }
+    }
+
+    /// The light it gives from every cell: a wall of fire 10 ft bright and 10 ft dim.
+    #[must_use]
+    pub const fn light(self, pos: CellPos) -> Option<LightSource> {
+        match self {
+            Self::Fire => Some(LightSource {
+                pos,
+                bright_ft: 10,
+                dim_ft: 10,
+            }),
+            _ => None,
+        }
+    }
+}
+
+/// A spell on the map, as the rules see it: what it leaves and where.
+#[derive(Debug, Clone, Copy)]
+pub struct Cast<'a> {
+    pub lasting: Lasting,
+    pub cells: &'a [CellPos],
+}
+
+/// The scene with what the spells on it stop: walls of force and fire, clouds. It is a copy
+/// for working out light and later spells; the saved scene never holds spells.
+#[must_use]
+pub fn with_casts(scene: &Scene, casts: &[Cast]) -> Scene {
+    let mut scene = scene.clone();
+    for cast in casts {
+        let blocks = cast.lasting.blocks();
+        if blocks == Blocks::NONE {
+            continue;
+        }
+        for &pos in cast.cells {
+            // An invisible one-cell object; one outside the scene is simply left out.
+            let _ = scene.add_object(NewObject {
+                prop: String::new(),
+                pos,
+                width: 1,
+                height: 1,
+                rotation: Rotation::R0,
+                blocks,
+            });
+        }
+    }
+    scene
+}
+
+/// Light of every cell with the spells on the map: what they hide, the fire they burn and
+/// the darkness they spread.
+#[must_use]
+pub fn light_with_casts(scene: &Scene, casts: &[Cast]) -> LightMap {
+    let blocked = with_casts(scene, casts);
+    let mut sources = scene.light_sources();
+    for cast in casts {
+        sources.extend(cast.cells.iter().filter_map(|&c| cast.lasting.light(c)));
+    }
+    let mut light = compute_lightmap(&blocked, scene.ambient, &sources);
+    for cast in casts.iter().filter(|c| c.lasting == Lasting::Darkness) {
+        for &pos in cast.cells {
+            light.darken(pos);
+        }
+    }
+    light
+}
+
 /// A spell from the list: its area, how walls stop it, and its color on the map.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spell {
     pub name: &'static str,
     pub shape: Shape,
     pub reach: Reach,
+    /// What it leaves on the map while it lasts.
+    pub lasting: Lasting,
     /// sRGB.
     pub color: [u8; 3],
 }
 
 /// Spells the GM places most often, with their areas from the 5e rules.
-pub const SPELLS: [Spell; 12] = [
+pub const SPELLS: [Spell; 14] = [
     Spell {
         name: "Огненный шар",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
+        lasting: Lasting::Instant,
         color: [235, 110, 30],
     },
     Spell {
         name: "Тьма",
         shape: Shape::Sphere { radius_ft: 15 },
         reach: Reach::Spread,
+        lasting: Lasting::Darkness,
         color: [20, 10, 35],
     },
     Spell {
         name: "Туманное облако",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
+        lasting: Lasting::Cloud,
         color: [190, 200, 205],
     },
     Spell {
         name: "Зловонное облако",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
+        lasting: Lasting::Cloud,
         color: [140, 170, 50],
     },
     Spell {
         name: "Духовные стражи",
         shape: Shape::Sphere { radius_ft: 15 },
         reach: Reach::Through,
+        lasting: Lasting::Instant,
         color: [240, 220, 120],
     },
     Spell {
         name: "Ледяная буря",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [150, 210, 245],
     },
     Spell {
         name: "Огненные ладони",
         shape: Shape::Cone { length_ft: 15 },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [245, 140, 40],
     },
     Spell {
         name: "Конус холода",
         shape: Shape::Cone { length_ft: 60 },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [120, 190, 240],
     },
     Spell {
@@ -534,6 +641,7 @@ pub const SPELLS: [Spell; 12] = [
             width_ft: 5,
         },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [250, 240, 120],
     },
     Spell {
@@ -543,18 +651,41 @@ pub const SPELLS: [Spell; 12] = [
             width_ft: 10,
         },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [200, 230, 220],
+    },
+    Spell {
+        name: "Стена огня",
+        shape: Shape::Line {
+            length_ft: 60,
+            width_ft: 5,
+        },
+        reach: Reach::Through,
+        lasting: Lasting::Fire,
+        color: [255, 95, 20],
+    },
+    Spell {
+        name: "Стена силы",
+        shape: Shape::Line {
+            length_ft: 50,
+            width_ft: 5,
+        },
+        reach: Reach::Through,
+        lasting: Lasting::Force,
+        color: [150, 200, 255],
     },
     Spell {
         name: "Волна грома",
         shape: Shape::Cube { side_ft: 15 },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [120, 150, 230],
     },
     Spell {
         name: "Паутина",
         shape: Shape::Cube { side_ft: 20 },
         reach: Reach::Sight,
+        lasting: Lasting::Instant,
         color: [225, 225, 215],
     },
 ];
