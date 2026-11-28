@@ -467,6 +467,41 @@ pub fn covered(scene: &Scene, area: &Area) -> Vec<CellPos> {
     cells
 }
 
+/// How a spell flashes over its area as it is cast: a front runs out from where it starts and
+/// each cell flares as the front reaches it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Burst {
+    /// No flash: the spell shows itself while it lasts.
+    None,
+    /// Flames and sparks.
+    Fire,
+    /// Ice crystals in a cold mist.
+    Frost,
+    /// A flickering bolt along the line.
+    Lightning,
+    /// Rings of a shock wave and dust.
+    Thunder,
+    /// Streaks and leaves blown the way the spell points.
+    Wind,
+    /// Golden motes rising.
+    Radiant,
+    /// A shimmer as the wall appears.
+    Force,
+}
+
+impl Burst {
+    pub const ALL: [Self; 8] = [
+        Self::None,
+        Self::Fire,
+        Self::Frost,
+        Self::Lightning,
+        Self::Thunder,
+        Self::Wind,
+        Self::Radiant,
+        Self::Force,
+    ];
+}
+
 /// What a spell leaves on the map while it lasts, by the 5e rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lasting {
@@ -572,6 +607,8 @@ pub struct Spell {
     pub reach: Reach,
     /// What it leaves on the map while it lasts.
     pub lasting: Lasting,
+    /// How it flashes over its area as it is cast.
+    pub burst: Burst,
     /// sRGB.
     pub color: [u8; 3],
 }
@@ -583,6 +620,7 @@ pub const SPELLS: [Spell; 14] = [
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
         lasting: Lasting::Instant,
+        burst: Burst::Fire,
         color: [235, 110, 30],
     },
     Spell {
@@ -590,6 +628,7 @@ pub const SPELLS: [Spell; 14] = [
         shape: Shape::Sphere { radius_ft: 15 },
         reach: Reach::Spread,
         lasting: Lasting::Darkness,
+        burst: Burst::None,
         color: [20, 10, 35],
     },
     Spell {
@@ -597,6 +636,7 @@ pub const SPELLS: [Spell; 14] = [
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
         lasting: Lasting::Cloud,
+        burst: Burst::None,
         color: [190, 200, 205],
     },
     Spell {
@@ -604,6 +644,7 @@ pub const SPELLS: [Spell; 14] = [
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
         lasting: Lasting::Cloud,
+        burst: Burst::None,
         color: [140, 170, 50],
     },
     Spell {
@@ -611,6 +652,7 @@ pub const SPELLS: [Spell; 14] = [
         shape: Shape::Sphere { radius_ft: 15 },
         reach: Reach::Through,
         lasting: Lasting::Instant,
+        burst: Burst::Radiant,
         color: [240, 220, 120],
     },
     Spell {
@@ -618,6 +660,7 @@ pub const SPELLS: [Spell; 14] = [
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
+        burst: Burst::Frost,
         color: [150, 210, 245],
     },
     Spell {
@@ -625,6 +668,7 @@ pub const SPELLS: [Spell; 14] = [
         shape: Shape::Cone { length_ft: 15 },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
+        burst: Burst::Fire,
         color: [245, 140, 40],
     },
     Spell {
@@ -632,6 +676,7 @@ pub const SPELLS: [Spell; 14] = [
         shape: Shape::Cone { length_ft: 60 },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
+        burst: Burst::Frost,
         color: [120, 190, 240],
     },
     Spell {
@@ -642,6 +687,7 @@ pub const SPELLS: [Spell; 14] = [
         },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
+        burst: Burst::Lightning,
         color: [250, 240, 120],
     },
     Spell {
@@ -652,6 +698,7 @@ pub const SPELLS: [Spell; 14] = [
         },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
+        burst: Burst::Wind,
         color: [200, 230, 220],
     },
     Spell {
@@ -662,6 +709,7 @@ pub const SPELLS: [Spell; 14] = [
         },
         reach: Reach::Sight,
         lasting: Lasting::Fire,
+        burst: Burst::Fire,
         color: [255, 95, 20],
     },
     Spell {
@@ -672,6 +720,7 @@ pub const SPELLS: [Spell; 14] = [
         },
         reach: Reach::Sight,
         lasting: Lasting::Force,
+        burst: Burst::Force,
         color: [150, 200, 255],
     },
     Spell {
@@ -679,6 +728,7 @@ pub const SPELLS: [Spell; 14] = [
         shape: Shape::Cube { side_ft: 15 },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
+        burst: Burst::Thunder,
         color: [120, 150, 230],
     },
     Spell {
@@ -686,6 +736,7 @@ pub const SPELLS: [Spell; 14] = [
         shape: Shape::Cube { side_ft: 20 },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
+        burst: Burst::None,
         color: [225, 225, 215],
     },
 ];
@@ -1174,7 +1225,8 @@ mod tests {
     #[test]
     fn every_spell_bursts_as_its_magic_looks() {
         let burst = |name: &str| SPELLS.iter().find(|s| s.name == name).unwrap().burst;
-        for name in ["Огненный шар", "Огненные ладони", "Стена огня"] {
+        for name in ["Огненный шар", "Огненные ладони", "Стена огня"]
+        {
             assert_eq!(burst(name), Burst::Fire, "{name}");
         }
         for name in ["Ледяная буря", "Конус холода"] {
@@ -1186,7 +1238,8 @@ mod tests {
         assert_eq!(burst("Духовные стражи"), Burst::Radiant);
         assert_eq!(burst("Стена силы"), Burst::Force);
         // Darkness, clouds and webs already show themselves while they last.
-        for name in ["Тьма", "Туманное облако", "Зловонное облако", "Паутина"] {
+        for name in ["Тьма", "Туманное облако", "Зловонное облако", "Паутина"]
+        {
             assert_eq!(burst(name), Burst::None, "{name}");
         }
     }

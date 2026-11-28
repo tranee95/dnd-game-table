@@ -7,7 +7,7 @@
 use crate::effects::{EffectKind, PlacedEffect};
 use crate::grid::CellPos;
 use crate::scene::Rotation;
-use crate::spells::Lasting;
+use crate::spells::{Burst, Lasting, Point};
 
 /// What a particle looks like; the app has one small picture for each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -30,6 +30,12 @@ pub enum Look {
     Hearth,
     /// A lantern seen from above: an iron frame round amber glass.
     Lantern,
+    /// A six-armed ice crystal.
+    Frost,
+    /// A jagged white-blue streak of lightning, lying along its length.
+    Bolt,
+    /// A pale ring: a shock wave or a shimmer of force.
+    Ring,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -130,6 +136,65 @@ pub fn spell_particles(lasting: Lasting, cells: &[CellPos], seed: u32, t: f32) -
         }
     }
     out.truncate(MAX_SPELL_PARTICLES);
+    out
+}
+
+/// How long a spell's flash lasts, in seconds from the cast.
+pub const BURST_SECS: f32 = 1.6;
+
+/// Most particles one flash ever has, however big the area.
+pub const MAX_BURST_PARTICLES: usize = 300;
+
+/// The flash of a spell `age` seconds after it was cast over `cells`: a front runs out from
+/// `from` and each cell flares as it is reached. `angle` is where the spell points, as
+/// [`crate::spells::angle_to`] gives it. Empty before the cast and after [`BURST_SECS`].
+#[must_use]
+pub fn burst_particles(
+    burst: Burst,
+    cells: &[CellPos],
+    from: Point,
+    angle: f32,
+    seed: u32,
+    age: f32,
+) -> Vec<Particle> {
+    // Front speed in cells a second, how long a cell flares, particles per cell.
+    let (front, life, per_cell) = match burst {
+        Burst::None => return Vec::new(),
+        Burst::Fire => (14.0, 0.8, 4),
+        Burst::Frost => (9.0, 1.0, 2),
+        Burst::Lightning => (80.0, 0.9, 2),
+        Burst::Thunder => (16.0, 0.6, 2),
+        Burst::Wind => (10.0, 0.9, 2),
+        Burst::Radiant => (8.0, 1.0, 3),
+        Burst::Force => (12.0, 0.8, 1),
+    };
+    if !(0.0..=BURST_SECS).contains(&age) {
+        return Vec::new();
+    }
+    let step = (cells.len() * per_cell)
+        .div_ceil(MAX_BURST_PARTICLES)
+        .max(1);
+    let mut out = Vec::with_capacity(MAX_BURST_PARTICLES);
+    for (k, cell) in cells.iter().enumerate().step_by(step) {
+        #[allow(clippy::cast_precision_loss)]
+        let (cx, cy) = (cell.x as f32 + 0.5, cell.y as f32 + 0.5);
+        // Far cells of a huge area all flare together at the end rather than never.
+        let delay = ((cx - from.x).hypot(cy - from.y) / front).min(BURST_SECS - life);
+        let a = (age - delay) / life;
+        if !(0.0..1.0).contains(&a) {
+            continue;
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        let mut fx = Fx {
+            out: &mut out,
+            seed: seed.wrapping_mul(7919).wrapping_add(k as u32),
+            cx,
+            cy,
+            t: age,
+        };
+        fx.flare(burst, a, angle);
+    }
+    out.truncate(MAX_BURST_PARTICLES);
     out
 }
 
@@ -284,6 +349,110 @@ impl Fx<'_> {
             let size = 0.45 + 1.1 * a;
             let spin = self.rnd(i + 100, 5) * 6.0 + a * 1.5;
             self.push(Look::Puff, x, y, size, alpha * fade_in * (1.0 - a), spin, a);
+        }
+    }
+
+    /// One cell of a spell's flash, `a` from 0 (just reached) to 1 (over).
+    fn flare(&mut self, burst: Burst, a: f32, angle: f32) {
+        let fade = 1.0 - a;
+        let pop = 0.2 + 0.8 * (a * 8.0).min(1.0);
+        let swell = (std::f32::consts::PI * a).sin();
+        let (cx, cy) = (self.cx, self.cy);
+        let jitter = |fx: &Self, i: u32| ((fx.rnd(i, 6) - 0.5) * 0.5, (fx.rnd(i, 7) - 0.5) * 0.5);
+        match burst {
+            Burst::None => {}
+            Burst::Fire => {
+                self.push(
+                    Look::Glow,
+                    cx,
+                    cy,
+                    1.8 * (0.6 + 0.6 * a),
+                    0.9 * fade * pop,
+                    0.0,
+                    a,
+                );
+                for i in 0..2 {
+                    let (dx, _) = jitter(self, i);
+                    let size = 0.65 * (1.0 - a * 0.5) * pop;
+                    self.push(Look::Flame, cx + dx, cy - a * 0.6, size, fade, dx, a);
+                }
+                let (dx, _) = jitter(self, 2);
+                self.push(
+                    Look::Spark,
+                    cx + dx * 2.0,
+                    cy - 0.2 - a * 1.2,
+                    0.08,
+                    fade,
+                    0.0,
+                    a,
+                );
+            }
+            Burst::Frost => {
+                let (dx, dy) = jitter(self, 0);
+                let spin = self.rnd(0, 8) * 6.0 + a * 1.5;
+                self.push(Look::Frost, cx + dx, cy + dy, 0.55 * pop, fade, spin, a);
+                let size = 0.8 + 0.6 * a;
+                self.push(Look::Puff, cx, cy, size, 0.35 * fade * pop, spin, a);
+            }
+            Burst::Lightning => {
+                // All bolts flicker together, as one stroke does.
+                let on = if (self.t * 12.0).fract() < 0.6 {
+                    1.0
+                } else {
+                    0.25
+                };
+                let turn = -angle + (self.rnd(0, 6) - 0.5) * 0.3;
+                self.push(Look::Bolt, cx, cy, 1.3, fade.sqrt() * on, turn, a);
+                let (dx, dy) = jitter(self, 1);
+                self.push(Look::Spark, cx + dx, cy + dy, 0.1, fade * on, 0.0, a);
+            }
+            Burst::Thunder => {
+                self.push(Look::Ring, cx, cy, 0.3 + 1.1 * a, 0.8 * fade, 0.0, a);
+                let (dx, dy) = jitter(self, 0);
+                self.push(
+                    Look::Puff,
+                    cx + dx,
+                    cy + dy,
+                    0.6 + 0.8 * a,
+                    0.3 * fade,
+                    a,
+                    a,
+                );
+            }
+            Burst::Force => self.push(Look::Ring, cx, cy, 0.9, 0.6 * swell, 0.0, a),
+            Burst::Wind => {
+                let (ux, uy) = (angle.cos(), angle.sin());
+                let along = (a - 0.5) * 1.6;
+                let (dx, dy) = jitter(self, 0);
+                self.push(
+                    Look::Streak,
+                    cx + ux * along - uy * dy,
+                    cy + uy * along + ux * dy,
+                    0.9,
+                    0.7 * swell,
+                    -angle,
+                    a,
+                );
+                let along = (a - 0.3) * 1.4;
+                let hop = (a * 9.0 + self.rnd(1, 4) * 6.0).sin() * 0.25;
+                self.push(
+                    Look::Leaf,
+                    cx + ux * along - uy * (dx + hop),
+                    cy + uy * along + ux * (dx + hop),
+                    0.4,
+                    swell,
+                    a * 8.0 + self.rnd(1, 5) * 6.0,
+                    a,
+                );
+            }
+            Burst::Radiant => {
+                self.push(Look::Glow, cx, cy, 1.2, 0.5 * fade * pop, 0.0, a);
+                for i in 0..2 {
+                    let (dx, dy) = jitter(self, i);
+                    let y = cy + dy - a * 0.9;
+                    self.push(Look::Spark, cx + dx * 1.5, y, 0.09, fade * pop, 0.0, a);
+                }
+            }
         }
     }
 
@@ -782,7 +951,10 @@ mod tests {
         for kind in Burst::ALL {
             let shown = ages().any(|age| !burst(kind, age).is_empty());
             assert_eq!(shown, kind != Burst::None, "{kind:?}");
-            assert!(burst(kind, BURST_SECS + 0.01).is_empty(), "{kind:?} lingers");
+            assert!(
+                burst(kind, BURST_SECS + 0.01).is_empty(),
+                "{kind:?} lingers"
+            );
             assert!(burst(kind, -0.1).is_empty(), "{kind:?} before the cast");
         }
     }
@@ -805,14 +977,15 @@ mod tests {
                 .fold(0.0_f32, f32::max)
         };
         let early = burst(Burst::Fire, 0.05);
-        assert!(!early.is_empty());
+        assert_ne!(early.len(), 0);
         assert!(far(&early) < 2.5, "early front at {}", far(&early));
         assert!(far(&burst(Burst::Fire, 0.6)) > 4.0);
     }
 
     #[test]
     fn every_burst_looks_like_its_magic() {
-        let has = |kind: Burst, look: Look| ages().any(|a| burst(kind, a).iter().any(|p| p.look == look));
+        let has =
+            |kind: Burst, look: Look| ages().any(|a| burst(kind, a).iter().any(|p| p.look == look));
         assert!(has(Burst::Fire, Look::Flame) && has(Burst::Fire, Look::Glow));
         assert!(has(Burst::Frost, Look::Frost));
         assert!(has(Burst::Lightning, Look::Bolt));
@@ -832,7 +1005,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let all: Vec<Particle> = ages().flat_map(bolts).collect();
-        assert!(!all.is_empty());
+        assert_ne!(all.len(), 0);
         // The aim is clockwise on screen (y goes down), a particle turns counterclockwise.
         for p in &all {
             assert!((p.angle + 0.4).abs() < 0.35, "bolt turned {}", p.angle);
