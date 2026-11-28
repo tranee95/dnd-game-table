@@ -360,12 +360,19 @@ impl Scene {
     /// # Errors
     /// [`SceneError::OutOfBounds`] outside the grid.
     pub fn add_light(&mut self, source: LightSource) -> Result<LightId, SceneError> {
-        unimplemented!()
+        if !self.grid.contains(source.pos) {
+            return Err(SceneError::OutOfBounds(source.pos));
+        }
+        let id = LightId(self.take_id());
+        self.lights.push(PlacedLight { id, source });
+        Ok(id)
     }
 
     /// Returns false if there is no such light.
     pub fn remove_light(&mut self, id: LightId) -> bool {
-        unimplemented!()
+        let before = self.lights.len();
+        self.lights.retain(|l| l.id != id);
+        self.lights.len() != before
     }
 
     #[must_use]
@@ -376,7 +383,7 @@ impl Scene {
     /// The light sources alone, for [`crate::light::compute_lightmap`].
     #[must_use]
     pub fn light_sources(&self) -> Vec<LightSource> {
-        unimplemented!()
+        self.lights.iter().map(|l| l.source).collect()
     }
 
     /// Grows the scene so that cell (`x`, `y`) exists. Negative coordinates grow it to the
@@ -403,6 +410,9 @@ impl Scene {
         let shift = |p: &mut CellPos| *p = CellPos::new(p.x + shift_x, p.y + shift_y);
         self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
         self.notes.iter_mut().for_each(|n| shift(&mut n.pos));
+        self.lights
+            .iter_mut()
+            .for_each(|l| shift(&mut l.source.pos));
         Ok(growth)
     }
 
@@ -421,11 +431,15 @@ impl Scene {
         if !self.notes.iter().all(|n| self.grid.contains(n.pos)) {
             return corrupt("a note lies outside the scene");
         }
+        if !self.lights.iter().all(|l| self.grid.contains(l.source.pos)) {
+            return corrupt("a light lies outside the scene");
+        }
         let mut ids: Vec<u32> = self
             .objects
             .iter()
             .map(|o| o.id.0)
             .chain(self.notes.iter().map(|n| n.id.0))
+            .chain(self.lights.iter().map(|l| l.id.0))
             .collect();
         ids.sort_unstable();
         if ids.windows(2).any(|w| w[0] == w[1]) {
@@ -687,7 +701,7 @@ mod tests {
         );
         assert!(s.remove_light(id));
         assert!(!s.remove_light(id));
-        assert!(s.lights().is_empty());
+        assert_eq!(s.lights(), &[]);
     }
 
     #[test]
