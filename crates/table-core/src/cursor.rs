@@ -80,6 +80,33 @@ pub fn cursor_look(
             vec![cell],
             format!("Ставить: {}", kind.name()),
         ),
+        Some(Placing::Select) => {
+            if let Some(name) = &info.carrying {
+                look(
+                    Pointer::Copy,
+                    Mark::Place,
+                    vec![cell],
+                    format!("Поставить сюда: {name}"),
+                )
+            } else {
+                let what = scene
+                    .object_at(cell)
+                    .map(|_| "Взять предмет")
+                    .or_else(|| scene.effect_at(cell).map(|_| "Взять эффект"));
+                look(
+                    Pointer::Arrow,
+                    Mark::Place,
+                    vec![cell],
+                    what.unwrap_or("Выбор: щёлкните предмет").to_owned(),
+                )
+            }
+        }
+        Some(Placing::Erase) => look(
+            Pointer::Crosshair,
+            Mark::Hide,
+            brush_cells(grid, cell, info.brush),
+            "Стереть предметы и эффекты".to_owned(),
+        ),
         None if !info.editing => {
             let cells = brush_cells(grid, cell, info.brush);
             if shift {

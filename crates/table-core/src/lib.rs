@@ -12,6 +12,7 @@ pub mod effects;
 pub mod files;
 pub mod fog;
 pub mod grid;
+pub mod layers;
 pub mod layout;
 pub mod light;
 pub mod menu;

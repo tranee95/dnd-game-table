@@ -5,6 +5,7 @@ use crate::edit::{Paint, Tool};
 use crate::effects::EffectKind;
 use crate::fog::FogAreaId;
 use crate::grid::CellPos;
+use crate::layers::{Layer, Layers};
 use crate::light::LightLevel;
 use crate::scene::{CellKind, Scene};
 
@@ -44,6 +45,23 @@ pub enum Command {
     ArmProp,
     /// Chooses the pack's prop with this index, and the left button places it.
     ChooseProp(usize),
+    /// The left button picks up a prop or effect and puts it down at the next click.
+    ArmSelect,
+    /// The left button wipes props and effects off the cells under the brush.
+    ArmErase,
+    /// The brush radius in cells: 0 paints one cell, 1 a cross three wide, 2 five wide.
+    SetBrush(u32),
+    /// Hides or shows a part of the map in the GM window.
+    ToggleLayer(Layer),
+    /// The grid over the GM's map.
+    ToggleGrid,
+    /// The frame on the GM's map round what the table shows.
+    ToggleTableFrame,
+    SetAmbient(LightLevel),
+    /// The GM window looks closer at the map, farther, or at the whole scene.
+    ZoomIn,
+    ZoomOut,
+    ZoomFit,
     /// The left button places this effect, one per click.
     ArmEffect(EffectKind),
     SetTool(Tool),
@@ -84,6 +102,7 @@ pub struct MenuEntry {
 
 /// What the menu shows besides the scene: the GM's current tools.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct MenuInfo {
     /// Name of the prop the GM would place, if a texture pack is loaded.
     pub prop_name: Option<String>,
@@ -101,6 +120,14 @@ pub struct MenuInfo {
     pub placing: Option<Placing>,
     /// The scene is a campaign's copy in play, not a registry scene.
     pub in_campaign: bool,
+    /// The name of what the select tool picked up and carries to the next click.
+    pub carrying: Option<String>,
+    /// Which layers the GM window shows.
+    pub layers: Layers,
+    /// The grid shows over the GM's map.
+    pub grid: bool,
+    /// The frame round what the table shows is on the GM's map.
+    pub table_frame: bool,
 }
 
 /// Something the left button puts on the map at every click.
@@ -108,6 +135,10 @@ pub struct MenuInfo {
 pub enum Placing {
     Prop,
     Effect(EffectKind),
+    /// Picks up a prop or effect, then puts it down where the next click lands.
+    Select,
+    /// Wipes props and effects off the cells under the brush.
+    Erase,
 }
 
 /// The menu for a right click on `cell` (`None` when the click missed the map).
@@ -449,6 +480,10 @@ mod tests {
             look: 1,
             placing: None,
             in_campaign: false,
+            carrying: None,
+            layers: crate::layers::Layers::default(),
+            grid: false,
+            table_frame: false,
         }
     }
 
@@ -476,6 +511,7 @@ mod tests {
     fn in_a_campaign_the_way_back_leads_to_the_campaign() {
         let playing = MenuInfo {
             in_campaign: true,
+            carrying: None,
             ..info()
         };
         let entries = context_menu(&demo_tavern(), None, &playing);

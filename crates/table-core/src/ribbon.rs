@@ -1,62 +1,72 @@
-//! The ribbon under the menu bar: square buttons with pixel icons, the key in the corner and
-//! a hint on hover. It holds the same commands as the old button row, plus the brush size,
-//! and shows the materials as texture swatches.
+//! The ribbon under the menu bar, laid out as in the editor's design: tools, brush size,
+//! paints as texture swatches, eyes of the layers, view buttons, the edit/game switch and
+//! the table frame button. Square buttons with pixel icons, the key in the corner and a hint
+//! on hover.
 
 use crate::edit::{Paint, Tool};
-use crate::menu::{Command, MenuInfo};
-use crate::toolbar::{BarLayout, toolbar};
+use crate::layers::Layer;
+use crate::menu::{Command, MenuInfo, Placing};
+use crate::toolbar::{BarLayout, label_width};
 
 /// Side of a square ribbon button.
 pub const RIBBON_BUTTON: f32 = 40.0;
-/// Width of the brush size shown between its minus and plus.
-pub const RIBBON_NUMBER: f32 = 28.0;
+/// Width of a brush size button and of a layer's eye.
+pub const SIZE_WIDTH: f32 = 26.0;
+pub const EYE_WIDTH: f32 = 52.0;
+/// Width of a group's caption, written upwards before it.
+pub const CAPTION_WIDTH: f32 = 12.0;
+pub const TEXT_FONT: f32 = 14.0;
 /// Side of an icon in its own pixels; drawn twice as big.
 pub const ICON_SIDE: usize = 16;
 
 /// A picture on a ribbon button.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
-    Fog,
-    Draw,
+    Select,
     Brush,
     Rect,
     Room,
     Line,
     Fill,
-    Smaller,
-    Bigger,
+    Erase,
+    Grid,
     TurnLeft,
     TurnRight,
-    Light,
-    Theme,
+    Eye,
+    EyeOff,
 }
 
 impl Icon {
-    pub const ALL: [Self; 13] = [
-        Self::Fog,
-        Self::Draw,
+    pub const ALL: [Self; 12] = [
+        Self::Select,
         Self::Brush,
         Self::Rect,
         Self::Room,
         Self::Line,
         Self::Fill,
-        Self::Smaller,
-        Self::Bigger,
+        Self::Erase,
+        Self::Grid,
         Self::TurnLeft,
         Self::TurnRight,
-        Self::Light,
-        Self::Theme,
+        Self::Eye,
+        Self::EyeOff,
     ];
 }
 
 /// What a ribbon button shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Face {
+    /// The group's name, written upwards; not pressed.
+    Caption(&'static str),
     Icon(Icon),
-    /// The texture this material is drawn with.
+    /// The texture this material is drawn with, its name under it.
     Swatch(Paint),
-    /// A number that is not pressed: the brush size.
-    Number(u32),
+    /// A brush size: cells across.
+    Size(u32),
+    /// A layer's eye, open while the layer shows.
+    Eye(Layer, bool),
+    /// Words: the edit and game halves of the switch, the table frame button.
+    Text(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,95 +75,226 @@ pub struct RibbonButton {
     /// The key that does the same, shown in the button's corner; empty when there is none.
     pub key: &'static str,
     pub hint: String,
-    /// `None` for what is only shown.
+    /// `None` for a caption.
     pub command: Option<Command>,
-    /// Lit: this is what the left button does now.
+    /// Lit: on, or what the left button does now.
     pub active: bool,
     /// Starts a new group, with a wider gap before it.
     pub group: bool,
+    /// Stands at the ribbon's right end.
+    pub right: bool,
 }
 
-/// The icon and key of a command of the button row.
-const fn face_of(command: Command) -> Option<(Face, &'static str)> {
-    Some(match command {
-        Command::FogMode => (Face::Icon(Icon::Fog), "Tab"),
-        Command::DrawMode => (Face::Icon(Icon::Draw), "Tab"),
-        Command::SetTool(Tool::Brush) => (Face::Icon(Icon::Brush), "B"),
-        Command::SetTool(Tool::Rect) => (Face::Icon(Icon::Rect), "U"),
-        Command::SetTool(Tool::Room) => (Face::Icon(Icon::Room), "K"),
-        Command::SetTool(Tool::Line) => (Face::Icon(Icon::Line), "L"),
-        Command::SetTool(Tool::Fill) => (Face::Icon(Icon::Fill), "F"),
-        Command::SetPaint(Paint::Floor) => (Face::Swatch(Paint::Floor), "Z"),
-        Command::SetPaint(Paint::Wall) => (Face::Swatch(Paint::Wall), "X"),
-        Command::SetPaint(Paint::Door) => (Face::Swatch(Paint::Door), "C"),
-        Command::SetPaint(Paint::Void) => (Face::Swatch(Paint::Void), "V"),
-        Command::TurnCounterclockwise => (Face::Icon(Icon::TurnLeft), "<"),
-        Command::TurnClockwise => (Face::Icon(Icon::TurnRight), ">"),
-        Command::NextLight => (Face::Icon(Icon::Light), "N"),
-        Command::NextTheme => (Face::Icon(Icon::Theme), "T"),
-        _ => return None,
-    })
+fn button(
+    face: Face,
+    key: &'static str,
+    hint: &str,
+    command: Command,
+    active: bool,
+) -> RibbonButton {
+    unimplemented!()
 }
 
-/// The ribbon: the button row's commands as icons and swatches, the brush size after the
-/// tools.
+fn caption(name: &'static str) -> RibbonButton {
+    unimplemented!()
+}
+
+/// The paint's short name under its swatch.
 #[must_use]
+pub const fn paint_name(paint: Paint) -> &'static str {
+    unimplemented!()
+}
+
+/// The ribbon's buttons, left to right.
+#[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
-    let mut out = Vec::new();
-    for b in toolbar(info) {
-        let Some((face, key)) = face_of(b.command) else {
-            continue;
-        };
-        if b.command == Command::SetPaint(Paint::Floor) {
-            out.push(RibbonButton {
-                face: Face::Icon(Icon::Smaller),
-                key: "[",
-                hint: "Кисть меньше. Клавиша [.".to_owned(),
-                command: Some(Command::BrushSmaller),
-                active: false,
-                group: true,
-            });
-            out.push(RibbonButton {
-                face: Face::Number(info.brush),
-                key: "",
-                hint: format!("Размер кисти: {}.", info.brush),
-                command: None,
-                active: false,
-                group: false,
-            });
-            out.push(RibbonButton {
-                face: Face::Icon(Icon::Bigger),
-                key: "]",
-                hint: "Кисть больше. Клавиша ].".to_owned(),
-                command: Some(Command::BrushBigger),
-                active: false,
-                group: false,
-            });
-        }
-        out.push(RibbonButton {
-            face,
-            key,
-            hint: b.hint,
-            command: Some(b.command),
-            active: b.active,
-            group: b.group,
-        });
+    let draw = info.editing && info.placing.is_none();
+    let tool = |t: Tool| draw && info.tool == t;
+    let paint = |p: Paint| draw && info.paint == p;
+    let mut out = vec![
+        caption("ИНСТР."),
+        button(
+            Face::Icon(Icon::Select),
+            "S",
+            "Выбор: щёлкните предмет или эффект, затем клетку, куда его перенести. Клавиша S.",
+            Command::ArmSelect,
+            info.placing == Some(Placing::Select),
+        ),
+        button(
+            Face::Icon(Icon::Brush),
+            "B",
+            "Кисть: рисует под курсором. Клавиша B.",
+            Command::SetTool(Tool::Brush),
+            tool(Tool::Brush),
+        ),
+        button(
+            Face::Icon(Icon::Rect),
+            "U",
+            "Прямоугольник от нажатия до отпускания, у стены пустой внутри. Клавиша U.",
+            Command::SetTool(Tool::Rect),
+            tool(Tool::Rect),
+        ),
+        button(
+            Face::Icon(Icon::Room),
+            "K",
+            "Комната: стены по краю, пол внутри. Клавиша K.",
+            Command::SetTool(Tool::Room),
+            tool(Tool::Room),
+        ),
+        button(
+            Face::Icon(Icon::Line),
+            "L",
+            "Стена по точкам: щёлкайте точки, правая кнопка или Esc — конец. Клавиша L.",
+            Command::SetTool(Tool::Line),
+            tool(Tool::Line),
+        ),
+        button(
+            Face::Icon(Icon::Fill),
+            "F",
+            "Заливка: вся область того же вида. Клавиша F.",
+            Command::SetTool(Tool::Fill),
+            tool(Tool::Fill),
+        ),
+        button(
+            Face::Icon(Icon::Erase),
+            "A",
+            "Ластик: стирает предметы и эффекты под кистью. Клавиша A.",
+            Command::ArmErase,
+            info.placing == Some(Placing::Erase),
+        ),
+        caption("РАЗМЕР"),
+    ];
+    for (across, radius) in [(1, 0), (3, 1), (5, 2)] {
+        out.push(button(
+            Face::Size(across),
+            "",
+            &format!(
+                "Кисть в {across} клетк{}. Клавиши [ и ].",
+                if across == 1 { "у" } else { "и" }
+            ),
+            Command::SetBrush(radius),
+            info.brush == radius,
+        ));
     }
+    out.push(caption("КРАСКА"));
+    for (p, key) in [
+        (Paint::Floor, "Z"),
+        (Paint::Wall, "X"),
+        (Paint::Door, "C"),
+        (Paint::Void, "V"),
+    ] {
+        let hint = match p {
+            Paint::Floor => "Рисовать пол. Клавиша Z.",
+            Paint::Wall => "Рисовать стены. Клавиша X.",
+            Paint::Door => "Ставить двери. Клавиша C.",
+            Paint::Void => "Стирать до пустоты. Клавиша V.",
+        };
+        out.push(button(
+            Face::Swatch(p),
+            key,
+            hint,
+            Command::SetPaint(p),
+            paint(p),
+        ));
+    }
+    out.push(caption("СЛОИ"));
+    for layer in Layer::ALL {
+        let shows = info.layers.shows(layer);
+        let hint = format!(
+            "{} у мастера: {}. На столе видно всё.",
+            if shows {
+                "Скрыть"
+            } else {
+                "Показать"
+            },
+            layer.hint()
+        );
+        out.push(button(
+            Face::Eye(layer, shows),
+            "",
+            &hint,
+            Command::ToggleLayer(layer),
+            false,
+        ));
+    }
+    out.push(caption("ВИД"));
+    out.push(button(
+        Face::Icon(Icon::Grid),
+        "G",
+        "Сетка на карте мастера. Клавиша G.",
+        Command::ToggleGrid,
+        info.grid,
+    ));
+    out.push(button(
+        Face::Icon(Icon::TurnLeft),
+        "<",
+        "Повернуть карту на столе против часовой. Клавиша <.",
+        Command::TurnCounterclockwise,
+        false,
+    ));
+    out.push(button(
+        Face::Icon(Icon::TurnRight),
+        ">",
+        "Повернуть карту на столе по часовой. Клавиша >.",
+        Command::TurnClockwise,
+        false,
+    ));
+    let mut edit = button(
+        Face::Text("Правка".to_owned()),
+        "",
+        "Правка: левая кнопка рисует сцену. Tab переключает.",
+        Command::DrawMode,
+        info.editing,
+    );
+    edit.group = true;
+    out.push(edit);
+    out.push(button(
+        Face::Text("Игра".to_owned()),
+        "",
+        "Игра: левая кнопка открывает туман, с Shift скрывает. Tab переключает.",
+        Command::FogMode,
+        !info.editing,
+    ));
+    let mut frame = button(
+        Face::Text(format!(
+            "▣ Стол: {}",
+            if info.table_frame {
+                "рамка видна"
+            } else {
+                "рамка скрыта"
+            }
+        )),
+        "",
+        "Рамка на карте мастера вокруг того, что сейчас видно на столе.",
+        Command::ToggleTableFrame,
+        info.table_frame,
+    );
+    frame.group = true;
+    frame.right = true;
+    out.push(frame);
     out
 }
 
-/// Where each ribbon button lies, wrapping onto a new row in a narrow window.
+/// Width of a ribbon button.
+#[must_use]
+pub fn button_width(face: &Face) -> f32 {
+    unimplemented!()
+}
+
+/// Where each ribbon button lies, wrapping onto a new row in a narrow window; the buttons
+/// marked `right` move to the right end of their row when there is room.
 #[must_use]
 pub fn ribbon_layout(buttons: &[RibbonButton], left: f32, top: f32, max_width: f32) -> BarLayout {
-    let widths: Vec<f32> = buttons
-        .iter()
-        .map(|b| match b.face {
-            Face::Number(_) => RIBBON_NUMBER,
-            Face::Icon(_) | Face::Swatch(_) => RIBBON_BUTTON,
-        })
-        .collect();
+    let widths: Vec<f32> = buttons.iter().map(|b| button_width(&b.face)).collect();
     let groups: Vec<bool> = buttons.iter().map(|b| b.group).collect();
-    BarLayout::place_high(&widths, &groups, left, top, max_width, RIBBON_BUTTON)
+    let mut layout = BarLayout::place_high(&widths, &groups, left, top, max_width, RIBBON_BUTTON);
+    for (i, b) in buttons.iter().enumerate() {
+        if b.right {
+            layout.push_right(i, left + max_width);
+        }
+    }
+    layout
 }
 
 /// The icon as rows of `#` (drawn) and `.` (clear), [`ICON_SIDE`] by [`ICON_SIDE`].
@@ -161,42 +302,23 @@ pub fn ribbon_layout(buttons: &[RibbonButton], left: f32, top: f32, max_width: f
 #[allow(clippy::too_many_lines)]
 pub const fn icon_rows(icon: Icon) -> [&'static str; ICON_SIDE] {
     match icon {
-        // A cloud over an eye: fog the GM opens.
-        Icon::Fog => [
+        // An arrow pointer.
+        Icon::Select => [
             "................",
-            ".....####.......",
-            "...##....##.....",
-            "..#........###..",
-            ".#............#.",
-            ".#............#.",
-            "..############..",
-            "................",
-            "................",
-            "....########....",
-            "..##...##...##..",
-            ".#....####....#.",
-            "..##...##...##..",
-            "....########....",
-            "................",
-            "................",
-        ],
-        // A pencil.
-        Icon::Draw => [
-            "................",
-            "...........##...",
-            "..........#..#..",
-            ".........#..##..",
-            "........#..#.#..",
-            ".......#..#.#...",
-            "......#..#.#....",
-            ".....#..#.#.....",
-            "....#..#.#......",
-            "...#..#.#.......",
-            "...##..#........",
-            "...#.##.........",
-            "...###..........",
+            "...#............",
             "...##...........",
-            "................",
+            "...#.#..........",
+            "...#..#.........",
+            "...#...#........",
+            "...#....#.......",
+            "...#.....#......",
+            "...#......#.....",
+            "...#....#####...",
+            "...#..#.#.......",
+            "...#.#...#......",
+            "...##....#......",
+            "...#......#.....",
+            "..........#.....",
             "................",
         ],
         // A round brush with its center.
@@ -293,42 +415,6 @@ pub const fn icon_rows(icon: Icon) -> [&'static str; ICON_SIDE] {
             "................",
             "................",
         ],
-        Icon::Smaller => [
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "...##########...",
-            "...##########...",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-            "................",
-        ],
-        Icon::Bigger => [
-            "................",
-            "................",
-            "................",
-            "................",
-            ".......##.......",
-            ".......##.......",
-            ".......##.......",
-            "...##########...",
-            "...##########...",
-            ".......##.......",
-            ".......##.......",
-            ".......##.......",
-            "................",
-            "................",
-            "................",
-            "................",
-        ],
         // An arrow turning counterclockwise.
         Icon::TurnLeft => [
             "................",
@@ -366,41 +452,78 @@ pub const fn icon_rows(icon: Icon) -> [&'static str; ICON_SIDE] {
             "................",
             "................",
         ],
-        // A sun.
-        Icon::Light => [
+        // An eraser.
+        Icon::Erase => [
             "................",
-            ".......#........",
-            "..#....#....#...",
-            "...#.......#....",
-            "......###.......",
-            ".....#####......",
-            "....#######.....",
-            "##..#######..##.",
-            "....#######.....",
-            ".....#####......",
-            "......###.......",
-            "...#.......#....",
-            "..#....#....#...",
-            ".......#........",
+            "................",
+            ".........###....",
+            "........#...#...",
+            ".......#.....#..",
+            "......#.....#...",
+            ".....#.....#....",
+            "....###...#.....",
+            "...#...###......",
+            "..#.....#.......",
+            "..#....#........",
+            "...#..#.........",
+            "....##..........",
+            "....#########...",
             "................",
             "................",
         ],
-        // Three swatches: the next set of textures.
-        Icon::Theme => [
+        Icon::Grid => [
             "................",
             "................",
-            ".######.........",
-            ".#....#.........",
-            ".#.##.#.........",
-            ".#....######....",
-            ".######....#....",
-            "......#.##.#....",
-            "......#....#####",
-            "......######...#",
-            "..........#.##.#",
-            "..........#....#",
-            "..........######",
+            ".#############..",
+            ".#...#...#...#..",
+            ".#...#...#...#..",
+            ".#...#...#...#..",
+            ".#############..",
+            ".#...#...#...#..",
+            ".#...#...#...#..",
+            ".#...#...#...#..",
+            ".#############..",
+            ".#...#...#...#..",
+            ".#...#...#...#..",
+            ".#############..",
             "................",
+            "................",
+        ],
+        // An open eye: the layer shows.
+        Icon::Eye => [
+            "................",
+            "................",
+            "................",
+            "................",
+            ".....######.....",
+            "...##......##...",
+            "..#....##....#..",
+            ".#....####....#.",
+            ".#....####....#.",
+            "..#....##....#..",
+            "...##......##...",
+            ".....######.....",
+            "................",
+            "................",
+            "................",
+            "................",
+        ],
+        // A crossed eye: the layer is hidden.
+        Icon::EyeOff => [
+            "................",
+            "................",
+            "..#.............",
+            "...#............",
+            "....#######.....",
+            "...##.#....##...",
+            "..#....#.....#..",
+            ".#......#.....#.",
+            ".#.......#....#.",
+            "..#.......#..#..",
+            "...##......###..",
+            ".....#######.#..",
+            ".............#..",
+            "..............#.",
             "................",
             "................",
         ],
@@ -410,11 +533,11 @@ pub const fn icon_rows(icon: Icon) -> [&'static str; ICON_SIDE] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::menu::Placing;
+    use crate::layers::Layers;
 
     fn info() -> MenuInfo {
         MenuInfo {
-            brush: 3,
+            brush: 1,
             editing: true,
             tool: Tool::Room,
             paint: Paint::Wall,
@@ -422,83 +545,162 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_ribbon_keeps_every_command_of_the_button_row() {
-        let got: Vec<Command> = ribbon(&info()).iter().filter_map(|b| b.command).collect();
-        for b in toolbar(&info()) {
-            assert!(got.contains(&b.command), "{:?}", b.command);
-        }
-        assert!(got.contains(&Command::BrushSmaller) && got.contains(&Command::BrushBigger));
+    fn commands(r: &[RibbonButton]) -> Vec<Command> {
+        r.iter().filter_map(|b| b.command).collect()
     }
 
     #[test]
-    fn every_button_has_a_hint_and_a_pressed_one_its_key() {
+    fn the_ribbon_has_every_button_of_the_design_in_order() {
+        let got = commands(&ribbon(&info()));
+        let want = [
+            Command::ArmSelect,
+            Command::SetTool(Tool::Brush),
+            Command::SetTool(Tool::Rect),
+            Command::SetTool(Tool::Room),
+            Command::SetTool(Tool::Line),
+            Command::SetTool(Tool::Fill),
+            Command::ArmErase,
+            Command::SetBrush(0),
+            Command::SetBrush(1),
+            Command::SetBrush(2),
+            Command::SetPaint(Paint::Floor),
+            Command::SetPaint(Paint::Wall),
+            Command::SetPaint(Paint::Door),
+            Command::SetPaint(Paint::Void),
+            Command::ToggleLayer(Layer::Floor),
+            Command::ToggleLayer(Layer::Walls),
+            Command::ToggleLayer(Layer::Props),
+            Command::ToggleLayer(Layer::Effects),
+            Command::ToggleLayer(Layer::Light),
+            Command::ToggleLayer(Layer::Fog),
+            Command::ToggleGrid,
+            Command::TurnCounterclockwise,
+            Command::TurnClockwise,
+            Command::DrawMode,
+            Command::FogMode,
+            Command::ToggleTableFrame,
+        ];
+        assert_eq!(got, want);
+        let captions: Vec<&str> = ribbon(&info())
+            .iter()
+            .filter_map(|b| match b.face {
+                Face::Caption(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(captions, ["ИНСТР.", "РАЗМЕР", "КРАСКА", "СЛОИ", "ВИД"]);
+    }
+
+    #[test]
+    fn every_button_has_a_hint_and_tools_and_paints_their_key() {
         for b in ribbon(&info()) {
-            assert!(!b.hint.is_empty(), "{b:?}");
             if b.command.is_some() {
+                assert!(!b.hint.is_empty(), "{b:?}");
+            }
+            if matches!(b.face, Face::Icon(_) | Face::Swatch(_)) {
                 assert!(!b.key.is_empty(), "{b:?}");
+                assert!(b.hint.contains(b.key), "{b:?}");
             }
         }
     }
 
     #[test]
-    fn the_brush_size_sits_between_minus_and_plus_after_the_tools() {
-        let r = ribbon(&info());
-        let at = |c: Command| r.iter().position(|b| b.command == Some(c)).unwrap();
-        let size = r
-            .iter()
-            .position(|b| b.face == Face::Number(3))
-            .expect("brush size shown");
-        assert_eq!(at(Command::BrushSmaller) + 1, size);
-        assert_eq!(size + 1, at(Command::BrushBigger));
-        assert!(at(Command::SetTool(Tool::Fill)) < at(Command::BrushSmaller));
-        assert!(at(Command::BrushBigger) < at(Command::SetPaint(Paint::Floor)));
-        assert!(r[at(Command::BrushSmaller)].group, "a group of its own");
-    }
-
-    #[test]
-    fn materials_show_as_swatches_and_the_lit_buttons_follow_the_mode() {
-        let r = ribbon(&info());
-        for p in [Paint::Floor, Paint::Wall, Paint::Door, Paint::Void] {
-            let b = r
+    fn the_lit_buttons_follow_the_mode_size_and_view() {
+        let lit = |info: &MenuInfo| -> Vec<Command> {
+            ribbon(info)
                 .iter()
-                .find(|b| b.command == Some(Command::SetPaint(p)))
-                .unwrap();
-            assert_eq!(b.face, Face::Swatch(p));
-        }
-        let lit: Vec<Command> = r
-            .iter()
-            .filter(|b| b.active)
-            .filter_map(|b| b.command)
-            .collect();
+                .filter(|b| b.active)
+                .filter_map(|b| b.command)
+                .collect()
+        };
         assert_eq!(
-            lit,
+            lit(&info()),
             [
-                Command::DrawMode,
                 Command::SetTool(Tool::Room),
-                Command::SetPaint(Paint::Wall)
+                Command::SetBrush(1),
+                Command::SetPaint(Paint::Wall),
+                Command::DrawMode
             ]
         );
-        let placing = MenuInfo {
-            placing: Some(Placing::Prop),
+        let game = MenuInfo {
+            editing: false,
+            brush: 2,
+            grid: true,
+            table_frame: true,
             ..info()
         };
-        assert!(!ribbon(&placing).iter().any(|b| b.active));
+        assert_eq!(
+            lit(&game),
+            [
+                Command::SetBrush(2),
+                Command::ToggleGrid,
+                Command::FogMode,
+                Command::ToggleTableFrame
+            ]
+        );
+        let select = MenuInfo {
+            placing: Some(Placing::Select),
+            ..info()
+        };
+        assert!(lit(&select).contains(&Command::ArmSelect));
+        assert!(!lit(&select).contains(&Command::SetTool(Tool::Room)));
+        let erase = MenuInfo {
+            placing: Some(Placing::Erase),
+            ..info()
+        };
+        assert!(lit(&erase).contains(&Command::ArmErase));
     }
 
     #[test]
-    fn ribbon_buttons_are_square_and_wrap_in_a_narrow_window() {
+    fn eyes_close_on_hidden_layers_and_the_frame_button_says_its_state() {
+        let mut layers = Layers::default();
+        layers.toggle(Layer::Fog);
+        let hidden = MenuInfo { layers, ..info() };
+        let r = ribbon(&hidden);
+        let eye = |l: Layer| {
+            r.iter()
+                .find_map(|b| match b.face {
+                    Face::Eye(x, shows) if x == l => Some(shows),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert!(!eye(Layer::Fog) && eye(Layer::Floor));
+        let label = |info: &MenuInfo| {
+            ribbon(info)
+                .into_iter()
+                .find(|b| b.command == Some(Command::ToggleTableFrame))
+                .map(|b| b.face)
+                .unwrap()
+        };
+        assert_eq!(label(&info()), Face::Text("▣ Стол: рамка скрыта".into()));
+        let on = MenuInfo {
+            table_frame: true,
+            ..info()
+        };
+        assert_eq!(label(&on), Face::Text("▣ Стол: рамка видна".into()));
+    }
+
+    #[test]
+    fn the_frame_button_stands_at_the_right_end() {
         let r = ribbon(&info());
-        let wide = ribbon_layout(&r, 16.0, 40.0, 1500.0);
-        assert_eq!(wide.len(), r.len());
-        assert!((wide.height() - RIBBON_BUTTON).abs() < 0.01, "one row");
-        let first = wide.rect(0);
-        assert!((first.w - RIBBON_BUTTON).abs() < 0.01 && (first.h - RIBBON_BUTTON).abs() < 0.01);
-        let narrow = ribbon_layout(&r, 16.0, 40.0, 400.0);
+        let layout = ribbon_layout(&r, 16.0, 40.0, 1568.0);
+        let last = layout.rect(r.len() - 1);
+        assert!((last.x + last.w - 1584.0).abs() < 0.01, "{last:?}");
+        assert!((layout.height() - RIBBON_BUTTON).abs() < 0.01, "one row");
+        let before = layout.rect(r.len() - 2);
+        assert!(before.x + before.w < last.x);
+    }
+
+    #[test]
+    fn ribbon_buttons_wrap_in_a_narrow_window() {
+        let r = ribbon(&info());
+        let narrow = ribbon_layout(&r, 16.0, 40.0, 500.0);
         assert!(narrow.height() > RIBBON_BUTTON, "wraps");
         for i in 0..narrow.len() {
             let b = narrow.rect(i);
-            assert!(b.x + b.w <= 416.0 + 0.01);
+            assert!(b.x + b.w <= 516.0 + 0.01, "{i}: {b:?}");
+            assert!(b.x >= 16.0 - 0.01);
         }
     }
 
@@ -518,16 +720,17 @@ mod tests {
     }
 
     #[test]
-    fn every_icon_command_of_the_ribbon_has_its_own_icon() {
-        let icons: Vec<Icon> = ribbon(&info())
+    fn every_icon_is_used() {
+        let mut used: Vec<Icon> = ribbon(&info())
             .iter()
             .filter_map(|b| match b.face {
                 Face::Icon(i) => Some(i),
                 _ => None,
             })
             .collect();
+        used.extend([Icon::Eye, Icon::EyeOff]);
         for icon in Icon::ALL {
-            assert_eq!(icons.iter().filter(|&&i| i == icon).count(), 1, "{icon:?}");
+            assert!(used.contains(&icon), "{icon:?}");
         }
     }
 }

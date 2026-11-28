@@ -2,13 +2,22 @@
 //! always in sight. What they hold and where each button lies is decided here; the app only
 //! draws them.
 
-use crate::edit::{Paint, Tool};
 use crate::effects::EffectKind;
+use crate::layers::Layer;
 use crate::menu::{Command, MenuEntry, MenuInfo, Placing, context_menu};
 use crate::scene::Scene;
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 6] = ["Редактор", "Карта", "Туман", "Сцена", "Предметы", "Эффекты"];
+pub const MENU_TITLES: [&str; 8] = [
+    "Файл",
+    "Редактор",
+    "Карта",
+    "Туман",
+    "Сцена",
+    "Предметы",
+    "Эффекты",
+    "Вид",
+];
 
 /// One menu of the menu bar: its title and what drops down under it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +59,22 @@ fn entry(label: String, command: Command) -> MenuEntry {
 /// actions on a clicked cell, and the effects to place with the left button.
 #[must_use]
 pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
-    let mut menus: Vec<BarMenu> = Vec::new();
+    let back = if info.in_campaign {
+        "Сохранить и вернуться к кампании"
+    } else {
+        "Сохранить и вернуться в реестр"
+    };
+    let mut menus: Vec<BarMenu> = vec![BarMenu {
+        title: "Файл".to_owned(),
+        entries: vec![
+            MenuEntry {
+                label: "   Сохранить сцену".to_owned(),
+                key: "Ctrl+S",
+                command: Some(Command::SaveScene),
+            },
+            entry(format!("   {back}"), Command::ToRegistry),
+        ],
+    }];
     for e in context_menu(scene, None, info) {
         match (e.command, menus.last_mut()) {
             (None, _) => menus.push(BarMenu {
@@ -85,7 +109,45 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
             })
             .collect(),
     });
+    let mut view = vec![
+        MenuEntry {
+            label: mark(info.grid, "Сетка"),
+            key: "G",
+            command: Some(Command::ToggleGrid),
+        },
+        entry(
+            mark(info.table_frame, "Рамка стола"),
+            Command::ToggleTableFrame,
+        ),
+        MenuEntry {
+            label: "   Приблизить".to_owned(),
+            key: "колесо",
+            command: Some(Command::ZoomIn),
+        },
+        entry("   Отдалить".to_owned(), Command::ZoomOut),
+        MenuEntry {
+            label: "   Вся карта".to_owned(),
+            key: "Home",
+            command: Some(Command::ZoomFit),
+        },
+    ];
+    view.extend(Layer::ALL.into_iter().map(|layer| {
+        entry(
+            mark(info.layers.shows(layer), &format!("Слой: {}", layer.hint())),
+            Command::ToggleLayer(layer),
+        )
+    }));
+    menus.push(BarMenu {
+        title: "Вид".to_owned(),
+        entries: view,
+    });
     menus
+}
+
+/// What the menu bar shows at its right end: the scene, its theme and size.
+#[must_use]
+pub fn scene_line(name: &str, theme: &str, cols: u32, rows: u32) -> String {
+    unimplemented!()
 }
 
 /// The way back from the map, in the top-left corner before the menus: it saves the scene
@@ -104,137 +166,6 @@ pub fn back_button(info: &MenuInfo) -> Button {
         active: false,
         group: false,
     }
-}
-
-/// The buttons that act on the table at once and are never lit.
-const TABLE_BUTTONS: [(&str, &str, Command, bool, bool); 4] = [
-    (
-        "← Стол",
-        "Повернуть карту на столе против часовой. Клавиша <.",
-        Command::TurnCounterclockwise,
-        false,
-        true,
-    ),
-    (
-        "Стол →",
-        "Повернуть карту на столе по часовой. Клавиша >.",
-        Command::TurnClockwise,
-        false,
-        false,
-    ),
-    (
-        "Свет",
-        "Общий свет: темнота, сумерки, день. Клавиша N.",
-        Command::NextLight,
-        false,
-        true,
-    ),
-    (
-        "Тема",
-        "Следующая тема текстур. Клавиша T.",
-        Command::NextTheme,
-        false,
-        false,
-    ),
-];
-
-/// The button row: what the left button does, drawing tools and materials, and the table.
-#[must_use]
-pub fn toolbar(info: &MenuInfo) -> Vec<Button> {
-    let fog = !info.editing && info.placing.is_none();
-    let draw = info.editing && info.placing.is_none();
-    let tool = |t: Tool| draw && info.tool == t;
-    let paint = |p: Paint| draw && info.paint == p;
-    // Label, hint, command, lit, starts a group.
-    let rows: [(&str, &str, Command, bool, bool); 11] = [
-        (
-            "Туман",
-            "Левая кнопка открывает туман, с Shift скрывает. Tab переключает.",
-            Command::FogMode,
-            fog,
-            false,
-        ),
-        (
-            "Рисование",
-            "Левая кнопка рисует сцену. Tab переключает.",
-            Command::DrawMode,
-            draw,
-            false,
-        ),
-        (
-            "Кисть",
-            "Кисть: рисует под курсором. Клавиша B, размер [ и ].",
-            Command::SetTool(Tool::Brush),
-            tool(Tool::Brush),
-            true,
-        ),
-        (
-            "Прямоуг.",
-            "Прямоугольник от нажатия до отпускания, у стены пустой внутри. Клавиша U.",
-            Command::SetTool(Tool::Rect),
-            tool(Tool::Rect),
-            false,
-        ),
-        (
-            "Комната",
-            "Комната: стены по краю, пол внутри. Клавиша K.",
-            Command::SetTool(Tool::Room),
-            tool(Tool::Room),
-            false,
-        ),
-        (
-            "Линия",
-            "Стена по точкам: щёлкайте точки, правая кнопка или Esc — конец. Клавиша L.",
-            Command::SetTool(Tool::Line),
-            tool(Tool::Line),
-            false,
-        ),
-        (
-            "Заливка",
-            "Заливка: вся область того же вида. Клавиша F.",
-            Command::SetTool(Tool::Fill),
-            tool(Tool::Fill),
-            false,
-        ),
-        (
-            "Пол",
-            "Рисовать пол. Клавиша Z.",
-            Command::SetPaint(Paint::Floor),
-            paint(Paint::Floor),
-            true,
-        ),
-        (
-            "Стена",
-            "Рисовать стены. Клавиша X.",
-            Command::SetPaint(Paint::Wall),
-            paint(Paint::Wall),
-            false,
-        ),
-        (
-            "Дверь",
-            "Ставить двери. Клавиша C.",
-            Command::SetPaint(Paint::Door),
-            paint(Paint::Door),
-            false,
-        ),
-        (
-            "Пустота",
-            "Стирать до пустоты. Клавиша V.",
-            Command::SetPaint(Paint::Void),
-            paint(Paint::Void),
-            false,
-        ),
-    ];
-    rows.into_iter()
-        .chain(TABLE_BUTTONS)
-        .map(|(label, hint, command, active, group)| Button {
-            label: label.to_owned(),
-            hint: hint.to_owned(),
-            command,
-            active,
-            group,
-        })
-        .collect()
 }
 
 /// Height of a bar button, the space between buttons and the wider gap between groups,
@@ -311,6 +242,11 @@ impl BarLayout {
         Self { rects, top }
     }
 
+    /// Moves a button to end at `right_edge`, if nothing else on its row is in the way.
+    pub fn push_right(&mut self, i: usize, right_edge: f32) {
+        unimplemented!()
+    }
+
     /// # Panics
     /// When there is no such button.
     #[must_use]
@@ -365,6 +301,10 @@ mod tests {
             look: 0,
             placing: None,
             in_campaign: false,
+            carrying: None,
+            layers: crate::layers::Layers::default(),
+            grid: false,
+            table_frame: false,
         }
     }
 
@@ -383,6 +323,7 @@ mod tests {
         assert!(back.hint.contains("реестр"));
         let campaign = back_button(&MenuInfo {
             in_campaign: true,
+            carrying: None,
             ..info()
         });
         assert!(campaign.hint.contains("кампани"));
@@ -418,6 +359,50 @@ mod tests {
     }
 
     #[test]
+    fn file_saves_and_goes_back_and_view_holds_grid_zoom_and_layers() {
+        let menus = menu_bar(&demo_tavern(), &info());
+        let file = &menus[0];
+        assert_eq!(file.title, "Файл");
+        let got: Vec<Command> = file.entries.iter().filter_map(|e| e.command).collect();
+        assert_eq!(got, [Command::SaveScene, Command::ToRegistry]);
+        let view = menus.last().unwrap();
+        assert_eq!(view.title, "Вид");
+        let got: Vec<Command> = view.entries.iter().filter_map(|e| e.command).collect();
+        for c in [
+            Command::ToggleGrid,
+            Command::ToggleTableFrame,
+            Command::ZoomIn,
+            Command::ZoomOut,
+            Command::ZoomFit,
+            Command::ToggleLayer(Layer::Fog),
+        ] {
+            assert!(got.contains(&c), "{c:?}");
+        }
+        let grid_on = MenuInfo {
+            grid: true,
+            ..info()
+        };
+        let menus = menu_bar(&demo_tavern(), &grid_on);
+        let grid = menus
+            .last()
+            .unwrap()
+            .entries
+            .iter()
+            .find(|e| e.command == Some(Command::ToggleGrid))
+            .unwrap();
+        assert!(grid.label.starts_with("• "), "{}", grid.label);
+    }
+
+    #[test]
+    fn the_scene_line_names_the_scene_its_theme_and_size() {
+        assert_eq!(
+            scene_line("Таверна", "Светлая: таверна и дом", 24, 14),
+            "Сцена: Таверна · тема: Светлая · 24×14 клеток"
+        );
+        assert_eq!(scene_line("Пусто", "", 5, 5), "Сцена: Пусто · 5×5 клеток");
+    }
+
+    #[test]
     fn the_armed_effect_is_marked_in_the_menu_bar() {
         let armed = MenuInfo {
             placing: Some(Placing::Effect(EffectKind::Fireplace)),
@@ -430,81 +415,6 @@ mod tests {
             let is_it = e.command == Some(Command::ArmEffect(EffectKind::Fireplace));
             assert_eq!(marked, is_it, "{}", e.label);
         }
-    }
-
-    #[test]
-    fn buttons_switch_modes_tools_materials_and_the_table() {
-        let buttons = toolbar(&info());
-        let got: Vec<Command> = buttons.iter().map(|b| b.command).collect();
-        for c in [
-            Command::FogMode,
-            Command::DrawMode,
-            Command::TurnCounterclockwise,
-            Command::TurnClockwise,
-            Command::NextLight,
-            Command::NextTheme,
-        ] {
-            assert!(got.contains(&c), "{c:?}");
-        }
-        for tool in [Tool::Brush, Tool::Rect, Tool::Room, Tool::Line, Tool::Fill] {
-            assert!(got.contains(&Command::SetTool(tool)), "{tool:?}");
-        }
-        for paint in [Paint::Floor, Paint::Wall, Paint::Door, Paint::Void] {
-            assert!(got.contains(&Command::SetPaint(paint)), "{paint:?}");
-        }
-        for b in &buttons {
-            assert!(!b.label.is_empty() && !b.hint.is_empty(), "{b:?}");
-            assert!(b.label.chars().count() <= 12, "short labels: {}", b.label);
-        }
-    }
-
-    #[test]
-    fn the_buttons_show_what_the_left_button_does_now() {
-        let active = |info: &MenuInfo| -> Vec<Command> {
-            toolbar(info)
-                .into_iter()
-                .filter(|b| b.active)
-                .map(|b| b.command)
-                .collect()
-        };
-        assert_eq!(active(&info()), [Command::FogMode]);
-        let drawing = MenuInfo {
-            editing: true,
-            tool: Tool::Room,
-            paint: Paint::Wall,
-            ..info()
-        };
-        assert_eq!(
-            active(&drawing),
-            [
-                Command::DrawMode,
-                Command::SetTool(Tool::Room),
-                Command::SetPaint(Paint::Wall)
-            ]
-        );
-        let placing = MenuInfo {
-            placing: Some(Placing::Prop),
-            ..drawing
-        };
-        assert!(
-            active(&placing).is_empty(),
-            "placing is neither fog nor drawing"
-        );
-    }
-
-    #[test]
-    fn the_hint_names_the_key() {
-        let buttons = toolbar(&info());
-        let room = buttons
-            .iter()
-            .find(|b| b.command == Command::SetTool(Tool::Room))
-            .unwrap();
-        assert!(room.hint.contains('K'), "{}", room.hint);
-        let line = buttons
-            .iter()
-            .find(|b| b.command == Command::SetTool(Tool::Line))
-            .unwrap();
-        assert!(line.hint.contains('L'), "{}", line.hint);
     }
 
     #[test]

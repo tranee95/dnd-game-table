@@ -406,6 +406,15 @@ impl Scene {
         Some(self.objects.remove(i))
     }
 
+    /// Moves an object so its top-left cell is `to`, keeping its turn. One that would stick
+    /// out of the scene stays where it was.
+    ///
+    /// # Errors
+    /// [`SceneError::BadObject`] when there is no such object or it does not fit at `to`.
+    pub fn move_object(&mut self, id: ObjectId, to: CellPos) -> Result<(), SceneError> {
+        unimplemented!()
+    }
+
     /// The object drawn on top in this cell: the last one placed that covers it.
     #[must_use]
     pub fn object_at(&self, pos: CellPos) -> Option<&MapObject> {
@@ -546,6 +555,14 @@ impl Scene {
         let before = self.effects.len();
         self.effects.retain(|e| e.id != id);
         self.effects.len() != before
+    }
+
+    /// Moves an effect to another cell of the scene, keeping its turn.
+    ///
+    /// # Errors
+    /// [`SceneError::OutOfBounds`] when `to` is outside the scene; nothing moves then.
+    pub fn move_effect(&mut self, id: EffectId, to: CellPos) -> Result<(), SceneError> {
+        unimplemented!()
     }
 
     #[must_use]
@@ -1269,5 +1286,39 @@ mod tests {
         assert_eq!(s.object_at(CellPos::new(2, 2)).map(|o| o.id), Some(on_top));
         assert_eq!(s.object_at(CellPos::new(4, 1)), None);
         assert_eq!(s.object_at(CellPos::new(0, 0)), None);
+    }
+
+    #[test]
+    fn objects_and_effects_move_and_stay_inside_the_scene() {
+        let mut s = Scene::new("move", GridSize::new(10, 10).unwrap(), ThemeId(0));
+        let id = s
+            .add_object(NewObject {
+                prop: "bench".into(),
+                pos: CellPos::new(1, 1),
+                width: 3,
+                height: 1,
+                rotation: Rotation::R0,
+                blocks: Blocks::default(),
+            })
+            .unwrap();
+        s.move_object(id, CellPos::new(5, 6)).unwrap();
+        assert_eq!(s.objects()[0].pos, CellPos::new(5, 6));
+        assert!(s.object_at(CellPos::new(7, 6)).is_some());
+        assert_eq!(
+            s.move_object(id, CellPos::new(8, 0)),
+            Err(SceneError::BadObject)
+        );
+        assert_eq!(s.objects()[0].pos, CellPos::new(5, 6), "stays put");
+        assert_eq!(
+            s.move_object(ObjectId(999), CellPos::new(0, 0)),
+            Err(SceneError::BadObject)
+        );
+        let fire = s
+            .add_effect(EffectKind::Campfire, CellPos::new(2, 2))
+            .unwrap();
+        s.move_effect(fire, CellPos::new(9, 9)).unwrap();
+        assert!(s.effect_at(CellPos::new(9, 9)).is_some());
+        assert!(s.move_effect(fire, CellPos::new(10, 0)).is_err());
+        assert!(s.effect_at(CellPos::new(9, 9)).is_some());
     }
 }
