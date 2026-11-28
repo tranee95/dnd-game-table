@@ -205,13 +205,29 @@ impl GmMapView {
     /// Side of a cell and the top-left corner of the scene, fitted and centered.
     #[must_use]
     pub fn fit(&self, grid: GridSize) -> (f32, f32, f32) {
-        unimplemented!()
+        #[allow(clippy::cast_precision_loss)]
+        let (cols, rows) = (grid.cols() as f32, grid.rows() as f32);
+        let cell = (self.width / cols).min(self.height / rows).max(0.0);
+        let left = self.left + (self.width - cols * cell) / 2.0;
+        let top = self.top + (self.height - rows * cell) / 2.0;
+        (cell, left, top)
     }
 
     /// The scene cell under a point of the GM window, if any.
     #[must_use]
     pub fn cell_at(&self, x: f32, y: f32, grid: GridSize) -> Option<CellPos> {
-        unimplemented!()
+        let (cell, left, top) = self.fit(grid);
+        if cell <= 0.0 {
+            return None;
+        }
+        let (fx, fy) = ((x - left) / cell, (y - top) / cell);
+        if !(fx >= 0.0 && fy >= 0.0) {
+            return None;
+        }
+        // Checked non-negative above and bounded by the grid below.
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let pos = CellPos::new(fx as u32, fy as u32);
+        grid.contains(pos).then_some(pos)
     }
 }
 

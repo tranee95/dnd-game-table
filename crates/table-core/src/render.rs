@@ -4,6 +4,7 @@
 //! The table and the GM see different things: on the table hidden cells are solid fog and
 //! darkness is dark; the GM sees through fog (dimmed) and never loses the map in darkness.
 
+use crate::grid::CellPos;
 use crate::light::{LightLevel, LightMap};
 use crate::scene::{CellKind, Scene};
 
@@ -57,27 +58,33 @@ pub const fn light_factor(level: LightLevel) -> u16 {
 /// One colour per cell, row by row. Void is never lit: it is outside the map.
 #[must_use]
 pub fn cell_colors(scene: &Scene, light: &LightMap, palette: &Palette, view: View) -> Vec<Rgba> {
-    unimplemented!()
-}
-
-#[allow(dead_code)]
-fn old_cell_colors(scene: &Scene, light: &LightMap, palette: &Palette) -> Vec<Rgba> {
     let grid = scene.grid();
     let mut out = Vec::with_capacity(grid.cols() as usize * grid.rows() as usize);
     for y in 0..grid.rows() {
         for x in 0..grid.cols() {
-            let pos = crate::grid::CellPos::new(x, y);
-            let kind = scene.cell(pos).map_or(CellKind::Void, |c| c.kind);
-            let base = match kind {
+            let pos = CellPos::new(x, y);
+            let revealed = scene.fog().is_revealed(grid, pos);
+            if view == View::Table && !revealed {
+                out.push(palette.fog);
+                continue;
+            }
+            let base = match scene.cell(pos).map_or(CellKind::Void, |c| c.kind) {
                 CellKind::Void => {
                     out.push(palette.void);
                     continue;
                 }
                 CellKind::Floor => palette.floor,
                 CellKind::Wall => palette.wall,
-                CellKind::Door { .. } => palette.door,
+                CellKind::Door { open: false } => palette.door,
+                CellKind::Door { open: true } => palette.open_door,
             };
-            let factor = light_factor(light.get(pos));
+            let mut factor = light_factor(light.get(pos));
+            if view == View::Gm {
+                factor = factor.max(GM_MIN_FACTOR);
+                if !revealed {
+                    factor /= 2;
+                }
+            }
             let scale = |c: u8| u8::try_from(u16::from(c) * factor / 256).unwrap_or(u8::MAX);
             out.push([scale(base[0]), scale(base[1]), scale(base[2]), base[3]]);
         }
