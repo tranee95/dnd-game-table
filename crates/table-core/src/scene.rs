@@ -588,6 +588,83 @@ mod tests {
         }
     }
 
+    fn bench(x: u32, y: u32) -> NewObject {
+        NewObject {
+            prop: "bench".into(),
+            width: 4,
+            height: 1,
+            ..barrel(x, y)
+        }
+    }
+
+    #[test]
+    fn rotations_turn_both_ways_and_come_back() {
+        assert_eq!(Rotation::R0.clockwise(), Rotation::R90);
+        assert_eq!(Rotation::R270.clockwise(), Rotation::R0);
+        assert_eq!(Rotation::R0.counterclockwise(), Rotation::R270);
+        for r in [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270] {
+            assert_eq!(r.clockwise().counterclockwise(), r);
+            assert_eq!(r.clockwise().clockwise().clockwise().clockwise(), r);
+        }
+        assert_eq!(Rotation::R270.quarter_turns(), 3);
+    }
+
+    #[test]
+    fn a_placed_prop_turns_in_place() {
+        let mut s = scene(10, 10);
+        let id = s.add_object(bench(2, 5)).unwrap();
+        s.turn_object(id, true).unwrap();
+        let o = s.objects()[0].clone();
+        assert_eq!(o.rotation, Rotation::R90);
+        assert_eq!(o.footprint(), (1, 4));
+        assert!(o.fits(s.grid()));
+        // It stays where it was: the old middle is still under it.
+        assert!(
+            o.covers(CellPos::new(3, 5)) || o.covers(CellPos::new(4, 5)),
+            "{o:?}"
+        );
+        s.turn_object(id, false).unwrap();
+        assert_eq!(s.objects()[0].rotation, Rotation::R0);
+        assert_eq!(s.objects()[0].footprint(), (4, 1));
+        assert_eq!(
+            s.turn_object(ObjectId(999), true),
+            Err(SceneError::BadObject)
+        );
+    }
+
+    #[test]
+    fn a_prop_at_the_edge_turns_and_stays_inside() {
+        let mut s = scene(10, 10);
+        let id = s.add_object(bench(6, 9)).unwrap();
+        s.turn_object(id, true).unwrap();
+        let o = &s.objects()[0];
+        assert_eq!(o.footprint(), (1, 4));
+        assert!(o.fits(s.grid()), "{o:?}");
+        // Too long to stand across a narrow scene: it is left as it was.
+        let mut narrow = scene(6, 2);
+        let id = narrow.add_object(bench(1, 0)).unwrap();
+        assert_eq!(narrow.turn_object(id, true), Err(SceneError::BadObject));
+        assert_eq!(narrow.objects()[0].rotation, Rotation::R0);
+    }
+
+    #[test]
+    fn a_placed_effect_turns_and_old_effects_load_unturned() {
+        let mut s = scene(10, 10);
+        let id = s
+            .add_effect(crate::effects::EffectKind::Fireplace, CellPos::new(3, 3))
+            .unwrap();
+        assert_eq!(s.effects()[0].rotation, Rotation::R0);
+        assert!(s.turn_effect(id, true));
+        assert_eq!(s.effects()[0].rotation, Rotation::R90);
+        assert!(s.turn_effect(id, false));
+        assert!(s.turn_effect(id, false));
+        assert_eq!(s.effects()[0].rotation, Rotation::R270);
+        assert!(!s.turn_effect(crate::effects::EffectId(999), true));
+        let old: crate::effects::PlacedEffect =
+            ron::from_str("(id: (1), kind: Lamp, pos: (x: 2, y: 3))").unwrap();
+        assert_eq!(old.rotation, Rotation::R0);
+    }
+
     #[test]
     fn new_scene_is_all_void() {
         let s = scene(4, 3);

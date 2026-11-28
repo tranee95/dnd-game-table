@@ -335,12 +335,14 @@ mod tests {
     use super::*;
     use crate::effects::EffectId;
     use crate::grid::CellPos;
+    use crate::scene::Rotation;
 
     fn effect(kind: EffectKind) -> PlacedEffect {
         PlacedEffect {
             id: EffectId(7),
             kind,
             pos: CellPos::new(10, 10),
+            rotation: Rotation::R0,
         }
     }
 
@@ -481,6 +483,29 @@ mod tests {
                 assert!(f.y < CY, "{f:?}");
             }
         }
+    }
+
+    #[test]
+    fn a_turned_fireplace_burns_against_its_new_wall() {
+        let mut turned = effect(EffectKind::Fireplace);
+        turned.rotation = Rotation::R90;
+        for t in times() {
+            let ps = particles(&turned, t);
+            let hearth = ps.iter().find(|p| p.look == Look::Hearth).unwrap();
+            // Clockwise on screen is a negative counterclockwise angle.
+            assert!((hearth.angle + std::f32::consts::FRAC_PI_2).abs() < 1e-4);
+            for f in ps.iter().filter(|p| p.look == Look::Flame) {
+                assert!(f.x > CX, "the back wall is now on the right: {f:?}");
+                assert!((f.y - CY).abs() < 0.6, "{f:?}");
+            }
+        }
+        // Unturned effects are exactly as before.
+        let mut same = effect(EffectKind::Campfire);
+        same.rotation = Rotation::R0;
+        assert_eq!(
+            particles(&same, 1.0),
+            particles(&effect(EffectKind::Campfire), 1.0)
+        );
     }
 
     #[test]

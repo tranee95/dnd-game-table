@@ -543,6 +543,37 @@ mod tests {
     }
 
     #[test]
+    fn placed_props_and_effects_turn_both_ways_from_the_menu() {
+        let mut scene = demo_tavern();
+        let empty = CellPos::new(6, 6);
+        let got = commands(&context_menu(&scene, Some(empty), &info()));
+        assert!(
+            !got.iter()
+                .any(|c| matches!(c, Command::TurnPropAt { .. } | Command::TurnEffectAt { .. }))
+        );
+        let table = scene.objects()[0].pos;
+        let got = commands(&context_menu(&scene, Some(table), &info()));
+        for clockwise in [true, false] {
+            assert!(got.contains(&Command::TurnPropAt {
+                cell: table,
+                clockwise
+            }));
+        }
+        scene.add_effect(EffectKind::Fireplace, empty).unwrap();
+        let entries = context_menu(&scene, Some(empty), &info());
+        for clockwise in [true, false] {
+            let label = label_of(
+                &entries,
+                Command::TurnEffectAt {
+                    cell: empty,
+                    clockwise,
+                },
+            );
+            assert!(label.contains("Камин"), "{label}");
+        }
+    }
+
+    #[test]
     fn effects_are_placed_and_removed_from_the_menu() {
         let mut scene = demo_tavern();
         let cell = CellPos::new(6, 6);
