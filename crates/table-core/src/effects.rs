@@ -35,15 +35,30 @@ impl EffectKind {
     /// The name the GM sees.
     #[must_use]
     pub const fn name(self) -> &'static str {
-        ""
+        match self {
+            Self::Campfire => "Костёр",
+            Self::Fireplace => "Камин",
+            Self::Lamp => "Лампа",
+            Self::Smoke => "Дым",
+            Self::Flies => "Мухи",
+            Self::Birds => "Птицы",
+            Self::Wind => "Ветер",
+        }
     }
 
     /// The light it gives, as in 5e: a campfire or a fireplace like a torch, a lamp 15 ft
     /// bright and dim out to 30 ft. Smoke, flies, birds and wind give none.
     #[must_use]
     pub const fn light(self, pos: CellPos) -> Option<LightSource> {
-        let _ = pos;
-        None
+        match self {
+            Self::Campfire | Self::Fireplace => Some(LightSource::torch(pos)),
+            Self::Lamp => Some(LightSource {
+                pos,
+                bright_ft: 15,
+                dim_ft: 15,
+            }),
+            Self::Smoke | Self::Flies | Self::Birds | Self::Wind => None,
+        }
     }
 }
 
@@ -112,7 +127,7 @@ mod tests {
         );
         assert!(s.remove_effect(id));
         assert!(!s.remove_effect(id));
-        assert!(s.effects().is_empty());
+        assert_eq!(s.effects(), &[]);
     }
 
     #[test]
@@ -140,7 +155,7 @@ mod tests {
         );
         assert_ne!(old, text, "the field is in the file");
         let back: Scene = ron::from_str(&old).unwrap();
-        assert!(back.effects().is_empty());
+        assert_eq!(back.effects(), &[]);
     }
 
     #[test]

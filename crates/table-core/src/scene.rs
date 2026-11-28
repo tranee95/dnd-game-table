@@ -419,19 +419,22 @@ impl Scene {
         &self.lights
     }
 
-    /// The light sources alone, for [`crate::light::compute_lightmap`].
-    #[must_use]
     /// # Errors
     /// [`SceneError::OutOfBounds`] outside the grid.
     pub fn add_effect(&mut self, kind: EffectKind, pos: CellPos) -> Result<EffectId, SceneError> {
-        let _ = (kind, pos);
-        Err(SceneError::OutOfBounds(pos))
+        if !self.grid.contains(pos) {
+            return Err(SceneError::OutOfBounds(pos));
+        }
+        let id = EffectId(self.take_id());
+        self.effects.push(PlacedEffect { id, kind, pos });
+        Ok(id)
     }
 
     /// Returns whether there was such an effect.
     pub fn remove_effect(&mut self, id: EffectId) -> bool {
-        let _ = id;
-        false
+        let before = self.effects.len();
+        self.effects.retain(|e| e.id != id);
+        self.effects.len() != before
     }
 
     #[must_use]
@@ -442,12 +445,16 @@ impl Scene {
     /// The last effect placed in the cell.
     #[must_use]
     pub fn effect_at(&self, pos: CellPos) -> Option<&PlacedEffect> {
-        let _ = pos;
-        None
+        self.effects.iter().rev().find(|e| e.pos == pos)
     }
 
+    /// The light sources alone, for [`crate::light::compute_lightmap`]: placed lights and
+    /// the light of fires and lamps.
+    #[must_use]
     pub fn light_sources(&self) -> Vec<LightSource> {
-        self.lights.iter().map(|l| l.source).collect()
+        let placed = self.lights.iter().map(|l| l.source);
+        let fires = self.effects.iter().filter_map(|e| e.kind.light(e.pos));
+        placed.chain(fires).collect()
     }
 
     /// Grows the scene so that cell (`x`, `y`) exists. Negative coordinates grow it to the
@@ -475,6 +482,7 @@ impl Scene {
         let shift = |p: &mut CellPos| *p = CellPos::new(p.x + shift_x, p.y + shift_y);
         self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
         self.notes.iter_mut().for_each(|n| shift(&mut n.pos));
+        self.effects.iter_mut().for_each(|e| shift(&mut e.pos));
         self.lights
             .iter_mut()
             .for_each(|l| shift(&mut l.source.pos));
@@ -495,6 +503,9 @@ impl Scene {
         }
         if !self.notes.iter().all(|n| self.grid.contains(n.pos)) {
             return corrupt("a note lies outside the scene");
+        }
+        if !self.effects.iter().all(|e| self.grid.contains(e.pos)) {
+            return corrupt("an effect lies outside the scene");
         }
         if !self.lights.iter().all(|l| self.grid.contains(l.source.pos)) {
             return corrupt("a light lies outside the scene");
