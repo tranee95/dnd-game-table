@@ -12,8 +12,8 @@ use crate::tools::{MAX_BRUSH, MIN_BRUSH, Mode, ToolKind};
 /// Side of a square ribbon button.
 pub const RIBBON_BUTTON: f32 = 40.0;
 /// Width of the brush slider and of a layer's eye.
-pub const SLIDER_WIDTH: f32 = 150.0;
-pub const EYE_WIDTH: f32 = 46.0;
+pub const SLIDER_WIDTH: f32 = 80.0;
+pub const EYE_WIDTH: f32 = 44.0;
 /// Width of a group's caption, written upwards before it.
 pub const CAPTION_WIDTH: f32 = 12.0;
 pub const TEXT_FONT: f32 = 14.0;
@@ -323,14 +323,7 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     curtain.group = true;
     out.push(curtain);
     let mut frame = button(
-        Face::Text(format!(
-            "▣ Стол: {}",
-            if info.table_frame {
-                "рамка видна"
-            } else {
-                "рамка скрыта"
-            }
-        )),
+        Face::Text("▣ Рамка".to_owned()),
         "",
         "Рамка на карте мастера вокруг того, что сейчас видно на столе.",
         Command::ToggleTableFrame,
@@ -1124,12 +1117,7 @@ mod tests {
                 .map(|b| b.face)
                 .unwrap()
         };
-        assert_eq!(label(&info()), Face::Text("▣ Стол: рамка скрыта".into()));
-        let on = MenuInfo {
-            table_frame: true,
-            ..info()
-        };
-        assert_eq!(label(&on), Face::Text("▣ Стол: рамка видна".into()));
+        assert_eq!(label(&info()), Face::Text("▣ Рамка".into()));
     }
 
     #[test]
@@ -1161,6 +1149,20 @@ mod tests {
         assert!((layout.height() - RIBBON_BUTTON).abs() < 0.01, "one row");
         let before = layout.rect(r.len() - 2);
         assert!(before.x + before.w < last.x);
+    }
+
+    #[test]
+    fn every_tool_fits_one_row_of_a_laptop_window() {
+        for tool in ToolKind::ALL {
+            for &mode in tool.modes() {
+                let r = ribbon(&with_mode(mode));
+                let layout = ribbon_layout(&r, 16.0, 40.0, 1568.0);
+                assert!(
+                    (layout.height() - RIBBON_BUTTON).abs() < 0.01,
+                    "{mode:?} wraps"
+                );
+            }
+        }
     }
 
     #[test]

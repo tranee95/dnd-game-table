@@ -37,8 +37,10 @@ const MENU_BACK: Color = Color::srgb(0.05, 0.047, 0.043);
 const EDGE: Color = Color::srgb(0.23, 0.2, 0.17);
 const LIT: Color = Color::srgb(0.83, 0.65, 0.29);
 const MODE_ON_TEXT: Color = Color::srgb(0.1, 0.08, 0.03);
-/// Room at each end of the brush slider: the left for the knob, the right for the number.
-const SLIDER_PAD: f32 = 18.0;
+/// Room at each end of the brush slider's groove: the left for the knob, the right for the
+/// number.
+const SLIDER_LEFT: f32 = 8.0;
+const SLIDER_RIGHT: f32 = 22.0;
 const ICON_INK: Color = Color::srgb(0.93, 0.91, 0.86);
 const ICON_LIT: Color = Color::srgb(1.0, 0.86, 0.5);
 /// Icons are drawn this many screen pixels per icon pixel.
@@ -158,7 +160,11 @@ pub(super) fn handle_bar(
                 .position(|b| matches!(b.face, Face::Slider(_)))
             {
                 let r = tools.rect(i);
-                let size = slider_size(r.x + SLIDER_PAD, r.w - 2.0 * SLIDER_PAD, cursor.x);
+                let size = slider_size(
+                    r.x + SLIDER_LEFT,
+                    r.w - SLIDER_LEFT - SLIDER_RIGHT,
+                    cursor.x,
+                );
                 if size != table.tools.brush() {
                     apply(&mut table, pack.as_deref(), Command::SetBrush(size));
                 }
@@ -194,7 +200,11 @@ pub(super) fn handle_bar(
             if let Some(button) = buttons.get(i) {
                 if let Face::Slider(_) = button.face {
                     let r = tools.rect(i);
-                    let size = slider_size(r.x + SLIDER_PAD, r.w - 2.0 * SLIDER_PAD, cursor.x);
+                    let size = slider_size(
+                        r.x + SLIDER_LEFT,
+                        r.w - SLIDER_LEFT - SLIDER_RIGHT,
+                        cursor.x,
+                    );
                     apply(&mut table, pack.as_deref(), Command::SetBrush(size));
                     bar.sliding = true;
                 } else if let Some(command) = button.command {
@@ -411,9 +421,9 @@ pub(super) fn redraw_bar(
             Face::Slider(size) => {
                 // A groove with a knob, and the size in cells at the right.
                 let groove = Rect {
-                    x: r.x + SLIDER_PAD,
+                    x: r.x + SLIDER_LEFT,
                     y: r.y + r.h / 2.0 - 2.0,
-                    w: r.w - 2.0 * SLIDER_PAD,
+                    w: r.w - SLIDER_LEFT - SLIDER_RIGHT,
                     h: 4.0,
                 };
                 rect(&mut commands, groove, EDGE, Z_BAR + 0.15);
@@ -423,16 +433,16 @@ pub(super) fn redraw_bar(
                 };
                 rect(&mut commands, filled, LIT, Z_BAR + 0.16);
                 let knob = Rect {
-                    x: groove.x + filled.w - 6.0,
+                    x: groove.x + filled.w - 4.0,
                     y: r.y + r.h / 2.0 - 9.0,
-                    w: 12.0,
+                    w: 8.0,
                     h: 18.0,
                 };
                 rect(&mut commands, knob, ICON_LIT, Z_BAR + 0.18);
                 text(
                     &mut commands,
                     &size.to_string(),
-                    r.x + r.w - SLIDER_PAD / 2.0,
+                    r.x + r.w - SLIDER_RIGHT / 2.0,
                     r.y + r.h / 2.0,
                     12.0,
                     LABEL,

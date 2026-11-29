@@ -17,8 +17,11 @@ use crate::tools::{Mode, ToolKind};
 
 /// Height of the minimap at the top of the panel.
 pub const MINIMAP_HEIGHT: f32 = 180.0;
-/// Height of the tab row.
+/// Height of a row of tabs, and how many rows they take.
 pub const TAB_HEIGHT: f32 = 30.0;
+pub const TAB_ROWS: usize = 2;
+/// Size of a tab's name.
+pub const TAB_FONT: f32 = 11.0;
 /// Height of the search line.
 pub const SEARCH_HEIGHT: f32 = 30.0;
 /// Height of a row of filter chips.
@@ -474,18 +477,21 @@ impl PaletteLayout {
             h: MINIMAP_HEIGHT,
         };
         let mut y = minimap.y + minimap.h + GAP;
+        let per_row = Tab::ALL.len().div_ceil(TAB_ROWS);
         #[allow(clippy::cast_precision_loss)]
-        let tab_w = inner / Tab::ALL.len() as f32;
+        let tab_w = inner / per_row as f32;
         #[allow(clippy::cast_precision_loss)]
         let tabs = (0..Tab::ALL.len())
             .map(|i| Rect {
-                x: panel.x + PAD + i as f32 * tab_w,
-                y,
+                x: panel.x + PAD + (i % per_row) as f32 * tab_w,
+                y: y + (i / per_row) as f32 * TAB_HEIGHT,
                 w: tab_w,
                 h: TAB_HEIGHT,
             })
             .collect();
-        y += TAB_HEIGHT + GAP + 2.0;
+        #[allow(clippy::cast_precision_loss)]
+        let tabs_height = TAB_ROWS as f32 * TAB_HEIGHT;
+        y += tabs_height + GAP + 2.0;
         let search = Rect {
             x: panel.x + PAD,
             y,
@@ -859,6 +865,15 @@ mod tests {
     }
 
     #[test]
+    fn every_tab_name_fits_its_tab() {
+        let layout = PaletteLayout::place(panel(), &[], 0, 0);
+        for tab in Tab::ALL {
+            let r = layout.tab(tab);
+            assert!(label_width(tab.name(), TAB_FONT) < r.w, "{tab:?}: {r:?}");
+        }
+    }
+
+    #[test]
     fn the_panel_opens_on_the_tab_of_the_chosen_tool() {
         assert_eq!(tab_of(&info()), Some(Tab::Terrain));
         assert_eq!(tab_of(&with_mode(Mode::Door)), Some(Tab::Walls));
@@ -969,10 +984,13 @@ mod tests {
         let p = panel();
         assert!(l.minimap.y >= p.y && (l.minimap.h - MINIMAP_HEIGHT).abs() < 0.01);
         let terrain = l.tab(Tab::Terrain);
+        let props = l.tab(Tab::Props);
+        let spells = l.tab(Tab::Spells);
         let light = l.tab(Tab::Light);
         assert!(terrain.y > l.minimap.y + l.minimap.h);
-        assert!((terrain.y - light.y).abs() < 0.01 && light.x + light.w <= p.x + p.w);
-        assert!(l.search.y > terrain.y + terrain.h);
+        assert!((terrain.y - props.y).abs() < 0.01 && props.x + props.w <= p.x + p.w);
+        assert!(spells.y >= terrain.y + terrain.h, "a second row of tabs");
+        assert!(l.search.y > spells.y + spells.h);
         let chip = l.chip(0).unwrap();
         assert!(chip.y >= l.search.y + l.search.h);
         assert!(l.recent_caption >= chip.y + chip.h);

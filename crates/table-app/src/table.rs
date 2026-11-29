@@ -952,11 +952,12 @@ fn paint_fog(
 ) {
     let mode = table.tools.mode();
     let starts = mouse.just_pressed(MouseButton::Left);
-    if !matches!(mode, Mode::FogBrush | Mode::FogRoom)
-        || !mouse.pressed(MouseButton::Left)
-        || (mode == Mode::FogRoom && !starts)
-        || menu.blocks_mouse()
-    {
+    let acts = match mode {
+        Mode::FogBrush => mouse.pressed(MouseButton::Left),
+        Mode::FogRoom => starts,
+        _ => false,
+    };
+    if !acts || menu.blocks_mouse() {
         return;
     }
     let Ok(window) = gm_windows.single() else {
