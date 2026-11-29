@@ -15,6 +15,7 @@ pub mod grid;
 pub mod layers;
 pub mod layout;
 pub mod light;
+pub mod logo;
 pub mod menu;
 pub mod outline;
 pub mod pack;

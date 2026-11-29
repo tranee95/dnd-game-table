@@ -42,6 +42,7 @@ mod library;
 mod library_actions;
 mod library_draw;
 mod living;
+mod logo;
 mod map_view;
 mod panel;
 mod pointer;
@@ -96,6 +97,7 @@ impl Plugin for TablePlugin {
                     living::make_art.after(load_pack),
                     gm_bar::make_icons,
                     library::setup_library,
+                    logo::load_logo.after(library::setup_library),
                 ),
             )
             .add_systems(
@@ -150,6 +152,12 @@ impl Plugin for TablePlugin {
                         .chain()
                         .run_if(resource_exists::<Table>),
                 ),
+            )
+            .add_systems(
+                Update,
+                logo::place_curtain_logo
+                    .after(follow_table_size)
+                    .run_if(resource_exists::<Table>),
             );
     }
 }

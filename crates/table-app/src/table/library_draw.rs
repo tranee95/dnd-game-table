@@ -9,6 +9,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::light::{LightLevel, compute_lightmap};
+use table_core::logo::start_logo;
 use table_core::preview::preview;
 use table_core::registry::TileRect;
 use table_core::render::{Palette, View, cell_colors};
@@ -19,6 +20,7 @@ use table_core::screens::{
 };
 
 use super::library::{Dialog, Hover, Library, Page, SCREEN_LAYER, Screen, page, theme_names};
+use super::logo::Logo;
 use super::ui_font;
 use crate::textures::Pack;
 
@@ -147,6 +149,7 @@ pub(super) fn draw_screens(
     screen: Res<Screen>,
     library: Option<ResMut<Library>>,
     pack: Option<Res<Pack>>,
+    logo: Option<Res<Logo>>,
     mut images: ResMut<Assets<Image>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     old: Query<Entity, With<ScreenPart>>,
@@ -160,6 +163,7 @@ pub(super) fn draw_screens(
     let fresh = library.is_changed()
         || screen.is_changed()
         || pack.as_ref().is_some_and(Res::is_changed)
+        || logo.as_ref().is_some_and(Res::is_changed)
         || *drawn_for != Some(size);
     if !fresh {
         return;
@@ -175,7 +179,7 @@ pub(super) fn draw_screens(
         z: 12.0,
     };
     match *screen {
-        Screen::Start => draw_start(&mut pen, &library),
+        Screen::Start => draw_start(&mut pen, &library, logo.as_deref()),
         // Over the map only a dialog is drawn.
         Screen::Edit => draw_dialog(&mut pen, &library),
         _ => {
@@ -190,22 +194,29 @@ pub(super) fn draw_screens(
     }
 }
 
-fn draw_start(pen: &mut Pen, library: &Library) {
+fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
     let buttons = start_buttons(pen.width, pen.height);
     let top = buttons.first().map_or(200.0, |(_, r)| r.y);
     let middle = pen.width / 2.0;
-    pen.text(
-        "Игровой стол",
-        middle,
-        top - 90.0,
-        40.0,
-        TEXT,
-        Anchor::CENTER,
-    );
+    if let Some(logo) = logo {
+        let r = start_logo(pen.width, pen.height, logo.size);
+        if r.h >= 1.0 {
+            pen.image(logo.image.clone(), r, 11.0);
+        }
+    } else {
+        pen.text(
+            "D&D Table Master",
+            middle,
+            top - 90.0,
+            40.0,
+            TEXT,
+            Anchor::CENTER,
+        );
+    }
     pen.text(
         "С чего начнём?",
         middle,
-        top - 45.0,
+        top - 24.0,
         16.0,
         DIM,
         Anchor::CENTER,
