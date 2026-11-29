@@ -1371,6 +1371,39 @@ mod tests {
     }
 
     #[test]
+    fn only_instantaneous_spells_expire_after_the_cast_flash() {
+        let instantaneous = [
+            "Огненный шар",
+            "Ледяная буря",
+            "Огненные ладони",
+            "Конус холода",
+            "Молния",
+            "Волна грома",
+        ];
+        let cast_at = 100.0;
+        let flash_ends = cast_at + f64::from(crate::particles::BURST_SECS);
+        for (spell, definition) in SPELLS.iter().enumerate() {
+            let placed = PlacedSpell {
+                spell,
+                cells: vec![CellPos::new(1, 1)],
+                from: Point::new(1.0, 1.0),
+                angle: 0.0,
+                cast_at,
+            };
+            assert!(!placed.expired(cast_at), "{}", definition.name);
+            assert!(!placed.expired(flash_ends - 0.01), "{}", definition.name);
+            for now in [flash_ends, flash_ends + 60.0] {
+                assert_eq!(
+                    placed.expired(now),
+                    instantaneous.contains(&definition.name),
+                    "{}",
+                    definition.name
+                );
+            }
+        }
+    }
+
+    #[test]
     fn lasting_spells_are_in_the_list() {
         let lasting = |name: &str| SPELLS.iter().find(|s| s.name == name).unwrap().lasting;
         assert_eq!(lasting("Тьма"), Lasting::Darkness);
