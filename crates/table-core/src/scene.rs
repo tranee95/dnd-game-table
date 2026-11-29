@@ -767,6 +767,9 @@ impl Scene {
         if ids.last().is_some_and(|&max| max >= self.next_id) {
             return corrupt("next id is not above the used ids");
         }
+        if self.next_id == u32::MAX {
+            return corrupt("the id counter is used up");
+        }
         Ok(())
     }
 }

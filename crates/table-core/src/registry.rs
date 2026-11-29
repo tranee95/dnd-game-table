@@ -319,6 +319,9 @@ mod tests {
             "nothing left: a plain name"
         );
         assert_eq!(file_name_for("con", &[]), "_con", "a name Windows reserves");
+        assert_eq!(file_name_for("nul.карта", &[]), "_nul.карта", "also before a dot");
+        assert_eq!(file_name_for("COM0", &[]), "_COM0");
+        assert_eq!(file_name_for("conin$", &[]), "_conin$");
         let long = "Очень длинное название ".repeat(10);
         assert!(file_name_for(&long, &[]).chars().count() <= 60);
     }

@@ -18,6 +18,13 @@ what core computes; visuals are checked by eye against the checklist in the pull
   free-use post). Each pack has a `CREDITS.md` naming the author, the source link and the
   terms as written. No art from other franchises.
 
+## Saved files
+
+Adding or changing a field or an enum variant in anything saved (scene, campaign) bumps
+`SCENE_FORMAT` / `CAMPAIGN_FORMAT` in `table-core/src/files.rs` in the same change, with a
+migration and a frozen fixture of the old format. Otherwise an older program drops the new
+data on its next save.
+
 ## Before pushing
 
 Run `mise run check`. It runs rustfmt, Clippy, tests, cargo-deny, typos, Betterleaks and the

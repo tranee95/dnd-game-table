@@ -168,6 +168,9 @@ impl Campaign {
         if ids.last().is_some_and(|&max| max >= self.next_id) {
             return Err("next scene id is not above the used ids".into());
         }
+        if self.next_id == u32::MAX {
+            return Err("the scene id counter is used up".into());
+        }
         if let Some(current) = self.current
             && self.scene(current).is_none()
         {

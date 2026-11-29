@@ -10,10 +10,14 @@ use serde::{Deserialize, Serialize};
 use crate::campaign::Campaign;
 use crate::scene::Scene;
 
-/// Current version of the scene file format. Bump it and add a migration when the format changes.
-pub const SCENE_FORMAT: u32 = 1;
-/// Current version of the campaign file format.
-pub const CAMPAIGN_FORMAT: u32 = 1;
+/// Current version of the scene file format. Bump it, in the same change, whenever a field or
+/// an enum variant is added or changed, and add a migration: a program that finds a newer
+/// format refuses the file, while an old program that finds a new field it does not know
+/// would drop it silently on its next save. Format 2 only marks files written after the
+/// fields `look`, `secret`, `ambient`, `lights`, `fog`, `effects` and `tags` arrived.
+pub const SCENE_FORMAT: u32 = 2;
+/// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
+pub const CAMPAIGN_FORMAT: u32 = 2;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -77,8 +81,18 @@ struct CampaignFileV1 {
 }
 
 fn to_ron<T: Serialize>(value: &T) -> Result<String, FileError> {
-    ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
-        .map_err(|e| FileError::Parse(e.to_string()))
+    let text = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
+        .map_err(|e| FileError::Parse(e.to_string()))?;
+    guard_size(text, MAX_FILE_BYTES)
+}
+
+/// Refuses text that a read would refuse again: a file written but never opened again is
+/// worse than a save that fails at once.
+fn guard_size(text: String, max: usize) -> Result<String, FileError> {
+    if text.len() > max {
+        return Err(FileError::TooLarge { bytes: text.len() });
+    }
+    Ok(text)
 }
 
 fn parse<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, FileError> {
@@ -118,7 +132,7 @@ pub fn scene_to_ron(scene: &Scene) -> Result<String, FileError> {
 pub fn scene_from_ron(text: &str) -> Result<Scene, FileError> {
     // Each future format gets an arm that parses it and migrates to the current model.
     let scene = match read_format(text, SCENE_FORMAT)? {
-        1 => parse::<SceneFileV1>(text)?.scene,
+        1 | 2 => parse::<SceneFileV1>(text)?.scene,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     scene
@@ -144,7 +158,7 @@ pub fn campaign_to_ron(campaign: &Campaign) -> Result<String, FileError> {
 /// See [`FileError`].
 pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
     let campaign = match read_format(text, CAMPAIGN_FORMAT)? {
-        1 => parse::<CampaignFileV1>(text)?.campaign,
+        1 | 2 => parse::<CampaignFileV1>(text)?.campaign,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     campaign.validate().map_err(FileError::Invalid)?;
