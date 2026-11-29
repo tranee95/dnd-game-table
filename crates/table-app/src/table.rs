@@ -148,6 +148,7 @@ impl Plugin for TablePlugin {
                     paint_fog.run_if(in_edit),
                     editor::draw_scene.run_if(in_edit),
                     remove_props.run_if(in_edit),
+                    spells::expire_spells.run_if(in_edit),
                 )
                     .chain()
                     .in_set(TableSet::Input),

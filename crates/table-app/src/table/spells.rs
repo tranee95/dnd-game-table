@@ -29,7 +29,7 @@ const ALPHA: f32 = 0.45;
 /// only shimmers, fire leaves most of the work to its flames.
 const fn alpha(lasting: Lasting) -> f32 {
     match lasting {
-        Lasting::Instant => ALPHA,
+        Lasting::Instant | Lasting::Area => ALPHA,
         Lasting::Darkness => 0.82,
         Lasting::Fire => 0.35,
         Lasting::Force => 0.22,
@@ -40,7 +40,7 @@ const fn alpha(lasting: Lasting) -> f32 {
 /// How fast and how far the tint breathes.
 const fn breath(lasting: Lasting) -> (f32, f32) {
     match lasting {
-        Lasting::Instant => (2.2, 0.2),
+        Lasting::Instant | Lasting::Area => (2.2, 0.2),
         Lasting::Darkness => (0.7, 0.08),
         Lasting::Fire => (9.0, 0.3),
         Lasting::Force => (3.5, 0.45),
@@ -161,6 +161,14 @@ pub(super) fn aim_spell(
         cast_at: time.elapsed_secs_f64(),
     });
     aim.origin = None;
+}
+
+/// Removes finished flashes before redrawing the map.
+pub(super) fn expire_spells(time: Res<Time>, mut table: ResMut<Table>) {
+    let now = time.elapsed_secs_f64();
+    if table.session.spells.iter().any(|spell| spell.expired(now)) {
+        table.session.spells.retain(|spell| !spell.expired(now));
+    }
 }
 
 /// Draws the placed spells on both windows and the one being aimed on the GM map, again
