@@ -9,10 +9,12 @@ use bevy::prelude::*;
 use table_core::campaign::{Campaign, CampaignSceneId, date_of};
 use table_core::grid::GridSize;
 use table_core::light::LightLevel;
-use table_core::registry::{file_name_for, parse_tags};
+use table_core::registry::parse_tags;
 use table_core::scene::{Scene, ThemeId};
 use table_core::screens::{CampaignButton, RegistryButton, TileAction};
-use table_core::store::{import_scene, restore_scene, save_campaign, save_scene, trash_scene};
+use table_core::store::{
+    free_file_name, import_scene, restore_scene, save_campaign, save_scene, trash_scene,
+};
 
 use super::library::{Button, Ctx, Dialog, Library, Opened, Screen};
 use super::{Table, open_scene};
@@ -222,8 +224,7 @@ fn new_campaign(library: &mut Library, name: &str, screen: &mut Screen) {
     } else {
         name
     };
-    let taken: Vec<String> = library.campaigns.iter().map(|(f, _)| f.clone()).collect();
-    let file = file_name_for(name, &taken);
+    let file = free_file_name(&library.campaigns_dir, name);
     if let Err(e) = save_campaign(&library.campaigns_dir, &file, &Campaign::new(name)) {
         library.notice = Some(format!("Кампания не создалась: {e}"));
         return;
@@ -286,7 +287,7 @@ fn new_scene(ctx: &mut Ctx) {
     let Ok(grid) = GridSize::new(NEW_SCENE.0, NEW_SCENE.1) else {
         return;
     };
-    let file = file_name_for("Новая сцена", &ctx.library.taken());
+    let file = free_file_name(&ctx.library.dir, "Новая сцена");
     let mut scene = Scene::new(file.clone(), grid, ThemeId(0));
     // A new scene is built in the open; the GM hides parts of it for the players later.
     scene.fog_mut().set_all(grid, true);

@@ -61,6 +61,14 @@ fn scene_files(dir: &Path) -> Vec<(String, PathBuf)> {
     files
 }
 
+/// A file name for `name` that no file of the folder has, readable or not: a damaged file or
+/// one from a newer program must never be replaced by a new scene or campaign.
+#[must_use]
+pub fn free_file_name(dir: &Path, name: &str) -> String {
+    let taken: Vec<String> = scene_files(dir).into_iter().map(|(n, _)| n).collect();
+    file_name_for(name, &taken)
+}
+
 /// Reads a file's text, refusing one too large before reading it all.
 fn read_checked(path: &Path) -> Result<String, StoreError> {
     let len = std::fs::metadata(path)?.len();

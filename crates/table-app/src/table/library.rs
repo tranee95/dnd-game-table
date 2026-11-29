@@ -20,7 +20,7 @@ use table_core::campaign::{Campaign, CampaignSceneId};
 use table_core::demo::demo_tavern;
 use table_core::grid::CellPos;
 use table_core::menu::Command;
-use table_core::registry::{SceneEntry, TileRect, file_name_for, filtered};
+use table_core::registry::{SceneEntry, TileRect, filtered};
 use table_core::scene::Scene;
 use table_core::screens::{
     Autosave, CampaignButton, RegistryButton, RegistryMode, StartItem, TileAction,
@@ -28,7 +28,7 @@ use table_core::screens::{
     documents_candidates, edit_text, header_buttons, hit, menu_rects, registry_dir, start_buttons,
     tile_actions, tiles_layout,
 };
-use table_core::store::{TRASH, load_campaigns, load_registry, save_scene};
+use table_core::store::{TRASH, free_file_name, load_campaigns, load_registry, save_scene};
 
 use super::library_actions::{
     answer_dialog, button_pressed, go_back, import_files, poll_picker, start_picker, tile_pressed,
@@ -220,9 +220,6 @@ impl Library {
             .map(|(_, s)| s)
     }
 
-    pub fn taken(&self) -> Vec<String> {
-        self.scenes.iter().map(|(e, _)| e.file.clone()).collect()
-    }
 
     /// The campaign whose screen is open.
     pub fn current_campaign(&self) -> Option<(&String, &Campaign)> {
@@ -477,7 +474,7 @@ pub(super) fn setup_library(mut commands: Commands) {
     library.reload();
     if library.scenes.is_empty() && library.trash.is_empty() {
         let demo = demo_tavern();
-        let file = file_name_for(&demo.name, &[]);
+        let file = free_file_name(&library.dir, &demo.name);
         match save_scene(&library.dir, &file, &demo) {
             Ok(()) => library.reload(),
             Err(e) => library.notice = Some(format!("Папка сцен недоступна: {e}")),

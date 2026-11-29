@@ -649,6 +649,16 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_write_keeps_the_changes_waiting_and_is_tried_again() {
+        let mut save = Autosave::default();
+        save.changed(10.0);
+        save.failed(12.0);
+        assert!(save.pending(), "unsaved changes are still unsaved");
+        assert!(!save.due(12.5), "no new try on every frame");
+        assert!(save.due(14.0));
+    }
+
+    #[test]
     fn documents_are_found_in_the_profile_or_onedrive() {
         let vars = |name: &str| match name {
             "USERPROFILE" => Some(r"C:\Users\gm".to_owned()),
