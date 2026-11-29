@@ -2,11 +2,12 @@
 //! change and a short tag next to it, all from the chosen tool.
 
 use crate::edit::{
-    Paint, Tool, brush_cells, brush_radius, fill_cells_up_to, rect_edge, stroke_cells,
+    Paint, Tool, brush_cells, brush_radius, fill_cells_up_to, rect_edge, room_cells, stroke_cells,
 };
 use crate::grid::CellPos;
 use crate::menu::{MenuInfo, Placing};
 use crate::scene::Scene;
+use crate::tools::Mode;
 
 /// The fill shows the cells it would paint only up to this many; past it, just the cell
 /// under the pointer, so a huge open area does not cost a frame.
@@ -74,6 +75,9 @@ pub fn cursor_look(
         return look(Pointer::Arrow, Mark::Reveal, Vec::new(), String::new());
     };
     let grid = scene.grid();
+    if let Some(look) = mode_look(scene, info, cell, shift) {
+        return look;
+    }
     match info.placing {
         Some(Placing::Prop) => prop_look(grid, info, cell, prop_size),
         Some(Placing::Effect(kind)) => look(
@@ -139,6 +143,71 @@ pub fn cursor_look(
         }
         None => drawing_look(scene, info, cell, from),
     }
+}
+
+/// The modes whose click is not what the old fields (`tool`, `paint`, `placing`) suggest:
+/// the pointer shows what the click really does.
+fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Option<CursorLook> {
+    let grid = scene.grid();
+    let mode = info.tools.mode();
+    Some(match mode {
+        Mode::TerrainFill => {
+            let region = room_cells(scene, cell, false);
+            if region.len() > FILL_PREVIEW_MAX {
+                look(
+                    Pointer::Cell,
+                    Mark::Paint(info.paint),
+                    vec![cell],
+                    "Заливка комнаты, большая область".to_owned(),
+                )
+            } else {
+                look(
+                    Pointer::Cell,
+                    Mark::Paint(info.paint),
+                    region,
+                    "Залить комнату".to_owned(),
+                )
+            }
+        }
+        Mode::FogRoom => {
+            let (mark, tag) = if shift {
+                (Mark::Hide, "Скрыть комнату")
+            } else {
+                (Mark::Reveal, "Показать комнату")
+            };
+            look(
+                Pointer::Cell,
+                mark,
+                room_cells(scene, cell, true),
+                tag.to_owned(),
+            )
+        }
+        Mode::SpellRemove => look(
+            Pointer::Crosshair,
+            Mark::Hide,
+            vec![cell],
+            mode.name().to_owned(),
+        ),
+        Mode::LightZone(_) => look(
+            Pointer::Crosshair,
+            Mark::Place,
+            brush_cells(grid, cell, info.brush),
+            mode.name().to_owned(),
+        ),
+        Mode::WallRemove => look(
+            Pointer::Crosshair,
+            Mark::Hide,
+            brush_cells(grid, cell, info.brush),
+            mode.name().to_owned(),
+        ),
+        Mode::Door | Mode::SecretDoor => look(
+            Pointer::Crosshair,
+            Mark::Paint(Paint::Door),
+            vec![cell],
+            mode.name().to_owned(),
+        ),
+        _ => return None,
+    })
 }
 
 fn look(pointer: Pointer, mark: Mark, cells: Vec<CellPos>, tag: String) -> CursorLook {
@@ -283,7 +352,6 @@ mod tests {
     use crate::edit::fill_cells;
     use crate::effects::EffectKind;
     use crate::scene::{CellKind, Scene};
-    use crate::tools::Mode;
 
     fn scene() -> Scene {
         crate::demo::demo_tavern()

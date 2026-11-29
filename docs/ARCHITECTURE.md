@@ -44,7 +44,7 @@ Scene and rules
 Tools, menus, GM window layout
 - `tools` (ToolKind, Mode, ToolState, brush sizes), `ribbon` (buttons and their layout),
   `toolbar` (menu bar), `menu` (Command, MenuInfo, the old full menu), `cell_menu` (the short
-  right-click menu), `cursor` (what the pointer over the map shows), `palette` (tabs, tiles,
+  right-click menu), `cursor` (what the pointer over the map shows; `mode_look` follows the real click of the modes whose old fields mislead: terrain fill, fog room, spell removal, light zone, wall removal, doors), `palette` (tabs, tiles,
   favourites file), `layout` (editor window geometry), `viewport` (table view and the GM map
   view, zoom, grid lines), `calibration` (cell size on the TV), `display` (which monitor
   is the table), `render` (cell colours, fog and light overlays), `outline`, `preview`.
@@ -184,8 +184,9 @@ folder) and being worked off:
 - the `app` `Screen` enum mirrors `nav::Screen` (a Bevy resource cannot be a core type);
   `library::navigate` converts. `in_trash` and `picking` still live in `Library`;
 - the systems are in three sets in one `TablePlugin`; plan: split into plugins per area;
-- `Mode` is matched in about eight places; plan: one table per mode (`ModeSpec`);
-  `cursor_look` ignores `Mode` for some modes;
+- `Mode` is matched in about eight places; plan: one table per mode (`ModeSpec`); the
+  pointer preview already follows `Mode` for the modes that differed (`cursor::mode_look`),
+  the rest still go through the old `tool`/`paint`/`placing` fields;
 - one coarse change flag on `Table` redraws light, tiles and props on any change;
 - `Scene` mixes all content kinds; saved files use the live type, so migrations have no
   frozen old shape; campaigns are one file with all copies.
