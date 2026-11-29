@@ -4,7 +4,6 @@
 //! on hover.
 
 use crate::layers::Layer;
-use crate::light::LightLevel;
 use crate::menu::{Command, MenuInfo};
 use crate::toolbar::{BarLayout, label_width};
 use crate::tools::{MAX_BRUSH, MIN_BRUSH, Mode, ToolKind};
@@ -164,28 +163,7 @@ pub const fn tool_icon(tool: ToolKind) -> Icon {
 /// The picture of a mode's button.
 #[must_use]
 pub const fn mode_icon(mode: Mode) -> Icon {
-    match mode {
-        Mode::Select => Icon::Select,
-        Mode::TerrainBrush | Mode::FogBrush => Icon::Brush,
-        Mode::TerrainRect | Mode::WallRect => Icon::Rect,
-        Mode::TerrainFill => Icon::Fill,
-        Mode::TerrainErase
-        | Mode::PropRemove
-        | Mode::EffectRemove
-        | Mode::LightRemove
-        | Mode::SpellRemove => Icon::Erase,
-        Mode::WallRoom | Mode::FogRoom => Icon::Room,
-        Mode::WallLine => Icon::Line,
-        Mode::Door => Icon::Door,
-        Mode::SecretDoor => Icon::SecretDoor,
-        Mode::WallRemove => Icon::WallRemove,
-        Mode::PropPlace | Mode::EffectPlace => Icon::Stamp,
-        Mode::LightSource => Icon::Flame,
-        Mode::LightZone(LightLevel::Bright) => Icon::Sun,
-        Mode::LightZone(LightLevel::Dim) => Icon::Moon,
-        Mode::LightZone(LightLevel::Dark) => Icon::Dark,
-        Mode::SpellCast => Icon::Spells,
-    }
+    mode.spec().icon
 }
 
 /// One-click actions of a tool after its modes: the whole map's fog, every spell at once.

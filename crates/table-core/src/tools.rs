@@ -4,6 +4,7 @@
 //! Each tool keeps its own last mode and brush size.
 
 use crate::light::LightLevel;
+use crate::ribbon::Icon;
 
 /// A tool on the ribbon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -151,104 +152,252 @@ pub enum Mode {
     SpellRemove,
 }
 
+/// Ribbon metadata for an editor mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeSpec {
+    pub tool: ToolKind,
+    pub uses_brush: bool,
+    pub name: &'static str,
+    pub hint: &'static str,
+    pub icon: Icon,
+    pub(crate) preview: ModePreview,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ModePreview {
+    Default,
+    TerrainRoom,
+    FogRoom,
+    HideCell,
+    HideBrush,
+    LightBrush,
+    Door,
+}
+
 impl Mode {
+    #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Keep the exhaustive mode table together."
+    )]
+    pub const fn spec(self) -> ModeSpec {
+        match self {
+            Self::Select => ModeSpec {
+                tool: ToolKind::Select,
+                uses_brush: false,
+                name: "Выбор",
+                hint: "Щёлкните предмет, эффект или свет, затем клетку, куда его перенести.",
+                icon: Icon::Select,
+                preview: ModePreview::Default,
+            },
+            Self::TerrainBrush => ModeSpec {
+                tool: ToolKind::Terrain,
+                uses_brush: true,
+                name: "Кисть",
+                hint: "Рисует выбранный пол или землю под кистью.",
+                icon: Icon::Brush,
+                preview: ModePreview::Default,
+            },
+            Self::TerrainRect => ModeSpec {
+                tool: ToolKind::Terrain,
+                uses_brush: false,
+                name: "Прямоугольник",
+                hint: "Заливает прямоугольник от нажатия до отпускания.",
+                icon: Icon::Rect,
+                preview: ModePreview::Default,
+            },
+            Self::TerrainFill => ModeSpec {
+                tool: ToolKind::Terrain,
+                uses_brush: false,
+                name: "Залить комнату",
+                hint: "Заливает всю комнату под щелчком, до стен и дверей.",
+                icon: Icon::Fill,
+                preview: ModePreview::TerrainRoom,
+            },
+            Self::TerrainErase => ModeSpec {
+                tool: ToolKind::Terrain,
+                uses_brush: true,
+                name: "Стереть",
+                hint: "Возвращает клетки под кистью к земле снаружи.",
+                icon: Icon::Erase,
+                preview: ModePreview::Default,
+            },
+            Self::WallRect => ModeSpec {
+                tool: ToolKind::Walls,
+                uses_brush: false,
+                name: "Прямоугольник",
+                hint: "Стены по краю прямоугольника, внутри пусто.",
+                icon: Icon::Rect,
+                preview: ModePreview::Default,
+            },
+            Self::WallRoom => ModeSpec {
+                tool: ToolKind::Walls,
+                uses_brush: false,
+                name: "Комната",
+                hint: "Комната: стены по краю, пол внутри.",
+                icon: Icon::Room,
+                preview: ModePreview::Default,
+            },
+            Self::WallLine => ModeSpec {
+                tool: ToolKind::Walls,
+                uses_brush: false,
+                name: "Линия по точкам",
+                hint: "Стена по точкам: щёлкайте точки, правая кнопка или Esc — конец.",
+                icon: Icon::Line,
+                preview: ModePreview::Default,
+            },
+            Self::Door => ModeSpec {
+                tool: ToolKind::Walls,
+                uses_brush: false,
+                name: "Дверь",
+                hint: "Дверь ставится только в стену.",
+                icon: Icon::Door,
+                preview: ModePreview::Door,
+            },
+            Self::SecretDoor => ModeSpec {
+                tool: ToolKind::Walls,
+                uses_brush: false,
+                name: "Тайная дверь",
+                hint: "Тайная дверь: мастер видит дверь, стол — стену, пока её не откроют.",
+                icon: Icon::SecretDoor,
+                preview: ModePreview::Door,
+            },
+            Self::WallRemove => ModeSpec {
+                tool: ToolKind::Walls,
+                uses_brush: true,
+                name: "Убрать стену",
+                hint: "Стены и двери под кистью становятся полом.",
+                icon: Icon::WallRemove,
+                preview: ModePreview::HideBrush,
+            },
+            Self::PropPlace => ModeSpec {
+                tool: ToolKind::Props,
+                uses_brush: false,
+                name: "Поставить предмет",
+                hint: "Ставит предмет, выбранный в палитре.",
+                icon: Icon::Stamp,
+                preview: ModePreview::Default,
+            },
+            Self::PropRemove => ModeSpec {
+                tool: ToolKind::Props,
+                uses_brush: true,
+                name: "Убрать кистью",
+                hint: "Убирает предметы под кистью.",
+                icon: Icon::Erase,
+                preview: ModePreview::Default,
+            },
+            Self::EffectPlace => ModeSpec {
+                tool: ToolKind::Effects,
+                uses_brush: false,
+                name: "Поставить эффект",
+                hint: "Ставит эффект, выбранный в палитре.",
+                icon: Icon::Stamp,
+                preview: ModePreview::Default,
+            },
+            Self::EffectRemove => ModeSpec {
+                tool: ToolKind::Effects,
+                uses_brush: true,
+                name: "Убрать кистью",
+                hint: "Убирает эффекты под кистью.",
+                icon: Icon::Erase,
+                preview: ModePreview::Default,
+            },
+            Self::LightSource => ModeSpec {
+                tool: ToolKind::Light,
+                uses_brush: false,
+                name: "Источник света",
+                hint: "Ставит костёр, камин или лампу, выбранные в палитре.",
+                icon: Icon::Flame,
+                preview: ModePreview::Default,
+            },
+            Self::LightZone(LightLevel::Bright) => ModeSpec {
+                tool: ToolKind::Light,
+                uses_brush: true,
+                name: "Ярко освещено",
+                hint: "Клетки под кистью ярко освещены.",
+                icon: Icon::Sun,
+                preview: ModePreview::LightBrush,
+            },
+            Self::LightZone(LightLevel::Dim) => ModeSpec {
+                tool: ToolKind::Light,
+                uses_brush: true,
+                name: "Слабо освещено",
+                hint: "Клетки под кистью слабо освещены.",
+                icon: Icon::Moon,
+                preview: ModePreview::LightBrush,
+            },
+            Self::LightZone(LightLevel::Dark) => ModeSpec {
+                tool: ToolKind::Light,
+                uses_brush: true,
+                name: "Темнота",
+                hint: "Клетки под кистью в темноте.",
+                icon: Icon::Dark,
+                preview: ModePreview::LightBrush,
+            },
+            Self::LightRemove => ModeSpec {
+                tool: ToolKind::Light,
+                uses_brush: true,
+                name: "Убрать свет",
+                hint: "Убирает источники и зоны света под кистью.",
+                icon: Icon::Erase,
+                preview: ModePreview::Default,
+            },
+            Self::FogBrush => ModeSpec {
+                tool: ToolKind::Fog,
+                uses_brush: true,
+                name: "Показать кистью",
+                hint: "Открывает туман под кистью, с Shift скрывает.",
+                icon: Icon::Brush,
+                preview: ModePreview::Default,
+            },
+            Self::FogRoom => ModeSpec {
+                tool: ToolKind::Fog,
+                uses_brush: false,
+                name: "Показать комнату",
+                hint: "Открывает всю комнату под щелчком, с Shift скрывает.",
+                icon: Icon::Room,
+                preview: ModePreview::FogRoom,
+            },
+            Self::SpellCast => ModeSpec {
+                tool: ToolKind::Spells,
+                uses_brush: false,
+                name: "Наложить",
+                hint: "Накладывает заклинание, выбранное в палитре.",
+                icon: Icon::Spells,
+                preview: ModePreview::Default,
+            },
+            Self::SpellRemove => ModeSpec {
+                tool: ToolKind::Spells,
+                uses_brush: false,
+                name: "Убрать заклинание",
+                hint: "Убирает заклинание под щелчком.",
+                icon: Icon::Erase,
+                preview: ModePreview::HideCell,
+            },
+        }
+    }
+
     /// The tool this mode belongs to.
     #[must_use]
     pub const fn tool(self) -> ToolKind {
-        match self {
-            Self::Select => ToolKind::Select,
-            Self::TerrainBrush | Self::TerrainRect | Self::TerrainFill | Self::TerrainErase => {
-                ToolKind::Terrain
-            }
-            Self::WallRect
-            | Self::WallRoom
-            | Self::WallLine
-            | Self::Door
-            | Self::SecretDoor
-            | Self::WallRemove => ToolKind::Walls,
-            Self::PropPlace | Self::PropRemove => ToolKind::Props,
-            Self::EffectPlace | Self::EffectRemove => ToolKind::Effects,
-            Self::LightSource | Self::LightZone(_) | Self::LightRemove => ToolKind::Light,
-            Self::FogBrush | Self::FogRoom => ToolKind::Fog,
-            Self::SpellCast | Self::SpellRemove => ToolKind::Spells,
-        }
+        self.spec().tool
     }
 
     /// The mode paints with the round brush, so the size slider shows.
     #[must_use]
     pub const fn uses_brush(self) -> bool {
-        matches!(
-            self,
-            Self::TerrainBrush
-                | Self::TerrainErase
-                | Self::WallRemove
-                | Self::PropRemove
-                | Self::EffectRemove
-                | Self::LightZone(_)
-                | Self::LightRemove
-                | Self::FogBrush
-        )
+        self.spec().uses_brush
     }
 
     #[must_use]
     pub const fn name(self) -> &'static str {
-        match self {
-            Self::Select => "Выбор",
-            Self::TerrainBrush => "Кисть",
-            Self::TerrainRect | Self::WallRect => "Прямоугольник",
-            Self::TerrainFill => "Залить комнату",
-            Self::TerrainErase => "Стереть",
-            Self::WallRoom => "Комната",
-            Self::WallLine => "Линия по точкам",
-            Self::Door => "Дверь",
-            Self::SecretDoor => "Тайная дверь",
-            Self::WallRemove => "Убрать стену",
-            Self::PropPlace => "Поставить предмет",
-            Self::EffectPlace => "Поставить эффект",
-            Self::PropRemove | Self::EffectRemove => "Убрать кистью",
-            Self::LightSource => "Источник света",
-            Self::LightZone(LightLevel::Bright) => "Ярко освещено",
-            Self::LightZone(LightLevel::Dim) => "Слабо освещено",
-            Self::LightZone(LightLevel::Dark) => "Темнота",
-            Self::LightRemove => "Убрать свет",
-            Self::FogBrush => "Показать кистью",
-            Self::FogRoom => "Показать комнату",
-            Self::SpellCast => "Наложить",
-            Self::SpellRemove => "Убрать заклинание",
-        }
+        self.spec().name
     }
 
     /// What the mode does, shown while the mouse rests on its button.
     #[must_use]
     pub const fn hint(self) -> &'static str {
-        match self {
-            Self::Select => "Щёлкните предмет, эффект или свет, затем клетку, куда его перенести.",
-            Self::TerrainBrush => "Рисует выбранный пол или землю под кистью.",
-            Self::TerrainRect => "Заливает прямоугольник от нажатия до отпускания.",
-            Self::TerrainFill => "Заливает всю комнату под щелчком, до стен и дверей.",
-            Self::TerrainErase => "Возвращает клетки под кистью к земле снаружи.",
-            Self::WallRect => "Стены по краю прямоугольника, внутри пусто.",
-            Self::WallRoom => "Комната: стены по краю, пол внутри.",
-            Self::WallLine => "Стена по точкам: щёлкайте точки, правая кнопка или Esc — конец.",
-            Self::Door => "Дверь ставится только в стену.",
-            Self::SecretDoor => {
-                "Тайная дверь: мастер видит дверь, стол — стену, пока её не откроют."
-            }
-            Self::WallRemove => "Стены и двери под кистью становятся полом.",
-            Self::PropPlace => "Ставит предмет, выбранный в палитре.",
-            Self::PropRemove => "Убирает предметы под кистью.",
-            Self::EffectPlace => "Ставит эффект, выбранный в палитре.",
-            Self::EffectRemove => "Убирает эффекты под кистью.",
-            Self::LightSource => "Ставит костёр, камин или лампу, выбранные в палитре.",
-            Self::LightZone(LightLevel::Bright) => "Клетки под кистью ярко освещены.",
-            Self::LightZone(LightLevel::Dim) => "Клетки под кистью слабо освещены.",
-            Self::LightZone(LightLevel::Dark) => "Клетки под кистью в темноте.",
-            Self::LightRemove => "Убирает источники и зоны света под кистью.",
-            Self::FogBrush => "Открывает туман под кистью, с Shift скрывает.",
-            Self::FogRoom => "Открывает всю комнату под щелчком, с Shift скрывает.",
-            Self::SpellCast => "Накладывает заклинание, выбранное в палитре.",
-            Self::SpellRemove => "Убирает заклинание под щелчком.",
-        }
+        self.spec().hint
     }
 }
 
