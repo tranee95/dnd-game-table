@@ -7,8 +7,104 @@
 use crate::grid::CellPos;
 use crate::light::{LightLevel, LightMap};
 use crate::scene::{CellKind, Scene};
+use crate::session::Session;
+use crate::spells::PlacedSpell;
+use crate::viewport::Viewport;
 
 pub type Rgba = [u8; 4];
+
+/// Map work needed after input has changed the session.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Layers can be invalidated independently."
+)]
+pub struct RedrawChanges {
+    pub light: bool,
+    pub pixels: bool,
+    pub fog: bool,
+    pub viewport: bool,
+    pub tiles: bool,
+    pub gm_map: bool,
+    pub gm_props: bool,
+    pub grid: bool,
+}
+
+/// Last inputs used to draw the map. Tool selection and transient UI state are excluded.
+#[derive(Debug, Default)]
+pub struct RedrawState {
+    scene: Option<Scene>,
+    spells: Vec<PlacedSpell>,
+    viewport: Option<Viewport>,
+}
+
+impl RedrawState {
+    /// Compare a changed session with the previous render inputs.
+    pub fn update(&mut self, session: &Session) -> RedrawChanges {
+        let scene = &session.scene;
+        let grid = self
+            .scene
+            .as_ref()
+            .is_none_or(|old| old.grid() != scene.grid());
+        let cells = self
+            .scene
+            .as_ref()
+            .is_none_or(|old| old.cells() != scene.cells());
+        let kinds = grid
+            || cells
+                && self.scene.as_ref().is_some_and(|old| {
+                    old.cells()
+                        .iter()
+                        .zip(scene.cells())
+                        .any(|(a, b)| a.kind != b.kind)
+                });
+        let objects = self
+            .scene
+            .as_ref()
+            .is_none_or(|old| old.objects() != scene.objects());
+        let notes = self
+            .scene
+            .as_ref()
+            .is_none_or(|old| old.notes() != scene.notes());
+        let fog = grid
+            || self
+                .scene
+                .as_ref()
+                .is_none_or(|old| old.fog() != scene.fog());
+        let sources = self.scene.as_ref().is_none_or(|old| {
+            old.ambient != scene.ambient
+                || old.lights() != scene.lights()
+                || old.light_zones() != scene.light_zones()
+                || old.effects() != scene.effects()
+        });
+        let spells = self.spells.len() != session.spells.len()
+            || self
+                .spells
+                .iter()
+                .zip(&session.spells)
+                .any(|(a, b)| a.spell != b.spell || a.cells != b.cells);
+        let viewport = grid || self.viewport != Some(session.viewport);
+        let light = kinds || objects || sources || spells;
+        let pixels = light || fog;
+        if grid || cells || objects || notes || fog || sources {
+            self.scene = Some(scene.clone());
+        }
+        if spells {
+            self.spells.clone_from(&session.spells);
+        }
+        self.viewport = Some(session.viewport);
+        RedrawChanges {
+            light,
+            pixels,
+            fog,
+            viewport,
+            tiles: grid || cells || objects || viewport,
+            gm_map: cells || pixels,
+            gm_props: grid || objects || notes,
+            grid: viewport,
+        }
+    }
+}
 
 /// Base colours of cell kinds in full light.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -322,6 +322,10 @@ impl Scene {
         self.index(pos).map(|i| self.cells[i])
     }
 
+    pub(crate) fn cells(&self) -> &[Cell] {
+        &self.cells
+    }
+
     /// # Errors
     /// [`SceneError::OutOfBounds`] outside the grid.
     pub fn set_cell(&mut self, pos: CellPos, cell: Cell) -> Result<(), SceneError> {

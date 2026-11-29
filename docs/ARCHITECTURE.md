@@ -112,11 +112,12 @@ closes again whenever a scene is opened.
 2. `Session::apply` (core) changes the session (scene edits, tool changes, view commands),
    called through `input::apply`. Saving, leaving and the note dialog are passed to
    `library::autosave` through `session.wants`. Keys: `table_core::keys::command_for_key`.
-3. Changing `Table` (any field) marks it changed; the redraw systems (`redraw_map`,
-   `redraw_tiles`, `map_view::redraw_gm_map`, ...) rebuild pictures and sprites from the
-   scene using core's `render`, `light`, `fog`, `walls` functions.
-4. Light is recomputed from the scene plus spells (`spells::light_with_casts`), cached in
-   `LightCache`.
+3. At the start of `TableSet::Redraw`, `render::RedrawState` compares the changed session's
+   map inputs and sets the flags consumed by the drawing systems. Tool selection leaves
+   the map alone. Moving the table view refreshes its geometry and the frame in the GM
+   view when shown. Fog changes refresh the overlays without rebuilding the table's tiles.
+4. The light cache is refreshed when geometry, objects, light sources, zones, ambient
+   light or placed spells change (`spells::light_with_casts`).
 5. Particles are pure functions of time (`particles`), asked every frame in `living.rs`.
 
 Screens: `Screen` decides which systems run. `Start` and library screens draw with
@@ -186,6 +187,7 @@ folder) and being worked off:
 - `ModeSpec` owns the ribbon metadata, left-button action and explicit pointer preview for
   each mode. `Session::sync_tools` translates the action into the drawing and placement
   fields also read by the default pointer preview;
-- one coarse change flag on `Table` redraws light, tiles and props on any change;
+- the table and GM rebuild their visible tiles as a batch when tile data changes;
+  the GM map also rebuilds its tiles when updating the shade overlay;
 - `Scene` mixes all content kinds; saved files use the live type, so migrations have no
   frozen old shape; campaigns are one file with all copies.

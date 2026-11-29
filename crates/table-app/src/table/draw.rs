@@ -1,9 +1,29 @@
 //! Drawing the open scene on the table and in the GM map: the cell pictures, tiles, doors,
 //! wall lines, props, note marks and grid lines.
 
+use table_core::render::{RedrawChanges, RedrawState};
+
 // These files were cut from `table.rs` and share its imports and constants.
 #[allow(clippy::wildcard_imports)]
 use super::*;
+
+#[derive(Resource, Default)]
+pub(super) struct MapRedraw(pub RedrawChanges);
+
+pub(super) fn track_map_redraw(
+    table: Res<Table>,
+    mut state: Local<RedrawState>,
+    mut redraw: ResMut<MapRedraw>,
+) {
+    let next = if table.is_changed() {
+        state.update(&table.session)
+    } else {
+        RedrawChanges::default()
+    };
+    if redraw.0 != next {
+        redraw.0 = next;
+    }
+}
 
 #[derive(Component)]
 pub(super) struct GridLine;
@@ -130,6 +150,7 @@ pub(super) fn spawn_note_marks(
 }
 
 /// Props in the GM map preview, so the GM sees what stands where.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn redraw_gm_props(
     gm_view: Res<GmView>,
     mut commands: Commands,
@@ -137,16 +158,21 @@ pub(super) fn redraw_gm_props(
     pack: Option<Res<Pack>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     old: Query<Entity, With<GmProp>>,
+    redraw: Res<MapRedraw>,
+    mut size: Local<Option<(u32, u32)>>,
 ) {
-    if !table.is_changed() && !gm_view.is_changed() {
-        return;
-    }
-    for entity in &old {
-        commands.entity(entity).despawn();
-    }
     let Ok(window) = gm_windows.single() else {
         return;
     };
+    let dimensions = (window.width().to_bits(), window.height().to_bits());
+    let pack_changed = pack.as_ref().is_some_and(Res::is_changed);
+    if !redraw.0.gm_props && !gm_view.is_changed() && !pack_changed && *size == Some(dimensions) {
+        return;
+    }
+    *size = Some(dimensions);
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
     let (cell, left, top) = gm_map_view(window, &gm_view).fit(table.session.scene.grid());
     spawn_note_marks(
         &mut commands,
@@ -198,37 +224,50 @@ pub(super) fn pixels(colors: Vec<[u8; 4]>) -> Vec<u8> {
     colors.into_iter().flatten().collect()
 }
 
-/// Recomputes light only when something changed, then repaints both one-texel-per-cell images.
+/// Refreshes the light cache, pixels and table geometry independently.
 pub(super) fn redraw_map(
     table: Res<Table>,
     mut light_cache: ResMut<living::LightCache>,
     pack: Option<Res<Pack>>,
     mut images: ResMut<Assets<Image>>,
     mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility)>,
+    redraw: Res<MapRedraw>,
 ) {
-    if !table.is_changed() {
-        return;
-    }
+    let changes = redraw.0;
+    let pack_changed = pack.as_ref().is_some_and(Res::is_changed);
     let scene = &table.session.scene;
-    let light = spells::light(&table);
-    light_cache.0 = Some(light.clone());
-    let palette = Palette::default();
-    if let Some(mut image) = images.get_mut(&table.map_image) {
-        // The players see closed secret doors as wall.
-        let seen = scene.table_view();
-        image.data = Some(pixels(cell_colors(&seen, &light, &palette, View::Table)));
+    if changes.light {
+        light_cache.0 = Some(spells::light(&table));
     }
-    if let Some(mut image) = images.get_mut(&table.gm_image) {
-        image.data = Some(pixels(cell_colors(scene, &light, &palette, View::Gm)));
+    let palette = Palette::default();
+    if changes.pixels
+        && let Some(light) = light_cache.0.as_ref()
+    {
+        if let Some(mut image) = images.get_mut(&table.map_image) {
+            // The players see closed secret doors as wall.
+            let seen = scene.table_view();
+            image.data = Some(pixels(cell_colors(&seen, light, &palette, View::Table)));
+        }
+        if let Some(mut image) = images.get_mut(&table.gm_image) {
+            image.data = Some(pixels(cell_colors(scene, light, &palette, View::Gm)));
+        }
     }
     let textured = pack.is_some();
     if textured {
-        if let Some(mut image) = images.get_mut(&table.shade_image) {
-            image.data = Some(pixels(light_shade(scene, &light)));
+        if (changes.light || pack_changed)
+            && let Some(light) = light_cache.0.as_ref()
+            && let Some(mut image) = images.get_mut(&table.shade_image)
+        {
+            image.data = Some(pixels(light_shade(scene, light)));
         }
-        if let Some(mut image) = images.get_mut(&table.fog_image) {
+        if (changes.fog || pack_changed)
+            && let Some(mut image) = images.get_mut(&table.fog_image)
+        {
             image.data = Some(pixels(fog_cover(scene, &palette)));
         }
+    }
+    if !changes.viewport && !pack_changed {
+        return;
     }
     let (left, top, cell) = map_corner(&table);
     let grid = scene.grid();
@@ -351,8 +390,9 @@ pub(super) fn redraw_tiles(
     table: Res<Table>,
     pack: Option<Res<Pack>>,
     old: Query<Entity, With<TileSprite>>,
+    redraw: Res<MapRedraw>,
 ) {
-    if !table.is_changed() {
+    if !redraw.0.tiles && !pack.as_ref().is_some_and(Res::is_changed) {
         return;
     }
     for entity in &old {
@@ -442,8 +482,9 @@ pub(super) fn redraw_grid(
     mut commands: Commands,
     table: Res<Table>,
     lines: Query<Entity, With<GridLine>>,
+    redraw: Res<MapRedraw>,
 ) {
-    if !table.is_changed() {
+    if !redraw.0.grid {
         return;
     }
     for entity in &lines {
