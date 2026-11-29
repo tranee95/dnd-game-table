@@ -1,0 +1,49 @@
+<defs>
+  <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#fff9c2"/>
+    <stop offset="0.25" stop-color="#ffd933"/>
+    <stop offset="0.55" stop-color="#f59a0c"/>
+    <stop offset="0.8" stop-color="#b85406"/>
+    <stop offset="1" stop-color="#5a2603"/>
+  </linearGradient>
+  <linearGradient id="stoneG" x1="0" y1="0" x2="0" y2="1">
+    <stop offset="0" stop-color="#8a8294"/>
+    <stop offset="1" stop-color="#47404f"/>
+  </linearGradient>
+  <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+    <stop offset="0" stop-color="#ffcf6a" stop-opacity="0.6"/>
+    <stop offset="0.3" stop-color="#ff9a2e" stop-opacity="0.3"/>
+    <stop offset="0.65" stop-color="#ff8a1e" stop-opacity="0.1"/>
+    <stop offset="1" stop-color="#ff7a10" stop-opacity="0"/>
+  </radialGradient>
+  <filter id="bevel" x="-10%" y="-10%" width="120%" height="120%">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="2.6" result="b"/>
+    <feSpecularLighting in="b" surfaceScale="7" specularConstant="1.25" specularExponent="16" lighting-color="#fff8dc" result="s">
+      <feDistantLight azimuth="240" elevation="42"/>
+    </feSpecularLighting>
+    <feComposite in="s" in2="SourceAlpha" operator="in" result="s2"/>
+    <feDiffuseLighting in="b" surfaceScale="7" diffuseConstant="1" lighting-color="#ffffff" result="d">
+      <feDistantLight azimuth="240" elevation="55"/>
+    </feDiffuseLighting>
+    <feComposite in="SourceGraphic" in2="d" operator="arithmetic" k1="1.15" k2="0" k3="0" k4="0" result="lit"/>
+    <feComposite in="lit" in2="s2" operator="arithmetic" k1="0" k2="1" k3="0.55" k4="0" result="out"/>
+    <feComposite in="out" in2="SourceAlpha" operator="in"/>
+  </filter>
+  <filter id="stone" x="-10%" y="-10%" width="120%" height="120%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.035 0.06" numOctaves="4" seed="7" result="n"/>
+    <feColorMatrix in="n" type="matrix" values="0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0 0.5  0 0 0 0.8 -0.1" result="n2"/>
+    <feComposite in="SourceGraphic" in2="n2" operator="arithmetic" k1="1.1" k2="0.6" k3="0" k4="0.0" result="tex"/>
+    <feGaussianBlur in="SourceAlpha" stdDeviation="4" result="b"/>
+    <feDiffuseLighting in="b" surfaceScale="9" diffuseConstant="1.1" lighting-color="#fff" result="d">
+      <feDistantLight azimuth="240" elevation="50"/>
+    </feDiffuseLighting>
+    <feComposite in="tex" in2="d" operator="arithmetic" k1="1.2" k2="0" k3="0" k4="0" result="lit"/>
+    <feComposite in="lit" in2="SourceAlpha" operator="in"/>
+  </filter>
+  <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+    <feGaussianBlur in="SourceAlpha" stdDeviation="6"/>
+    <feOffset dy="8"/>
+    <feComponentTransfer><feFuncA type="linear" slope="0.75"/></feComponentTransfer>
+  </filter>
+  <filter id="soft"><feGaussianBlur stdDeviation="18"/></filter>
+</defs>

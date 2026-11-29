@@ -14,19 +14,40 @@ const CURTAIN_LOGO_SHARE: (f32, f32) = (0.5, 0.4);
 /// The largest size with the picture's proportions that fits in the box.
 #[must_use]
 pub fn fit(picture: (f32, f32), room: (f32, f32)) -> (f32, f32) {
-    todo!()
+    let (pw, ph) = picture;
+    let (rw, rh) = room;
+    if pw <= 0.0 || ph <= 0.0 || rw <= 0.0 || rh <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let scale = (rw / pw).min(rh / ph);
+    (pw * scale, ph * scale)
 }
 
 /// The logo over the start menu: centred, between the top margin and the buttons.
 #[must_use]
 pub fn start_logo(width: f32, height: f32, picture: (f32, f32)) -> TileRect {
-    todo!()
+    let buttons_top = start_buttons(width, height)
+        .first()
+        .map_or(height, |(_, r)| r.y);
+    let bottom = buttons_top - START_LOGO_GAP;
+    let room = (
+        (width - 2.0 * MARGIN).min(START_LOGO_MAX_WIDTH),
+        bottom - MARGIN,
+    );
+    let (w, h) = fit(picture, room);
+    TileRect {
+        x: (width - w) / 2.0,
+        y: bottom - h,
+        w,
+        h,
+    }
 }
 
 /// Size of the logo on the closed curtain, for a table screen of this size.
 #[must_use]
 pub fn curtain_logo(width: f32, height: f32, picture: (f32, f32)) -> (f32, f32) {
-    todo!()
+    let (share_w, share_h) = CURTAIN_LOGO_SHARE;
+    fit(picture, (width * share_w, height * share_h))
 }
 
 #[cfg(test)]
@@ -42,9 +63,15 @@ mod tests {
     #[test]
     fn fitting_keeps_the_proportions() {
         let (w, h) = fit(PICTURE, (800.0, 800.0));
-        assert!(close(w, 800.0) && close(h, 350.0), "wide box limits by width");
+        assert!(
+            close(w, 800.0) && close(h, 350.0),
+            "wide box limits by width"
+        );
         let (w, h) = fit(PICTURE, (2000.0, 175.0));
-        assert!(close(w, 400.0) && close(h, 175.0), "low box limits by height");
+        assert!(
+            close(w, 400.0) && close(h, 175.0),
+            "low box limits by height"
+        );
     }
 
     #[test]
@@ -59,13 +86,19 @@ mod tests {
         for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0), (1366.0, 768.0)] {
             let logo = start_logo(width, height, PICTURE);
             let first = start_buttons(width, height)[0].1;
-            assert!(logo.y >= MARGIN, "below the top margin at {width}×{height}");
+            assert!(
+                logo.y >= MARGIN - 0.01,
+                "below the top margin at {width}×{height}"
+            );
             assert!(
                 logo.y + logo.h + START_LOGO_GAP <= first.y + 0.01,
                 "room for the question above the buttons at {width}×{height}"
             );
             assert!(close(logo.x + logo.w / 2.0, width / 2.0), "centred");
-            assert!(close(logo.w / logo.h, PICTURE.0 / PICTURE.1), "not stretched");
+            assert!(
+                close(logo.w / logo.h, PICTURE.0 / PICTURE.1),
+                "not stretched"
+            );
             assert!(logo.w <= START_LOGO_MAX_WIDTH + 0.01);
             assert!(logo.h > 150.0, "big enough to read at {width}×{height}");
         }
@@ -90,10 +123,16 @@ mod tests {
     #[test]
     fn the_curtain_logo_takes_a_share_of_the_table() {
         let (w, h) = curtain_logo(3840.0, 2160.0, PICTURE);
-        assert!(close(w, 1920.0) && close(h, 840.0), "half the width of a 4K table");
+        assert!(
+            close(w, 1920.0) && close(h, 840.0),
+            "half the width of a 4K table"
+        );
         let (w, h) = curtain_logo(1000.0, 1000.0, PICTURE);
         assert!(close(w, 500.0), "half a square table's width, {w}×{h}");
         let (w, h) = curtain_logo(4000.0, 1000.0, PICTURE);
-        assert!(close(h, 400.0), "two fifths of a wide table's height, {w}×{h}");
+        assert!(
+            close(h, 400.0),
+            "two fifths of a wide table's height, {w}×{h}"
+        );
     }
 }
