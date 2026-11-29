@@ -2,11 +2,12 @@
 //! change and a short tag next to it, all from the chosen tool.
 
 use crate::edit::{
-    Paint, Tool, brush_cells, brush_radius, fill_cells_up_to, rect_edge, stroke_cells,
+    Paint, Tool, brush_cells, brush_radius, fill_cells_up_to, rect_edge, room_cells, stroke_cells,
 };
 use crate::grid::CellPos;
 use crate::menu::{MenuInfo, Placing};
 use crate::scene::Scene;
+use crate::tools::Mode;
 
 /// The fill shows the cells it would paint only up to this many; past it, just the cell
 /// under the pointer, so a huge open area does not cost a frame.
@@ -74,6 +75,9 @@ pub fn cursor_look(
         return look(Pointer::Arrow, Mark::Reveal, Vec::new(), String::new());
     };
     let grid = scene.grid();
+    if let Some(look) = mode_look(scene, info, cell, shift) {
+        return look;
+    }
     match info.placing {
         Some(Placing::Prop) => prop_look(grid, info, cell, prop_size),
         Some(Placing::Effect(kind)) => look(
@@ -139,6 +143,71 @@ pub fn cursor_look(
         }
         None => drawing_look(scene, info, cell, from),
     }
+}
+
+/// The modes whose click is not what the old fields (`tool`, `paint`, `placing`) suggest:
+/// the pointer shows what the click really does.
+fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Option<CursorLook> {
+    let grid = scene.grid();
+    let mode = info.tools.mode();
+    Some(match mode {
+        Mode::TerrainFill => {
+            let region = room_cells(scene, cell, false);
+            if region.len() > FILL_PREVIEW_MAX {
+                look(
+                    Pointer::Cell,
+                    Mark::Paint(info.paint),
+                    vec![cell],
+                    "Заливка комнаты, большая область".to_owned(),
+                )
+            } else {
+                look(
+                    Pointer::Cell,
+                    Mark::Paint(info.paint),
+                    region,
+                    "Залить комнату".to_owned(),
+                )
+            }
+        }
+        Mode::FogRoom => {
+            let (mark, tag) = if shift {
+                (Mark::Hide, "Скрыть комнату")
+            } else {
+                (Mark::Reveal, "Показать комнату")
+            };
+            look(
+                Pointer::Cell,
+                mark,
+                room_cells(scene, cell, true),
+                tag.to_owned(),
+            )
+        }
+        Mode::SpellRemove => look(
+            Pointer::Crosshair,
+            Mark::Hide,
+            vec![cell],
+            mode.name().to_owned(),
+        ),
+        Mode::LightZone(_) => look(
+            Pointer::Crosshair,
+            Mark::Place,
+            brush_cells(grid, cell, info.brush),
+            mode.name().to_owned(),
+        ),
+        Mode::WallRemove => look(
+            Pointer::Crosshair,
+            Mark::Hide,
+            brush_cells(grid, cell, info.brush),
+            mode.name().to_owned(),
+        ),
+        Mode::Door | Mode::SecretDoor => look(
+            Pointer::Crosshair,
+            Mark::Paint(Paint::Door),
+            vec![cell],
+            mode.name().to_owned(),
+        ),
+        _ => return None,
+    })
 }
 
 fn look(pointer: Pointer, mark: Mark, cells: Vec<CellPos>, tag: String) -> CursorLook {
@@ -516,5 +585,104 @@ mod tests {
             "{}",
             look.tag
         );
+    }
+
+    /// A small scene: floor at (1,1) and (2,1), void everywhere else, no walls.
+    fn open_scene() -> Scene {
+        let mut s = Scene::new(
+            "open",
+            crate::grid::GridSize::new(6, 4).unwrap(),
+            crate::scene::ThemeId(0),
+        );
+        for x in 1..=2 {
+            let cell = crate::scene::Cell {
+                kind: CellKind::Floor,
+                theme: crate::scene::ThemeId(0),
+                look: 0,
+            };
+            s.set_cell(CellPos::new(x, 1), cell).unwrap();
+        }
+        s
+    }
+
+    fn in_mode(mode: Mode) -> MenuInfo {
+        let mut i = info();
+        i.tools.set_mode(mode);
+        i
+    }
+
+    #[test]
+    fn the_terrain_fill_previews_the_room_it_paints() {
+        let s = open_scene();
+        let mut i = in_mode(Mode::TerrainFill);
+        i.editing = true;
+        i.tool = Tool::Fill;
+        let look = cursor_look(&s, &i, at(1, 1), false, None, None);
+        assert_eq!(
+            look.cells,
+            crate::edit::room_cells(&s, CellPos::new(1, 1), false),
+            "what the click paints, not the same-kind region"
+        );
+    }
+
+    #[test]
+    fn the_fog_room_previews_the_room_and_its_walls() {
+        let s = open_scene();
+        let i = in_mode(Mode::FogRoom);
+        let look = cursor_look(&s, &i, at(1, 1), false, None, None);
+        assert_eq!(look.pointer, Pointer::Cell);
+        assert_eq!(look.mark, Mark::Reveal);
+        assert_eq!(
+            look.cells,
+            crate::edit::room_cells(&s, CellPos::new(1, 1), true)
+        );
+        assert!(look.tag.contains("комнату"), "{}", look.tag);
+        let hide = cursor_look(&s, &i, at(1, 1), true, None, None);
+        assert_eq!(hide.mark, Mark::Hide);
+        assert!(hide.tag.contains("Скрыть"), "{}", hide.tag);
+    }
+
+    #[test]
+    fn removing_a_spell_says_so_and_aims_at_one_cell() {
+        let mut i = in_mode(Mode::SpellRemove);
+        i.editing = true;
+        let look = cursor_look(&scene(), &i, at(4, 4), false, None, None);
+        assert_eq!(look.cells, vec![CellPos::new(4, 4)]);
+        assert!(look.tag.contains("заклинание"), "{}", look.tag);
+        assert_eq!(look.mark, Mark::Hide);
+    }
+
+    #[test]
+    fn light_zones_and_wall_removal_show_what_they_are() {
+        let mut zone = in_mode(Mode::LightZone(crate::light::LightLevel::Dim));
+        zone.editing = true;
+        zone.brush = 2;
+        let look = cursor_look(&scene(), &zone, at(5, 5), false, None, None);
+        assert_eq!(
+            look.tag,
+            Mode::LightZone(crate::light::LightLevel::Dim).name()
+        );
+        assert_eq!(look.mark, Mark::Place, "not a floor paint");
+        assert_eq!(
+            look.cells,
+            brush_cells(scene().grid(), CellPos::new(5, 5), 2)
+        );
+        let mut gone = in_mode(Mode::WallRemove);
+        gone.editing = true;
+        let look = cursor_look(&scene(), &gone, at(5, 5), false, None, None);
+        assert_eq!(look.tag, "Убрать стену");
+        assert_eq!(look.mark, Mark::Hide);
+    }
+
+    #[test]
+    fn doors_name_their_kind() {
+        for mode in [Mode::Door, Mode::SecretDoor] {
+            let mut i = in_mode(mode);
+            i.editing = true;
+            i.paint = Paint::Door;
+            let look = cursor_look(&scene(), &i, at(5, 5), false, None, None);
+            assert_eq!(look.cells, vec![CellPos::new(5, 5)]);
+            assert_eq!(look.tag, mode.name());
+        }
     }
 }
