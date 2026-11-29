@@ -12,7 +12,7 @@ use crate::placement::{self, breaks_rules};
 use crate::scene::{Cell, CellKind, ObjectId, Rotation, Scene, ThemeId};
 use crate::screens::Curtain;
 use crate::spells::{Armed, PlacedSpell};
-use crate::tools::{Mode, ToolKind, ToolState};
+use crate::tools::{Mode, ModeAction, ToolKind, ToolState};
 use crate::viewport::Viewport;
 
 /// What the select tool picked up and carries to the next click.
@@ -168,34 +168,32 @@ impl Session {
     /// Fills the fields the drawing code reads (`editing`, `tool`, `paint`, `look`, `placing`,
     /// `brush`) from the chosen tool and mode.
     pub fn sync_tools(&mut self) {
-        let mode = self.tools.mode();
+        let action = self.tools.mode().spec().action;
         let (terrain, wall) = (
             (self.terrain, self.terrain_look),
             (Paint::Wall, self.wall_look),
         );
         // What the old drawing code does for each mode: a stroke, or placing something.
-        let (stroke, placing): (Option<Stroke>, Option<Placing>) = match mode {
-            Mode::Select => (None, Some(Placing::Select)),
-            Mode::TerrainBrush => (Some((Tool::Brush, terrain)), None),
-            Mode::TerrainRect => (Some((Tool::Rect, terrain)), None),
-            Mode::TerrainFill => (Some((Tool::Fill, terrain)), None),
-            Mode::TerrainErase => (Some((Tool::Brush, (Paint::Void, 0))), None),
-            Mode::WallRect => (Some((Tool::Rect, wall)), None),
-            Mode::WallRoom => (Some((Tool::Room, wall)), None),
-            Mode::WallLine => (Some((Tool::Line, wall)), None),
+        let (stroke, placing): (Option<Stroke>, Option<Placing>) = match action {
+            ModeAction::Select => (None, Some(Placing::Select)),
+            ModeAction::Terrain(tool) => (Some((tool, terrain)), None),
+            ModeAction::EraseTerrain => (Some((Tool::Brush, (Paint::Void, 0))), None),
+            ModeAction::Wall(tool) => (Some((tool, wall)), None),
             // Shown by the pointer as one door cell or a floor brush; done in `editor`.
-            Mode::Door | Mode::SecretDoor => (Some((Tool::Brush, (Paint::Door, 0))), None),
-            Mode::WallRemove | Mode::LightZone(_) => (Some((Tool::Brush, (Paint::Floor, 0))), None),
-            Mode::PropPlace => (None, Some(Placing::Prop)),
-            Mode::EffectPlace => (None, Some(Placing::Effect(self.effect))),
-            Mode::LightSource => (None, Some(Placing::Effect(self.light_effect))),
-            Mode::PropRemove | Mode::EffectRemove | Mode::LightRemove => {
+            ModeAction::Door { .. } => (Some((Tool::Brush, (Paint::Door, 0))), None),
+            ModeAction::RemoveWalls | ModeAction::LightZone(_) => {
+                (Some((Tool::Brush, (Paint::Floor, 0))), None)
+            }
+            ModeAction::PlaceProp => (None, Some(Placing::Prop)),
+            ModeAction::PlaceEffect => (None, Some(Placing::Effect(self.effect))),
+            ModeAction::PlaceLight => (None, Some(Placing::Effect(self.light_effect))),
+            ModeAction::RemoveProps | ModeAction::RemoveEffects | ModeAction::RemoveLights => {
                 (None, Some(Placing::Erase))
             }
-            Mode::SpellCast => (None, Some(Placing::Spell(self.spell))),
-            Mode::SpellRemove | Mode::FogBrush | Mode::FogRoom => (None, None),
+            ModeAction::CastSpell => (None, Some(Placing::Spell(self.spell))),
+            ModeAction::RemoveSpell | ModeAction::FogBrush | ModeAction::FogRoom => (None, None),
         };
-        self.editing = stroke.is_some() || mode == Mode::SpellRemove;
+        self.editing = stroke.is_some() || action == ModeAction::RemoveSpell;
         if let Some((tool, (paint, look))) = stroke {
             self.tool = tool;
             self.paint = paint;
@@ -515,12 +513,12 @@ impl Session {
     pub fn erase_at(&mut self, cell: CellPos) -> bool {
         let grid = self.scene.grid();
         let cells = crate::edit::brush_cells(grid, cell, self.brush);
-        let mode = self.tools.mode();
-        let (props, effects, lights) = (
-            mode == Mode::PropRemove,
-            mode == Mode::EffectRemove,
-            mode == Mode::LightRemove,
-        );
+        let (props, effects, lights) = match self.tools.mode().spec().action {
+            ModeAction::RemoveProps => (true, false, false),
+            ModeAction::RemoveEffects => (false, true, false),
+            ModeAction::RemoveLights => (false, false, true),
+            _ => return false,
+        };
         let gives_light = |kind: EffectKind| kind.light(CellPos::new(0, 0)).is_some();
         let scene = &self.scene;
         let effect_here = |c: CellPos| {

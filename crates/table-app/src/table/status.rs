@@ -1,5 +1,7 @@
 //! The status line at the bottom of the GM window.
 
+use table_core::edit::Tool;
+
 // These files were cut from `table.rs` and share its imports and constants.
 #[allow(clippy::wildcard_imports)]
 use super::*;
@@ -129,22 +131,24 @@ pub(super) fn left_button(table: &Table, pack: Option<&Pack>) -> String {
     } else {
         String::new()
     };
-    let what = match mode {
-        Mode::PropPlace => format!("ставит «{}»", prop_name()),
-        Mode::EffectPlace | Mode::LightSource => match table.session.placing {
+    let what = match mode.spec().action {
+        ModeAction::PlaceProp => format!("ставит «{}»", prop_name()),
+        ModeAction::PlaceEffect | ModeAction::PlaceLight => match table.session.placing {
             Some(Placing::Effect(kind)) => format!("ставит «{}»", kind.name()),
             _ => mode.name().to_lowercase(),
         },
-        Mode::Select if table.session.carrying.is_some() => {
+        ModeAction::Select if table.session.carrying.is_some() => {
             "ставит взятое в клетку (Esc — оставить)".to_owned()
         }
-        Mode::SpellCast => table
+        ModeAction::CastSpell => table
             .session
             .armed_spell
             .map(|a| a.status())
             .unwrap_or_default(),
-        Mode::WallLine => "линия по точкам (правая кнопка или Esc — конец)".to_owned(),
-        Mode::FogBrush | Mode::FogRoom => {
+        ModeAction::Wall(Tool::Line) => {
+            "линия по точкам (правая кнопка или Esc — конец)".to_owned()
+        }
+        ModeAction::FogBrush | ModeAction::FogRoom => {
             format!("{}, с Shift скрывает", mode.name().to_lowercase())
         }
         _ => mode.name().to_lowercase(),

@@ -102,11 +102,11 @@ pub(super) fn paint_fog(
     menu: Res<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
 ) {
-    let mode = table.session.tools.mode();
+    let action = table.session.tools.mode().spec().action;
     let starts = mouse.just_pressed(MouseButton::Left);
-    let acts = match mode {
-        Mode::FogBrush => mouse.pressed(MouseButton::Left),
-        Mode::FogRoom => starts,
+    let acts = match action {
+        ModeAction::FogBrush => mouse.pressed(MouseButton::Left),
+        ModeAction::FogRoom => starts,
         _ => false,
     };
     if !acts || menu.blocks_mouse() {
@@ -123,7 +123,7 @@ pub(super) fn paint_fog(
         return;
     };
     let reveal = !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
-    if mode == Mode::FogRoom {
+    if action == ModeAction::FogRoom {
         let cells = table_core::edit::room_cells(&table.session.scene, cell, true);
         let fog = table.session.scene.fog_mut();
         for c in cells {

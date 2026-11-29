@@ -31,7 +31,7 @@ use table_core::viewport::{GmMapView, GmZoom, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
 use table_core::menu::{Command, Placing};
-use table_core::tools::Mode;
+use table_core::tools::ModeAction;
 
 use crate::textures::{Pack, Tile, load_pack};
 

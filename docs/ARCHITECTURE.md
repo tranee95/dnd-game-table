@@ -147,11 +147,9 @@ The program looks for `assets/` next to the executable and in parent folders.
 ## Where to add things
 
 - **A tool or mode**: `tools.rs` (`ToolKind`, `Mode`, `modes()`, and `ModeSpec` for the
-  name, hint, icon, brush use and pointer preview), the old-field mapping
-  `Session::sync_tools` in `session.rs`, the
-  click behaviour (`table/editor.rs` `draw_by_mode`, `Session::erase_at`, or the fog and
-  place systems in `table/input.rs`), the pointer preview in `cursor.rs`. Search for `Mode::`
-  to find every match.
+  name, hint, icon, brush use, action and pointer preview). For a new action, update
+  `Session::sync_tools`, the corresponding input handler in `table/editor.rs` or
+  `table/input.rs`, and the pointer preview in `cursor.rs`.
 - **A key or menu entry**: `Command` in `menu.rs`, its behaviour in `Session::apply`, the key
   in `keys.rs` (and `key_of` in `table/input.rs` for a new physical key), the menu entry in
   `toolbar.rs`/`menu.rs`, the ribbon button in `ribbon.rs`.
@@ -185,9 +183,9 @@ folder) and being worked off:
 - the `app` `Screen` enum mirrors `nav::Screen` (a Bevy resource cannot be a core type);
   `library::navigate` converts. `in_trash` and `picking` still live in `Library`;
 - the systems are in three sets in one `TablePlugin`; plan: split into plugins per area;
-- `ModeSpec` owns the ribbon metadata and explicit pointer preview for each mode.
-  Click handlers and `Session::sync_tools` still dispatch on `Mode`, and the default pointer
-  preview reads the derived `tool`/`paint`/`placing` fields;
+- `ModeSpec` owns the ribbon metadata, left-button action and explicit pointer preview for
+  each mode. `Session::sync_tools` translates the action into the drawing and placement
+  fields also read by the default pointer preview;
 - one coarse change flag on `Table` redraws light, tiles and props on any change;
 - `Scene` mixes all content kinds; saved files use the live type, so migrations have no
   frozen old shape; campaigns are one file with all copies.

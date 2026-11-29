@@ -3,6 +3,7 @@
 //! left button works straight away. A mode that paints with a brush shows the brush slider.
 //! Each tool keeps its own last mode and brush size.
 
+use crate::edit::Tool;
 use crate::light::LightLevel;
 use crate::ribbon::Icon;
 
@@ -152,7 +153,7 @@ pub enum Mode {
     SpellRemove,
 }
 
-/// Ribbon metadata for an editor mode.
+/// Ribbon metadata and left-button behavior for an editor mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModeSpec {
     pub tool: ToolKind,
@@ -160,7 +161,30 @@ pub struct ModeSpec {
     pub name: &'static str,
     pub hint: &'static str,
     pub icon: Icon,
+    pub action: ModeAction,
     pub(crate) preview: ModePreview,
+}
+
+/// The left-button action and any mode-specific parameters it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModeAction {
+    Select,
+    Terrain(Tool),
+    EraseTerrain,
+    Wall(Tool),
+    Door { secret: bool },
+    RemoveWalls,
+    PlaceProp,
+    PlaceEffect,
+    PlaceLight,
+    RemoveProps,
+    RemoveEffects,
+    RemoveLights,
+    LightZone(LightLevel),
+    FogBrush,
+    FogRoom,
+    CastSpell,
+    RemoveSpell,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,6 +207,7 @@ impl Mode {
     pub const fn spec(self) -> ModeSpec {
         match self {
             Self::Select => ModeSpec {
+                action: ModeAction::Select,
                 tool: ToolKind::Select,
                 uses_brush: false,
                 name: "Выбор",
@@ -191,6 +216,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::TerrainBrush => ModeSpec {
+                action: ModeAction::Terrain(Tool::Brush),
                 tool: ToolKind::Terrain,
                 uses_brush: true,
                 name: "Кисть",
@@ -199,6 +225,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::TerrainRect => ModeSpec {
+                action: ModeAction::Terrain(Tool::Rect),
                 tool: ToolKind::Terrain,
                 uses_brush: false,
                 name: "Прямоугольник",
@@ -207,6 +234,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::TerrainFill => ModeSpec {
+                action: ModeAction::Terrain(Tool::Fill),
                 tool: ToolKind::Terrain,
                 uses_brush: false,
                 name: "Залить комнату",
@@ -215,6 +243,7 @@ impl Mode {
                 preview: ModePreview::TerrainRoom,
             },
             Self::TerrainErase => ModeSpec {
+                action: ModeAction::EraseTerrain,
                 tool: ToolKind::Terrain,
                 uses_brush: true,
                 name: "Стереть",
@@ -223,6 +252,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::WallRect => ModeSpec {
+                action: ModeAction::Wall(Tool::Rect),
                 tool: ToolKind::Walls,
                 uses_brush: false,
                 name: "Прямоугольник",
@@ -231,6 +261,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::WallRoom => ModeSpec {
+                action: ModeAction::Wall(Tool::Room),
                 tool: ToolKind::Walls,
                 uses_brush: false,
                 name: "Комната",
@@ -239,6 +270,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::WallLine => ModeSpec {
+                action: ModeAction::Wall(Tool::Line),
                 tool: ToolKind::Walls,
                 uses_brush: false,
                 name: "Линия по точкам",
@@ -247,6 +279,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::Door => ModeSpec {
+                action: ModeAction::Door { secret: false },
                 tool: ToolKind::Walls,
                 uses_brush: false,
                 name: "Дверь",
@@ -255,6 +288,7 @@ impl Mode {
                 preview: ModePreview::Door,
             },
             Self::SecretDoor => ModeSpec {
+                action: ModeAction::Door { secret: true },
                 tool: ToolKind::Walls,
                 uses_brush: false,
                 name: "Тайная дверь",
@@ -263,6 +297,7 @@ impl Mode {
                 preview: ModePreview::Door,
             },
             Self::WallRemove => ModeSpec {
+                action: ModeAction::RemoveWalls,
                 tool: ToolKind::Walls,
                 uses_brush: true,
                 name: "Убрать стену",
@@ -271,6 +306,7 @@ impl Mode {
                 preview: ModePreview::HideBrush,
             },
             Self::PropPlace => ModeSpec {
+                action: ModeAction::PlaceProp,
                 tool: ToolKind::Props,
                 uses_brush: false,
                 name: "Поставить предмет",
@@ -279,6 +315,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::PropRemove => ModeSpec {
+                action: ModeAction::RemoveProps,
                 tool: ToolKind::Props,
                 uses_brush: true,
                 name: "Убрать кистью",
@@ -287,6 +324,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::EffectPlace => ModeSpec {
+                action: ModeAction::PlaceEffect,
                 tool: ToolKind::Effects,
                 uses_brush: false,
                 name: "Поставить эффект",
@@ -295,6 +333,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::EffectRemove => ModeSpec {
+                action: ModeAction::RemoveEffects,
                 tool: ToolKind::Effects,
                 uses_brush: true,
                 name: "Убрать кистью",
@@ -303,6 +342,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::LightSource => ModeSpec {
+                action: ModeAction::PlaceLight,
                 tool: ToolKind::Light,
                 uses_brush: false,
                 name: "Источник света",
@@ -311,6 +351,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::LightZone(LightLevel::Bright) => ModeSpec {
+                action: ModeAction::LightZone(LightLevel::Bright),
                 tool: ToolKind::Light,
                 uses_brush: true,
                 name: "Ярко освещено",
@@ -319,6 +360,7 @@ impl Mode {
                 preview: ModePreview::LightBrush,
             },
             Self::LightZone(LightLevel::Dim) => ModeSpec {
+                action: ModeAction::LightZone(LightLevel::Dim),
                 tool: ToolKind::Light,
                 uses_brush: true,
                 name: "Слабо освещено",
@@ -327,6 +369,7 @@ impl Mode {
                 preview: ModePreview::LightBrush,
             },
             Self::LightZone(LightLevel::Dark) => ModeSpec {
+                action: ModeAction::LightZone(LightLevel::Dark),
                 tool: ToolKind::Light,
                 uses_brush: true,
                 name: "Темнота",
@@ -335,6 +378,7 @@ impl Mode {
                 preview: ModePreview::LightBrush,
             },
             Self::LightRemove => ModeSpec {
+                action: ModeAction::RemoveLights,
                 tool: ToolKind::Light,
                 uses_brush: true,
                 name: "Убрать свет",
@@ -343,6 +387,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::FogBrush => ModeSpec {
+                action: ModeAction::FogBrush,
                 tool: ToolKind::Fog,
                 uses_brush: true,
                 name: "Показать кистью",
@@ -351,6 +396,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::FogRoom => ModeSpec {
+                action: ModeAction::FogRoom,
                 tool: ToolKind::Fog,
                 uses_brush: false,
                 name: "Показать комнату",
@@ -359,6 +405,7 @@ impl Mode {
                 preview: ModePreview::FogRoom,
             },
             Self::SpellCast => ModeSpec {
+                action: ModeAction::CastSpell,
                 tool: ToolKind::Spells,
                 uses_brush: false,
                 name: "Наложить",
@@ -367,6 +414,7 @@ impl Mode {
                 preview: ModePreview::Default,
             },
             Self::SpellRemove => ModeSpec {
+                action: ModeAction::RemoveSpell,
                 tool: ToolKind::Spells,
                 uses_brush: false,
                 name: "Убрать заклинание",
