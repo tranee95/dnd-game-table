@@ -1,5 +1,5 @@
 //! The menu bar and the ribbon at the top of the GM window. What they hold and where each
-//! button lies comes from `table-core`; this draws them, with pixel icons and texture
+//! button lies comes from `table-core`; this draws them, with icons from the icon pack and texture
 //! swatches, opens a menu's list under its title and passes a pressed button's command on.
 
 use std::collections::HashMap;
@@ -12,7 +12,7 @@ use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::menu::{Command, MenuInfo};
 use table_core::ribbon::{
-    Face, ICON_SIDE, Icon, RibbonButton, icon_rows, ribbon, ribbon_layout, slider_part, slider_size,
+    Face, ICON_PACK, Icon, RibbonButton, icon_file, ribbon, ribbon_layout, slider_part, slider_size,
 };
 use table_core::screens::BACK_LABEL;
 use table_core::toolbar::{
@@ -22,7 +22,7 @@ use table_core::tools::ToolKind;
 
 use super::gm_menu::{GmMenu, menu_info, with_view};
 use super::{GM_MARGIN, GmView, Table, apply, scene_theme, ui_font};
-use crate::textures::Pack;
+use crate::textures::{Pack, find_dir};
 
 const Z_BAR: f32 = 15.0;
 const FONT: f32 = 15.0;
@@ -43,8 +43,11 @@ const SLIDER_LEFT: f32 = 8.0;
 const SLIDER_RIGHT: f32 = 22.0;
 const ICON_INK: Color = Color::srgb(0.93, 0.91, 0.86);
 const ICON_LIT: Color = Color::srgb(1.0, 0.86, 0.5);
-/// Icons are drawn this many screen pixels per icon pixel.
-const ICON_SCALE: f32 = 2.0;
+/// Side of an icon on a ribbon button and on a layer's eye, in screen pixels.
+const ICON_PX: f32 = 28.0;
+const EYE_ICON_PX: f32 = 18.0;
+/// Icons are rendered this many pixels across, then shrunk smoothly.
+const ICON_RENDER: u32 = 64;
 /// Space between the menu bar and the buttons, and under the buttons.
 const ROW_GAP: f32 = 6.0;
 
@@ -98,33 +101,64 @@ pub(super) struct GmBar {
 #[derive(Resource)]
 pub(super) struct Icons(HashMap<Icon, Handle<Image>>);
 
-/// Turns each icon's rows into a small crisp picture: white where drawn, so a sprite's
-/// colour tints it.
+/// Renders each icon's SVG from the icon pack into a picture: white where drawn, so a
+/// sprite's colour tints it. An icon whose file is missing is simply not drawn.
 pub(super) fn make_icons(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let mut map = HashMap::new();
+    let Some(dir) = find_dir(ICON_PACK, "CREDITS.md") else {
+        warn!("icon pack {ICON_PACK} not found, the ribbon shows no icons");
+        commands.insert_resource(Icons(map));
+        return;
+    };
     for icon in Icon::ALL {
-        let pixels: Vec<u8> = icon_rows(icon)
-            .iter()
-            .flat_map(|row| row.bytes())
-            .flat_map(|b| if b == b'#' { [255; 4] } else { [0; 4] })
-            .collect();
-        #[allow(clippy::cast_possible_truncation)]
-        let side = ICON_SIDE as u32;
-        let mut image = Image::new(
-            Extent3d {
-                width: side,
-                height: side,
-                depth_or_array_layers: 1,
-            },
-            TextureDimension::D2,
-            pixels,
-            TextureFormat::Rgba8UnormSrgb,
-            RenderAssetUsages::RENDER_WORLD,
-        );
-        image.sampler = ImageSampler::nearest();
-        map.insert(icon, images.add(image));
+        let path = dir.join("icons").join(icon_file(icon));
+        match render_svg(&path, ICON_RENDER) {
+            Ok(pixels) => {
+                let mut image = Image::new(
+                    Extent3d {
+                        width: ICON_RENDER,
+                        height: ICON_RENDER,
+                        depth_or_array_layers: 1,
+                    },
+                    TextureDimension::D2,
+                    pixels,
+                    TextureFormat::Rgba8UnormSrgb,
+                    RenderAssetUsages::RENDER_WORLD,
+                );
+                image.sampler = ImageSampler::linear();
+                map.insert(icon, images.add(image));
+            }
+            Err(e) => warn!("icon {icon:?}: {e}"),
+        }
     }
     commands.insert_resource(Icons(map));
+}
+
+/// The SVG at `path` drawn `side` pixels square, as straight (not premultiplied) RGBA.
+fn render_svg(path: &std::path::Path, side: u32) -> Result<Vec<u8>, String> {
+    use resvg::{tiny_skia, usvg};
+    let name = path.display();
+    let data = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
+    let tree = usvg::Tree::from_data(&data, &usvg::Options::default())
+        .map_err(|e| format!("{name}: {e}"))?;
+    let mut pixmap =
+        tiny_skia::Pixmap::new(side, side).ok_or_else(|| format!("{name}: empty picture"))?;
+    let view = tree.size();
+    #[allow(clippy::cast_precision_loss)]
+    let scale = side as f32 / view.width().max(view.height());
+    resvg::render(
+        &tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    Ok(pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect())
 }
 
 /// A piece of the drawn bars.
@@ -399,10 +433,8 @@ pub(super) fn redraw_bar(
         rect(&mut commands, r, back, Z_BAR + 0.1);
         let ink = if button.active { ICON_LIT } else { ICON_INK };
         let icon =
-            |commands: &mut Commands, icon: Icon, x: f32, y: f32, scale: f32, color: Color| {
+            |commands: &mut Commands, icon: Icon, x: f32, y: f32, side: f32, color: Color| {
                 if let Some(image) = icons.as_ref().and_then(|i| i.0.get(&icon)) {
-                    #[allow(clippy::cast_precision_loss)]
-                    let side = ICON_SIDE as f32 * scale;
                     commands.spawn((
                         BarPart,
                         Sprite {
@@ -417,7 +449,7 @@ pub(super) fn redraw_bar(
             };
         match &button.face {
             Face::Caption(_) => {}
-            Face::Icon(i) => icon(&mut commands, *i, at.x, at.y, ICON_SCALE, ink),
+            Face::Icon(i) => icon(&mut commands, *i, at.x, at.y, ICON_PX, ink),
             Face::Slider(size) => {
                 // A groove with a knob, and the size in cells at the right.
                 let groove = Rect {
@@ -455,7 +487,7 @@ pub(super) fn redraw_bar(
                 } else {
                     (Icon::EyeOff, KEY)
                 };
-                icon(&mut commands, picture, at.x, at.y + 7.0, 1.0, color);
+                icon(&mut commands, picture, at.x, at.y + 7.0, EYE_ICON_PX, color);
                 text(
                     &mut commands,
                     layer.name(),
