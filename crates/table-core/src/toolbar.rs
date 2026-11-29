@@ -13,7 +13,7 @@ pub const MENU_TITLES: [&str; 9] = [
     "Файл",
     "Редактор",
     "Карта",
-    "Туман",
+    "Туман войны",
     "Сцена",
     "Предметы",
     "Эффекты",
@@ -344,6 +344,7 @@ mod tests {
             table_frame: false,
             spells: 0,
             curtain: false,
+            tools: crate::tools::ToolState::default(),
         }
     }
 

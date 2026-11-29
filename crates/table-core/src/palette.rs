@@ -11,7 +11,9 @@ use crate::menu::{Command, MenuInfo, Placing};
 use crate::pack::TexturePack;
 use crate::particles::Look;
 use crate::scene::{CellKind, ThemeId};
+use crate::spells::SPELLS;
 use crate::toolbar::{Rect, label_width};
+use crate::tools::{Mode, ToolKind};
 
 /// Height of the minimap at the top of the panel.
 pub const MINIMAP_HEIGHT: f32 = 180.0;
@@ -47,17 +49,19 @@ pub enum Tab {
     Props,
     /// Smoke, flies, birds and wind.
     Effects,
-    /// Fires and lamps, and the light of the whole scene.
+    /// Fires and lamps, lit and dark areas, and the light of the whole scene.
     Light,
+    Spells,
 }
 
 impl Tab {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Terrain,
         Self::Walls,
         Self::Props,
         Self::Effects,
         Self::Light,
+        Self::Spells,
     ];
 
     #[must_use]
@@ -68,6 +72,7 @@ impl Tab {
             Self::Props => "Предметы",
             Self::Effects => "Эффекты",
             Self::Light => "Свет",
+            Self::Spells => "Заклинания",
         }
     }
 }
@@ -83,8 +88,10 @@ pub enum Picture {
     Effect(Look),
     /// A closed door.
     Door,
-    /// The light of the whole scene.
+    /// The light of the whole scene, or of a lit or dark area.
     Ambient(LightLevel),
+    /// A spell, by its colour.
+    Spell([u8; 3]),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,7 +138,9 @@ pub fn group_name(group: &str) -> String {
         "decor" => "Декор",
         "obstacle" => "Препятствия",
         "source" => "Огни",
-        "ambient" => "Общий свет",
+        "ambient" => "На всю карту",
+        "zone" => "Зоны",
+        "spell" => "Заклинания",
         "living" => "Живое",
         other => other,
     }
@@ -145,6 +154,7 @@ fn gives_light(kind: EffectKind) -> bool {
 /// The tiles of a tab for a scene of this theme. `prop` is the index of the chosen prop,
 /// `ambient` the scene's light.
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn palette(
     tab: Tab,
     pack: &TexturePack,
@@ -153,7 +163,18 @@ pub fn palette(
     prop: usize,
     ambient: LightLevel,
 ) -> Vec<PaletteItem> {
-    let drawing = info.editing && info.placing.is_none();
+    let mode = info.tools.mode();
+    let tool = info.tools.tool();
+    // The material the chosen tool draws with, lit among its tiles.
+    let drawing = |paint: Paint| match paint {
+        Paint::Floor | Paint::Void => {
+            tool == ToolKind::Terrain && mode != Mode::TerrainErase && info.paint == paint
+        }
+        Paint::Wall => {
+            matches!(mode, Mode::WallRect | Mode::WallRoom | Mode::WallLine) && info.paint == paint
+        }
+        Paint::Door => false,
+    };
     let materials = |kind: CellKind, paint: Paint, group: &str| -> Vec<PaletteItem> {
         pack.choices(theme, kind)
             .into_iter()
@@ -167,7 +188,7 @@ pub fn palette(
                     picture: Picture::Material(m.id.clone()),
                     cells: None,
                     commands: vec![Command::SetPaint(paint), Command::SetLook(look)],
-                    active: drawing && info.paint == paint && info.look == look,
+                    active: drawing(paint) && info.look == look,
                 })
             })
             .collect()
@@ -179,7 +200,17 @@ pub fn palette(
         picture: Picture::Effect(effect_look(kind)),
         cells: None,
         commands: vec![Command::ArmEffect(kind)],
-        active: info.placing == Some(Placing::Effect(kind)),
+        active: matches!(mode, Mode::EffectPlace | Mode::LightSource)
+            && info.placing == Some(Placing::Effect(kind)),
+    };
+    let level_item = |key: String, name: &str, group: &str, level, command, active| PaletteItem {
+        key,
+        name: name.to_owned(),
+        group: group.to_owned(),
+        picture: Picture::Ambient(level),
+        cells: None,
+        commands: vec![command],
+        active,
     };
     match tab {
         Tab::Terrain => {
@@ -189,15 +220,20 @@ pub fn palette(
         }
         Tab::Walls => {
             let mut items = materials(CellKind::Wall, Paint::Wall, "wall");
-            items.push(PaletteItem {
-                key: "door".to_owned(),
-                name: "Дверь".to_owned(),
-                group: "door".to_owned(),
-                picture: Picture::Door,
-                cells: None,
-                commands: vec![Command::SetPaint(Paint::Door)],
-                active: drawing && info.paint == Paint::Door,
-            });
+            for (door, key, name) in [
+                (Mode::Door, "door", "Дверь"),
+                (Mode::SecretDoor, "door:secret", "Тайная дверь"),
+            ] {
+                items.push(PaletteItem {
+                    key: key.to_owned(),
+                    name: name.to_owned(),
+                    group: "door".to_owned(),
+                    picture: Picture::Door,
+                    cells: None,
+                    commands: vec![Command::SetMode(door)],
+                    active: mode == door,
+                });
+            }
             items
         }
         Tab::Props => pack
@@ -211,7 +247,7 @@ pub fn palette(
                 picture: Picture::Prop(p.id.clone()),
                 cells: Some((p.width, p.height)),
                 commands: vec![Command::ChooseProp(i)],
-                active: info.placing == Some(Placing::Prop) && prop == i,
+                active: mode == Mode::PropPlace && prop == i,
             })
             .collect(),
         Tab::Effects => EffectKind::ALL
@@ -225,41 +261,66 @@ pub fn palette(
                 .filter(|&k| gives_light(k))
                 .map(|k| effect(k, "source"))
                 .collect();
-            for (level, name) in [
-                (LightLevel::Dark, "Темнота"),
-                (LightLevel::Dim, "Сумерки"),
-                (LightLevel::Bright, "День"),
-            ] {
-                items.push(PaletteItem {
-                    key: format!("ambient:{level:?}"),
-                    name: name.to_owned(),
-                    group: "ambient".to_owned(),
-                    picture: Picture::Ambient(level),
-                    cells: None,
-                    commands: vec![Command::SetAmbient(level)],
-                    active: ambient == level,
-                });
+            for level in [LightLevel::Bright, LightLevel::Dim, LightLevel::Dark] {
+                let zone = Mode::LightZone(level);
+                items.push(level_item(
+                    format!("zone:{level:?}"),
+                    &format!("Зона: {}", level_name(level).to_lowercase()),
+                    "zone",
+                    level,
+                    Command::SetMode(zone),
+                    mode == zone,
+                ));
+            }
+            for level in [LightLevel::Bright, LightLevel::Dim, LightLevel::Dark] {
+                items.push(level_item(
+                    format!("ambient:{level:?}"),
+                    level_name(level),
+                    "ambient",
+                    level,
+                    Command::SetAmbient(level),
+                    ambient == level,
+                ));
             }
             items
         }
+        Tab::Spells => SPELLS
+            .iter()
+            .enumerate()
+            .map(|(i, spell)| PaletteItem {
+                key: format!("spell:{}", spell.name),
+                name: spell.name.to_owned(),
+                group: "spell".to_owned(),
+                picture: Picture::Spell(spell.color),
+                cells: None,
+                commands: vec![Command::ArmSpell(i)],
+                active: mode == Mode::SpellCast && info.placing == Some(Placing::Spell(i)),
+            })
+            .collect(),
     }
 }
 
-/// The tab that holds what the left button puts on the map now, so the panel opens on it.
+/// How a light level is called on its tile.
 #[must_use]
-pub fn tab_of(info: &MenuInfo) -> Option<Tab> {
-    match info.placing {
-        Some(Placing::Prop) => Some(Tab::Props),
-        Some(Placing::Effect(kind)) => Some(if gives_light(kind) {
-            Tab::Light
-        } else {
-            Tab::Effects
-        }),
-        None if info.editing => Some(match info.paint {
-            Paint::Floor | Paint::Void => Tab::Terrain,
-            Paint::Wall | Paint::Door => Tab::Walls,
-        }),
-        Some(Placing::Select | Placing::Erase | Placing::Spell(_)) | None => None,
+pub const fn level_name(level: LightLevel) -> &'static str {
+    match level {
+        LightLevel::Bright => "Освещено",
+        LightLevel::Dim => "Слабо освещено",
+        LightLevel::Dark => "Темнота",
+    }
+}
+
+/// The tab of the chosen tool, so the panel opens on what it draws with.
+#[must_use]
+pub const fn tab_of(info: &MenuInfo) -> Option<Tab> {
+    match info.tools.tool() {
+        ToolKind::Terrain => Some(Tab::Terrain),
+        ToolKind::Walls => Some(Tab::Walls),
+        ToolKind::Props => Some(Tab::Props),
+        ToolKind::Effects => Some(Tab::Effects),
+        ToolKind::Light => Some(Tab::Light),
+        ToolKind::Spells => Some(Tab::Spells),
+        ToolKind::Select | ToolKind::Fog => None,
     }
 }
 
@@ -617,10 +678,17 @@ mod tests {
     }
 
     fn info() -> MenuInfo {
+        with_mode(Mode::TerrainBrush)
+    }
+
+    fn with_mode(mode: Mode) -> MenuInfo {
+        let mut tools = crate::tools::ToolState::default();
+        tools.set_mode(mode);
         MenuInfo {
             editing: true,
             tool: Tool::Brush,
             paint: Paint::Floor,
+            tools,
             ..MenuInfo::default()
         }
     }
@@ -670,28 +738,34 @@ mod tests {
     }
 
     #[test]
-    fn walls_hold_the_walls_and_a_door() {
-        let drawing_doors = MenuInfo {
-            paint: Paint::Door,
-            ..info()
-        };
-        let items = items(Tab::Walls, &drawing_doors);
-        assert_eq!(items.last().unwrap().picture, Picture::Door);
-        assert!(items.last().unwrap().active);
+    fn walls_hold_the_walls_a_door_and_a_secret_door() {
+        let doors = with_mode(Mode::SecretDoor);
+        let items = items(Tab::Walls, &doors);
+        let n = items.len();
+        assert_eq!(items[n - 2].commands, [Command::SetMode(Mode::Door)]);
+        assert_eq!(items[n - 1].commands, [Command::SetMode(Mode::SecretDoor)]);
+        assert!(items[n - 1].active);
         assert_eq!(
             items[0].commands,
             [Command::SetPaint(Paint::Wall), Command::SetLook(0)]
         );
         assert_eq!(items.iter().filter(|i| i.active).count(), 1);
+        let walls = MenuInfo {
+            paint: Paint::Wall,
+            ..with_mode(Mode::WallRoom)
+        };
+        assert!(items_lit(Tab::Walls, &walls).contains(&0));
+    }
+
+    fn items_lit(tab: Tab, info: &MenuInfo) -> Vec<usize> {
+        let items = items(tab, info);
+        (0..items.len()).filter(|&i| items[i].active).collect()
     }
 
     #[test]
     fn props_show_their_size_and_the_chosen_one_is_lit_while_placing() {
         let p = pack();
-        let placing = MenuInfo {
-            placing: Some(Placing::Prop),
-            ..info()
-        };
+        let placing = with_mode(Mode::PropPlace);
         let items = palette(Tab::Props, &p, ThemeId(0), &placing, 2, LightLevel::Dark);
         assert_eq!(items.len(), p.props.len());
         assert_eq!(items[2].commands, [Command::ChooseProp(2)]);
@@ -710,7 +784,7 @@ mod tests {
     fn fires_and_lamps_are_light_and_the_rest_are_effects() {
         let armed = MenuInfo {
             placing: Some(Placing::Effect(EffectKind::Lamp)),
-            ..info()
+            ..with_mode(Mode::LightSource)
         };
         let effects = items(Tab::Effects, &armed);
         let light = items(Tab::Light, &armed);
@@ -749,22 +823,35 @@ mod tests {
     }
 
     #[test]
-    fn the_light_tab_sets_the_scenes_light_and_lights_the_current_one() {
+    fn the_light_tab_paints_zones_and_sets_the_whole_maps_light() {
         let p = pack();
-        let light = palette(Tab::Light, &p, ThemeId(0), &info(), 0, LightLevel::Dim);
+        let info = with_mode(Mode::LightZone(LightLevel::Dark));
+        let light = palette(Tab::Light, &p, ThemeId(0), &info, 0, LightLevel::Dim);
         let ambient: Vec<&PaletteItem> = light.iter().filter(|i| i.group == "ambient").collect();
-        assert_eq!(ambient.len(), 3);
+        let names: Vec<&str> = ambient.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["Освещено", "Слабо освещено", "Темнота"]);
         assert_eq!(ambient[1].commands, [Command::SetAmbient(LightLevel::Dim)]);
         assert!(ambient[1].active && !ambient[0].active && !ambient[2].active);
-        assert_eq!(ambient[2].picture, Picture::Ambient(LightLevel::Bright));
+        let zones: Vec<&PaletteItem> = light.iter().filter(|i| i.group == "zone").collect();
+        assert_eq!(zones.len(), 3);
+        assert_eq!(
+            zones[2].commands,
+            [Command::SetMode(Mode::LightZone(LightLevel::Dark))]
+        );
+        assert!(zones[2].active && !zones[0].active);
     }
 
     #[test]
-    fn nothing_is_lit_while_opening_fog_but_the_scenes_light() {
-        let fog = MenuInfo {
-            editing: false,
-            ..info()
-        };
+    fn the_spells_tab_holds_every_spell() {
+        let spells = items(Tab::Spells, &with_mode(Mode::SpellCast));
+        assert_eq!(spells.len(), SPELLS.len());
+        assert_eq!(spells[0].commands, [Command::ArmSpell(0)]);
+        assert_eq!(spells[0].picture, Picture::Spell(SPELLS[0].color));
+    }
+
+    #[test]
+    fn nothing_is_lit_with_the_fog_of_war_but_the_scenes_light() {
+        let fog = with_mode(Mode::FogBrush);
         for tab in Tab::ALL {
             let lit: Vec<PaletteItem> = items(tab, &fog).into_iter().filter(|i| i.active).collect();
             assert!(lit.iter().all(|i| i.group == "ambient"), "{tab:?}");
@@ -772,40 +859,15 @@ mod tests {
     }
 
     #[test]
-    fn the_panel_opens_on_the_tab_of_what_the_left_button_does() {
+    fn the_panel_opens_on_the_tab_of_the_chosen_tool() {
         assert_eq!(tab_of(&info()), Some(Tab::Terrain));
-        let wall = MenuInfo {
-            paint: Paint::Wall,
-            ..info()
-        };
-        assert_eq!(tab_of(&wall), Some(Tab::Walls));
-        let prop = MenuInfo {
-            placing: Some(Placing::Prop),
-            ..info()
-        };
-        assert_eq!(tab_of(&prop), Some(Tab::Props));
-        let smoke = MenuInfo {
-            placing: Some(Placing::Effect(EffectKind::Smoke)),
-            ..info()
-        };
-        assert_eq!(tab_of(&smoke), Some(Tab::Effects));
-        let fire = MenuInfo {
-            placing: Some(Placing::Effect(EffectKind::Campfire)),
-            ..info()
-        };
-        assert_eq!(tab_of(&fire), Some(Tab::Light));
-        for other in [Placing::Select, Placing::Erase] {
-            let i = MenuInfo {
-                placing: Some(other),
-                ..info()
-            };
-            assert_eq!(tab_of(&i), None);
-        }
-        let fog = MenuInfo {
-            editing: false,
-            ..info()
-        };
-        assert_eq!(tab_of(&fog), None);
+        assert_eq!(tab_of(&with_mode(Mode::Door)), Some(Tab::Walls));
+        assert_eq!(tab_of(&with_mode(Mode::PropRemove)), Some(Tab::Props));
+        assert_eq!(tab_of(&with_mode(Mode::EffectPlace)), Some(Tab::Effects));
+        assert_eq!(tab_of(&with_mode(Mode::LightSource)), Some(Tab::Light));
+        assert_eq!(tab_of(&with_mode(Mode::SpellCast)), Some(Tab::Spells));
+        assert_eq!(tab_of(&with_mode(Mode::Select)), None);
+        assert_eq!(tab_of(&with_mode(Mode::FogRoom)), None);
     }
 
     #[test]

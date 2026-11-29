@@ -8,6 +8,7 @@ use crate::grid::CellPos;
 use crate::layers::{Layer, Layers};
 use crate::light::LightLevel;
 use crate::scene::{CellKind, Scene};
+use crate::tools::{Mode, ToolKind, ToolState};
 
 /// One thing the GM can do to the table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,8 +50,16 @@ pub enum Command {
     ArmSelect,
     /// The left button wipes props and effects off the cells under the brush.
     ArmErase,
-    /// The brush radius in cells: 0 paints one cell, 1 a cross three wide, 2 five wide.
+    /// The chosen tool's brush size in cells across, from 1 to 15.
     SetBrush(u32),
+    /// Takes a tool in hand with the mode it had last.
+    SetToolKind(ToolKind),
+    /// Chooses a mode, and with it its tool.
+    SetMode(Mode),
+    /// Reveals the whole map to the players.
+    RevealAll,
+    /// Hides the whole map under the fog of war.
+    HideAll,
     /// Hides or shows a part of the map in the GM window.
     ToggleLayer(Layer),
     /// The grid over the GM's map.
@@ -139,6 +148,8 @@ pub struct MenuInfo {
     pub spells: usize,
     /// The table is closed by the curtain.
     pub curtain: bool,
+    /// The chosen tool, its mode and its brush.
+    pub tools: ToolState,
 }
 
 /// Something the left button puts on the map at every click.
@@ -267,7 +278,7 @@ impl Menu {
     }
 
     fn fog_section(&mut self, scene: &Scene, cell: Option<CellPos>, brush: u32) {
-        self.title("Туман");
+        self.title("Туман войны");
         if let Some(c) = cell {
             self.item(
                 format!("Открыть здесь (кисть {brush})"),
@@ -519,6 +530,7 @@ mod tests {
             table_frame: false,
             spells: 0,
             curtain: false,
+            tools: crate::tools::ToolState::default(),
         }
     }
 
