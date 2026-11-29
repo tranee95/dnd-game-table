@@ -26,6 +26,12 @@ with a test. `table-app` only turns core's answers into entities and sprites.
 
 ## table-core modules
 
+Session and keys
+- `session` (the GM's session: the open scene plus everything the editor remembers, and the
+  rules that change it: `apply` for every `Command`, `set_mode`, `sync_tools`, `select_at`,
+  `erase_at`, `escape`, `open_scene`), `keys` (the one key table: key to `Command`, checked
+  against the keys the ribbon shows).
+
 Scene and rules
 - `scene` (Scene, Cell, objects, notes, lights, light zones, fog, effects, ids, growth,
   validation), `grid` (GridSize, CellPos), `walls`, `placement` (where a prop may stand),
@@ -55,8 +61,9 @@ Screens, files, library
 `main.rs` builds the `App`: default plugins, the primary window (GM, 1280x720,
 `close_when_requested: false`, exit when the primary window closes), then `table::TablePlugin`.
 
-`table.rs` (the biggest file; the plan is to split it) holds the `TablePlugin`, the system
-order, the `Table` resource and most of the table-window drawing. Submodules in `table/`:
+`table.rs` holds the `TablePlugin` (system order), the `Table` resource, the draw-order
+constants and a few shared helpers. Submodules in `table/` (the last four were cut from
+`table.rs` and share its imports):
 
 | File | Role |
 |---|---|
@@ -66,10 +73,15 @@ order, the `Table` resource and most of the table-window drawing. Submodules in 
 | `map_view.rs` | GM map: textures, light, fog, zoom/pan, ghost of what would be placed, red refusals |
 | `spells.rs`, `living.rs` | spell aiming and drawing; effect and spell particles |
 | `logo.rs` | logo on the start menu and on the closed curtain |
+| `window.rs` | GM window camera and size; opening the table window on the chosen monitor; following window sizes |
+| `input.rs` | keys (`key_of` maps the window's key codes to core's `Key`), left button fog brush, placing, right-button remove, the thin wrappers `apply`/`sync_tools`/`select_at` over `Session` |
+| `draw.rs` | the table's map, tiles, doors, wall lines, props, grid, GM props, note marks, water flow |
+| `status.rs` | the GM window's status line |
 | `textures.rs` (in `src/`) | loads `assets/packs/dndavid` into `Pack` (GPU images) |
 
-Resources: `Table` (window and camera entities, the open `Scene`, images, `ToolState` and
-the old tool fields derived from it by `sync_tools`, viewport, curtain, spells, save note),
+Resources: `Table` (window and camera entities, image handles, monitor, and `session: Session`
+from `table-core`, which holds the open `Scene`, `ToolState` and the old tool fields derived
+from it by `Session::sync_tools`, viewport, curtain, spells, save note),
 `Library` (registry, trash, campaigns, search, dialogs, previews, `Autosave`, open scene
 origin), `Screen` (`Start`, `Registry`, `Campaigns`, `Campaign`, `Edit`), `GmView`,
 `GmMapState`, `GmBar`, `GmPanel`, `GmMenu`, `GmRulers`, `GmPointer`, `LightCache`,
@@ -93,8 +105,9 @@ closes again whenever a scene is opened.
 
 1. Input (keys, mouse, ribbon and menu clicks) is read by systems in `table.rs` and
    `table/*`. Menus and keys both produce a `menu::Command`.
-2. `apply` in `table.rs` changes `Table` (scene edits, tool changes, view commands). Saving,
-   leaving and the note dialog are passed to `library::autosave` through `Table.wants`.
+2. `Session::apply` (core) changes the session (scene edits, tool changes, view commands),
+   called through `input::apply`. Saving, leaving and the note dialog are passed to
+   `library::autosave` through `session.wants`. Keys: `table_core::keys::command_for_key`.
 3. Changing `Table` (any field) marks it changed; the redraw systems (`redraw_map`,
    `redraw_tiles`, `map_view::redraw_gm_map`, ...) rebuild pictures and sprites from the
    scene using core's `render`, `light`, `fog`, `walls` functions.
@@ -130,11 +143,13 @@ The program looks for `assets/` next to the executable and in parent folders.
 ## Where to add things
 
 - **A tool or mode**: `tools.rs` (`ToolKind`, `Mode`, `modes()`, names, hints, brush use),
-  the ribbon in `ribbon.rs`, the old-field mapping `sync_tools` in `table.rs`, the click
-  behaviour (`table/editor.rs` `draw_by_mode`/`erase_at`, or the fog and place systems in
-  `table.rs`), the pointer preview in `cursor.rs`. Search for `Mode::` to find every match.
-- **A key or menu entry**: `Command` in `menu.rs`, the key in `handle_keys` (`table.rs`),
-  the menu entry in `toolbar.rs`/`menu.rs`, the ribbon button in `ribbon.rs`.
+  the ribbon in `ribbon.rs`, the old-field mapping `Session::sync_tools` in `session.rs`, the
+  click behaviour (`table/editor.rs` `draw_by_mode`, `Session::erase_at`, or the fog and
+  place systems in `table/input.rs`), the pointer preview in `cursor.rs`. Search for `Mode::`
+  to find every match.
+- **A key or menu entry**: `Command` in `menu.rs`, its behaviour in `Session::apply`, the key
+  in `keys.rs` (and `key_of` in `table/input.rs` for a new physical key), the menu entry in
+  `toolbar.rs`/`menu.rs`, the ribbon button in `ribbon.rs`.
 - **A prop, texture or theme**: add the PNG and an entry in `assets/packs/dndavid/pack.ron`
   (`placement` and `surface` for props), credit it in `CREDITS.md`; generators are in
   `tools/`. Tests: `tests/shipped_pack.rs`.
@@ -159,12 +174,13 @@ committed first.
 
 Found by the review of 2026-11-29 (list with file and line: the review file in the project
 folder) and being worked off:
-- logic without tests in `table-app` (screen navigation and library actions, the command
-  interpreter `apply`, `sync_tools`, status line text); plan: move it into `table-core`;
-- `table.rs` mixes about nine jobs and `Table` holds too much; plan: split into plugins
-  (window, render, GM editor, library) with named system sets;
-- `Mode` is matched in about eight places and keys are listed in four; plan: one table per
-  mode and one key table;
+- logic without tests in `table-app`: screen navigation and library actions
+  (`library_actions.rs`), status line text; plan: move it into `table-core` next (the command
+  interpreter, `sync_tools` and the key table are already there);
+- the systems are still registered in one `TablePlugin` with long `.chain()` tuples; plan:
+  separate plugins (window, render, GM editor, library) with named system sets;
+- `Mode` is matched in about eight places; plan: one table per mode (`ModeSpec`);
+  `cursor_look` ignores `Mode` for some modes;
 - one coarse change flag on `Table` redraws light, tiles and props on any change;
 - `Scene` mixes all content kinds; saved files use the live type, so migrations have no
   frozen old shape; campaigns are one file with all copies.
