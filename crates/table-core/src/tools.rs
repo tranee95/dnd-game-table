@@ -330,7 +330,11 @@ impl ToolState {
     /// [`MIN_BRUSH`] and [`MAX_BRUSH`].
     pub fn set_brush(&mut self, size: u32) {
         let size = size.clamp(MIN_BRUSH, MAX_BRUSH);
-        self.brushes[self.tool.index()] = if size % 2 == 0 { size + 1 } else { size };
+        self.brushes[self.tool.index()] = if size.is_multiple_of(2) {
+            size + 1
+        } else {
+            size
+        };
     }
 
     pub fn brush_bigger(&mut self) {

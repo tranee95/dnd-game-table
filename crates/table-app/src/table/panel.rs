@@ -431,6 +431,10 @@ pub(super) fn picture_sprite(
             ambient_color(*level),
             Vec2::splat(room.x.min(room.y) * 0.8),
         )),
+        Picture::Spell([r, g, b]) => Some(Sprite::from_color(
+            Color::srgb_u8(*r, *g, *b),
+            Vec2::splat(room.x.min(room.y) * 0.7),
+        )),
     }
 }
 

@@ -7,9 +7,7 @@ use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::edit::Tool;
 use table_core::grid::CellPos;
-use table_core::menu::{
-    MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, Placing, ROW_HEIGHT, context_menu,
-};
+use table_core::menu::{MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT, context_menu};
 use table_core::scene::{Rotation, ThemeId};
 
 use super::{Carry, GmView, Table, apply, gm_map_view, ui_font};
@@ -102,6 +100,7 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
         }),
         look: table.look,
         placing: table.placing,
+        tools: table.tools.clone(),
         in_campaign: table.in_campaign,
         carrying: table.carrying.and_then(|carry| match carry {
             Carry::Object(id) => {
@@ -181,11 +180,8 @@ pub(super) fn handle_menu(
         {
             return;
         }
-        // While a prop or an effect waits to be put down, the right button cancels it.
-        if matches!(table.placing, Some(Placing::Prop | Placing::Effect(_)))
-            || table.carrying.is_some()
-        {
-            table.placing = None;
+        // What the select tool carries is put back by the right button.
+        if table.carrying.is_some() {
             table.carrying = None;
             return;
         }

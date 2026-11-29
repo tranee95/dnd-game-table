@@ -25,6 +25,7 @@ use super::{
 };
 use crate::textures::Pack;
 
+const SECRET_DOOR_COLOR: Color = Color::srgb(0.55, 0.3, 0.65);
 const Z_TILES: f32 = -0.95;
 const Z_DOORS: f32 = -0.9;
 const Z_SHADE: f32 = -0.35;
@@ -290,16 +291,22 @@ pub(super) fn redraw_gm_map(
                         }
                     }
                 }
-                if let (CellKind::Door { open, .. }, true) = (c.kind, walls) {
+                if let (CellKind::Door { open, secret }, true) = (c.kind, walls) {
                     let (size, offset) = door_leaf(&table, pos, open, cell);
                     commands.spawn((
                         GmTile,
                         Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.6), size + 2.0),
                         Transform::from_xyz(at.x + offset.x, at.y + offset.y, Z_DOORS - 0.01),
                     ));
+                    // The GM sees a secret door in its own colour.
+                    let color = if secret {
+                        SECRET_DOOR_COLOR
+                    } else {
+                        DOOR_COLOR
+                    };
                     commands.spawn((
                         GmTile,
-                        Sprite::from_color(DOOR_COLOR, size),
+                        Sprite::from_color(color, size),
                         Transform::from_xyz(at.x + offset.x, at.y + offset.y, Z_DOORS),
                     ));
                 }

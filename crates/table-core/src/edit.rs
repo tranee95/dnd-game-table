@@ -675,7 +675,7 @@ mod tests {
     #[test]
     fn a_click_on_a_wall_is_no_room() {
         let s = room_map(&["###", "#.#", "###"]);
-        assert!(room_cells(&s, p(0, 0), true).is_empty());
+        assert_eq!(room_cells(&s, p(0, 0), true), []);
     }
 
     #[test]

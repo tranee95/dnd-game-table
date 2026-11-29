@@ -10,17 +10,18 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
-use table_core::edit::Paint;
-use table_core::menu::MenuInfo;
-use table_core::ribbon::{Face, ICON_SIDE, Icon, icon_rows, paint_name, ribbon, ribbon_layout};
-use table_core::scene::CellKind;
+use table_core::menu::{Command, MenuInfo};
+use table_core::ribbon::{
+    Face, ICON_SIDE, Icon, RibbonButton, icon_rows, ribbon, ribbon_layout, slider_part, slider_size,
+};
 use table_core::screens::BACK_LABEL;
 use table_core::toolbar::{
     BarLayout, MENU_TITLES, Rect, back_button, label_width, menu_bar, scene_line,
 };
+use table_core::tools::ToolKind;
 
 use super::gm_menu::{GmMenu, menu_info, with_view};
-use super::{DOOR_COLOR, GM_MARGIN, GmView, Table, apply, scene_theme, ui_font};
+use super::{GM_MARGIN, GmView, Table, apply, scene_theme, ui_font};
 use crate::textures::Pack;
 
 const Z_BAR: f32 = 15.0;
@@ -36,10 +37,10 @@ const MENU_BACK: Color = Color::srgb(0.05, 0.047, 0.043);
 const EDGE: Color = Color::srgb(0.23, 0.2, 0.17);
 const LIT: Color = Color::srgb(0.83, 0.65, 0.29);
 const MODE_ON_TEXT: Color = Color::srgb(0.1, 0.08, 0.03);
-const SWATCH_LABEL_BACK: Color = Color::srgba(0.0, 0.0, 0.0, 0.65);
+/// Room at each end of the brush slider: the left for the knob, the right for the number.
+const SLIDER_PAD: f32 = 18.0;
 const ICON_INK: Color = Color::srgb(0.93, 0.91, 0.86);
 const ICON_LIT: Color = Color::srgb(1.0, 0.86, 0.5);
-const VOID_SWATCH: Color = Color::srgb(0.07, 0.07, 0.08);
 /// Icons are drawn this many screen pixels per icon pixel.
 const ICON_SCALE: f32 = 2.0;
 /// Space between the menu bar and the buttons, and under the buttons.
@@ -47,26 +48,32 @@ const ROW_GAP: f32 = 6.0;
 
 /// Where the menu titles and the buttons lie in a GM window this wide. The first place of
 /// the menu row is the way back, the menu titles follow it.
-pub(super) fn bars(window_width: f32) -> (BarLayout, BarLayout) {
+pub(super) fn bars(window_width: f32, buttons: &[RibbonButton]) -> (BarLayout, BarLayout) {
     let max = (window_width - 2.0 * GM_MARGIN).max(1.0);
     let titles: Vec<f32> = std::iter::once(BACK_LABEL)
         .chain(MENU_TITLES)
         .map(|t| label_width(t, FONT))
         .collect();
     let menus = BarLayout::place(&titles, &[], GM_MARGIN, ROW_GAP, max);
-    let tools = ribbon_layout(
-        &ribbon(&MenuInfo::default()),
-        GM_MARGIN,
-        ROW_GAP + menus.height() + ROW_GAP,
-        max,
-    );
+    let tools = ribbon_layout(buttons, GM_MARGIN, ROW_GAP + menus.height() + ROW_GAP, max);
     (menus, tools)
 }
 
-/// The bottom of the ribbon: the rulers, the map and the panel start here.
+/// The bottom of the ribbon: the rulers, the map and the panel start here. It is the same
+/// whichever tool is in hand, so the map never jumps when the ribbon changes.
 pub(super) fn bars_bottom(window_width: f32) -> f32 {
-    let (menus, tools) = bars(window_width);
-    ROW_GAP + menus.height() + ROW_GAP + tools.height() + ROW_GAP
+    let mut highest = 0.0_f32;
+    let mut menus_height = 0.0;
+    for tool in ToolKind::ALL {
+        for &mode in tool.modes() {
+            let mut info = MenuInfo::default();
+            info.tools.set_mode(mode);
+            let (menus, tools) = bars(window_width, &ribbon(&info));
+            menus_height = menus.height();
+            highest = highest.max(tools.height());
+        }
+    }
+    ROW_GAP + menus_height + ROW_GAP + highest + ROW_GAP
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -79,6 +86,8 @@ enum Hover {
 #[derive(Resource, Default)]
 pub(super) struct GmBar {
     hover: Option<Hover>,
+    /// The brush slider is being dragged.
+    sliding: bool,
     /// Size of the window and state of the table the drawing shows.
     drawn_for: Option<(u32, u32, String)>,
 }
@@ -116,27 +125,6 @@ pub(super) fn make_icons(mut commands: Commands, mut images: ResMut<Assets<Image
     commands.insert_resource(Icons(map));
 }
 
-/// The texture a material swatch shows: the material the left button would draw, one cell
-/// of it.
-fn swatch(table: &Table, pack: &Pack, paint: Paint) -> Option<(Handle<Image>, bevy::math::Rect)> {
-    let kind = match paint {
-        Paint::Floor => CellKind::Floor,
-        Paint::Wall => CellKind::Wall,
-        Paint::Void => CellKind::Void,
-        Paint::Door => return None,
-    };
-    let look = if table.paint == paint { table.look } else { 0 };
-    let choices = pack.def.choices(scene_theme(table), kind);
-    let material = choices.get(usize::from(look)).or_else(|| choices.first())?;
-    let tile = pack.tiles.get(&material.id)?;
-    #[allow(clippy::cast_precision_loss)]
-    let side = pack.def.cell_px as f32;
-    Some((
-        tile.image.clone(),
-        bevy::math::Rect::new(0.0, 0.0, side, side),
-    ))
-}
-
 /// A piece of the drawn bars.
 #[derive(Component)]
 pub(super) struct BarPart;
@@ -159,7 +147,26 @@ pub(super) fn handle_bar(
         bar.hover = None;
         return;
     };
-    let (menus, tools) = bars(window.width());
+    let info = with_view(menu_info(&table, pack.as_deref()), &gm_view);
+    let buttons = ribbon(&info);
+    let (menus, tools) = bars(window.width(), &buttons);
+    // A drag on the brush slider sets the size while the button is held.
+    if bar.sliding {
+        if mouse.pressed(MouseButton::Left) {
+            if let Some(i) = buttons
+                .iter()
+                .position(|b| matches!(b.face, Face::Slider(_)))
+            {
+                let r = tools.rect(i);
+                let size = slider_size(r.x + SLIDER_PAD, r.w - 2.0 * SLIDER_PAD, cursor.x);
+                if size != table.tools.brush() {
+                    apply(&mut table, pack.as_deref(), Command::SetBrush(size));
+                }
+            }
+        } else {
+            bar.sliding = false;
+        }
+    }
     let hover = menus
         .at(cursor.x, cursor.y)
         .map(|i| i.checked_sub(1).map_or(Hover::Back, Hover::Title))
@@ -171,7 +178,6 @@ pub(super) fn handle_bar(
     if !mouse.just_pressed(MouseButton::Left) || menu.blocks_mouse() {
         return;
     }
-    let info = with_view(menu_info(&table, pack.as_deref()), &gm_view);
     match hover {
         Some(Hover::Back) => {
             apply(&mut table, pack.as_deref(), back_button(&info).command);
@@ -185,8 +191,15 @@ pub(super) fn handle_bar(
             }
         }
         Some(Hover::Button(i)) => {
-            if let Some(command) = ribbon(&info).into_iter().nth(i).and_then(|b| b.command) {
-                apply(&mut table, pack.as_deref(), command);
+            if let Some(button) = buttons.get(i) {
+                if let Face::Slider(_) = button.face {
+                    let r = tools.rect(i);
+                    let size = slider_size(r.x + SLIDER_PAD, r.w - 2.0 * SLIDER_PAD, cursor.x);
+                    apply(&mut table, pack.as_deref(), Command::SetBrush(size));
+                    bar.sliding = true;
+                } else if let Some(command) = button.command {
+                    apply(&mut table, pack.as_deref(), command);
+                }
             }
             menu.swallow_click();
         }
@@ -236,7 +249,7 @@ pub(super) fn redraw_bar(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    let (menus, tools) = bars(window.width());
+    let (menus, tools) = bars(window.width(), &buttons);
     // GM camera: world origin at the window center, y up.
     let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
     let rect = |commands: &mut Commands, r: Rect, color: Color, z: f32| {
@@ -395,56 +408,34 @@ pub(super) fn redraw_bar(
         match &button.face {
             Face::Caption(_) => {}
             Face::Icon(i) => icon(&mut commands, *i, at.x, at.y, ICON_SCALE, ink),
-            Face::Swatch(paint) => {
-                // Inset, so the lit or hovered button shows round it as a frame.
-                let size = Vec2::new(r.w - 4.0, r.h - 4.0);
-                let texture = pack.as_ref().and_then(|p| swatch(&table, p, *paint));
-                let sprite = match (texture, paint) {
-                    (Some((image, area)), _) => Sprite {
-                        image,
-                        rect: Some(area),
-                        custom_size: Some(size),
-                        ..default()
-                    },
-                    (None, Paint::Door) => Sprite::from_color(DOOR_COLOR, size),
-                    (None, Paint::Void) => Sprite::from_color(VOID_SWATCH, size),
-                    (None, _) => Sprite::from_color(BUTTON, size),
+            Face::Slider(size) => {
+                // A groove with a knob, and the size in cells at the right.
+                let groove = Rect {
+                    x: r.x + SLIDER_PAD,
+                    y: r.y + r.h / 2.0 - 2.0,
+                    w: r.w - 2.0 * SLIDER_PAD,
+                    h: 4.0,
                 };
-                commands.spawn((
-                    BarPart,
-                    sprite,
-                    Transform::from_xyz(at.x, at.y, Z_BAR + 0.15),
-                ));
-                rect(
-                    &mut commands,
-                    Rect {
-                        x: r.x + 2.0,
-                        y: r.y + r.h - 13.0,
-                        w: r.w - 4.0,
-                        h: 11.0,
-                    },
-                    SWATCH_LABEL_BACK,
-                    Z_BAR + 0.2,
-                );
+                rect(&mut commands, groove, EDGE, Z_BAR + 0.15);
+                let filled = Rect {
+                    w: groove.w * slider_part(*size),
+                    ..groove
+                };
+                rect(&mut commands, filled, LIT, Z_BAR + 0.16);
+                let knob = Rect {
+                    x: groove.x + filled.w - 6.0,
+                    y: r.y + r.h / 2.0 - 9.0,
+                    w: 12.0,
+                    h: 18.0,
+                };
+                rect(&mut commands, knob, ICON_LIT, Z_BAR + 0.18);
                 text(
                     &mut commands,
-                    paint_name(*paint),
-                    r.x + r.w / 2.0,
-                    r.y + r.h - 7.5,
-                    9.0,
-                    LABEL,
-                    Anchor::CENTER,
-                );
-            }
-            Face::Size(n) => {
-                let color = if button.active { ICON_LIT } else { LABEL };
-                text(
-                    &mut commands,
-                    &n.to_string(),
-                    r.x + r.w / 2.0,
+                    &size.to_string(),
+                    r.x + r.w - SLIDER_PAD / 2.0,
                     r.y + r.h / 2.0,
-                    FONT,
-                    color,
+                    12.0,
+                    LABEL,
                     Anchor::CENTER,
                 );
             }
