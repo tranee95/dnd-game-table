@@ -229,7 +229,7 @@ mod tests {
     fn scene_round_trips() {
         let scene = sample_scene();
         let text = scene_to_ron(&scene).unwrap();
-        assert!(text.contains("format: 1"), "{text}");
+        assert!(text.contains("format: 2"), "{text}");
         assert_eq!(scene_from_ron(&text).unwrap(), scene);
     }
 
@@ -244,7 +244,7 @@ mod tests {
     fn refuses_newer_format() {
         let text = scene_to_ron(&sample_scene())
             .unwrap()
-            .replace("format: 1", "format: 7");
+            .replace("format: 2", "format: 7");
         assert_eq!(
             scene_from_ron(&text),
             Err(FileError::Newer {
@@ -302,10 +302,32 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 1", "format: 2")),
-            Err(FileError::Newer { found: 2, .. })
+            campaign_from_ron(&text.replace("format: 2", "format: 3")),
+            Err(FileError::Newer { found: 3, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
+    }
+
+    /// A format 1 campaign still loads, and new ones are written as format 2: a program that
+    /// does not know a field refuses the file instead of dropping the field on its next save.
+    #[test]
+    fn campaigns_are_written_as_format_2_and_format_1_still_loads() {
+        let c = Campaign::new("x");
+        let text = campaign_to_ron(&c).unwrap();
+        assert!(text.contains("format: 2"), "{text}");
+        assert_eq!(
+            campaign_from_ron(&text.replace("format: 2", "format: 1")).unwrap(),
+            c
+        );
+    }
+
+    #[test]
+    fn a_file_too_large_to_load_again_is_not_written() {
+        assert_eq!(
+            guard_size("abcdef".to_owned(), 5),
+            Err(FileError::TooLarge { bytes: 6 })
+        );
+        assert_eq!(guard_size("abcde".to_owned(), 5), Ok("abcde".to_owned()));
     }
 
     #[test]

@@ -328,5 +328,9 @@ mod tests {
         let mut broken = c.clone();
         broken.next_id = 0;
         assert!(broken.validate().is_err());
+
+        let mut broken = c.clone();
+        broken.next_id = u32::MAX;
+        assert!(broken.validate().is_err(), "the counter would wrap");
     }
 }
