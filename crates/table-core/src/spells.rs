@@ -1224,6 +1224,22 @@ mod tests {
     }
 
     #[test]
+    fn a_spread_from_the_joint_of_a_diagonal_wall_stays_on_one_side() {
+        // Walls at (1,1) and (2,2) meet at the point (2,2); the floors (2,1) and (1,2) lie
+        // on the two sides of that wall and a sphere may not fill both.
+        let scene = field(&["....", ".#..", "..#.", "...."]);
+        let cells = covered(&scene, &sphere(15, 2.0, 2.0, Reach::Spread));
+        assert!(
+            has(&cells, 2, 1) ^ has(&cells, 1, 2),
+            "exactly one side starts: {cells:?}"
+        );
+        assert!(
+            !(has(&cells, 3, 0) && has(&cells, 0, 3)),
+            "both rooms filled: {cells:?}"
+        );
+    }
+
+    #[test]
     fn a_line_is_as_wide_as_the_spell_says() {
         // Gust of Wind is 60 ft long and 10 ft wide: two rows, not three.
         let rows = |width_ft: u32| {
