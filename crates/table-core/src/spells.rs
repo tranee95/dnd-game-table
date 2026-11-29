@@ -556,6 +556,16 @@ pub struct Cast<'a> {
     pub cells: &'a [CellPos],
 }
 
+/// The cells of a spell the players may see: those the fog does not hide. The GM sees all.
+#[must_use]
+pub fn shown_cells(scene: &Scene, cells: &[CellPos]) -> Vec<CellPos> {
+    cells
+        .iter()
+        .copied()
+        .filter(|&c| scene.fog().is_revealed(scene.grid(), c))
+        .collect()
+}
+
 /// The scene with what the spells on it stop: walls of force and fire, clouds. It is a copy
 /// for working out light and later spells; the saved scene never holds spells.
 #[must_use]
@@ -796,18 +806,13 @@ mod tests {
         cells.contains(&CellPos::new(x, y))
     }
 
-
     #[test]
     fn the_table_sees_only_the_cells_of_a_spell_the_fog_does_not_hide() {
         let mut scene = field(&["....", "...."]);
         let grid = scene.grid();
         scene.fog_mut().set_all(grid, false);
         scene.fog_mut().set_revealed(grid, CellPos::new(1, 0), true);
-        let cells = [
-            CellPos::new(0, 0),
-            CellPos::new(1, 0),
-            CellPos::new(3, 1),
-        ];
+        let cells = [CellPos::new(0, 0), CellPos::new(1, 0), CellPos::new(3, 1)];
         assert_eq!(shown_cells(&scene, &cells), [CellPos::new(1, 0)]);
         scene.fog_mut().set_all(grid, true);
         assert_eq!(shown_cells(&scene, &cells), cells);

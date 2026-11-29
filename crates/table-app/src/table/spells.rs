@@ -279,6 +279,7 @@ pub(super) fn draw_spells(
         let kind = spell.lasting;
         #[allow(clippy::cast_precision_loss)]
         let phase = n as f32 * 1.7;
+        let shown = table_core::spells::shown_cells(&table.scene, &placed.cells);
         for &pos in &placed.cells {
             let at = on_gm(pos);
             commands.spawn((
@@ -293,6 +294,11 @@ pub(super) fn draw_spells(
                 ),
                 Transform::from_xyz(at.x, at.y, Z_GM),
             ));
+            // The fog may be a picture over the table, or not drawn at all without a texture
+            // pack: either way the table gets nothing the fog hides.
+            if !shown.contains(&pos) {
+                continue;
+            }
             let at = on_table(pos);
             commands.spawn((
                 SpellCell {
