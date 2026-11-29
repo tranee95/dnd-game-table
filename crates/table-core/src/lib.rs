@@ -22,6 +22,7 @@ pub mod outline;
 pub mod pack;
 pub mod palette;
 pub mod particles;
+pub mod placement;
 pub mod preview;
 pub mod registry;
 pub mod render;

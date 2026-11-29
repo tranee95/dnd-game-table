@@ -70,6 +70,12 @@ pub struct Prop {
     pub width: u32,
     pub height: u32,
     pub blocks: Blocks,
+    /// Where it may stand; floor when the pack does not say.
+    #[serde(default)]
+    pub placement: crate::placement::Placement,
+    /// Small props can stand on it: a table, a counter.
+    #[serde(default)]
+    pub surface: bool,
 }
 
 impl Prop {
@@ -366,6 +372,8 @@ mod tests {
                 light: false,
                 areas: false,
             },
+            placement: crate::placement::Placement::Floor,
+            surface: false,
         }
     }
 
