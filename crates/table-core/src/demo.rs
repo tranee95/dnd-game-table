@@ -24,7 +24,10 @@ pub fn demo_tavern() -> Scene {
             let pos = CellPos::new(x, y);
             let border = x == 0 || y == 0 || x == COLS - 1 || y == ROWS - 1;
             let kind = if pos == DEMO_DOOR {
-                CellKind::Door { open: false }
+                CellKind::Door {
+                    open: false,
+                    secret: false,
+                }
             } else if border || x == DEMO_DOOR.x {
                 CellKind::Wall
             } else {
@@ -89,7 +92,10 @@ mod tests {
         assert_eq!(s.validate(), Ok(()));
         assert_eq!(
             s.cell(DEMO_DOOR).unwrap().kind,
-            CellKind::Door { open: false }
+            CellKind::Door {
+                open: false,
+                secret: false
+            }
         );
         assert_eq!(s.lights().len(), 2);
         assert_eq!(s.ambient, LightLevel::Dark);

@@ -198,7 +198,10 @@ mod tests {
         s.set_cell(
             CellPos::new(1, 0),
             Cell {
-                kind: CellKind::Door { open: true },
+                kind: CellKind::Door {
+                    open: true,
+                    secret: false,
+                },
                 theme: ThemeId(1),
                 look: 0,
             },

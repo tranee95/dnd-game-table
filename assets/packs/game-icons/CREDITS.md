@@ -36,3 +36,19 @@ other franchises are not used.
 | Повернуть по часовой | clockwise-rotation.svg | Delapouite |
 | Слой виден | eye-target.svg | Delapouite |
 | Слой скрыт | sight-disabled.svg | Skoll |
+| Местность | grass.svg | Delapouite |
+| Стены | brick-wall.svg | Delapouite |
+| Предметы | wooden-crate.svg | Delapouite |
+| Эффекты | magic-swirl.svg | Lorc |
+| Свет | torch.svg | Delapouite |
+| Туман войны | fog.svg | Delapouite |
+| Заклинания | spell-book.svg | Delapouite |
+| Дверь | wooden-door.svg | Lorc |
+| Тайная дверь | secret-door.svg | Delapouite |
+| Убрать стены | broken-wall.svg | Delapouite |
+| Поставить предмет или эффект | stamper.svg | Delapouite |
+| Источник света | flame.svg | Carl Olsen |
+| Освещено | sun.svg | Lorc |
+| Слабо освещено | candle-light.svg | Lorc |
+| Темнота | moon.svg | Lorc |
+| Убрать | trash-can.svg | Delapouite |

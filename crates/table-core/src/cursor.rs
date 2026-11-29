@@ -46,6 +46,8 @@ pub struct CursorLook {
     pub tag: String,
     /// A whole rectangle tinted at once, drawn as one piece however big it is.
     pub block: Option<Block>,
+    /// Cells that refuse what the left button would put there, tinted red over the rest.
+    pub blocked: Vec<CellPos>,
 }
 
 /// A rectangle of cells from `from` to `to` (both included), tinted with `mark`.
@@ -146,6 +148,7 @@ fn look(pointer: Pointer, mark: Mark, cells: Vec<CellPos>, tag: String) -> Curso
         cells,
         tag,
         block: None,
+        blocked: Vec::new(),
     }
 }
 

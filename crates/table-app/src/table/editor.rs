@@ -6,11 +6,18 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use table_core::edit::{
-    Paint, Tool, brush_radius, drag_cells, fill_cells, paint_look, paint_room, stroke_cells,
+    Paint, Tool, brush_radius, drag_cells, paint_look, paint_room, place_door, remove_walls,
+    room_cells, stroke_cells,
 };
+use table_core::grid::CellPos;
+use table_core::menu::Command;
+use table_core::tools::Mode;
+
+use table_core::placement::refuse_walls;
 
 use super::gm_menu::GmMenu;
 use super::{GmView, Table, gm_map_view};
+use crate::textures::Pack;
 
 /// Draws with the chosen tool and material while the editor is on.
 pub(super) fn draw_scene(
@@ -18,6 +25,8 @@ pub(super) fn draw_scene(
     mouse: Res<ButtonInput<MouseButton>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     menu: Res<GmMenu>,
+    pack: Option<Res<Pack>>,
+    time: Res<Time>,
     mut table: ResMut<Table>,
 ) {
     let Ok(window) = gm_windows.single() else {
@@ -44,6 +53,53 @@ pub(super) fn draw_scene(
     if !table.editing || table.placing.is_some() || menu.blocks_mouse() {
         return;
     }
+    // Walls never go through props that stand on the floor: a stroke is checked against
+    // the scene as it was, and the cells it could not take flash red.
+    let before = (held || mouse.just_released(MouseButton::Left))
+        .then(|| table.scene.clone())
+        .filter(|s| !s.objects().is_empty());
+    'draw: {
+        if draw_by_mode(
+            &mut table,
+            cell,
+            mouse.just_pressed(MouseButton::Left),
+            held,
+        ) {
+            break 'draw;
+        }
+        draw_with_tool(&mut table, &mouse, cell, cursor, &view);
+    }
+    if let (Some(before), Some(pack)) = (before, pack.as_deref()) {
+        let refused = refuse_walls(
+            &before,
+            &mut table.bypass_change_detection().scene,
+            &pack.def.props,
+        );
+        if !refused.is_empty() {
+            let now = time.elapsed_secs_f64();
+            let flash = &mut table.refused;
+            if now - flash.1 > REFUSED_FLASH {
+                flash.0.clear();
+            }
+            flash.0.extend(refused);
+            flash.1 = now;
+        }
+    }
+}
+
+/// How long cells that refused a wall stay red, in seconds.
+pub(super) const REFUSED_FLASH: f64 = 1.5;
+
+/// The old drawing tools: brush, fill, line, rectangle and room.
+fn draw_with_tool(
+    table: &mut ResMut<Table>,
+    mouse: &ButtonInput<MouseButton>,
+    cell: Option<CellPos>,
+    cursor: Option<Vec2>,
+    view: &table_core::viewport::GmMapView,
+) {
+    let grid = table.scene.grid();
+    let held = mouse.pressed(MouseButton::Left);
     let (tool, what, look) = (table.tool, table.paint, table.look);
     match tool {
         Tool::Brush => {
@@ -63,7 +119,7 @@ pub(super) fn draw_scene(
         }
         Tool::Fill => {
             if let (true, Some(cell)) = (mouse.just_pressed(MouseButton::Left), cell) {
-                let cells = fill_cells(&table.scene, cell);
+                let cells = room_cells(&table.scene, cell, false);
                 paint_look(&mut table.scene, &cells, what, look);
             }
         }
@@ -96,4 +152,54 @@ pub(super) fn draw_scene(
             }
         }
     }
+}
+
+/// The modes the old drawing code does not know: doors into walls, taking walls away,
+/// painting light, taking a spell off. True when the mode was one of them.
+fn draw_by_mode(
+    table: &mut ResMut<Table>,
+    cell: Option<CellPos>,
+    pressed: bool,
+    held: bool,
+) -> bool {
+    let mode = table.tools.mode();
+    let grid = table.scene.grid();
+    match (mode, cell) {
+        (Mode::Door | Mode::SecretDoor, Some(cell)) if pressed => {
+            // Anything but a wall is left alone: a door only goes into a wall.
+            place_door(&mut table.scene, cell, mode == Mode::SecretDoor);
+            return true;
+        }
+        (Mode::SpellRemove, Some(cell)) if pressed => {
+            super::apply(table, None, Command::RemoveSpellAt(cell));
+            return true;
+        }
+        (Mode::WallRemove | Mode::LightZone(_), Some(cell)) if held => {
+            let from = table.brush_last;
+            let cells = drag_cells(grid, from, cell, table.brush);
+            let quiet = table.bypass_change_detection();
+            quiet.brush_last = Some(cell);
+            let changed = match mode {
+                Mode::LightZone(level) => cells
+                    .iter()
+                    .filter(|&&c| quiet.scene.set_light_zone(c, Some(level)))
+                    .count(),
+                _ => remove_walls(&mut quiet.scene, &cells),
+            };
+            if changed > 0 {
+                table.set_changed();
+            }
+            return true;
+        }
+        (
+            Mode::Door
+            | Mode::SecretDoor
+            | Mode::SpellRemove
+            | Mode::WallRemove
+            | Mode::LightZone(_),
+            _,
+        ) => return true,
+        _ => {}
+    }
+    false
 }

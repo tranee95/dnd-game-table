@@ -22,16 +22,19 @@ use table_core::layers::Layers;
 use table_core::layout::{EditorLayout, cell_name};
 use table_core::light::LightLevel;
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
-use table_core::pack::tile_offset;
+use table_core::pack::{Prop, tile_offset};
 use table_core::particles::{effect_clock, flow_offset};
+use table_core::placement::{self, breaks_rules};
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
-use table_core::scene::{CellKind, MapObject, ObjectId, Rotation, Scene, ThemeId};
+use table_core::scene::{Cell, CellKind, MapObject, ObjectId, Rotation, Scene, ThemeId};
 use table_core::screens::Curtain;
 use table_core::viewport::{GmMapView, GmZoom, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
 use table_core::edit::{Paint, Tool};
+use table_core::effects::EffectKind;
 use table_core::menu::{Command, Placing};
+use table_core::tools::{Mode, ToolKind, ToolState};
 
 use crate::textures::{Pack, Tile, load_pack};
 
@@ -58,7 +61,6 @@ const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
 const UI_FONTS: &str = "Segoe UI, Arial, DejaVu Sans, sans-serif";
 const GM_STATUS_FONT: f32 = 14.0;
 const GM_MARGIN: f32 = 16.0;
-const MAX_BRUSH: u32 = 6;
 const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
 /// A GM note's mark on the GM map, and its dark edge.
 const NOTE_COLOR: Color = Color::srgb(1.0, 0.82, 0.25);
@@ -146,6 +148,7 @@ impl Plugin for TablePlugin {
                         gm_menu::redraw_menu,
                         pointer::show_pointer.run_if(in_edit),
                         map_view::show_ghost.run_if(in_edit),
+                        map_view::show_refusals,
                         living::animate_effects,
                         (flow_water, spells::glow_spells),
                     )
@@ -178,7 +181,20 @@ struct Table {
     shade_image: Handle<Image>,
     fog: Entity,
     fog_image: Handle<Image>,
-    /// Fog and drawing brush radius in cells.
+    /// The chosen tool, its mode and every tool's brush. The fields below up to `placing`
+    /// follow from it (see [`sync_tools`]); the drawing code reads them.
+    tools: ToolState,
+    /// What the terrain tool paints: floor inside or ground outside, and which texture.
+    terrain: Paint,
+    terrain_look: u8,
+    /// Which of the theme's wall textures the walls tool draws.
+    wall_look: u8,
+    /// The effect the effects tool puts down, and the fire or lamp the light tool does.
+    effect: EffectKind,
+    light_effect: EffectKind,
+    /// The spell the spells tool lays.
+    spell: usize,
+    /// Brush radius in cells of the chosen tool.
     brush: u32,
     /// The left button draws the scene with `tool` and `paint` instead of painting fog.
     editing: bool,
@@ -215,6 +231,8 @@ struct Table {
     armed_spell: Option<spells::Armed>,
     /// The black cover over the table; closed when the program starts.
     curtain: Curtain,
+    /// Cells where the last stroke could not put a wall, flashed red, and when.
+    refused: (Vec<CellPos>, f64),
 }
 
 /// The map and its tools take the mouse and keys only while a scene is open, and not in
@@ -408,6 +426,7 @@ fn monitor_infos(list: &[(Entity, &Monitor, bool)]) -> Vec<MonitorInfo> {
         .collect()
 }
 
+#[allow(clippy::too_many_lines)]
 fn open_table_window(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
@@ -496,6 +515,13 @@ fn open_table_window(
         shade_image,
         fog,
         fog_image,
+        tools: ToolState::default(),
+        terrain: Paint::Floor,
+        terrain_look: 0,
+        wall_look: 0,
+        effect: EffectKind::Smoke,
+        light_effect: EffectKind::Campfire,
+        spell: 0,
         brush: 1,
         editing: false,
         tool: Tool::Brush,
@@ -517,6 +543,7 @@ fn open_table_window(
         spells: Vec::new(),
         armed_spell: None,
         curtain: Curtain::default(),
+        refused: (Vec::new(), 0.0),
     });
 }
 
@@ -601,23 +628,18 @@ fn handle_keys(
         (KeyCode::BracketLeft, Command::BrushSmaller),
         (KeyCode::BracketRight, Command::BrushBigger),
         (KeyCode::KeyT, Command::NextTheme),
-        (KeyCode::KeyE, Command::NextProp),
-        (KeyCode::KeyQ, Command::PrevProp),
         (KeyCode::KeyR, Command::TurnProp),
         (KeyCode::KeyN, Command::NextLight),
         (KeyCode::Tab, Command::ToggleEditor),
         (KeyCode::Space, Command::ToggleCurtain),
-        (KeyCode::KeyB, Command::SetTool(Tool::Brush)),
-        (KeyCode::KeyU, Command::SetTool(Tool::Rect)),
-        (KeyCode::KeyK, Command::SetTool(Tool::Room)),
-        (KeyCode::KeyF, Command::SetTool(Tool::Fill)),
-        (KeyCode::KeyL, Command::SetTool(Tool::Line)),
-        (KeyCode::KeyZ, Command::SetPaint(Paint::Floor)),
-        (KeyCode::KeyX, Command::SetPaint(Paint::Wall)),
-        (KeyCode::KeyC, Command::SetPaint(Paint::Door)),
-        (KeyCode::KeyV, Command::SetPaint(Paint::Void)),
-        (KeyCode::KeyS, Command::ArmSelect),
-        (KeyCode::KeyA, Command::ArmErase),
+        (KeyCode::KeyS, Command::SetToolKind(ToolKind::Select)),
+        (KeyCode::KeyM, Command::SetToolKind(ToolKind::Terrain)),
+        (KeyCode::KeyW, Command::SetToolKind(ToolKind::Walls)),
+        (KeyCode::KeyP, Command::SetToolKind(ToolKind::Props)),
+        (KeyCode::KeyE, Command::SetToolKind(ToolKind::Effects)),
+        (KeyCode::KeyL, Command::SetToolKind(ToolKind::Light)),
+        (KeyCode::KeyF, Command::SetToolKind(ToolKind::Fog)),
+        (KeyCode::KeyZ, Command::SetToolKind(ToolKind::Spells)),
         (KeyCode::KeyG, Command::ToggleGrid),
         (KeyCode::Home, Command::ZoomFit),
     ];
@@ -638,21 +660,21 @@ fn handle_keys(
     {
         // In the editor the digits choose palette tiles instead.
         if keys.just_pressed(key)
-            && !table.editing
-            && table.placing.is_none()
+            && table.tools.in_game()
             && let Some(id) = table.scene.fog().areas().get(i).map(|a| a.id)
         {
             commands.push(Command::ToggleArea(id));
         }
     }
-    // Esc first closes an open menu; only then does it end placing or a line.
+    // Esc first closes an open menu, then ends a line or drops what the select tool
+    // carries; only then does it go back to the select tool.
     if keys.just_pressed(KeyCode::Escape) && !menu.is_open() {
-        if table.placing.is_some() {
-            table.placing = None;
-            table.carrying = None;
-        }
         if table.stroke_start.is_some() {
             table.stroke_start = None;
+        } else if table.carrying.is_some() {
+            table.carrying = None;
+        } else if table.tools.tool() != ToolKind::Select {
+            commands.push(Command::SetToolKind(ToolKind::Select));
         }
     }
     for command in commands {
@@ -660,65 +682,132 @@ fn handle_keys(
     }
 }
 
-/// What the left button does from now on: fog, drawing with which tool and material, or
-/// placing a prop or effect.
+/// A drawing tool and the material and texture it draws with.
+type Stroke = (Tool, (Paint, u8));
+
+/// Fills the fields the drawing code reads (`editing`, `tool`, `paint`, `look`, `placing`,
+/// `brush`) from the chosen tool and mode.
+fn sync_tools(table: &mut Table) {
+    let mode = table.tools.mode();
+    let (terrain, wall) = (
+        (table.terrain, table.terrain_look),
+        (Paint::Wall, table.wall_look),
+    );
+    // What the old drawing code does for each mode: a stroke, or placing something.
+    let (stroke, placing): (Option<Stroke>, Option<Placing>) = match mode {
+        Mode::Select => (None, Some(Placing::Select)),
+        Mode::TerrainBrush => (Some((Tool::Brush, terrain)), None),
+        Mode::TerrainRect => (Some((Tool::Rect, terrain)), None),
+        Mode::TerrainFill => (Some((Tool::Fill, terrain)), None),
+        Mode::TerrainErase => (Some((Tool::Brush, (Paint::Void, 0))), None),
+        Mode::WallRect => (Some((Tool::Rect, wall)), None),
+        Mode::WallRoom => (Some((Tool::Room, wall)), None),
+        Mode::WallLine => (Some((Tool::Line, wall)), None),
+        // Shown by the pointer as one door cell or a floor brush; done in `editor`.
+        Mode::Door | Mode::SecretDoor => (Some((Tool::Brush, (Paint::Door, 0))), None),
+        Mode::WallRemove | Mode::LightZone(_) => (Some((Tool::Brush, (Paint::Floor, 0))), None),
+        Mode::PropPlace => (None, Some(Placing::Prop)),
+        Mode::EffectPlace => (None, Some(Placing::Effect(table.effect))),
+        Mode::LightSource => (None, Some(Placing::Effect(table.light_effect))),
+        Mode::PropRemove | Mode::EffectRemove | Mode::LightRemove => (None, Some(Placing::Erase)),
+        Mode::SpellCast => (None, Some(Placing::Spell(table.spell))),
+        Mode::SpellRemove | Mode::FogBrush | Mode::FogRoom => (None, None),
+    };
+    table.editing = stroke.is_some() || mode == Mode::SpellRemove;
+    if let Some((tool, (paint, look))) = stroke {
+        table.tool = tool;
+        table.paint = paint;
+        table.look = look;
+    }
+    if placing != table.placing {
+        table.armed_spell = match placing {
+            Some(Placing::Spell(i)) => spells::Armed::new(i),
+            _ => None,
+        };
+        table.stroke_start = None;
+    }
+    table.placing = placing;
+    table.brush = table.tools.radius();
+}
+
+/// What the left button does from now on: which tool and mode, and what it draws with.
 fn set_mode(table: &mut Table, command: Command) {
     // Whatever the select tool carried is dropped where it stood.
     table.carrying = None;
+    let before = table.tools.mode();
     match command {
         Command::ToggleEditor => {
-            table.editing = !table.editing;
-            table.placing = None;
-            table.stroke_start = None;
+            let game = table.tools.in_game();
+            table.tools.set_game(!game);
         }
         Command::FogMode | Command::DrawMode => {
-            table.editing = matches!(command, Command::DrawMode);
-            table.placing = None;
-            table.stroke_start = None;
+            table.tools.set_game(matches!(command, Command::FogMode));
         }
-        Command::ArmProp => {
-            table.placing = Some(Placing::Prop);
-            table.stroke_start = None;
-        }
-        Command::ArmSelect => {
-            table.placing = Some(Placing::Select);
-            table.stroke_start = None;
-        }
-        Command::ArmErase => {
-            table.placing = Some(Placing::Erase);
-            table.stroke_start = None;
-        }
+        Command::SetToolKind(tool) => table.tools.set_tool(tool),
+        Command::SetMode(mode) => table.tools.set_mode(mode),
+        Command::ArmProp => table.tools.set_mode(Mode::PropPlace),
+        Command::ArmSelect => table.tools.set_mode(Mode::Select),
+        Command::ArmErase => table.tools.set_mode(Mode::PropRemove),
         Command::ArmEffect(kind) => {
-            table.placing = Some(Placing::Effect(kind));
-            table.stroke_start = None;
+            if kind.light(CellPos::new(0, 0)).is_some() {
+                table.light_effect = kind;
+                table.tools.set_mode(Mode::LightSource);
+            } else {
+                table.effect = kind;
+                table.tools.set_mode(Mode::EffectPlace);
+            }
         }
         Command::ArmSpell(i) => {
-            table.armed_spell = spells::Armed::new(i);
-            table.placing = table.armed_spell.map(|_| Placing::Spell(i));
-            table.stroke_start = None;
+            table.spell = i;
+            table.tools.set_mode(Mode::SpellCast);
+            // Choosing a spell again starts its aim afresh.
+            table.placing = None;
         }
         Command::SetTool(tool) => {
-            table.tool = tool;
-            table.editing = true;
-            table.placing = None;
-            table.stroke_start = None;
+            let mode = match tool {
+                Tool::Brush => Mode::TerrainBrush,
+                Tool::Rect => Mode::TerrainRect,
+                Tool::Fill => Mode::TerrainFill,
+                Tool::Room => Mode::WallRoom,
+                Tool::Line => Mode::WallLine,
+            };
+            table.tools.set_mode(mode);
         }
-        Command::SetPaint(paint) => {
-            if table.paint != paint {
-                table.look = 0;
+        Command::SetPaint(paint) => match paint {
+            Paint::Floor | Paint::Void => {
+                if table.terrain != paint {
+                    table.terrain_look = 0;
+                }
+                table.terrain = paint;
+                if table.tools.mode_of(ToolKind::Terrain) == Mode::TerrainErase {
+                    table.tools.set_mode(Mode::TerrainBrush);
+                } else {
+                    table.tools.set_tool(ToolKind::Terrain);
+                }
             }
-            table.paint = paint;
-            table.editing = true;
-            table.placing = None;
-            table.stroke_start = None;
-        }
+            Paint::Wall => {
+                let mode = table.tools.mode_of(ToolKind::Walls);
+                if matches!(mode, Mode::WallRect | Mode::WallRoom | Mode::WallLine) {
+                    table.tools.set_tool(ToolKind::Walls);
+                } else {
+                    table.tools.set_mode(Mode::WallRect);
+                }
+            }
+            Paint::Door => table.tools.set_mode(Mode::Door),
+        },
         Command::SetLook(look) => {
-            table.look = look;
-            table.editing = true;
-            table.placing = None;
+            if table.tools.tool() == ToolKind::Walls {
+                table.wall_look = look;
+            } else {
+                table.terrain_look = look;
+            }
         }
         _ => {}
     }
+    if table.tools.mode() != before {
+        table.stroke_start = None;
+    }
+    sync_tools(table);
 }
 
 /// Does one GM command to the table.
@@ -747,8 +836,22 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
             let open = table.scene.fog().area_revealed(grid, id) == Some(true);
             table.scene.fog_mut().set_area(grid, id, !open);
         }
-        Command::BrushBigger => table.brush = (table.brush + 1).min(MAX_BRUSH),
-        Command::BrushSmaller => table.brush = table.brush.saturating_sub(1),
+        Command::BrushBigger => {
+            table.tools.brush_bigger();
+            sync_tools(table);
+        }
+        Command::BrushSmaller => {
+            table.tools.brush_smaller();
+            sync_tools(table);
+        }
+        Command::SetBrush(size) => {
+            table.tools.set_brush(size);
+            sync_tools(table);
+        }
+        Command::RevealAll | Command::HideAll => {
+            let reveal = matches!(command, Command::RevealAll);
+            table.scene.fog_mut().set_all(grid, reveal);
+        }
         Command::ToggleDoor(cell) => {
             // Anything but a door is left as it is.
             let _ = table.scene.toggle_door(cell);
@@ -778,12 +881,22 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
         Command::PrevProp => table.prop = (table.prop + props - 1) % props,
         Command::TurnProp => table.rotation = table.rotation.clockwise(),
         Command::PlacePropAt(cell) => {
-            if let Some(prop) = pack.and_then(|p| p.def.props.get(table.prop)) {
-                // A prop that would stick out of the scene is not placed.
-                let _ = table.scene.add_object(prop.place(cell, table.rotation));
+            if let Some(pack) = pack
+                && let Some(prop) = pack.def.props.get(table.prop)
+            {
+                let new = prop.place(cell, table.rotation);
+                // A prop that would stick out of the scene, or stand where its kind cannot,
+                // is not placed.
+                if placement::fits(
+                    &table.scene,
+                    &pack.def.props,
+                    &placement::ghost(&new),
+                    prop.placement,
+                ) {
+                    let _ = table.scene.add_object(new);
+                }
             }
         }
-        Command::SetBrush(radius) => table.brush = radius.min(MAX_BRUSH),
         Command::SetAmbient(level) => table.scene.ambient = level,
         Command::ToggleLayer(_)
         | Command::ToggleGrid
@@ -801,7 +914,9 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
         | Command::ArmSpell(_)
         | Command::SetTool(_)
         | Command::SetPaint(_)
-        | Command::SetLook(_) => set_mode(table, command),
+        | Command::SetLook(_)
+        | Command::SetToolKind(_)
+        | Command::SetMode(_) => set_mode(table, command),
         Command::PlaceEffectAt(cell, kind) => {
             // The cell came from the map, so it is inside the scene.
             let _ = table.scene.add_effect(kind, cell);
@@ -809,7 +924,13 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
         Command::TurnPropAt { cell, clockwise } => {
             if let Some(id) = table.scene.object_at(cell).map(|o| o.id) {
                 // A prop that cannot stand turned here keeps its place.
+                let before = table.scene.clone();
                 let _ = table.scene.turn_object(id, clockwise);
+                if let Some(pack) = pack
+                    && breaks_rules(&table.scene, &pack.def.props, id)
+                {
+                    table.scene = before;
+                }
             }
         }
         Command::TurnEffectAt { cell, clockwise } => {
@@ -837,8 +958,50 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 table.scene.remove_note(id);
             }
         }
-        // Done by `spells::apply` before this match.
-        Command::RemoveSpellAt(_) | Command::ClearSpells => {}
+        // Spells are done by `spells::apply` before this match; the menu opens the chosen
+        // thing's own list itself.
+        Command::RemoveSpellAt(_) | Command::ClearSpells | Command::MenuFor(..) => {}
+        Command::SetLookAt(cell, look) => {
+            if let Some(old) = table.scene.cell(cell) {
+                let _ = table.scene.set_cell(cell, Cell { look, ..old });
+            }
+        }
+        Command::ToggleSecretDoor(cell) => {
+            if let Some(old) = table.scene.cell(cell)
+                && let CellKind::Door { open, secret } = old.kind
+            {
+                let kind = CellKind::Door {
+                    open,
+                    secret: !secret,
+                };
+                let _ = table.scene.set_cell(cell, Cell { kind, ..old });
+            }
+        }
+        Command::RemoveLightAt(cell) => {
+            let ids: Vec<_> = table
+                .scene
+                .lights()
+                .iter()
+                .filter(|l| l.source.pos == cell)
+                .map(|l| l.id)
+                .collect();
+            for id in ids {
+                let _ = table.scene.remove_light(id);
+            }
+        }
+        Command::SetZoneAt(cell, level) => {
+            table.scene.set_light_zone(cell, level);
+        }
+        Command::EraseCellAt(cell) => {
+            if let Some(old) = table.scene.cell(cell) {
+                let blank = Cell {
+                    kind: CellKind::Void,
+                    look: 0,
+                    ..old
+                };
+                let _ = table.scene.set_cell(cell, blank);
+            }
+        }
     }
 }
 
@@ -851,11 +1014,14 @@ fn paint_fog(
     menu: Res<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
 ) {
-    if !mouse.pressed(MouseButton::Left)
-        || menu.blocks_mouse()
-        || table.editing
-        || table.placing.is_some()
-    {
+    let mode = table.tools.mode();
+    let starts = mouse.just_pressed(MouseButton::Left);
+    let acts = match mode {
+        Mode::FogBrush => mouse.pressed(MouseButton::Left),
+        Mode::FogRoom => starts,
+        _ => false,
+    };
+    if !acts || menu.blocks_mouse() {
         return;
     }
     let Ok(window) = gm_windows.single() else {
@@ -869,6 +1035,14 @@ fn paint_fog(
         return;
     };
     let reveal = !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    if mode == Mode::FogRoom {
+        let cells = table_core::edit::room_cells(&table.scene, cell, true);
+        let fog = table.scene.fog_mut();
+        for c in cells {
+            fog.set_revealed(grid, c, reveal);
+        }
+        return;
+    }
     let brush = table.brush;
     // Only mark the table changed when a cell really changed, so light is not recomputed
     // on every frame while the button is held.
@@ -914,7 +1088,8 @@ fn place_on_click(
         Placing::Prop => Command::PlacePropAt(cell),
         Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
         Placing::Select => {
-            select_at(&mut table, cell);
+            let props = pack.as_deref().map_or(&[][..], |p| &p.def.props[..]);
+            select_at(&mut table, props, cell);
             return;
         }
         Placing::Erase => {
@@ -928,11 +1103,15 @@ fn place_on_click(
 }
 
 /// The select tool's click: picks up what stands in the cell, or puts down what it carries.
-fn select_at(table: &mut Table, cell: CellPos) {
+fn select_at(table: &mut Table, props: &[Prop], cell: CellPos) {
     match table.carrying.take() {
         Some(Carry::Object(id)) => {
-            // A prop that would stick out stays where it was.
-            let _ = table.scene.move_object(id, cell);
+            // A prop that would stick out, or stand where its kind cannot, stays in hand.
+            let before = table.scene.clone();
+            if table.scene.move_object(id, cell).is_err() || breaks_rules(&table.scene, props, id) {
+                table.scene = before;
+                table.carrying = Some(Carry::Object(id));
+            }
         }
         Some(Carry::Effect(id)) => {
             // The cell came from the map, so it is inside the scene.
@@ -953,18 +1132,65 @@ fn select_at(table: &mut Table, cell: CellPos) {
 fn erase_at(table: &mut ResMut<Table>, cell: CellPos) {
     let grid = table.scene.grid();
     let cells = table_core::edit::brush_cells(grid, cell, table.brush);
-    let any = cells
-        .iter()
-        .any(|&c| table.scene.object_at(c).is_some() || table.scene.effect_at(c).is_some());
+    let mode = table.tools.mode();
+    let (props, effects, lights) = (
+        mode == Mode::PropRemove,
+        mode == Mode::EffectRemove,
+        mode == Mode::LightRemove,
+    );
+    let gives_light = |kind: EffectKind| kind.light(CellPos::new(0, 0)).is_some();
+    let scene = &table.scene;
+    let effect_here = |c: CellPos| {
+        scene
+            .effects()
+            .iter()
+            .find(|e| e.pos == c && gives_light(e.kind) == lights)
+            .map(|e| e.id)
+    };
+    let light_here = |c: CellPos| {
+        scene
+            .lights()
+            .iter()
+            .find(|l| l.source.pos == c)
+            .map(|l| l.id)
+    };
+    let any = cells.iter().any(|&c| {
+        (props && scene.object_at(c).is_some())
+            || ((effects || lights) && effect_here(c).is_some())
+            || (lights && (light_here(c).is_some() || scene.light_zone(c).is_some()))
+    });
     if !any {
         return;
     }
     for c in cells {
-        while let Some(id) = table.scene.object_at(c).map(|o| o.id) {
+        while let Some(id) = props
+            .then(|| table.scene.object_at(c).map(|o| o.id))
+            .flatten()
+        {
             table.scene.remove_object(id);
         }
-        while let Some(id) = table.scene.effect_at(c).map(|e| e.id) {
-            table.scene.remove_effect(id);
+        if effects || lights {
+            while let Some(id) = table
+                .scene
+                .effects()
+                .iter()
+                .find(|e| e.pos == c && gives_light(e.kind) == lights)
+                .map(|e| e.id)
+            {
+                table.scene.remove_effect(id);
+            }
+        }
+        if lights {
+            while let Some(id) = table
+                .scene
+                .lights()
+                .iter()
+                .find(|l| l.source.pos == c)
+                .map(|l| l.id)
+            {
+                let _ = table.scene.remove_light(id);
+            }
+            table.scene.set_light_zone(c, None);
         }
     }
 }
@@ -1143,7 +1369,9 @@ fn redraw_map(
     light_cache.0 = Some(light.clone());
     let palette = Palette::default();
     if let Some(mut image) = images.get_mut(&table.map_image) {
-        image.data = Some(pixels(cell_colors(scene, &light, &palette, View::Table)));
+        // The players see closed secret doors as wall.
+        let seen = scene.table_view();
+        image.data = Some(pixels(cell_colors(&seen, &light, &palette, View::Table)));
     }
     if let Some(mut image) = images.get_mut(&table.gm_image) {
         image.data = Some(pixels(cell_colors(scene, &light, &palette, View::Gm)));
@@ -1282,7 +1510,9 @@ fn redraw_tiles(
     let Some(pack) = pack else {
         return;
     };
-    let scene = &table.scene;
+    // The players see closed secret doors as wall.
+    let seen = table.scene.table_view();
+    let scene = &seen;
     let grid = scene.grid();
     let (left, top, cell) = map_corner(&table);
     let shown = table.viewport.shown(grid);
@@ -1320,7 +1550,7 @@ fn redraw_tiles(
                     tile: UVec2::new(tile.width, tile.height),
                 });
             }
-            if let CellKind::Door { open } = c.kind {
+            if let CellKind::Door { open, .. } = c.kind {
                 spawn_door(&mut commands, scene, pos, open, Vec2::new(cx, cy), cell);
             }
         }
@@ -1450,7 +1680,7 @@ fn update_gm_status(
         },
     );
     let left_button = table.save_note.as_ref().map_or_else(
-        || format!("Левая кнопка {}", left_button(&table, pack.as_deref())),
+        || format!("Левая кнопка — {}", left_button(&table, pack.as_deref())),
         |note| format!("Не удалось сохранить: {note}"),
     );
     // A narrow window drops the less needed parts instead of running past its edge.
@@ -1497,40 +1727,29 @@ fn left_button(table: &Table, pack: Option<&Pack>) -> String {
         pack.and_then(|p| p.def.props.get(table.prop))
             .map_or_else(String::new, |p| p.name.clone())
     };
-    match table.placing {
-        Some(Placing::Prop) => {
-            format!("ставит «{}» (Esc — хватит)", prop_name())
+    let mode = table.tools.mode();
+    let size = if mode.uses_brush() {
+        format!(", кисть {}", table.tools.brush())
+    } else {
+        String::new()
+    };
+    let what = match mode {
+        Mode::PropPlace => format!("ставит «{}»", prop_name()),
+        Mode::EffectPlace | Mode::LightSource => match table.placing {
+            Some(Placing::Effect(kind)) => format!("ставит «{}»", kind.name()),
+            _ => mode.name().to_lowercase(),
+        },
+        Mode::Select if table.carrying.is_some() => {
+            "ставит взятое в клетку (Esc — оставить)".to_owned()
         }
-        Some(Placing::Effect(kind)) => {
-            format!("ставит «{}» (Esc — хватит)", kind.name())
+        Mode::SpellCast => table.armed_spell.map(|a| a.status()).unwrap_or_default(),
+        Mode::WallLine => "линия по точкам (правая кнопка или Esc — конец)".to_owned(),
+        Mode::FogBrush | Mode::FogRoom => {
+            format!("{}, с Shift скрывает", mode.name().to_lowercase())
         }
-        Some(Placing::Select) => {
-            if table.carrying.is_some() {
-                "ставит взятое в клетку (Esc — оставить)".to_owned()
-            } else {
-                "берёт предмет или эффект, чтобы перенести".to_owned()
-            }
-        }
-        Some(Placing::Erase) => format!("стирает предметы и эффекты, размер {}", table.brush),
-        Some(Placing::Spell(_)) => table.armed_spell.map(|a| a.status()).unwrap_or_default(),
-        None if table.editing => {
-            let tool = match table.tool {
-                Tool::Brush => "кисть",
-                Tool::Rect => "прямоугольник",
-                Tool::Room => "комната",
-                Tool::Line => "по точкам (правая кнопка или Esc — конец)",
-                Tool::Fill => "заливка",
-            };
-            let paint = match table.paint {
-                Paint::Floor => "пол",
-                Paint::Wall => "стена",
-                Paint::Door => "дверь",
-                Paint::Void => "пустота",
-            };
-            format!("рисует: {tool}, {paint}, размер {}", table.brush)
-        }
-        None => format!("открывает туман, с Shift скрывает, размер {}", table.brush),
-    }
+        _ => mode.name().to_lowercase(),
+    };
+    format!("{}: {what}{size}", table.tools.tool().name())
 }
 
 /// The parts joined with dots, leaving out parts in `drop_order` until the line fits in

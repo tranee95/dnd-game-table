@@ -4,7 +4,7 @@
 
 use crate::effects::EffectKind;
 use crate::layers::Layer;
-use crate::menu::{Command, MenuEntry, MenuInfo, Placing, context_menu};
+use crate::menu::{Command, MenuEntry, MenuInfo, Placing, full_menu};
 use crate::scene::Scene;
 use crate::spells::{SPELLS, describe};
 
@@ -13,7 +13,7 @@ pub const MENU_TITLES: [&str; 9] = [
     "Файл",
     "Редактор",
     "Карта",
-    "Туман",
+    "Туман войны",
     "Сцена",
     "Предметы",
     "Эффекты",
@@ -78,7 +78,7 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
             entry(format!("   {back}"), Command::ToRegistry),
         ],
     }];
-    for e in context_menu(scene, None, info) {
+    for e in full_menu(scene, None, info) {
         match (e.command, menus.last_mut()) {
             (None, _) => menus.push(BarMenu {
                 title: match e.label.as_str() {
@@ -344,6 +344,7 @@ mod tests {
             table_frame: false,
             spells: 0,
             curtain: false,
+            tools: crate::tools::ToolState::default(),
         }
     }
 

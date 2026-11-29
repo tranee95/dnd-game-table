@@ -8,6 +8,7 @@ use crate::grid::CellPos;
 use crate::layers::{Layer, Layers};
 use crate::light::LightLevel;
 use crate::scene::{CellKind, Scene};
+use crate::tools::{Mode, ToolKind, ToolState};
 
 /// One thing the GM can do to the table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,8 +50,16 @@ pub enum Command {
     ArmSelect,
     /// The left button wipes props and effects off the cells under the brush.
     ArmErase,
-    /// The brush radius in cells: 0 paints one cell, 1 a cross three wide, 2 five wide.
+    /// The chosen tool's brush size in cells across, from 1 to 15.
     SetBrush(u32),
+    /// Takes a tool in hand with the mode it had last.
+    SetToolKind(ToolKind),
+    /// Chooses a mode, and with it its tool.
+    SetMode(Mode),
+    /// Reveals the whole map to the players.
+    RevealAll,
+    /// Hides the whole map under the fog of war.
+    HideAll,
     /// Hides or shows a part of the map in the GM window.
     ToggleLayer(Layer),
     /// The grid over the GM's map.
@@ -96,6 +105,18 @@ pub enum Command {
     ClearSpells,
     /// Drops the black curtain over the table, or lifts it.
     ToggleCurtain,
+    /// Opens the menu of one thing in the cell, chosen from a few.
+    MenuFor(CellPos, crate::cell_menu::Thing),
+    /// Shows another of its theme's textures in this one cell.
+    SetLookAt(CellPos, u8),
+    /// Makes the door secret (the table sees a wall) or plain again.
+    ToggleSecretDoor(CellPos),
+    /// Takes away the light source standing in the cell.
+    RemoveLightAt(CellPos),
+    /// Paints the cell's own light, or takes it off.
+    SetZoneAt(CellPos, Option<LightLevel>),
+    /// Wipes the cell back to emptiness.
+    EraseCellAt(CellPos),
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -139,6 +160,8 @@ pub struct MenuInfo {
     pub spells: usize,
     /// The table is closed by the curtain.
     pub curtain: bool,
+    /// The chosen tool, its mode and its brush.
+    pub tools: ToolState,
 }
 
 /// Something the left button puts on the map at every click.
@@ -154,9 +177,9 @@ pub enum Placing {
     Spell(usize),
 }
 
-/// The menu for a right click on `cell` (`None` when the click missed the map).
+/// Every section of the old right-click menu; the menu bar is built from it.
 #[must_use]
-pub fn context_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Vec<MenuEntry> {
+pub fn full_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Vec<MenuEntry> {
     let here = cell.and_then(|c| scene.cell(c).map(|kind| (c, kind.kind)));
     let mut menu = Menu(Vec::new());
     menu.editor_section(info);
@@ -267,7 +290,7 @@ impl Menu {
     }
 
     fn fog_section(&mut self, scene: &Scene, cell: Option<CellPos>, brush: u32) {
-        self.title("Туман");
+        self.title("Туман войны");
         if let Some(c) = cell {
             self.item(
                 format!("Открыть здесь (кисть {brush})"),
@@ -305,7 +328,7 @@ impl Menu {
         in_campaign: bool,
     ) {
         self.title("Сцена");
-        if let Some((c, CellKind::Door { open })) = here {
+        if let Some((c, CellKind::Door { open, .. })) = here {
             let label = if open {
                 "Закрыть дверь"
             } else {
@@ -519,6 +542,7 @@ mod tests {
             table_frame: false,
             spells: 0,
             curtain: false,
+            tools: crate::tools::ToolState::default(),
         }
     }
 
@@ -526,16 +550,16 @@ mod tests {
     fn a_cell_offers_a_note_or_the_note_it_has() {
         let mut scene = demo_tavern();
         let cell = CellPos::new(6, 6);
-        let got = commands(&context_menu(&scene, Some(cell), &info()));
+        let got = commands(&full_menu(&scene, Some(cell), &info()));
         assert!(got.contains(&Command::AddNoteAt(cell)));
         assert!(!got.contains(&Command::EditNoteAt(cell)));
         scene.add_note(cell, "Под половицей кошель").unwrap();
-        let entries = context_menu(&scene, Some(cell), &info());
+        let entries = full_menu(&scene, Some(cell), &info());
         let got = commands(&entries);
         assert!(!got.contains(&Command::AddNoteAt(cell)));
         assert!(got.contains(&Command::RemoveNoteAt(cell)));
         assert!(label_of(&entries, Command::EditNoteAt(cell)).contains("Под половицей"));
-        let none = commands(&context_menu(&scene, None, &info()));
+        let none = commands(&full_menu(&scene, None, &info()));
         assert!(!none.iter().any(|c| matches!(
             c,
             Command::AddNoteAt(_) | Command::EditNoteAt(_) | Command::RemoveNoteAt(_)
@@ -545,7 +569,7 @@ mod tests {
     #[test]
     fn spells_on_the_map_can_be_taken_off_from_a_cell_or_all_at_once() {
         let cell = CellPos::new(6, 6);
-        let got = commands(&context_menu(&demo_tavern(), Some(cell), &info()));
+        let got = commands(&full_menu(&demo_tavern(), Some(cell), &info()));
         assert!(
             !got.contains(&Command::RemoveSpellAt(cell)),
             "no spells yet"
@@ -554,7 +578,7 @@ mod tests {
             spells: 2,
             ..info()
         };
-        let entries = context_menu(&demo_tavern(), Some(cell), &with);
+        let entries = full_menu(&demo_tavern(), Some(cell), &with);
         let got = commands(&entries);
         assert!(got.contains(&Command::RemoveSpellAt(cell)));
         assert!(got.contains(&Command::ClearSpells));
@@ -568,13 +592,13 @@ mod tests {
             carrying: None,
             ..info()
         };
-        let entries = context_menu(&demo_tavern(), None, &playing);
+        let entries = full_menu(&demo_tavern(), None, &playing);
         assert!(label_of(&entries, Command::ToRegistry).contains("кампании"));
     }
 
     #[test]
     fn editor_section_offers_the_textures_of_the_chosen_material() {
-        let entries = context_menu(&demo_tavern(), None, &info());
+        let entries = full_menu(&demo_tavern(), None, &info());
         let got = commands(&entries);
         for i in 0..3 {
             assert!(got.contains(&Command::SetLook(i)), "{i}");
@@ -587,7 +611,7 @@ mod tests {
             look: 0,
             ..info()
         };
-        let entries = context_menu(&demo_tavern(), None, &single);
+        let entries = full_menu(&demo_tavern(), None, &single);
         assert!(
             !commands(&entries).contains(&Command::SetLook(0)),
             "nothing to choose from one texture"
@@ -596,7 +620,7 @@ mod tests {
 
     #[test]
     fn editor_section_switches_mode_tool_and_material() {
-        let entries = context_menu(&demo_tavern(), None, &info());
+        let entries = full_menu(&demo_tavern(), None, &info());
         assert!(label_of(&entries, Command::ToggleEditor).contains("Включить"));
         let got = commands(&entries);
         for tool in [Tool::Brush, Tool::Rect, Tool::Room, Tool::Line, Tool::Fill] {
@@ -611,7 +635,7 @@ mod tests {
             paint: Paint::Wall,
             ..info()
         };
-        let entries = context_menu(&demo_tavern(), None, &editing);
+        let entries = full_menu(&demo_tavern(), None, &editing);
         assert!(label_of(&entries, Command::ToggleEditor).contains("Выключить"));
         assert!(label_of(&entries, Command::SetTool(Tool::Room)).starts_with("• "));
         assert!(!label_of(&entries, Command::SetTool(Tool::Brush)).starts_with("• "));
@@ -636,7 +660,7 @@ mod tests {
     fn every_key_action_is_in_the_menu() {
         let scene = demo_tavern();
         for cell in [None, Some(CellPos::new(5, 5))] {
-            let got = commands(&context_menu(&scene, cell, &info()));
+            let got = commands(&full_menu(&scene, cell, &info()));
             for want in [
                 Command::TurnClockwise,
                 Command::TurnCounterclockwise,
@@ -660,7 +684,7 @@ mod tests {
 
     #[test]
     fn the_scene_menu_saves_and_goes_back_to_the_registry() {
-        let entries = context_menu(&demo_tavern(), None, &info());
+        let entries = full_menu(&demo_tavern(), None, &info());
         assert!(label_of(&entries, Command::SaveScene).contains("Сохранить"));
         assert!(label_of(&entries, Command::ToRegistry).contains("реестр"));
         let save = entries
@@ -672,7 +696,7 @@ mod tests {
 
     #[test]
     fn click_outside_the_map_has_no_cell_actions() {
-        let got = commands(&context_menu(&demo_tavern(), None, &info()));
+        let got = commands(&full_menu(&demo_tavern(), None, &info()));
         assert!(!got.iter().any(|c| matches!(
             c,
             Command::CenterOn(_)
@@ -687,7 +711,7 @@ mod tests {
     #[test]
     fn click_on_floor_offers_cell_actions() {
         let cell = CellPos::new(6, 6);
-        let got = commands(&context_menu(&demo_tavern(), Some(cell), &info()));
+        let got = commands(&full_menu(&demo_tavern(), Some(cell), &info()));
         for want in [
             Command::CenterOn(cell),
             Command::RevealAt(cell),
@@ -703,26 +727,26 @@ mod tests {
     #[test]
     fn place_names_the_chosen_prop() {
         let cell = CellPos::new(6, 6);
-        let entries = context_menu(&demo_tavern(), Some(cell), &info());
+        let entries = full_menu(&demo_tavern(), Some(cell), &info());
         assert!(label_of(&entries, Command::PlacePropAt(cell)).contains("Бочка"));
         let none = MenuInfo {
             prop_name: None,
             ..info()
         };
-        let got = commands(&context_menu(&demo_tavern(), Some(cell), &none));
+        let got = commands(&full_menu(&demo_tavern(), Some(cell), &none));
         assert!(!got.contains(&Command::PlacePropAt(cell)));
     }
 
     #[test]
     fn click_on_a_door_opens_or_closes_it() {
         let mut scene = demo_tavern();
-        let entries = context_menu(&scene, Some(DEMO_DOOR), &info());
+        let entries = full_menu(&scene, Some(DEMO_DOOR), &info());
         assert_eq!(
             label_of(&entries, Command::ToggleDoor(DEMO_DOOR)),
             "Открыть дверь"
         );
         scene.toggle_door(DEMO_DOOR).unwrap();
-        let entries = context_menu(&scene, Some(DEMO_DOOR), &info());
+        let entries = full_menu(&scene, Some(DEMO_DOOR), &info());
         assert_eq!(
             label_of(&entries, Command::ToggleDoor(DEMO_DOOR)),
             "Закрыть дверь"
@@ -733,7 +757,7 @@ mod tests {
     fn click_on_a_prop_can_remove_it() {
         let scene = demo_tavern();
         let cell = scene.objects()[0].pos;
-        let got = commands(&context_menu(&scene, Some(cell), &info()));
+        let got = commands(&full_menu(&scene, Some(cell), &info()));
         assert!(got.contains(&Command::RemovePropAt(cell)));
     }
 
@@ -741,7 +765,7 @@ mod tests {
     fn rooms_say_whether_they_open_or_close() {
         let mut scene = demo_tavern();
         let area = scene.fog().areas()[0].clone();
-        let entries = context_menu(&scene, None, &info());
+        let entries = full_menu(&scene, None, &info());
         let label = label_of(&entries, Command::ToggleArea(area.id));
         assert!(
             label.contains("Открыть") && label.contains(&area.name),
@@ -749,13 +773,13 @@ mod tests {
         );
         let grid = scene.grid();
         scene.fog_mut().set_area(grid, area.id, true);
-        let entries = context_menu(&scene, None, &info());
+        let entries = full_menu(&scene, None, &info());
         assert!(label_of(&entries, Command::ToggleArea(area.id)).contains("Закрыть"));
     }
 
     #[test]
     fn sections_have_titles() {
-        let entries = context_menu(&demo_tavern(), Some(CellPos::new(6, 6)), &info());
+        let entries = full_menu(&demo_tavern(), Some(CellPos::new(6, 6)), &info());
         assert!(entries[0].command.is_none(), "starts with a title");
         assert!(entries.iter().filter(|e| e.command.is_none()).count() >= 3);
     }
@@ -764,13 +788,13 @@ mod tests {
     fn placed_props_and_effects_turn_both_ways_from_the_menu() {
         let mut scene = demo_tavern();
         let empty = CellPos::new(6, 6);
-        let got = commands(&context_menu(&scene, Some(empty), &info()));
+        let got = commands(&full_menu(&scene, Some(empty), &info()));
         assert!(
             !got.iter()
                 .any(|c| matches!(c, Command::TurnPropAt { .. } | Command::TurnEffectAt { .. }))
         );
         let table = scene.objects()[0].pos;
-        let got = commands(&context_menu(&scene, Some(table), &info()));
+        let got = commands(&full_menu(&scene, Some(table), &info()));
         for clockwise in [true, false] {
             assert!(got.contains(&Command::TurnPropAt {
                 cell: table,
@@ -778,7 +802,7 @@ mod tests {
             }));
         }
         scene.add_effect(EffectKind::Fireplace, empty).unwrap();
-        let entries = context_menu(&scene, Some(empty), &info());
+        let entries = full_menu(&scene, Some(empty), &info());
         for clockwise in [true, false] {
             let label = label_of(
                 &entries,
@@ -795,7 +819,7 @@ mod tests {
     fn effects_are_placed_and_removed_from_the_menu() {
         let mut scene = demo_tavern();
         let cell = CellPos::new(6, 6);
-        let got = commands(&context_menu(&scene, Some(cell), &info()));
+        let got = commands(&full_menu(&scene, Some(cell), &info()));
         for kind in EffectKind::ALL {
             assert!(
                 got.contains(&Command::PlaceEffectAt(cell, kind)),
@@ -803,15 +827,15 @@ mod tests {
             );
         }
         assert!(!got.contains(&Command::RemoveEffectAt(cell)));
-        let entries = context_menu(&scene, Some(cell), &info());
+        let entries = full_menu(&scene, Some(cell), &info());
         assert!(
             label_of(&entries, Command::PlaceEffectAt(cell, EffectKind::Campfire))
                 .contains("Костёр")
         );
         scene.add_effect(EffectKind::Flies, cell).unwrap();
-        let got = commands(&context_menu(&scene, Some(cell), &info()));
+        let got = commands(&full_menu(&scene, Some(cell), &info()));
         assert!(got.contains(&Command::RemoveEffectAt(cell)));
-        let none = commands(&context_menu(&scene, None, &info()));
+        let none = commands(&full_menu(&scene, None, &info()));
         assert!(
             !none
                 .iter()
@@ -876,7 +900,7 @@ mod tests {
 
     #[test]
     fn the_curtain_closes_and_opens_from_the_table_menu() {
-        let entries = context_menu(&demo_tavern(), None, &info());
+        let entries = full_menu(&demo_tavern(), None, &info());
         assert_eq!(
             label_of(&entries, Command::ToggleCurtain),
             "Закрыть стол шторкой"
@@ -890,7 +914,7 @@ mod tests {
             curtain: true,
             ..info()
         };
-        let entries = context_menu(&demo_tavern(), Some(CellPos::new(6, 6)), &closed);
+        let entries = full_menu(&demo_tavern(), Some(CellPos::new(6, 6)), &closed);
         assert_eq!(label_of(&entries, Command::ToggleCurtain), "Открыть стол");
     }
 }

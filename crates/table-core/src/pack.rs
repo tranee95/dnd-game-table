@@ -70,6 +70,12 @@ pub struct Prop {
     pub width: u32,
     pub height: u32,
     pub blocks: Blocks,
+    /// Where it may stand; floor when the pack does not say.
+    #[serde(default)]
+    pub placement: crate::placement::Placement,
+    /// Small props can stand on it: a table, a counter.
+    #[serde(default)]
+    pub surface: bool,
 }
 
 impl Prop {
@@ -366,6 +372,8 @@ mod tests {
                 light: false,
                 areas: false,
             },
+            placement: crate::placement::Placement::Floor,
+            surface: false,
         }
     }
 
@@ -421,7 +429,14 @@ mod tests {
         assert_eq!(p.material_for(cell(CellKind::Floor, 1)).id, "stone");
         assert_eq!(p.material_for(cell(CellKind::Void, 1)).id, "rock");
         assert_eq!(
-            p.material_for(cell(CellKind::Door { open: false }, 1)).id,
+            p.material_for(cell(
+                CellKind::Door {
+                    open: false,
+                    secret: false
+                },
+                1
+            ))
+            .id,
             "stone",
             "a door stands on the floor"
         );
@@ -456,7 +471,16 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ids(CellKind::Floor, 0), ["wood", "rug"]);
-        assert_eq!(ids(CellKind::Door { open: true }, 0), ["wood", "rug"]);
+        assert_eq!(
+            ids(
+                CellKind::Door {
+                    open: true,
+                    secret: false
+                },
+                0
+            ),
+            ["wood", "rug"]
+        );
         assert_eq!(ids(CellKind::Wall, 0), ["brick"]);
         assert_eq!(ids(CellKind::Void, 1), ["rock"]);
         assert_eq!(ids(CellKind::Floor, 9), ["wood", "rug"], "unknown theme");

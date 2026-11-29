@@ -10,6 +10,8 @@ use table_core::edit::Paint;
 use table_core::grid::CellPos;
 use table_core::layout::cell_name;
 use table_core::menu::Placing;
+use table_core::pack::Prop;
+use table_core::placement::{self, Placement};
 
 use super::gm_menu::{GmMenu, menu_info};
 use super::{GmView, Table, gm_map_view, ui_font};
@@ -24,7 +26,7 @@ const TAG_FONT: f32 = 14.0;
 const TAG_OFFSET: Vec2 = Vec2::new(18.0, 20.0);
 
 /// Tinted cells, their mark, the block and the window size they were drawn for.
-type MarksKey = (Vec<CellPos>, Mark, Option<Block>, (u32, u32));
+type MarksKey = (Vec<CellPos>, Mark, Option<Block>, (u32, u32), Vec<CellPos>);
 
 #[derive(Resource, Default)]
 pub(super) struct GmPointer {
@@ -145,6 +147,9 @@ pub(super) fn show_pointer(
             };
             look.tag = format!("{} · клетка {}\n{how}", look.tag, cell_name(c));
         }
+        if let (Some(look), Some(pack), Some(c)) = (state.look.as_mut(), pack.as_deref(), cell) {
+            mark_refusals(look, &table, &pack.def.props, c);
+        }
         state.seen = seen;
     }
     let Some(look) = state.look.clone() else {
@@ -163,7 +168,13 @@ pub(super) fn show_pointer(
             transform.translation.y = at.y;
         }
     }
-    let marks_for = Some((look.cells.clone(), look.mark, look.block, size));
+    let marks_for = Some((
+        look.cells.clone(),
+        look.mark,
+        look.block,
+        size,
+        look.blocked.clone(),
+    ));
     if state.marks_for != marks_for || gm_view.is_changed() {
         state.marks_for = marks_for;
         for entity in &marks {
@@ -182,6 +193,61 @@ pub(super) fn show_pointer(
     }
 }
 
+/// Splits off the cells that would refuse what the left button puts there: a prop where
+/// its kind cannot stand, a wall over a prop on the floor.
+fn mark_refusals(look: &mut CursorLook, table: &Table, props: &[Prop], cell: CellPos) {
+    if table.placing == Some(Placing::Prop) {
+        let Some(prop) = props.get(table.prop) else {
+            return;
+        };
+        let new = prop.place(cell, table.rotation);
+        let checked =
+            placement::check(&table.scene, props, &placement::ghost(&new), prop.placement);
+        if checked
+            .iter()
+            .any(|&(c, _)| !table.scene.grid().contains(c))
+        {
+            return;
+        }
+        look.cells = checked
+            .iter()
+            .filter(|(_, ok)| *ok)
+            .map(|&(c, _)| c)
+            .collect();
+        look.blocked = checked
+            .iter()
+            .filter(|(_, ok)| !*ok)
+            .map(|&(c, _)| c)
+            .collect();
+        if !look.blocked.is_empty() {
+            look.tag = format!("Сюда нельзя: {}", where_it_goes(prop.placement));
+            look.pointer = Pointer::NotAllowed;
+        }
+    } else if table.editing
+        && table.placing.is_none()
+        && matches!(look.mark, Mark::Paint(Paint::Wall | Paint::Door))
+    {
+        look.blocked = look
+            .cells
+            .iter()
+            .copied()
+            .filter(|&c| !placement::wall_allowed(&table.scene, props, c))
+            .collect();
+        look.cells.retain(|c| !look.blocked.contains(c));
+    }
+}
+
+/// Where a prop of this kind may stand, said to the GM.
+fn where_it_goes(placement: Placement) -> &'static str {
+    match placement {
+        Placement::Floor => "только на свободный пол",
+        Placement::Rug => "только на пол, ковры не друг на друга",
+        Placement::OnTop => "только на стол",
+        Placement::AgainstWall => "только на пол у стены",
+        Placement::InWall => "только в стену",
+    }
+}
+
 /// Tints the cells one by one and a block in one piece.
 fn draw_marks(
     commands: &mut Commands,
@@ -197,6 +263,15 @@ fn draw_marks(
             window.height() / 2.0 - (top + y * cell_px),
         )
     };
+    #[allow(clippy::cast_precision_loss)]
+    for c in &look.blocked {
+        let at = center(c.x as f32 + 0.5, c.y as f32 + 0.5);
+        commands.spawn((
+            PointerMark,
+            Sprite::from_color(tint(Mark::Blocked), Vec2::splat(cell_px)),
+            Transform::from_xyz(at.x, at.y, Z_MARK + 0.01),
+        ));
+    }
     let color = tint(look.mark);
     for c in &look.cells {
         #[allow(clippy::cast_precision_loss)]

@@ -16,8 +16,8 @@ use table_core::light::LightLevel;
 use table_core::menu::{Command, MenuInfo};
 use table_core::palette::{
     CHIP_FONT, COLUMNS, FAVORITES_FILE, Filter, HOTKEYS, PAD, PaletteItem, PaletteLayout, PanelHit,
-    Picture, RECENT_MAX, Tab, caption, chips, favorites_from_text, favorites_to_text, minimap_fit,
-    minimap_point, palette, remember, shown, tab_of, toggle_favorite,
+    Picture, RECENT_MAX, TAB_FONT, Tab, caption, chips, favorites_from_text, favorites_to_text,
+    minimap_fit, minimap_point, palette, remember, shown, tab_of, toggle_favorite,
 };
 use table_core::scene::Scene;
 use table_core::screens::edit_text;
@@ -431,6 +431,10 @@ pub(super) fn picture_sprite(
             ambient_color(*level),
             Vec2::splat(room.x.min(room.y) * 0.8),
         )),
+        Picture::Spell([r, g, b]) => Some(Sprite::from_color(
+            Color::srgb_u8(*r, *g, *b),
+            Vec2::splat(room.x.min(room.y) * 0.7),
+        )),
     }
 }
 
@@ -750,7 +754,7 @@ pub(super) fn redraw_panel(
             &mut commands,
             tab.name(),
             (r.x + r.w / 2.0, r.y + r.h / 2.0),
-            11.0,
+            TAB_FONT,
             if open || hovered { LIT } else { DIM },
             Anchor::CENTER,
         );

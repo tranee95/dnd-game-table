@@ -3,16 +3,17 @@
 //! the table frame button. Square buttons with icons from the icon pack, the key in the corner and a hint
 //! on hover.
 
-use crate::edit::{Paint, Tool};
 use crate::layers::Layer;
-use crate::menu::{Command, MenuInfo, Placing};
+use crate::light::LightLevel;
+use crate::menu::{Command, MenuInfo};
 use crate::toolbar::{BarLayout, label_width};
+use crate::tools::{MAX_BRUSH, MIN_BRUSH, Mode, ToolKind};
 
 /// Side of a square ribbon button.
 pub const RIBBON_BUTTON: f32 = 40.0;
-/// Width of a brush size button and of a layer's eye.
-pub const SIZE_WIDTH: f32 = 26.0;
-pub const EYE_WIDTH: f32 = 46.0;
+/// Width of the brush slider and of a layer's eye.
+pub const SLIDER_WIDTH: f32 = 80.0;
+pub const EYE_WIDTH: f32 = 44.0;
 /// Width of a group's caption, written upwards before it.
 pub const CAPTION_WIDTH: f32 = 12.0;
 pub const TEXT_FONT: f32 = 14.0;
@@ -34,10 +35,26 @@ pub enum Icon {
     TurnRight,
     Eye,
     EyeOff,
+    Terrain,
+    Walls,
+    Props,
+    Effects,
+    Lamp,
+    Fog,
+    Spells,
+    Door,
+    SecretDoor,
+    WallRemove,
+    Stamp,
+    Flame,
+    Sun,
+    Moon,
+    Dark,
+    Trash,
 }
 
 impl Icon {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 28] = [
         Self::Select,
         Self::Brush,
         Self::Rect,
@@ -50,6 +67,22 @@ impl Icon {
         Self::TurnRight,
         Self::Eye,
         Self::EyeOff,
+        Self::Terrain,
+        Self::Walls,
+        Self::Props,
+        Self::Effects,
+        Self::Lamp,
+        Self::Fog,
+        Self::Spells,
+        Self::Door,
+        Self::SecretDoor,
+        Self::WallRemove,
+        Self::Stamp,
+        Self::Flame,
+        Self::Sun,
+        Self::Moon,
+        Self::Dark,
+        Self::Trash,
     ];
 }
 
@@ -59,10 +92,8 @@ pub enum Face {
     /// The group's name, written upwards; not pressed.
     Caption(&'static str),
     Icon(Icon),
-    /// The texture this material is drawn with, its name under it.
-    Swatch(Paint),
-    /// A brush size: cells across.
-    Size(u32),
+    /// The brush size slider, at this many cells across.
+    Slider(u32),
     /// A layer's eye, open while the layer shows.
     Eye(Layer, bool),
     /// Words: the edit and game halves of the switch, the table frame button.
@@ -115,14 +146,75 @@ fn caption(name: &'static str) -> RibbonButton {
     }
 }
 
-/// The paint's short name under its swatch.
+/// The picture of a tool's button.
 #[must_use]
-pub const fn paint_name(paint: Paint) -> &'static str {
-    match paint {
-        Paint::Floor => "Пол",
-        Paint::Wall => "Стена",
-        Paint::Door => "Дверь",
-        Paint::Void => "Пусто",
+pub const fn tool_icon(tool: ToolKind) -> Icon {
+    match tool {
+        ToolKind::Select => Icon::Select,
+        ToolKind::Terrain => Icon::Terrain,
+        ToolKind::Walls => Icon::Walls,
+        ToolKind::Props => Icon::Props,
+        ToolKind::Effects => Icon::Effects,
+        ToolKind::Light => Icon::Lamp,
+        ToolKind::Fog => Icon::Fog,
+        ToolKind::Spells => Icon::Spells,
+    }
+}
+
+/// The picture of a mode's button.
+#[must_use]
+pub const fn mode_icon(mode: Mode) -> Icon {
+    match mode {
+        Mode::Select => Icon::Select,
+        Mode::TerrainBrush | Mode::FogBrush => Icon::Brush,
+        Mode::TerrainRect | Mode::WallRect => Icon::Rect,
+        Mode::TerrainFill => Icon::Fill,
+        Mode::TerrainErase
+        | Mode::PropRemove
+        | Mode::EffectRemove
+        | Mode::LightRemove
+        | Mode::SpellRemove => Icon::Erase,
+        Mode::WallRoom | Mode::FogRoom => Icon::Room,
+        Mode::WallLine => Icon::Line,
+        Mode::Door => Icon::Door,
+        Mode::SecretDoor => Icon::SecretDoor,
+        Mode::WallRemove => Icon::WallRemove,
+        Mode::PropPlace | Mode::EffectPlace => Icon::Stamp,
+        Mode::LightSource => Icon::Flame,
+        Mode::LightZone(LightLevel::Bright) => Icon::Sun,
+        Mode::LightZone(LightLevel::Dim) => Icon::Moon,
+        Mode::LightZone(LightLevel::Dark) => Icon::Dark,
+        Mode::SpellCast => Icon::Spells,
+    }
+}
+
+/// One-click actions of a tool after its modes: the whole map's fog, every spell at once.
+fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
+    match tool {
+        ToolKind::Fog => vec![
+            button(
+                Face::Icon(Icon::Eye),
+                "",
+                "Показать всю карту игрокам.",
+                Command::RevealAll,
+                false,
+            ),
+            button(
+                Face::Icon(Icon::EyeOff),
+                "",
+                "Скрыть всю карту туманом войны.",
+                Command::HideAll,
+                false,
+            ),
+        ],
+        ToolKind::Spells => vec![button(
+            Face::Icon(Icon::Trash),
+            "",
+            &format!("Убрать все заклинания с карты ({}).", info.spells),
+            Command::ClearSpells,
+            false,
+        )],
+        _ => Vec::new(),
     }
 }
 
@@ -130,93 +222,37 @@ pub const fn paint_name(paint: Paint) -> &'static str {
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
-    let draw = info.editing && info.placing.is_none();
-    let tool = |t: Tool| draw && info.tool == t;
-    let paint = |p: Paint| draw && info.paint == p;
-    let mut out = vec![
-        caption("ИНСТР."),
-        button(
-            Face::Icon(Icon::Select),
-            "S",
-            "Выбор: щёлкните предмет или эффект, затем клетку, куда его перенести. Клавиша S.",
-            Command::ArmSelect,
-            info.placing == Some(Placing::Select),
-        ),
-        button(
-            Face::Icon(Icon::Brush),
-            "B",
-            "Кисть: рисует под курсором. Клавиша B.",
-            Command::SetTool(Tool::Brush),
-            tool(Tool::Brush),
-        ),
-        button(
-            Face::Icon(Icon::Rect),
-            "U",
-            "Прямоугольник от нажатия до отпускания, у стены пустой внутри. Клавиша U.",
-            Command::SetTool(Tool::Rect),
-            tool(Tool::Rect),
-        ),
-        button(
-            Face::Icon(Icon::Room),
-            "K",
-            "Комната: стены по краю, пол внутри. Клавиша K.",
-            Command::SetTool(Tool::Room),
-            tool(Tool::Room),
-        ),
-        button(
-            Face::Icon(Icon::Line),
-            "L",
-            "Стена по точкам: щёлкайте точки, правая кнопка или Esc — конец. Клавиша L.",
-            Command::SetTool(Tool::Line),
-            tool(Tool::Line),
-        ),
-        button(
-            Face::Icon(Icon::Fill),
-            "F",
-            "Заливка: вся область того же вида. Клавиша F.",
-            Command::SetTool(Tool::Fill),
-            tool(Tool::Fill),
-        ),
-        button(
-            Face::Icon(Icon::Erase),
-            "A",
-            "Ластик: стирает предметы и эффекты под кистью. Клавиша A.",
-            Command::ArmErase,
-            info.placing == Some(Placing::Erase),
-        ),
-        caption("РАЗМЕР"),
-    ];
-    for (across, radius) in [(1, 0), (3, 1), (5, 2)] {
+    let tools = &info.tools;
+    let mut out = vec![caption("ИНСТР.")];
+    for tool in ToolKind::ALL {
         out.push(button(
-            Face::Size(across),
-            "",
-            &format!(
-                "Кисть в {across} клетк{}. Клавиши [ и ].",
-                if across == 1 { "у" } else { "и" }
-            ),
-            Command::SetBrush(radius),
-            info.brush == radius,
+            Face::Icon(tool_icon(tool)),
+            tool.key(),
+            &format!("{}. Клавиша {}.", tool.name(), tool.key()),
+            Command::SetToolKind(tool),
+            tools.tool() == tool,
         ));
     }
-    out.push(caption("КРАСКА"));
-    for (p, key) in [
-        (Paint::Floor, "Z"),
-        (Paint::Wall, "X"),
-        (Paint::Door, "C"),
-        (Paint::Void, "V"),
-    ] {
-        let hint = match p {
-            Paint::Floor => "Рисовать пол. Клавиша Z.",
-            Paint::Wall => "Рисовать стены. Клавиша X.",
-            Paint::Door => "Ставить двери. Клавиша C.",
-            Paint::Void => "Стирать до пустоты. Клавиша V.",
-        };
+    out.push(caption("РЕЖИМ"));
+    for &mode in tools.tool().modes() {
         out.push(button(
-            Face::Swatch(p),
-            key,
-            hint,
-            Command::SetPaint(p),
-            paint(p),
+            Face::Icon(mode_icon(mode)),
+            "",
+            &format!("{}: {}", mode.name(), mode.hint()),
+            Command::SetMode(mode),
+            tools.mode() == mode,
+        ));
+    }
+    out.extend(tool_actions(tools.tool(), info));
+    if tools.mode().uses_brush() {
+        out.push(caption("РАЗМЕР"));
+        let size = tools.brush();
+        out.push(button(
+            Face::Slider(size),
+            "",
+            &format!("Кисть в {size} клет{}. Клавиши [ и ].", cells_word(size)),
+            Command::SetBrush(size),
+            false,
         ));
     }
     out.push(caption("СЛОИ"));
@@ -264,18 +300,18 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     let mut edit = button(
         Face::Text("Правка".to_owned()),
         "",
-        "Правка: левая кнопка рисует сцену. Tab переключает.",
+        "Правка: в руке последний инструмент рисования. Tab переключает.",
         Command::DrawMode,
-        info.editing,
+        !tools.in_game(),
     );
     edit.group = true;
     out.push(edit);
     out.push(button(
         Face::Text("Игра".to_owned()),
         "",
-        "Игра: левая кнопка открывает туман, с Shift скрывает. Tab переключает.",
+        "Игра: в руке туман войны, левая кнопка открывает, с Shift скрывает. Tab переключает.",
         Command::FogMode,
-        !info.editing,
+        tools.in_game(),
     ));
     let mut curtain = button(
         Face::Text("Шторка".to_owned()),
@@ -287,14 +323,7 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     curtain.group = true;
     out.push(curtain);
     let mut frame = button(
-        Face::Text(format!(
-            "▣ Стол: {}",
-            if info.table_frame {
-                "рамка видна"
-            } else {
-                "рамка скрыта"
-            }
-        )),
+        Face::Text("▣ Рамка".to_owned()),
         "",
         "Рамка на карте мастера вокруг того, что сейчас видно на столе.",
         Command::ToggleTableFrame,
@@ -306,13 +335,51 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     out
 }
 
+/// «клетку», «клетки» or «клеток» after a number.
+const fn cells_word(n: u32) -> &'static str {
+    let (last, two) = (n % 10, n % 100);
+    if last == 1 && two != 11 {
+        "ку"
+    } else if last >= 2 && last <= 4 && !(two >= 12 && two <= 14) {
+        "ки"
+    } else {
+        "ок"
+    }
+}
+
+/// The brush size under the mouse at `x` on a slider that starts at `left` and is `width`
+/// wide: the smallest at the left end, the largest at the right.
+#[must_use]
+pub fn slider_size(left: f32, width: f32, x: f32) -> u32 {
+    let part = if width > 0.0 {
+        ((x - left) / width).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    let size = MIN_BRUSH + (part * (MAX_BRUSH - MIN_BRUSH) as f32).round() as u32;
+    size.clamp(MIN_BRUSH, MAX_BRUSH)
+}
+
+/// Where the knob of a slider at `size` stands, as a part of its width from 0 to 1.
+#[must_use]
+pub fn slider_part(size: u32) -> f32 {
+    #[allow(clippy::cast_precision_loss)]
+    let part = size.saturating_sub(MIN_BRUSH) as f32 / (MAX_BRUSH - MIN_BRUSH) as f32;
+    part.clamp(0.0, 1.0)
+}
+
 /// Width of a ribbon button.
 #[must_use]
 pub fn button_width(face: &Face) -> f32 {
     match face {
         Face::Caption(_) => CAPTION_WIDTH,
-        Face::Icon(_) | Face::Swatch(_) => RIBBON_BUTTON,
-        Face::Size(_) => SIZE_WIDTH,
+        Face::Icon(_) => RIBBON_BUTTON,
+        Face::Slider(_) => SLIDER_WIDTH,
         Face::Eye(..) => EYE_WIDTH,
         Face::Text(t) => label_width(t, TEXT_FONT),
     }
@@ -349,6 +416,22 @@ pub const fn icon_file(icon: Icon) -> &'static str {
         Icon::TurnRight => "clockwise-rotation.svg",
         Icon::Eye => "eye-target.svg",
         Icon::EyeOff => "sight-disabled.svg",
+        Icon::Terrain => "grass.svg",
+        Icon::Walls => "brick-wall.svg",
+        Icon::Props => "wooden-crate.svg",
+        Icon::Effects => "magic-swirl.svg",
+        Icon::Lamp => "torch.svg",
+        Icon::Fog => "fog.svg",
+        Icon::Spells => "spell-book.svg",
+        Icon::Door => "wooden-door.svg",
+        Icon::SecretDoor => "secret-door.svg",
+        Icon::WallRemove => "broken-wall.svg",
+        Icon::Stamp => "stamper.svg",
+        Icon::Flame => "flame.svg",
+        Icon::Sun => "sun.svg",
+        Icon::Moon => "candle-light.svg",
+        Icon::Dark => "moon.svg",
+        Icon::Trash => "trash-can.svg",
     }
 }
 
@@ -356,39 +439,42 @@ pub const fn icon_file(icon: Icon) -> &'static str {
 mod tests {
     use super::*;
     use crate::layers::Layers;
+    use crate::tools::{Mode, ToolKind, ToolState};
 
     fn info() -> MenuInfo {
+        let mut tools = ToolState::default();
+        tools.set_mode(Mode::WallRoom);
         MenuInfo {
-            brush: 1,
-            editing: true,
-            tool: Tool::Room,
-            paint: Paint::Wall,
+            tools,
             ..MenuInfo::default()
         }
+    }
+
+    fn with_mode(mode: Mode) -> MenuInfo {
+        let mut i = info();
+        i.tools.set_mode(mode);
+        i
     }
 
     fn commands(r: &[RibbonButton]) -> Vec<Command> {
         r.iter().filter_map(|b| b.command).collect()
     }
 
+    fn captions(r: &[RibbonButton]) -> Vec<&'static str> {
+        r.iter()
+            .filter_map(|b| match b.face {
+                Face::Caption(c) => Some(c),
+                _ => None,
+            })
+            .collect()
+    }
+
     #[test]
-    fn the_ribbon_has_every_button_of_the_design_in_order() {
+    fn the_ribbon_shows_the_tools_then_only_the_chosen_tools_modes() {
         let got = commands(&ribbon(&info()));
-        let want = [
-            Command::ArmSelect,
-            Command::SetTool(Tool::Brush),
-            Command::SetTool(Tool::Rect),
-            Command::SetTool(Tool::Room),
-            Command::SetTool(Tool::Line),
-            Command::SetTool(Tool::Fill),
-            Command::ArmErase,
-            Command::SetBrush(0),
-            Command::SetBrush(1),
-            Command::SetBrush(2),
-            Command::SetPaint(Paint::Floor),
-            Command::SetPaint(Paint::Wall),
-            Command::SetPaint(Paint::Door),
-            Command::SetPaint(Paint::Void),
+        let mut want: Vec<Command> = ToolKind::ALL.map(Command::SetToolKind).to_vec();
+        want.extend(ToolKind::Walls.modes().iter().map(|&m| Command::SetMode(m)));
+        want.extend([
             Command::ToggleLayer(Layer::Floor),
             Command::ToggleLayer(Layer::Walls),
             Command::ToggleLayer(Layer::Props),
@@ -402,33 +488,78 @@ mod tests {
             Command::FogMode,
             Command::ToggleCurtain,
             Command::ToggleTableFrame,
-        ];
+        ]);
         assert_eq!(got, want);
-        let captions: Vec<&str> = ribbon(&info())
-            .iter()
-            .filter_map(|b| match b.face {
-                Face::Caption(c) => Some(c),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(captions, ["ИНСТР.", "РАЗМЕР", "КРАСКА", "СЛОИ", "ВИД"]);
+        assert_eq!(
+            captions(&ribbon(&info())),
+            ["ИНСТР.", "РЕЖИМ", "СЛОИ", "ВИД"]
+        );
     }
 
     #[test]
-    fn every_button_has_a_hint_and_tools_and_paints_their_key() {
-        for b in ribbon(&info()) {
-            if b.command.is_some() {
-                assert!(!b.hint.is_empty(), "{b:?}");
-            }
-            if matches!(b.face, Face::Icon(_) | Face::Swatch(_)) {
-                assert!(!b.key.is_empty(), "{b:?}");
-                assert!(b.hint.contains(b.key), "{b:?}");
+    fn the_brush_slider_shows_only_for_brush_modes() {
+        let slider = |info: &MenuInfo| {
+            ribbon(info).into_iter().find_map(|b| match b.face {
+                Face::Slider(size) => Some(size),
+                _ => None,
+            })
+        };
+        assert_eq!(slider(&info()), None, "a room is drawn without a brush");
+        let terrain = with_mode(Mode::TerrainBrush);
+        assert_eq!(slider(&terrain), Some(terrain.tools.brush()));
+        assert!(captions(&ribbon(&terrain)).contains(&"РАЗМЕР"));
+        assert!(slider(&with_mode(Mode::FogBrush)).is_some());
+        assert!(slider(&with_mode(Mode::FogRoom)).is_none());
+    }
+
+    #[test]
+    fn the_slider_runs_from_the_smallest_to_the_largest_brush() {
+        assert_eq!(slider_size(100.0, 140.0, 90.0), MIN_BRUSH);
+        assert_eq!(slider_size(100.0, 140.0, 300.0), MAX_BRUSH);
+        assert_eq!(slider_size(100.0, 140.0, 170.0), 8);
+        assert!((slider_part(MIN_BRUSH)).abs() < 1e-6);
+        assert!((slider_part(MAX_BRUSH) - 1.0).abs() < 1e-6);
+        assert_eq!(cells_word(1), "ку");
+        assert_eq!(cells_word(3), "ки");
+        assert_eq!(cells_word(11), "ок");
+        assert_eq!(cells_word(15), "ок");
+    }
+
+    #[test]
+    fn fog_of_war_shows_and_hides_the_whole_map_at_once() {
+        let got = commands(&ribbon(&with_mode(Mode::FogRoom)));
+        assert!(got.contains(&Command::RevealAll));
+        assert!(got.contains(&Command::HideAll));
+        assert!(!commands(&ribbon(&info())).contains(&Command::RevealAll));
+    }
+
+    #[test]
+    fn spells_cast_remove_and_clear() {
+        let got = commands(&ribbon(&with_mode(Mode::SpellCast)));
+        assert!(got.contains(&Command::SetMode(Mode::SpellCast)));
+        assert!(got.contains(&Command::SetMode(Mode::SpellRemove)));
+        assert!(got.contains(&Command::ClearSpells));
+    }
+
+    #[test]
+    fn every_button_has_a_hint_and_tools_their_key() {
+        for tool in ToolKind::ALL {
+            let mut i = info();
+            i.tools.set_tool(tool);
+            for b in ribbon(&i) {
+                if b.command.is_some() {
+                    assert!(!b.hint.is_empty(), "{b:?}");
+                }
+                if let Some(Command::SetToolKind(_)) = b.command {
+                    assert!(!b.key.is_empty(), "{b:?}");
+                    assert!(b.hint.contains(b.key), "{b:?}");
+                }
             }
         }
     }
 
     #[test]
-    fn the_lit_buttons_follow_the_mode_size_and_view() {
+    fn the_lit_buttons_follow_the_tool_mode_and_view() {
         let lit = |info: &MenuInfo| -> Vec<Command> {
             ribbon(info)
                 .iter()
@@ -439,39 +570,27 @@ mod tests {
         assert_eq!(
             lit(&info()),
             [
-                Command::SetTool(Tool::Room),
-                Command::SetBrush(1),
-                Command::SetPaint(Paint::Wall),
+                Command::SetToolKind(ToolKind::Walls),
+                Command::SetMode(Mode::WallRoom),
                 Command::DrawMode
             ]
         );
-        let game = MenuInfo {
-            editing: false,
-            brush: 2,
+        let mut game = MenuInfo {
             grid: true,
             table_frame: true,
             ..info()
         };
+        game.tools.set_game(true);
         assert_eq!(
             lit(&game),
             [
-                Command::SetBrush(2),
+                Command::SetToolKind(ToolKind::Fog),
+                Command::SetMode(Mode::FogBrush),
                 Command::ToggleGrid,
                 Command::FogMode,
                 Command::ToggleTableFrame
             ]
         );
-        let select = MenuInfo {
-            placing: Some(Placing::Select),
-            ..info()
-        };
-        assert!(lit(&select).contains(&Command::ArmSelect));
-        assert!(!lit(&select).contains(&Command::SetTool(Tool::Room)));
-        let erase = MenuInfo {
-            placing: Some(Placing::Erase),
-            ..info()
-        };
-        assert!(lit(&erase).contains(&Command::ArmErase));
     }
 
     #[test]
@@ -496,12 +615,7 @@ mod tests {
                 .map(|b| b.face)
                 .unwrap()
         };
-        assert_eq!(label(&info()), Face::Text("▣ Стол: рамка скрыта".into()));
-        let on = MenuInfo {
-            table_frame: true,
-            ..info()
-        };
-        assert_eq!(label(&on), Face::Text("▣ Стол: рамка видна".into()));
+        assert_eq!(label(&info()), Face::Text("▣ Рамка".into()));
     }
 
     #[test]
@@ -536,6 +650,20 @@ mod tests {
     }
 
     #[test]
+    fn every_tool_fits_one_row_of_a_laptop_window() {
+        for tool in ToolKind::ALL {
+            for &mode in tool.modes() {
+                let r = ribbon(&with_mode(mode));
+                let layout = ribbon_layout(&r, 16.0, 40.0, 1568.0);
+                assert!(
+                    (layout.height() - RIBBON_BUTTON).abs() < 0.01,
+                    "{mode:?} wraps"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn ribbon_buttons_wrap_in_a_narrow_window() {
         let r = ribbon(&info());
         let narrow = ribbon_layout(&r, 16.0, 40.0, 500.0);
@@ -566,13 +694,15 @@ mod tests {
 
     #[test]
     fn every_icon_is_used() {
-        let mut used: Vec<Icon> = ribbon(&info())
-            .iter()
-            .filter_map(|b| match b.face {
+        let mut used: Vec<Icon> = Vec::new();
+        for tool in ToolKind::ALL {
+            let mut i = info();
+            i.tools.set_tool(tool);
+            used.extend(ribbon(&i).iter().filter_map(|b| match b.face {
                 Face::Icon(i) => Some(i),
                 _ => None,
-            })
-            .collect();
+            }));
+        }
         used.extend([Icon::Eye, Icon::EyeOff]);
         for icon in Icon::ALL {
             assert!(used.contains(&icon), "{icon:?}");

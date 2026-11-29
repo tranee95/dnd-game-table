@@ -1,0 +1,499 @@
+//! The short right-click menu: only what can be done to the things in the clicked cell.
+//! When the cell holds several things (a barrel on a floor, a note by a door), the menu
+//! first asks which one, and then shows that one's actions.
+
+use crate::grid::CellPos;
+use crate::light::LightLevel;
+use crate::menu::{Command, MenuEntry};
+use crate::scene::{CellKind, Scene};
+
+/// Something in a cell the right-click menu acts on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Thing {
+    Prop,
+    Effect,
+    /// A light source with a radius.
+    Light,
+    Spell,
+    Note,
+    Door,
+    /// The cell's own texture: floor, wall or emptiness.
+    Ground,
+    /// The cell's own painted light level.
+    Zone,
+}
+
+/// What the menu needs to know about the clicked cell besides the scene.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Here {
+    /// Name of the prop standing in the cell.
+    pub prop_name: Option<String>,
+    /// Name of a spell covering the cell.
+    pub spell: Option<String>,
+    /// How many spells are on the map.
+    pub spells: usize,
+    /// Names of the theme's textures for the cell's kind, the default first.
+    pub looks: Vec<String>,
+}
+
+/// The things in the cell, in the order the chooser lists them.
+#[must_use]
+pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
+    let Some(kind) = scene.cell(cell).map(|c| c.kind) else {
+        return Vec::new();
+    };
+    let mut things = Vec::new();
+    if scene.object_at(cell).is_some() {
+        things.push(Thing::Prop);
+    }
+    if scene.effect_at(cell).is_some() {
+        things.push(Thing::Effect);
+    }
+    if light_at(scene, cell) {
+        things.push(Thing::Light);
+    }
+    if here.spell.is_some() {
+        things.push(Thing::Spell);
+    }
+    if scene.note_at(cell).is_some() {
+        things.push(Thing::Note);
+    }
+    if scene.light_zone(cell).is_some() {
+        things.push(Thing::Zone);
+    }
+    things.push(if matches!(kind, CellKind::Door { .. }) {
+        Thing::Door
+    } else {
+        Thing::Ground
+    });
+    things
+}
+
+/// The menu for a right click on `cell` (`None` when the click missed the map).
+#[must_use]
+pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<MenuEntry> {
+    let Some(cell) = cell else {
+        return Vec::new();
+    };
+    let things = things_at(scene, cell, here);
+    match things.as_slice() {
+        [] => Vec::new(),
+        [one] => thing_menu(scene, cell, *one, here),
+        many => {
+            let mut menu = vec![title("Что в клетке?")];
+            menu.extend(many.iter().map(|&thing| {
+                item(
+                    name(scene, cell, thing, here),
+                    Command::MenuFor(cell, thing),
+                )
+            }));
+            menu
+        }
+    }
+}
+
+/// The actions on one thing in the cell.
+#[must_use]
+pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Vec<MenuEntry> {
+    let mut menu = vec![title(&name(scene, cell, thing, here))];
+    match thing {
+        Thing::Prop => {
+            turns(&mut menu, |clockwise| Command::TurnPropAt {
+                cell,
+                clockwise,
+            });
+            menu.push(item("Убрать предмет", Command::RemovePropAt(cell)));
+        }
+        Thing::Effect => {
+            turns(&mut menu, |clockwise| Command::TurnEffectAt {
+                cell,
+                clockwise,
+            });
+            menu.push(item("Убрать эффект", Command::RemoveEffectAt(cell)));
+        }
+        Thing::Light => menu.push(item("Убрать свет", Command::RemoveLightAt(cell))),
+        Thing::Spell => {
+            menu.push(item("Убрать это заклинание", Command::RemoveSpellAt(cell)));
+            menu.push(item(
+                format!("Убрать все заклинания ({})", here.spells),
+                Command::ClearSpells,
+            ));
+        }
+        Thing::Note => {
+            menu.push(item("Изменить заметку…", Command::EditNoteAt(cell)));
+            menu.push(item("Удалить заметку", Command::RemoveNoteAt(cell)));
+        }
+        Thing::Zone => {
+            let now = scene.light_zone(cell);
+            for level in [LightLevel::Bright, LightLevel::Dim, LightLevel::Dark] {
+                if now != Some(level) {
+                    menu.push(item(
+                        format!("Сделать: {}", level_word(level)),
+                        Command::SetZoneAt(cell, Some(level)),
+                    ));
+                }
+            }
+            menu.push(item("Убрать зону света", Command::SetZoneAt(cell, None)));
+        }
+        Thing::Door => {
+            let (open, secret) = match scene.cell(cell).map(|c| c.kind) {
+                Some(CellKind::Door { open, secret }) => (open, secret),
+                _ => (false, false),
+            };
+            let toggle = if open {
+                "Закрыть дверь"
+            } else {
+                "Открыть дверь"
+            };
+            menu.push(item(toggle, Command::ToggleDoor(cell)));
+            let secret = if secret {
+                "Сделать обычной"
+            } else {
+                "Сделать тайной (стол видит стену)"
+            };
+            menu.push(item(secret, Command::ToggleSecretDoor(cell)));
+            ground_actions(&mut menu, scene, cell, here);
+        }
+        Thing::Ground => ground_actions(&mut menu, scene, cell, here),
+    }
+    menu
+}
+
+/// Textures of the cell, a note and wiping: what any cell offers by itself.
+fn ground_actions(menu: &mut Vec<MenuEntry>, scene: &Scene, cell: CellPos, here: &Here) {
+    let Some(at) = scene.cell(cell) else {
+        return;
+    };
+    if here.looks.len() > 1 {
+        for (i, look) in (0..=u8::MAX).zip(&here.looks) {
+            let mark = if i == at.look { "•" } else { " " };
+            menu.push(item(
+                format!("{mark} Текстура: {look}"),
+                Command::SetLookAt(cell, i),
+            ));
+        }
+    }
+    if scene.note_at(cell).is_none() {
+        menu.push(item("Заметка мастера сюда…", Command::AddNoteAt(cell)));
+    }
+    if at.kind != CellKind::Void {
+        menu.push(item("Стереть клетку", Command::EraseCellAt(cell)));
+    }
+}
+
+/// Turning both ways, by the command for one way.
+fn turns(menu: &mut Vec<MenuEntry>, command: impl Fn(bool) -> Command) {
+    for (clockwise, way) in [(true, "по часовой"), (false, "против часовой")]
+    {
+        menu.push(item(format!("Повернуть {way}"), command(clockwise)));
+    }
+}
+
+fn light_at(scene: &Scene, cell: CellPos) -> bool {
+    scene.lights().iter().any(|l| l.source.pos == cell)
+}
+
+/// How the menu calls the thing: its kind and, where it has one, its name.
+fn name(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> String {
+    match thing {
+        Thing::Prop => match &here.prop_name {
+            Some(prop) => format!("Предмет «{prop}»"),
+            None => "Предмет".to_owned(),
+        },
+        Thing::Effect => scene.effect_at(cell).map_or_else(
+            || "Эффект".to_owned(),
+            |e| format!("Эффект «{}»", e.kind.name()),
+        ),
+        Thing::Light => "Источник света".to_owned(),
+        Thing::Spell => format!("Заклинание «{}»", here.spell.as_deref().unwrap_or("")),
+        Thing::Note => {
+            let text: String = scene
+                .note_at(cell)
+                .map(|n| n.text.chars().take(30).collect())
+                .unwrap_or_default();
+            format!("Заметка «{text}»")
+        }
+        Thing::Zone => format!(
+            "Зона света: {}",
+            scene.light_zone(cell).map_or("", level_word)
+        ),
+        Thing::Door => match scene.cell(cell).map(|c| c.kind) {
+            Some(CellKind::Door { secret: true, .. }) => "Тайная дверь".to_owned(),
+            _ => "Дверь".to_owned(),
+        },
+        Thing::Ground => match scene.cell(cell).map(|c| c.kind) {
+            Some(CellKind::Floor) => "Пол".to_owned(),
+            Some(CellKind::Wall) => "Стена".to_owned(),
+            _ => "Пустота".to_owned(),
+        },
+    }
+}
+
+fn level_word(level: LightLevel) -> &'static str {
+    match level {
+        LightLevel::Bright => "освещено",
+        LightLevel::Dim => "слабо освещено",
+        LightLevel::Dark => "темнота",
+    }
+}
+
+fn title(label: &str) -> MenuEntry {
+    MenuEntry {
+        label: label.to_owned(),
+        key: "",
+        command: None,
+    }
+}
+
+fn item(label: impl Into<String>, command: Command) -> MenuEntry {
+    MenuEntry {
+        label: label.into(),
+        key: "",
+        command: Some(command),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::demo::{DEMO_DOOR, demo_tavern};
+    use crate::effects::EffectKind;
+    use crate::light::LightSource;
+
+    const EMPTY: CellPos = CellPos::new(6, 6);
+
+    fn here() -> Here {
+        Here {
+            looks: vec!["Доски".into(), "Ковёр".into()],
+            ..Here::default()
+        }
+    }
+
+    fn commands(entries: &[MenuEntry]) -> Vec<Command> {
+        entries.iter().filter_map(|e| e.command).collect()
+    }
+
+    fn label_of(entries: &[MenuEntry], command: Command) -> String {
+        entries
+            .iter()
+            .find(|e| e.command == Some(command))
+            .map_or_else(
+                || panic!("no {command:?} in {entries:#?}"),
+                |e| e.label.clone(),
+            )
+    }
+
+    #[test]
+    fn a_miss_of_the_map_opens_no_menu() {
+        assert_eq!(context_menu(&demo_tavern(), None, &here()), []);
+    }
+
+    #[test]
+    fn a_bare_floor_shows_only_its_own_actions() {
+        let entries = context_menu(&demo_tavern(), Some(EMPTY), &here());
+        assert!(entries[0].command.is_none(), "starts with a title");
+        assert!(entries[0].label.contains("Пол"), "{:?}", entries[0]);
+        let got = commands(&entries);
+        assert!(got.contains(&Command::AddNoteAt(EMPTY)));
+        assert!(got.contains(&Command::SetLookAt(EMPTY, 1)));
+        assert!(got.contains(&Command::EraseCellAt(EMPTY)));
+        for gone in [
+            Command::ToggleCurtain,
+            Command::CellBigger,
+            Command::CellSmaller,
+            Command::NextTheme,
+            Command::SaveScene,
+            Command::TurnClockwise,
+            Command::PlaceEffectAt(EMPTY, EffectKind::Smoke),
+            Command::RevealAt(EMPTY),
+        ] {
+            assert!(!got.contains(&gone), "{gone:?} should be gone");
+        }
+    }
+
+    #[test]
+    fn the_cell_texture_in_use_is_marked() {
+        let scene = demo_tavern();
+        let look = scene.cell(EMPTY).unwrap().look;
+        let entries = context_menu(&scene, Some(EMPTY), &here());
+        assert!(label_of(&entries, Command::SetLookAt(EMPTY, look)).starts_with('•'));
+        let other = 1 - look.min(1);
+        assert!(!label_of(&entries, Command::SetLookAt(EMPTY, other)).starts_with('•'));
+    }
+
+    #[test]
+    fn a_prop_on_a_floor_asks_which_of_them() {
+        let scene = demo_tavern();
+        let cell = scene.objects()[0].pos;
+        let at = Here {
+            prop_name: Some("Стол".into()),
+            ..here()
+        };
+        let entries = context_menu(&scene, Some(cell), &at);
+        assert_eq!(
+            commands(&entries),
+            [
+                Command::MenuFor(cell, Thing::Prop),
+                Command::MenuFor(cell, Thing::Ground)
+            ]
+        );
+        assert!(label_of(&entries, Command::MenuFor(cell, Thing::Prop)).contains("Стол"));
+        assert!(label_of(&entries, Command::MenuFor(cell, Thing::Ground)).contains("Пол"));
+    }
+
+    #[test]
+    fn a_prop_turns_both_ways_and_goes_away() {
+        let scene = demo_tavern();
+        let cell = scene.objects()[0].pos;
+        let entries = thing_menu(&scene, cell, Thing::Prop, &here());
+        assert_eq!(
+            commands(&entries),
+            [
+                Command::TurnPropAt {
+                    cell,
+                    clockwise: true
+                },
+                Command::TurnPropAt {
+                    cell,
+                    clockwise: false
+                },
+                Command::RemovePropAt(cell),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_effect_turns_and_goes_away() {
+        let mut scene = demo_tavern();
+        scene.add_effect(EffectKind::Fireplace, EMPTY).unwrap();
+        let entries = context_menu(&scene, Some(EMPTY), &here());
+        let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Effect));
+        assert!(choose.contains("Камин"), "{choose}");
+        let got = commands(&thing_menu(&scene, EMPTY, Thing::Effect, &here()));
+        assert!(got.contains(&Command::TurnEffectAt {
+            cell: EMPTY,
+            clockwise: true
+        }));
+        assert!(got.contains(&Command::RemoveEffectAt(EMPTY)));
+    }
+
+    #[test]
+    fn a_door_opens_and_turns_secret() {
+        let mut scene = demo_tavern();
+        let entries = context_menu(&scene, Some(DEMO_DOOR), &here());
+        assert!(entries[0].label.contains("Дверь"), "{:?}", entries[0]);
+        assert_eq!(
+            label_of(&entries, Command::ToggleDoor(DEMO_DOOR)),
+            "Открыть дверь"
+        );
+        assert_eq!(
+            label_of(&entries, Command::ToggleSecretDoor(DEMO_DOOR)),
+            "Сделать тайной (стол видит стену)"
+        );
+        crate::edit::place_door(&mut scene, DEMO_DOOR, true);
+        let entries = context_menu(&scene, Some(DEMO_DOOR), &here());
+        assert!(
+            entries[0].label.contains("Тайная дверь"),
+            "{:?}",
+            entries[0]
+        );
+        assert_eq!(
+            label_of(&entries, Command::ToggleSecretDoor(DEMO_DOOR)),
+            "Сделать обычной"
+        );
+    }
+
+    #[test]
+    fn a_light_source_can_be_taken_away() {
+        let mut scene = demo_tavern();
+        scene
+            .add_light(LightSource {
+                pos: EMPTY,
+                bright_ft: 20,
+                dim_ft: 20,
+            })
+            .unwrap();
+        assert!(things_at(&scene, EMPTY, &here()).contains(&Thing::Light));
+        let got = commands(&thing_menu(&scene, EMPTY, Thing::Light, &here()));
+        assert_eq!(got, [Command::RemoveLightAt(EMPTY)]);
+    }
+
+    #[test]
+    fn a_light_zone_changes_level_or_goes_away() {
+        let mut scene = demo_tavern();
+        scene.set_light_zone(EMPTY, Some(LightLevel::Dark));
+        let entries = context_menu(&scene, Some(EMPTY), &here());
+        let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Zone));
+        assert!(choose.contains("темнота"), "{choose}");
+        let got = commands(&thing_menu(&scene, EMPTY, Thing::Zone, &here()));
+        assert_eq!(
+            got,
+            [
+                Command::SetZoneAt(EMPTY, Some(LightLevel::Bright)),
+                Command::SetZoneAt(EMPTY, Some(LightLevel::Dim)),
+                Command::SetZoneAt(EMPTY, None),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_spell_over_the_cell_comes_off_alone_or_with_the_rest() {
+        let scene = demo_tavern();
+        let at = Here {
+            spell: Some("Огненный шар".into()),
+            spells: 2,
+            ..here()
+        };
+        let entries = context_menu(&scene, Some(EMPTY), &at);
+        let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Spell));
+        assert!(choose.contains("Огненный шар"), "{choose}");
+        let entries = thing_menu(&scene, EMPTY, Thing::Spell, &at);
+        assert_eq!(
+            commands(&entries),
+            [Command::RemoveSpellAt(EMPTY), Command::ClearSpells]
+        );
+        assert!(label_of(&entries, Command::ClearSpells).contains('2'));
+    }
+
+    #[test]
+    fn a_note_is_edited_or_removed_and_the_floor_offers_no_second_one() {
+        let mut scene = demo_tavern();
+        scene.add_note(EMPTY, "Под половицей кошель").unwrap();
+        let entries = context_menu(&scene, Some(EMPTY), &here());
+        let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Note));
+        assert!(choose.contains("Под половицей"), "{choose}");
+        let got = commands(&thing_menu(&scene, EMPTY, Thing::Note, &here()));
+        assert_eq!(
+            got,
+            [Command::EditNoteAt(EMPTY), Command::RemoveNoteAt(EMPTY)]
+        );
+        let ground = commands(&thing_menu(&scene, EMPTY, Thing::Ground, &here()));
+        assert!(!ground.contains(&Command::AddNoteAt(EMPTY)));
+    }
+
+    #[test]
+    fn a_wall_and_emptiness_are_named_and_emptiness_is_not_wiped() {
+        let scene = demo_tavern();
+        let wall = CellPos::new(0, 0);
+        let entries = context_menu(&scene, Some(wall), &here());
+        assert!(entries[0].label.contains("Стена"), "{:?}", entries[0]);
+        let mut scene = demo_tavern();
+        scene
+            .set_cell(EMPTY, crate::scene::Cell::default())
+            .unwrap();
+        let entries = context_menu(&scene, Some(EMPTY), &Here::default());
+        assert!(entries[0].label.contains("Пустота"), "{:?}", entries[0]);
+        let got = commands(&entries);
+        assert!(!got.contains(&Command::EraseCellAt(EMPTY)));
+        assert!(got.contains(&Command::AddNoteAt(EMPTY)));
+    }
+
+    #[test]
+    fn the_chooser_lists_things_on_top_before_the_ground() {
+        let mut scene = demo_tavern();
+        scene.add_effect(EffectKind::Smoke, EMPTY).unwrap();
+        scene.add_note(EMPTY, "Тайник").unwrap();
+        let things = things_at(&scene, EMPTY, &here());
+        assert_eq!(things, [Thing::Effect, Thing::Note, Thing::Ground]);
+    }
+}

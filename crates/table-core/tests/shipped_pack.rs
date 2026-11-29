@@ -81,3 +81,28 @@ fn shipped_fire_pictures_come_from_the_maps_with_credits() {
         );
     }
 }
+
+#[test]
+fn tables_hold_small_props_and_the_demo_tavern_breaks_no_placing_rule() {
+    use table_core::placement::{Placement, misplaced};
+    let pack = pack_from_ron(&fs::read_to_string(pack_dir().join("pack.ron")).unwrap()).unwrap();
+    let surface = |id: &str| pack.props.iter().find(|p| p.id == id).unwrap().surface;
+    for table in [
+        "table_round_red",
+        "table_long",
+        "table_wood_round",
+        "bar_counter",
+        "desk",
+    ] {
+        assert!(surface(table), "{table} holds mugs and candles");
+    }
+    assert!(!surface("barrel"));
+    let desk = pack.props.iter().find(|p| p.id == "desk").unwrap();
+    assert_eq!(
+        desk.placement,
+        Placement::AgainstWall,
+        "a shelf stands by a wall"
+    );
+    let tavern = table_core::demo::demo_tavern();
+    assert_eq!(misplaced(&tavern, &pack.props), []);
+}

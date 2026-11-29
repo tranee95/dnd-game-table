@@ -76,8 +76,8 @@ pub fn cell_colors(scene: &Scene, light: &LightMap, palette: &Palette, view: Vie
                 }
                 CellKind::Floor => palette.floor,
                 CellKind::Wall => palette.wall,
-                CellKind::Door { open: false } => palette.door,
-                CellKind::Door { open: true } => palette.open_door,
+                CellKind::Door { open: false, .. } => palette.door,
+                CellKind::Door { open: true, .. } => palette.open_door,
             };
             let mut factor = light_factor(light.get(pos));
             if view == View::Gm {
@@ -268,7 +268,10 @@ mod tests {
         s.set_cell(
             door,
             Cell {
-                kind: CellKind::Door { open: false },
+                kind: CellKind::Door {
+                    open: false,
+                    secret: false,
+                },
                 theme: ThemeId(0),
                 look: 0,
             },

@@ -135,12 +135,18 @@ pub fn line_of_sight(scene: &Scene, from: CellPos, to: CellPos) -> bool {
     true
 }
 
-/// Light of every cell: the scene's ambient light raised by every source that reaches it.
+/// Light of every cell: the scene's ambient light (or the light painted on the cell) raised
+/// by every source that reaches it.
 #[must_use]
 pub fn compute_lightmap(scene: &Scene, ambient: LightLevel, sources: &[LightSource]) -> LightMap {
     let grid = scene.grid();
     let cols = grid.cols() as usize;
     let mut levels = vec![ambient; cols * grid.rows() as usize];
+    for zone in scene.light_zones() {
+        if grid.contains(zone.pos) {
+            levels[zone.pos.y as usize * cols + zone.pos.x as usize] = zone.level;
+        }
+    }
     for source in sources.iter().filter(|s| grid.contains(s.pos)) {
         let bright = u64::from(source.bright_ft);
         let reach = bright + u64::from(source.dim_ft);
@@ -197,8 +203,14 @@ mod tests {
                 let kind = match ch {
                     '.' => CellKind::Floor,
                     '#' => CellKind::Wall,
-                    'D' => CellKind::Door { open: false },
-                    'O' => CellKind::Door { open: true },
+                    'D' => CellKind::Door {
+                        open: false,
+                        secret: false,
+                    },
+                    'O' => CellKind::Door {
+                        open: true,
+                        secret: false,
+                    },
                     other => panic!("unknown cell {other}"),
                 };
                 let pos = CellPos::new(u32::try_from(x).unwrap(), u32::try_from(y).unwrap());
@@ -423,5 +435,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_light_zone_takes_the_place_of_the_maps_light() {
+        let mut s = open_floor(9);
+        s.set_light_zone(p(1, 1), Some(LightLevel::Bright));
+        s.set_light_zone(p(2, 1), Some(LightLevel::Dark));
+        let m = compute_lightmap(&s, LightLevel::Dim, &[]);
+        assert_eq!(m.get(p(1, 1)), LightLevel::Bright);
+        assert_eq!(m.get(p(2, 1)), LightLevel::Dark);
+        assert_eq!(m.get(p(5, 5)), LightLevel::Dim);
+        let lit = compute_lightmap(&s, LightLevel::Dim, &[LightSource::torch(p(2, 2))]);
+        assert_eq!(
+            lit.get(p(2, 1)),
+            LightLevel::Bright,
+            "a torch still lights a dark zone"
+        );
     }
 }

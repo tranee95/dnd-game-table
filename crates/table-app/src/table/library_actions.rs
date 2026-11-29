@@ -244,7 +244,8 @@ fn show_on_map(ctx: &mut Ctx, scene: Scene, opened: Opened, editing: bool) {
     ctx.library.menu = None;
     table.in_campaign = matches!(opened, Opened::Campaign { .. });
     open_scene(table, ctx.images, scene);
-    table.editing = editing;
+    table.tools.set_game(!editing);
+    super::sync_tools(table);
     *ctx.screen = Screen::Edit;
 }
 
