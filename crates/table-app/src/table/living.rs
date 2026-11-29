@@ -17,7 +17,7 @@ use table_core::particles::{
     BURST_SECS, Look, Particle, burst_particles, effect_clock, particles, spell_particles,
 };
 
-use super::{TABLE_LAYER, Table, gm_map_view, map_corner};
+use super::{GmView, TABLE_LAYER, Table, gm_map_view, map_corner};
 use crate::textures::Pack;
 
 const LOOKS: [Look; 15] = [
@@ -40,7 +40,7 @@ const LOOKS: [Look; 15] = [
 
 /// Particle pictures, with their height over width.
 #[derive(Resource)]
-pub(super) struct Art(HashMap<Look, (Handle<Image>, f32)>);
+pub(super) struct Art(pub(super) HashMap<Look, (Handle<Image>, f32)>);
 
 /// The light of the last redraw, so living things in the dark are dim too.
 #[derive(Resource, Default)]
@@ -154,6 +154,7 @@ fn place(p: &Particle, aspect: f32, origin: Vec2, cell: f32) -> (Vec2, Vec2) {
 /// and hiding the rest.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn animate_effects(
+    gm_view: Res<GmView>,
     mut commands: Commands,
     time: Res<Time>,
     table: Res<Table>,
@@ -210,13 +211,14 @@ pub(super) fn animate_effects(
     let table_z = super::Z_SHADE + 0.02;
     // GM preview: world origin at the window center, y up.
     let gm = gm_windows.single().ok().map(|window| {
-        let (cell, left, top) = gm_map_view(window).fit(table.scene.grid());
+        let (cell, left, top) = gm_map_view(window, &gm_view).fit(table.scene.grid());
         (
             Vec2::new(left - window.width() / 2.0, window.height() / 2.0 - top),
             cell,
         )
     });
-    let mut wanted = [table_all.len(), if gm.is_some() { gm_all.len() } else { 0 }];
+    let gm_shows = gm.is_some() && gm_view.layers.shows(table_core::layers::Layer::Effects);
+    let mut wanted = [table_all.len(), if gm_shows { gm_all.len() } else { 0 }];
     let mut next = [0_usize; 2];
     for (living, mut sprite, mut transform, mut visibility) in &mut pool {
         let which = usize::from(living.gm);

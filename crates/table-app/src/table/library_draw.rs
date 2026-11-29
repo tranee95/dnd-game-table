@@ -115,7 +115,7 @@ fn clip(text: &str, n: usize) -> String {
 }
 
 /// The picture of a scene: its textures shrunk, or plain colours without a pack.
-fn make_preview(scene: &Scene, pack: Option<&Pack>) -> Image {
+pub(super) fn make_preview(scene: &Scene, pack: Option<&Pack>) -> Image {
     let light = compute_lightmap(scene, LightLevel::Bright, &[]);
     let flat = cell_colors(scene, &light, &Palette::default(), View::Gm);
     let picture = preview(scene, &flat, |pos, cell| {

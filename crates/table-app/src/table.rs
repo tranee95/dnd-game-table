@@ -16,15 +16,18 @@ use bevy::window::{
 use table_core::calibration::Calibration;
 use table_core::demo::{DEMO_DOOR, demo_tavern};
 use table_core::display::{MonitorInfo, TableMonitor, choose_table_monitor};
+use table_core::effects::EffectId;
 use table_core::grid::CellPos;
+use table_core::layers::Layers;
+use table_core::layout::{EditorLayout, cell_name};
 use table_core::light::LightLevel;
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
 use table_core::particles::{effect_clock, flow_offset};
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
-use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
+use table_core::scene::{CellKind, MapObject, ObjectId, Rotation, Scene, ThemeId};
 use table_core::screens::Curtain;
-use table_core::viewport::{GmMapView, ScreenSize, Viewport};
+use table_core::viewport::{GmMapView, GmZoom, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
 use table_core::edit::{Paint, Tool};
@@ -39,7 +42,10 @@ mod library;
 mod library_actions;
 mod library_draw;
 mod living;
+mod map_view;
+mod panel;
 mod pointer;
+mod rulers;
 mod spells;
 
 pub(crate) use library::Screen;
@@ -49,9 +55,7 @@ const TABLE_LAYER: usize = 1;
 const TABLE_BACKGROUND: Color = Color::srgb(0.03, 0.03, 0.04);
 const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
 const UI_FONTS: &str = "Segoe UI, Arial, DejaVu Sans, sans-serif";
-/// Height of the status lines between the buttons and the map preview in the GM window.
-const GM_STATUS_HEIGHT: f32 = 48.0;
-const GM_STATUS_FONT: f32 = 15.0;
+const GM_STATUS_FONT: f32 = 14.0;
 const GM_MARGIN: f32 = 16.0;
 const MAX_BRUSH: u32 = 6;
 const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
@@ -76,6 +80,10 @@ impl Plugin for TablePlugin {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .init_resource::<gm_menu::GmMenu>()
             .init_resource::<gm_bar::GmBar>()
+            .init_resource::<panel::GmPanel>()
+            .init_resource::<GmView>()
+            .init_resource::<map_view::GmMapState>()
+            .init_resource::<rulers::GmRulers>()
             .init_resource::<pointer::GmPointer>()
             .init_resource::<living::LightCache>()
             .init_resource::<spells::SpellAim>()
@@ -86,6 +94,7 @@ impl Plugin for TablePlugin {
                     setup_gm_window,
                     load_pack,
                     living::make_art.after(load_pack),
+                    gm_bar::make_icons,
                     library::setup_library,
                 ),
             )
@@ -108,23 +117,33 @@ impl Plugin for TablePlugin {
                 (
                     open_table_window.run_if(not(resource_exists::<Table>)),
                     (
-                        follow_table_size,
-                        follow_gm_size,
-                        handle_keys.run_if(in_edit),
-                        gm_menu::handle_menu.run_if(in_edit),
-                        gm_bar::handle_bar.run_if(in_edit),
-                        (place_on_click, spells::aim_spell).run_if(in_edit),
-                        paint_fog.run_if(in_edit),
-                        editor::draw_scene.run_if(in_edit),
-                        remove_props.run_if(in_edit),
+                        (
+                            follow_table_size,
+                            follow_gm_size,
+                            handle_keys.run_if(in_edit),
+                            gm_menu::handle_menu.run_if(in_edit),
+                            gm_bar::handle_bar.run_if(in_edit),
+                            panel::handle_panel.run_if(in_edit),
+                            map_view::apply_view_wants,
+                            map_view::zoom_and_drag.run_if(in_edit),
+                            (place_on_click, spells::aim_spell).run_if(in_edit),
+                            paint_fog.run_if(in_edit),
+                            editor::draw_scene.run_if(in_edit),
+                            remove_props.run_if(in_edit),
+                        )
+                            .chain(),
                         redraw_map,
+                        map_view::redraw_gm_map,
                         redraw_tiles,
                         (redraw_gm_props, spells::draw_spells),
                         redraw_grid,
                         update_gm_status,
                         gm_bar::redraw_bar,
+                        panel::redraw_panel,
+                        rulers::redraw_rulers,
                         gm_menu::redraw_menu,
                         pointer::show_pointer.run_if(in_edit),
+                        map_view::show_ghost.run_if(in_edit),
                         living::animate_effects,
                         (flow_water, spells::glow_spells),
                     )
@@ -178,6 +197,10 @@ struct Table {
     save_note: Option<String>,
     /// The scene is a campaign's copy in play, not a registry scene.
     in_campaign: bool,
+    /// What the select tool carries, waiting for the cell to put it in.
+    carrying: Option<Carry>,
+    /// The GM window's view commands, done where the window is known.
+    view_wants: Vec<Command>,
     /// Spells on the map. They are not part of the scene and never saved.
     spells: Vec<spells::PlacedSpell>,
     /// The spell the left button places while `placing` is a spell.
@@ -278,20 +301,68 @@ fn setup_gm_window(mut commands: Commands) {
         Text2d::new("Ищу монитор для стола..."),
         ui_font(GM_STATUS_FONT),
         TextColor(Color::srgb(0.9, 0.88, 0.82)),
-        Anchor::TOP_LEFT,
+        Anchor::CENTER_LEFT,
         Transform::default(),
     ));
 }
 
-/// Where the map preview goes in the GM window (logical pixels, top-left origin).
-fn gm_map_view(window: &Window) -> GmMapView {
-    let top = gm_bar::bars_bottom(window.width()) + GM_STATUS_HEIGHT;
+/// Where the rulers, the map, the palette panel and the status bar lie in the GM window.
+fn editor_layout(window: &Window) -> EditorLayout {
+    EditorLayout::new(
+        window.width(),
+        window.height(),
+        gm_bar::bars_bottom(window.width()),
+    )
+}
+
+/// Where the map preview goes in the GM window (logical pixels, top-left origin): inside the
+/// rulers, a little away from the panel and the status bar.
+fn gm_map_view(window: &Window, view: &GmView) -> GmMapView {
+    let map = editor_layout(window).map;
+    let pad = 4.0;
     GmMapView {
-        left: GM_MARGIN,
-        top,
-        width: (window.width() - 2.0 * GM_MARGIN).max(1.0),
-        height: (window.height() - top - GM_MARGIN).max(1.0),
+        left: map.x + pad,
+        top: map.y + pad,
+        width: (map.w - 2.0 * pad).max(1.0),
+        height: (map.h - 2.0 * pad).max(1.0),
+        zoom: view.zoom,
     }
+}
+
+/// How the GM looks at the map in the GM window: how close, and what the GM window shows
+/// over it. Kept apart from the table, so moving the GM's view does not redraw the table.
+#[derive(Resource, Debug)]
+struct GmView {
+    zoom: GmZoom,
+    layers: Layers,
+    grid: bool,
+    table_frame: bool,
+}
+
+impl Default for GmView {
+    fn default() -> Self {
+        Self {
+            zoom: GmZoom::FIT,
+            layers: Layers::default(),
+            grid: true,
+            table_frame: true,
+        }
+    }
+}
+
+/// What the select tool picked up and carries to the next click.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Carry {
+    Object(ObjectId),
+    Effect(EffectId),
+}
+
+/// The scene's theme: the one its first cell has.
+fn scene_theme(table: &Table) -> ThemeId {
+    table
+        .scene
+        .cell(CellPos::new(0, 0))
+        .map_or(ThemeId(0), |c| c.theme)
 }
 
 fn cell_image(scene: &Scene) -> Image {
@@ -433,6 +504,8 @@ fn open_table_window(
         wants: None,
         save_note: None,
         in_campaign: false,
+        carrying: None,
+        view_wants: Vec::new(),
         spells: Vec::new(),
         armed_spell: None,
         curtain: Curtain::default(),
@@ -495,8 +568,13 @@ fn handle_keys(
     keys: Res<ButtonInput<KeyCode>>,
     pack: Option<Res<Pack>>,
     menu: Res<gm_menu::GmMenu>,
+    panel: Res<panel::GmPanel>,
     mut table: ResMut<Table>,
 ) {
+    // Letters typed into the palette's search are not commands.
+    if panel.typing() {
+        return;
+    }
     let step = |code| i32::from(keys.just_pressed(code));
     let dx = step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
     let dy = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp);
@@ -530,6 +608,10 @@ fn handle_keys(
         (KeyCode::KeyX, Command::SetPaint(Paint::Wall)),
         (KeyCode::KeyC, Command::SetPaint(Paint::Door)),
         (KeyCode::KeyV, Command::SetPaint(Paint::Void)),
+        (KeyCode::KeyS, Command::ArmSelect),
+        (KeyCode::KeyA, Command::ArmErase),
+        (KeyCode::KeyG, Command::ToggleGrid),
+        (KeyCode::Home, Command::ZoomFit),
     ];
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     if ctrl && keys.just_pressed(KeyCode::KeyS) {
@@ -539,13 +621,17 @@ fn handle_keys(
         simple
             .into_iter()
             .filter(|(key, _)| keys.just_pressed(*key))
+            .filter(|(key, _)| !(ctrl && *key == KeyCode::KeyS))
             .map(|(_, command)| command),
     );
     for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
         .into_iter()
         .enumerate()
     {
+        // In the editor the digits choose palette tiles instead.
         if keys.just_pressed(key)
+            && !table.editing
+            && table.placing.is_none()
             && let Some(id) = table.scene.fog().areas().get(i).map(|a| a.id)
         {
             commands.push(Command::ToggleArea(id));
@@ -555,6 +641,7 @@ fn handle_keys(
     if keys.just_pressed(KeyCode::Escape) && !menu.is_open() {
         if table.placing.is_some() {
             table.placing = None;
+            table.carrying = None;
         }
         if table.stroke_start.is_some() {
             table.stroke_start = None;
@@ -568,6 +655,8 @@ fn handle_keys(
 /// What the left button does from now on: fog, drawing with which tool and material, or
 /// placing a prop or effect.
 fn set_mode(table: &mut Table, command: Command) {
+    // Whatever the select tool carried is dropped where it stood.
+    table.carrying = None;
     match command {
         Command::ToggleEditor => {
             table.editing = !table.editing;
@@ -581,6 +670,14 @@ fn set_mode(table: &mut Table, command: Command) {
         }
         Command::ArmProp => {
             table.placing = Some(Placing::Prop);
+            table.stroke_start = None;
+        }
+        Command::ArmSelect => {
+            table.placing = Some(Placing::Select);
+            table.stroke_start = None;
+        }
+        Command::ArmErase => {
+            table.placing = Some(Placing::Erase);
             table.stroke_start = None;
         }
         Command::ArmEffect(kind) => {
@@ -617,6 +714,7 @@ fn set_mode(table: &mut Table, command: Command) {
 }
 
 /// Does one GM command to the table.
+#[allow(clippy::too_many_lines)]
 fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
     if spells::apply(table, command) {
         return;
@@ -664,6 +762,10 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 table.scene.paint_theme(ThemeId((current + 1) % themes));
             }
         }
+        Command::ChooseProp(i) => {
+            table.prop = i.min(props - 1);
+            set_mode(table, Command::ArmProp);
+        }
         Command::NextProp => table.prop = (table.prop + 1) % props,
         Command::PrevProp => table.prop = (table.prop + props - 1) % props,
         Command::TurnProp => table.rotation = table.rotation.clockwise(),
@@ -673,9 +775,19 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 let _ = table.scene.add_object(prop.place(cell, table.rotation));
             }
         }
+        Command::SetBrush(radius) => table.brush = radius.min(MAX_BRUSH),
+        Command::SetAmbient(level) => table.scene.ambient = level,
+        Command::ToggleLayer(_)
+        | Command::ToggleGrid
+        | Command::ToggleTableFrame
+        | Command::ZoomIn
+        | Command::ZoomOut
+        | Command::ZoomFit => table.view_wants.push(command),
         Command::ToggleEditor
         | Command::FogMode
         | Command::DrawMode
+        | Command::ArmSelect
+        | Command::ArmErase
         | Command::ArmProp
         | Command::ArmEffect(_)
         | Command::ArmSpell(_)
@@ -724,6 +836,7 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
 
 /// Left mouse button over the GM map reveals fog with the brush; with Shift it hides.
 fn paint_fog(
+    gm_view: Res<GmView>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
@@ -744,7 +857,7 @@ fn paint_fog(
         return;
     };
     let grid = table.scene.grid();
-    let Some(cell) = gm_map_view(window).cell_at(cursor.x, cursor.y, grid) else {
+    let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) else {
         return;
     };
     let reveal = !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
@@ -761,10 +874,13 @@ fn paint_fog(
     }
 }
 
-/// While a prop or effect is chosen from the menu, each left click on the GM map places one.
+/// While a prop or effect is chosen, each left click on the GM map places one. The select
+/// tool picks up what stands in the clicked cell and puts it down at the next click; the
+/// eraser wipes props and effects off the cells under the brush while the button is held.
 fn place_on_click(
     mouse: Res<ButtonInput<MouseButton>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
+    gm_view: Res<GmView>,
     pack: Option<Res<Pack>>,
     menu: Res<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
@@ -772,7 +888,8 @@ fn place_on_click(
     let Some(placing) = table.placing else {
         return;
     };
-    if !mouse.just_pressed(MouseButton::Left) || menu.blocks_mouse() {
+    let erasing = placing == Placing::Erase && mouse.pressed(MouseButton::Left);
+    if !(mouse.just_pressed(MouseButton::Left) || erasing) || menu.blocks_mouse() {
         return;
     }
     let Ok(window) = gm_windows.single() else {
@@ -782,21 +899,72 @@ fn place_on_click(
         return;
     };
     let grid = table.scene.grid();
-    let Some(cell) = gm_map_view(window).cell_at(cursor.x, cursor.y, grid) else {
+    let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) else {
         return;
     };
     let command = match placing {
         Placing::Prop => Command::PlacePropAt(cell),
         Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
+        Placing::Select => {
+            select_at(&mut table, cell);
+            return;
+        }
+        Placing::Erase => {
+            erase_at(&mut table, cell);
+            return;
+        }
         // Spells aim with fractions of a cell: `spells::aim_spell` places them.
         Placing::Spell(_) => return,
     };
     apply(&mut table, pack.as_deref(), command);
 }
 
+/// The select tool's click: picks up what stands in the cell, or puts down what it carries.
+fn select_at(table: &mut Table, cell: CellPos) {
+    match table.carrying.take() {
+        Some(Carry::Object(id)) => {
+            // A prop that would stick out stays where it was.
+            let _ = table.scene.move_object(id, cell);
+        }
+        Some(Carry::Effect(id)) => {
+            // The cell came from the map, so it is inside the scene.
+            let _ = table.scene.move_effect(id, cell);
+        }
+        None => {
+            table.carrying = table
+                .scene
+                .object_at(cell)
+                .map(|o| Carry::Object(o.id))
+                .or_else(|| table.scene.effect_at(cell).map(|e| Carry::Effect(e.id)));
+        }
+    }
+}
+
+/// The eraser: every prop and effect touching the brush's cells goes. Only marks the table
+/// changed when something went, so holding the button over bare floor costs nothing.
+fn erase_at(table: &mut ResMut<Table>, cell: CellPos) {
+    let grid = table.scene.grid();
+    let cells = table_core::edit::brush_cells(grid, cell, table.brush);
+    let any = cells
+        .iter()
+        .any(|&c| table.scene.object_at(c).is_some() || table.scene.effect_at(c).is_some());
+    if !any {
+        return;
+    }
+    for c in cells {
+        while let Some(id) = table.scene.object_at(c).map(|o| o.id) {
+            table.scene.remove_object(id);
+        }
+        while let Some(id) = table.scene.effect_at(c).map(|e| e.id) {
+            table.scene.remove_effect(id);
+        }
+    }
+}
+
 /// Shift and the right mouse button over the GM map remove the prop there at once; the
 /// right button alone opens the menu.
 fn remove_props(
+    gm_view: Res<GmView>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
@@ -814,7 +982,7 @@ fn remove_props(
         return;
     };
     let grid = table.scene.grid();
-    if let Some(cell) = gm_map_view(window).cell_at(cursor.x, cursor.y, grid) {
+    if let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) {
         apply(&mut table, None, Command::RemovePropAt(cell));
     }
 }
@@ -889,13 +1057,14 @@ fn spawn_note_marks(
 
 /// Props in the GM map preview, so the GM sees what stands where.
 fn redraw_gm_props(
+    gm_view: Res<GmView>,
     mut commands: Commands,
     table: Res<Table>,
     pack: Option<Res<Pack>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     old: Query<Entity, With<GmProp>>,
 ) {
-    if !table.is_changed() {
+    if !table.is_changed() && !gm_view.is_changed() {
         return;
     }
     for entity in &old {
@@ -904,9 +1073,9 @@ fn redraw_gm_props(
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    let (cell, left, top) = gm_map_view(window).fit(table.scene.grid());
+    let (cell, left, top) = gm_map_view(window, &gm_view).fit(table.scene.grid());
     spawn_note_marks(&mut commands, &table.scene, window, (cell, left, top));
-    let Some(pack) = pack else {
+    let Some(pack) = pack.filter(|_| gm_view.layers.shows(table_core::layers::Layer::Props)) else {
         return;
     };
     for (i, object) in table.scene.objects().iter().enumerate() {
@@ -957,7 +1126,6 @@ fn redraw_map(
     pack: Option<Res<Pack>>,
     mut images: ResMut<Assets<Image>>,
     mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility)>,
-    gm_windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     if !table.is_changed() {
         return;
@@ -980,21 +1148,6 @@ fn redraw_map(
         if let Some(mut image) = images.get_mut(&table.fog_image) {
             image.data = Some(pixels(fog_cover(scene, &palette)));
         }
-    }
-    if let Ok(window) = gm_windows.single()
-        && let Ok((mut sprite, mut transform, _)) = sprites.get_mut(table.gm_map)
-    {
-        let grid = scene.grid();
-        let (cell, left, top) = gm_map_view(window).fit(grid);
-        #[allow(clippy::cast_precision_loss)]
-        let (w, h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
-        sprite.custom_size = Some(Vec2::new(w, h));
-        // GM camera: world origin at the window center, y up.
-        *transform = Transform::from_xyz(
-            left + w / 2.0 - window.width() / 2.0,
-            window.height() / 2.0 - (top + h / 2.0),
-            -1.0,
-        );
     }
     let (left, top, cell) = map_corner(&table);
     let grid = scene.grid();
@@ -1220,36 +1373,47 @@ fn redraw_grid(mut commands: Commands, table: Res<Table>, lines: Query<Entity, W
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn update_gm_status(
+    gm_view: Res<GmView>,
     table: Res<Table>,
     screen: Res<Screen>,
     mut fresh: Local<u8>,
+    mut last_cell: Local<Option<CellPos>>,
     pack: Option<Res<Pack>>,
-    mut status: Query<(&mut Text2d, &mut Transform), With<GmStatus>>,
+    mut status: Query<(&mut Text2d, &mut Transform, &mut Anchor), With<GmStatus>>,
     gm_window: Query<&Window, With<PrimaryWindow>>,
 ) {
     let Ok(window) = gm_window.single() else {
         return;
     };
-    let Ok((mut text, mut transform)) = status.single_mut() else {
+    let Ok((mut text, mut transform, mut anchor)) = status.single_mut() else {
         return;
     };
+    let bar = editor_layout(window).status;
     let corner = Vec3::new(
-        GM_MARGIN - window.width() / 2.0,
-        window.height() / 2.0 - gm_bar::bars_bottom(window.width()),
-        0.0,
+        bar.x + 12.0 - window.width() / 2.0,
+        window.height() / 2.0 - (bar.y + bar.h / 2.0),
+        rulers::Z_RULERS + 0.2,
     );
     if transform.translation != corner {
         transform.translation = corner;
+    }
+    if *anchor != Anchor::CENTER_LEFT {
+        *anchor = Anchor::CENTER_LEFT;
     }
     // Text drawn while the map was hidden may not show: write it again for a few frames
     // after the map comes back.
     if screen.is_changed() && *screen == Screen::Edit {
         *fresh = 3;
     }
-    if !table.is_changed() && *fresh == 0 {
+    let cell = window
+        .cursor_position()
+        .and_then(|c| gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.scene.grid()));
+    if !table.is_changed() && *fresh == 0 && *last_cell == cell {
         return;
     }
+    *last_cell = cell;
     *fresh = fresh.saturating_sub(1);
     let v = &table.viewport;
     let screen = v.screen();
@@ -1271,48 +1435,52 @@ fn update_gm_status(
     let theme = pack.as_ref().map_or_else(
         || "без текстур".to_owned(),
         |p| {
-            let id = table
-                .scene
-                .cell(CellPos::new(0, 0))
-                .map_or(0, |c| c.theme.0);
             p.def
                 .themes
-                .get(usize::from(id))
+                .get(usize::from(scene_theme(&table).0))
                 .map_or_else(String::new, |t| t.name.clone())
         },
     );
-    let left_button = left_button(&table, pack.as_deref());
+    let left_button = table.save_note.as_ref().map_or_else(
+        || format!("Левая кнопка {}", left_button(&table, pack.as_deref())),
+        |note| format!("Не удалось сохранить: {note}"),
+    );
     // A narrow window drops the less needed parts instead of running past its edge.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let fits = ((window.width() - 2.0 * GM_MARGIN) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
-    // Shown in this order; dropped from the end of `keep` first.
+    let fits = ((bar.w - 24.0) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
+    // Shown in this order; dropped in `drop_order` first.
     let parts = [
+        cell.map_or_else(|| "—".to_owned(), |c| format!("клетка {}", cell_name(c))),
+        left_button,
         table.scene.name.clone(),
         theme,
         format!("свет: {ambient}"),
-        format!("клетка {} px", v.calibration().cell_px()),
         format!(
-            "видно {}×{} из {}×{}",
+            "стол {}×{} из {}×{}",
             shown.cols,
             shown.rows,
             grid.cols(),
             grid.rows()
         ),
         format!("поворот {}°", u32::from(v.turn()) * 90),
+        format!("клетка {} px", v.calibration().cell_px()),
         monitor,
     ];
-    let first = fit_parts(&parts, &[4, 3, 5, 6, 2], fits);
-    let mut second = table.save_note.as_ref().map_or_else(
-        || format!("Левая кнопка {left_button}."),
-        |note| format!("Не удалось сохранить: {note}"),
-    );
-    if second.chars().count() + 30 <= fits {
-        second.push_str(" Правая кнопка — меню клетки.");
-    }
+    // Notes on the curtain and a failed save come first, the rest fits after them.
+    let mut notes: Vec<String> = Vec::new();
     if let Some(note) = table.curtain.note() {
-        second = format!("{note} {second}");
+        notes.push(note.to_owned());
     }
-    text.0 = format!("{first}\n{second}");
+    if let Some(note) = &table.save_note {
+        notes.push(format!("Не удалось сохранить: {note}"));
+    }
+    let lead: usize = notes.iter().map(|n| n.chars().count() + 3).sum();
+    notes.push(fit_parts(
+        &parts,
+        &[7, 6, 3, 5, 4, 8, 2],
+        fits.saturating_sub(lead),
+    ));
+    text.0 = notes.join(" · ");
 }
 
 /// What the left button does now, for the status line.
@@ -1328,6 +1496,14 @@ fn left_button(table: &Table, pack: Option<&Pack>) -> String {
         Some(Placing::Effect(kind)) => {
             format!("ставит «{}» (Esc — хватит)", kind.name())
         }
+        Some(Placing::Select) => {
+            if table.carrying.is_some() {
+                "ставит взятое в клетку (Esc — оставить)".to_owned()
+            } else {
+                "берёт предмет или эффект, чтобы перенести".to_owned()
+            }
+        }
+        Some(Placing::Erase) => format!("стирает предметы и эффекты, размер {}", table.brush),
         Some(Placing::Spell(_)) => table.armed_spell.map(|a| a.status()).unwrap_or_default(),
         None if table.editing => {
             let tool = match table.tool {

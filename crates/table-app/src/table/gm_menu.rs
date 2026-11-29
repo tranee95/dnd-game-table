@@ -7,10 +7,12 @@ use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::edit::Tool;
 use table_core::grid::CellPos;
-use table_core::menu::{MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT, context_menu};
+use table_core::menu::{
+    MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, Placing, ROW_HEIGHT, context_menu,
+};
 use table_core::scene::{Rotation, ThemeId};
 
-use super::{Table, apply, gm_map_view, ui_font};
+use super::{Carry, GmView, Table, apply, gm_map_view, ui_font};
 use crate::textures::Pack;
 
 const Z_MENU: f32 = 20.0;
@@ -101,8 +103,32 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
         look: table.look,
         placing: table.placing,
         in_campaign: table.in_campaign,
+        carrying: table.carrying.and_then(|carry| match carry {
+            Carry::Object(id) => {
+                let object = table.scene.objects().iter().find(|o| o.id == id)?;
+                Some(
+                    pack.and_then(|p| p.def.prop(&object.prop))
+                        .map_or_else(|| object.prop.clone(), |p| p.name.clone()),
+                )
+            }
+            Carry::Effect(id) => {
+                let effect = table.scene.effects().iter().find(|e| e.id == id)?;
+                Some(effect.kind.name().to_owned())
+            }
+        }),
         spells: table.spells.len(),
         curtain: table.curtain.is_closed(),
+        ..MenuInfo::default()
+    }
+}
+
+/// The menu info with what the GM window shows: layers, grid and the table's frame.
+pub(super) fn with_view(info: MenuInfo, view: &GmView) -> MenuInfo {
+    MenuInfo {
+        layers: view.layers,
+        grid: view.grid,
+        table_frame: view.table_frame,
+        ..info
     }
 }
 
@@ -116,6 +142,7 @@ fn shift(keys: &ButtonInput<KeyCode>) -> bool {
 
 /// Right click opens the menu, a left click on a line does it, anything else closes it.
 pub(super) fn handle_menu(
+    gm_view: Res<GmView>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
@@ -147,8 +174,23 @@ pub(super) fn handle_menu(
             table.stroke_start = None;
             return;
         }
+        // The right button over the panel is the panel's: it keeps favourites.
+        if super::editor_layout(window)
+            .side
+            .is_some_and(|s| s.contains(cursor.x, cursor.y))
+        {
+            return;
+        }
+        // While a prop or an effect waits to be put down, the right button cancels it.
+        if matches!(table.placing, Some(Placing::Prop | Placing::Effect(_)))
+            || table.carrying.is_some()
+        {
+            table.placing = None;
+            table.carrying = None;
+            return;
+        }
         let grid = table.scene.grid();
-        let cell = gm_map_view(window).cell_at(cursor.x, cursor.y, grid);
+        let cell = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid);
         let info = menu_info(&table, pack.as_deref());
         let entries = context_menu(&table.scene, cell, &info);
         let layout = MenuLayout::place(
