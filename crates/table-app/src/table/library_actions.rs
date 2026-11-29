@@ -463,7 +463,7 @@ fn copy_tile(ctx: &mut Ctx, action: TileAction, id: CampaignSceneId) {
 }
 
 /// Writes the open scene where it came from; false when that failed.
-pub(super) fn write_open_scene(library: &mut Library, table: &mut Table) -> bool {
+pub(super) fn write_open_scene(library: &mut Library, table: &mut Table, now: f64) -> bool {
     let result = match library.open.clone() {
         Some(Opened::Registry(file)) => {
             library.previews.remove(&file);
@@ -476,14 +476,18 @@ pub(super) fn write_open_scene(library: &mut Library, table: &mut Table) -> bool
             library.previews.clear();
             match library.campaigns.iter().find(|(f, _)| *f == file) {
                 Some((_, c)) => save_campaign(&library.campaigns_dir, &file, c),
-                None => Ok(()),
+                None => Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "the campaign of this scene is gone",
+                )
+                .into()),
             }
         }
         None => Ok(()),
     };
-    library.autosave.saved();
     match result {
         Ok(()) => {
+            library.autosave.saved();
             library.saved_copy = Some(table.scene.clone());
             if table.save_note.is_some() {
                 table.save_note = None;
@@ -492,7 +496,8 @@ pub(super) fn write_open_scene(library: &mut Library, table: &mut Table) -> bool
         }
         Err(e) => {
             warn!("scene not saved: {e}");
-            // Tried again after the next change, or the next Ctrl+S.
+            // The changes keep waiting: tried again in a moment, or at the next Ctrl+S.
+            library.autosave.failed(now);
             table.save_note = Some(e.to_string());
             false
         }

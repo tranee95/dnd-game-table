@@ -220,7 +220,6 @@ impl Library {
             .map(|(_, s)| s)
     }
 
-
     /// The campaign whose screen is open.
     pub fn current_campaign(&self) -> Option<(&String, &Campaign)> {
         let file = self.campaign.as_ref()?;
@@ -810,7 +809,6 @@ fn click(ctx: &mut Ctx, hover: Option<Hover>, keys: &[String], actions: &[TileAc
 /// when the window is closed; opens the note dialog a menu command asked for.
 pub(super) fn autosave(
     time: Res<Time>,
-    mut closing: MessageReader<WindowCloseRequested>,
     mut table: ResMut<Table>,
     mut library: ResMut<Library>,
     mut screen: ResMut<Screen>,
@@ -829,11 +827,9 @@ pub(super) fn autosave(
         library.dialog = Some(Dialog::Note { cell, text });
         return;
     }
-    let closing = closing.read().count() > 0;
-    let now_please = wants.is_some() || closing;
     let mut written = true;
-    if library.autosave.pending() && (now_please || library.autosave.due(now)) {
-        written = write_open_scene(&mut library, &mut table);
+    if library.autosave.pending() && (wants.is_some() || library.autosave.due(now)) {
+        written = write_open_scene(&mut library, &mut table, now);
     }
     // A scene that could not be written stays open, with the reason in the status line.
     if wants == Some(Command::ToRegistry) && written {
@@ -844,5 +840,47 @@ pub(super) fn autosave(
         library.saved_copy = None;
         library.reload();
         *screen = back;
+    }
+}
+
+/// The primary window's close button: the open scene is written first, and if that fails the
+/// program stays open with the reason in the status line; a second press leaves anyway. The
+/// table window's close button only closes that window.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn handle_close(
+    mut closing: MessageReader<WindowCloseRequested>,
+    primary: Query<(), With<PrimaryWindow>>,
+    mut commands: Commands,
+    mut exit: MessageWriter<AppExit>,
+    time: Res<Time>,
+    screen: Res<Screen>,
+    table: Option<ResMut<Table>>,
+    mut library: ResMut<Library>,
+    mut warned: Local<bool>,
+) {
+    let mut table = table;
+    for request in closing.read() {
+        if !primary.contains(request.window) {
+            commands.entity(request.window).despawn();
+            continue;
+        }
+        let mut written = true;
+        if let Some(table) = table.as_deref_mut()
+            && *screen == Screen::Edit
+            && library.autosave.pending()
+        {
+            written = write_open_scene(&mut library, table, time.elapsed_secs_f64());
+        }
+        if written || *warned {
+            exit.write(AppExit::Success);
+        } else {
+            *warned = true;
+            if let Some(table) = table.as_deref_mut() {
+                let why = table.save_note.take().unwrap_or_default();
+                table.save_note = Some(format!(
+                    "Не сохранено: {why}. Закрой окно ещё раз, чтобы выйти без сохранения"
+                ));
+            }
+        }
     }
 }

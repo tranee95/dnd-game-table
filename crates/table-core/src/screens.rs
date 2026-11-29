@@ -371,6 +371,12 @@ impl Autosave {
     pub fn saved(&mut self) {
         self.changed_at = None;
     }
+
+    /// The write failed at `now` seconds: the changes still wait, and the next try comes
+    /// after [`AUTOSAVE_DELAY`] seconds.
+    pub fn failed(&mut self, now: f64) {
+        self.changed_at = Some(now);
+    }
 }
 
 /// Where the Documents folder may be, most likely first. Windows: the profile's `Documents`,

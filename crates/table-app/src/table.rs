@@ -111,6 +111,7 @@ impl Plugin for TablePlugin {
                     library::autosave
                         .run_if(resource_equals(Screen::Edit))
                         .run_if(resource_exists::<Table>),
+                    library::handle_close,
                     library_draw::draw_screens,
                 )
                     .chain()
