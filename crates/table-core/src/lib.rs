@@ -30,5 +30,6 @@ pub mod screens;
 pub mod spells;
 pub mod store;
 pub mod toolbar;
+pub mod tools;
 pub mod viewport;
 pub mod walls;
