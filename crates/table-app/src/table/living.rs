@@ -13,12 +13,14 @@ use bevy::window::PrimaryWindow;
 use table_core::art::art;
 use table_core::grid::CellPos;
 use table_core::light::{LightLevel, LightMap};
-use table_core::particles::{Look, Particle, effect_clock, particles, spell_particles};
+use table_core::particles::{
+    BURST_SECS, Look, Particle, burst_particles, effect_clock, particles, spell_particles,
+};
 
-use super::{TABLE_LAYER, Table, gm_map_view, map_corner};
+use super::{GmView, TABLE_LAYER, Table, gm_map_view, map_corner};
 use crate::textures::Pack;
 
-const LOOKS: [Look; 12] = [
+const LOOKS: [Look; 15] = [
     Look::Glow,
     Look::Flame,
     Look::Spark,
@@ -31,11 +33,14 @@ const LOOKS: [Look; 12] = [
     Look::FirePit,
     Look::Hearth,
     Look::Lantern,
+    Look::Frost,
+    Look::Bolt,
+    Look::Ring,
 ];
 
 /// Particle pictures, with their height over width.
 #[derive(Resource)]
-pub(super) struct Art(HashMap<Look, (Handle<Image>, f32)>);
+pub(super) struct Art(pub(super) HashMap<Look, (Handle<Image>, f32)>);
 
 /// The light of the last redraw, so living things in the dark are dim too.
 #[derive(Resource, Default)]
@@ -91,7 +96,7 @@ fn depth(look: Look) -> f32 {
         Look::BirdShadow => 0.001,
         Look::Puff => 0.002,
         Look::Flame => 0.003,
-        Look::Spark => 0.004,
+        Look::Spark | Look::Frost | Look::Bolt | Look::Ring => 0.004,
         Look::Fly | Look::Leaf | Look::Streak => 0.005,
         Look::Bird => 0.006,
     }
@@ -102,7 +107,15 @@ fn brightness(look: Look, light: Option<&LightMap>, x: f32, y: f32) -> f32 {
     // Fire lights what it burns on too.
     if matches!(
         look,
-        Look::Glow | Look::Flame | Look::Spark | Look::FirePit | Look::Hearth | Look::Lantern
+        Look::Glow
+            | Look::Flame
+            | Look::Spark
+            | Look::FirePit
+            | Look::Hearth
+            | Look::Lantern
+            | Look::Frost
+            | Look::Bolt
+            | Look::Ring
     ) {
         return 1.0;
     }
@@ -141,6 +154,7 @@ fn place(p: &Particle, aspect: f32, origin: Vec2, cell: f32) -> (Vec2, Vec2) {
 /// and hiding the rest.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn animate_effects(
+    gm_view: Res<GmView>,
     mut commands: Commands,
     time: Res<Time>,
     table: Res<Table>,
@@ -165,14 +179,28 @@ pub(super) fn animate_effects(
         .shown_effects()
         .flat_map(|e| particles(e, t))
         .collect();
-    // Lasting spells: flames along walls of fire, puffs over clouds and darkness. The fog
-    // over the table covers them where it is closed.
+    // Spells: the flash as each is cast, then flames along walls of fire and puffs over
+    // clouds and darkness while they last. The fog over the table covers them where it is
+    // closed.
     let mut table_all = table_all;
     let mut gm_all = gm_all;
     for (n, placed) in table.spells.iter().enumerate() {
         #[allow(clippy::cast_possible_truncation)]
         let seed = n as u32 + 1;
-        let ps = spell_particles(super::spells::lasting(placed.spell), &placed.cells, seed, t);
+        let mut ps = spell_particles(super::spells::lasting(placed.spell), &placed.cells, seed, t);
+        // The flash as it is cast, for its first moments.
+        #[allow(clippy::cast_possible_truncation)]
+        let age = (time.elapsed_secs_f64() - placed.cast_at) as f32;
+        if age <= BURST_SECS {
+            ps.extend(burst_particles(
+                super::spells::burst(placed.spell),
+                &placed.cells,
+                placed.from,
+                placed.angle,
+                seed,
+                age,
+            ));
+        }
         table_all.extend_from_slice(&ps);
         gm_all.extend(ps);
     }
@@ -183,13 +211,14 @@ pub(super) fn animate_effects(
     let table_z = super::Z_SHADE + 0.02;
     // GM preview: world origin at the window center, y up.
     let gm = gm_windows.single().ok().map(|window| {
-        let (cell, left, top) = gm_map_view(window).fit(table.scene.grid());
+        let (cell, left, top) = gm_map_view(window, &gm_view).fit(table.scene.grid());
         (
             Vec2::new(left - window.width() / 2.0, window.height() / 2.0 - top),
             cell,
         )
     });
-    let mut wanted = [table_all.len(), if gm.is_some() { gm_all.len() } else { 0 }];
+    let gm_shows = gm.is_some() && gm_view.layers.shows(table_core::layers::Layer::Effects);
+    let mut wanted = [table_all.len(), if gm_shows { gm_all.len() } else { 0 }];
     let mut next = [0_usize; 2];
     for (living, mut sprite, mut transform, mut visibility) in &mut pool {
         let which = usize::from(living.gm);

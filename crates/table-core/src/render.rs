@@ -133,12 +133,58 @@ pub fn fog_cover(scene: &Scene, palette: &Palette) -> Vec<Rgba> {
         .collect()
 }
 
+/// The GM's fog: hidden cells are tinted, not covered, so the GM still sees what is there.
+pub const GM_FOG: Rgba = [14, 18, 34, 150];
+
+/// Per-cell shade over the GM's textured map, row by row: dark cells darkened (never as dark
+/// as on the table, so the GM can always read the room) when `light` is on, hidden cells
+/// tinted when `fog` is on.
+#[must_use]
+pub fn gm_shade(scene: &Scene, light_map: &LightMap, light: bool, fog: bool) -> Vec<Rgba> {
+    let grid = scene.grid();
+    (0..grid.rows())
+        .flat_map(|y| (0..grid.cols()).map(move |x| CellPos::new(x, y)))
+        .map(|pos| {
+            if fog && !scene.fog().is_revealed(grid, pos) {
+                return GM_FOG;
+            }
+            if !light {
+                return [0, 0, 0, 0];
+            }
+            let alpha = match light_map.get(pos) {
+                LightLevel::Bright => 0,
+                LightLevel::Dim => 70,
+                LightLevel::Dark => 130,
+            };
+            [SHADE[0], SHADE[1], SHADE[2], alpha]
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::grid::{CellPos, GridSize};
     use crate::light::{LightSource, compute_lightmap};
     use crate::scene::{Cell, ThemeId};
+
+    #[test]
+    fn the_gm_shade_darkens_by_light_tints_fog_and_each_can_be_off() {
+        let mut s = row_scene();
+        let g = s.grid();
+        s.fog_mut().brush(g, CellPos::new(0, 0), 0, true);
+        let dark = compute_lightmap(&s, LightLevel::Dark, &[]);
+        let all = gm_shade(&s, &dark, true, true);
+        assert_eq!(all[0][3], 130, "open and dark");
+        assert_eq!(all[5], GM_FOG, "hidden");
+        let no_fog = gm_shade(&s, &dark, true, false);
+        assert_eq!(no_fog[5][3], 130);
+        let none = gm_shade(&s, &dark, false, false);
+        assert!(none.iter().all(|c| c[3] == 0));
+        let day = compute_lightmap(&s, LightLevel::Bright, &[]);
+        assert_eq!(gm_shade(&s, &day, true, false)[3][3], 0);
+        assert!(all.iter().all(|c| c[3] < 200), "never covers the map");
+    }
 
     fn row_scene() -> Scene {
         let mut s = Scene::new("row", GridSize::new(20, 1).unwrap(), ThemeId(0));

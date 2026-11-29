@@ -259,26 +259,162 @@ impl Viewport {
     }
 }
 
-/// The map preview in the GM window: the whole scene fitted into a rectangle of the window.
-/// Coordinates are logical pixels of the GM window, origin at the top-left corner.
+/// How close the GM looks at the map: 1 shows the whole scene, more shows part of it big.
+/// `focus` is the point of the scene at the middle of the view, as a share of its width and
+/// height.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GmZoom {
+    pub zoom: f32,
+    pub focus: (f32, f32),
+}
+
+/// Closest the GM can look: a cell this many times as big as with the whole scene shown.
+pub const MAX_GM_ZOOM: f32 = 8.0;
+
+impl GmZoom {
+    /// The whole scene.
+    pub const FIT: Self = Self {
+        zoom: 1.0,
+        focus: (0.5, 0.5),
+    };
+
+    /// Looks closer (`factor` above 1) or farther, keeping the scene point under the window
+    /// point `(x, y)` where it is.
+    #[must_use]
+    pub fn zoomed_at(self, view: GmMapView, grid: GridSize, x: f32, y: f32, factor: f32) -> Self {
+        let zoom = (self.zoom * factor).clamp(1.0, MAX_GM_ZOOM);
+        let before = view.with(self);
+        let (cell, left, top) = before.fit(grid);
+        if cell <= 0.0 {
+            return self;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let (w, h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
+        // The scene point under the mouse, as a share of the scene.
+        let (px, py) = ((x - left) / w, (y - top) / h);
+        let scale = zoom / self.zoom;
+        let (w2, h2) = (w * scale, h * scale);
+        // Where the view's middle falls once that point stays under the mouse.
+        let (mx, my) = (view.left + view.width / 2.0, view.top + view.height / 2.0);
+        let focus = (px + (mx - x) / w2, py + (my - y) / h2);
+        Self { zoom, focus }.clamped(view, grid)
+    }
+
+    /// Moves the scene by this many window pixels, as a hand drags it.
+    #[must_use]
+    pub fn dragged(self, view: GmMapView, grid: GridSize, dx: f32, dy: f32) -> Self {
+        let (cell, _, _) = view.with(self).fit(grid);
+        if cell <= 0.0 {
+            return self;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let (w, h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
+        Self {
+            zoom: self.zoom,
+            focus: (self.focus.0 - dx / w, self.focus.1 - dy / h),
+        }
+        .clamped(view, grid)
+    }
+
+    /// Puts this scene point, as a share of the scene, at the view's middle.
+    #[must_use]
+    pub fn centered(self, view: GmMapView, grid: GridSize, fx: f32, fy: f32) -> Self {
+        Self {
+            zoom: self.zoom,
+            focus: (fx, fy),
+        }
+        .clamped(view, grid)
+    }
+
+    /// The focus moved so the scene never leaves a gap at a side of the view it overfills.
+    #[must_use]
+    pub fn clamped(self, view: GmMapView, grid: GridSize) -> Self {
+        let (cell, left, top) = view.with(self).fit(grid);
+        if cell <= 0.0 {
+            return self;
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let (w, h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
+        let (mx, my) = (view.left + view.width / 2.0, view.top + view.height / 2.0);
+        let focus = ((mx - left) / w, (my - top) / h);
+        let ok = |v: f32| if v.is_finite() { v } else { 0.5 };
+        Self {
+            zoom: self.zoom.clamp(1.0, MAX_GM_ZOOM),
+            focus: (ok(focus.0), ok(focus.1)),
+        }
+    }
+}
+
+impl Default for GmZoom {
+    fn default() -> Self {
+        Self::FIT
+    }
+}
+
+/// The map in the GM window: the scene fitted into a rectangle of the window, then looked at
+/// as close as `zoom` says. Coordinates are logical pixels of the GM window, origin at the
+/// top-left corner.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GmMapView {
     pub left: f32,
     pub top: f32,
     pub width: f32,
     pub height: f32,
+    pub zoom: GmZoom,
 }
 
 impl GmMapView {
-    /// Side of a cell and the top-left corner of the scene, fitted and centered.
+    /// The same rectangle looked at as close as `zoom` says.
+    #[must_use]
+    pub const fn with(self, zoom: GmZoom) -> Self {
+        Self { zoom, ..self }
+    }
+
+    /// Side of a cell and the top-left corner of the scene. A scene smaller than the view is
+    /// centered in it; a larger one is moved to the focus but never leaves a gap at a side.
     #[must_use]
     pub fn fit(&self, grid: GridSize) -> (f32, f32, f32) {
         #[allow(clippy::cast_precision_loss)]
         let (cols, rows) = (grid.cols() as f32, grid.rows() as f32);
-        let cell = (self.width / cols).min(self.height / rows).max(0.0);
-        let left = self.left + (self.width - cols * cell) / 2.0;
-        let top = self.top + (self.height - rows * cell) / 2.0;
+        let whole = (self.width / cols).min(self.height / rows).max(0.0);
+        let zoom = if self.zoom.zoom.is_finite() {
+            self.zoom.zoom.clamp(1.0, MAX_GM_ZOOM)
+        } else {
+            1.0
+        };
+        let cell = whole * zoom;
+        let place = |start: f32, room: f32, size: f32, focus: f32| {
+            if size <= room {
+                start + (room - size) / 2.0
+            } else {
+                let focus = if focus.is_finite() { focus } else { 0.5 };
+                (start + room / 2.0 - focus * size).clamp(start + room - size, start)
+            }
+        };
+        let left = place(self.left, self.width, cols * cell, self.zoom.focus.0);
+        let top = place(self.top, self.height, rows * cell, self.zoom.focus.1);
         (cell, left, top)
+    }
+
+    /// The part of the scene in sight: first and past-last column and row, in cells.
+    #[must_use]
+    pub fn visible(&self, grid: GridSize) -> (f32, f32, f32, f32) {
+        let (cell, left, top) = self.fit(grid);
+        if cell <= 0.0 {
+            return (0.0, 0.0, 0.0, 0.0);
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let (cols, rows) = (grid.cols() as f32, grid.rows() as f32);
+        (
+            ((self.left - left) / cell).clamp(0.0, cols),
+            ((self.top - top) / cell).clamp(0.0, rows),
+            ((self.left + self.width - left) / cell).clamp(0.0, cols),
+            ((self.top + self.height - top) / cell).clamp(0.0, rows),
+        )
+    }
+
+    fn holds(&self, x: f32, y: f32) -> bool {
+        x >= self.left && y >= self.top && x < self.left + self.width && y < self.top + self.height
     }
 
     /// The scene cell nearest a point of the GM window: a stroke dragged past the map's edge
@@ -322,7 +458,8 @@ impl GmMapView {
     #[must_use]
     pub fn cell_at(&self, x: f32, y: f32, grid: GridSize) -> Option<CellPos> {
         let (cell, left, top) = self.fit(grid);
-        if cell <= 0.0 {
+        // Past the view's edge the map is hidden under the panels round it.
+        if cell <= 0.0 || !self.holds(x, y) {
             return None;
         }
         let (fx, fy) = ((x - left) / cell, (y - top) / cell);
@@ -348,6 +485,7 @@ mod tests {
             top: 0.0,
             width: 100.0,
             height: 100.0,
+            zoom: GmZoom::FIT,
         };
         let grid = GridSize::new(10, 10).unwrap();
         assert_eq!(
@@ -377,6 +515,7 @@ mod tests {
             top: 0.0,
             width: 100.0,
             height: 100.0,
+            zoom: GmZoom::FIT,
         };
         let grid = GridSize::new(10, 10).unwrap();
         assert_eq!(view.point_at(55.0, 25.0, grid), Some((5.5, 2.5)));
@@ -571,6 +710,7 @@ mod tests {
             top: 100.0,
             width: 400.0,
             height: 200.0,
+            zoom: GmZoom::FIT,
         };
         // 20x5 cells: width limits, 20 px per cell, centered vertically.
         let (cell, x, y) = view.fit(grid(20, 5));
@@ -583,6 +723,97 @@ mod tests {
         assert!((x - 110.0).abs() < 1e-4);
     }
 
+    fn gm_view() -> GmMapView {
+        GmMapView {
+            left: 10.0,
+            top: 100.0,
+            width: 400.0,
+            height: 200.0,
+            zoom: GmZoom::FIT,
+        }
+    }
+
+    #[test]
+    fn zooming_in_keeps_the_cell_under_the_mouse() {
+        let view = gm_view();
+        let g = grid(20, 10);
+        let (x, y) = (120.0, 170.0);
+        let before = view.cell_at(x, y, g).unwrap();
+        let zoom = GmZoom::FIT.zoomed_at(view, g, x, y, 2.0);
+        assert!((zoom.zoom - 2.0).abs() < 1e-4);
+        let close = view.with(zoom);
+        assert_eq!(close.cell_at(x, y, g), Some(before));
+        let (cell, _, _) = close.fit(g);
+        assert!((cell - 40.0).abs() < 1e-3, "twice as big: {cell}");
+        let back = zoom.zoomed_at(view, g, x, y, 0.5);
+        assert_eq!(back, GmZoom::FIT.clamped(view, g));
+        assert!((back.zoom - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn zoom_stays_between_the_whole_scene_and_eight_times() {
+        let view = gm_view();
+        let g = grid(20, 10);
+        let far = GmZoom::FIT.zoomed_at(view, g, 50.0, 150.0, 0.1);
+        assert!((far.zoom - 1.0).abs() < 1e-4);
+        let near = GmZoom::FIT.zoomed_at(view, g, 50.0, 150.0, 100.0);
+        assert!((near.zoom - MAX_GM_ZOOM).abs() < 1e-4);
+    }
+
+    #[test]
+    fn a_close_view_shows_part_of_the_scene_and_never_a_gap() {
+        let view = gm_view();
+        let g = grid(20, 10);
+        let zoom = GmZoom {
+            zoom: 4.0,
+            focus: (0.0, 0.0),
+        };
+        let (cell, left, top) = view.with(zoom).fit(g);
+        assert!(
+            (left - view.left).abs() < 1e-3 && (top - view.top).abs() < 1e-3,
+            "no gap"
+        );
+        let (x0, y0, x1, y1) = view.with(zoom).visible(g);
+        assert!(x0.abs() < 1e-3 && y0.abs() < 1e-3);
+        assert!((x1 - 400.0 / cell).abs() < 1e-3 && (y1 - 200.0 / cell).abs() < 1e-3);
+        assert!(x1 < 20.0 && y1 < 10.0, "only part");
+        assert_eq!(view.with(GmZoom::FIT).visible(g), (0.0, 0.0, 20.0, 10.0));
+        assert_eq!(
+            view.with(zoom).cell_at(view.left - 1.0, 150.0, g),
+            None,
+            "past the view's edge"
+        );
+    }
+
+    #[test]
+    fn dragging_and_centering_move_a_close_view() {
+        let view = gm_view();
+        let g = grid(20, 10);
+        let zoom = GmZoom {
+            zoom: 4.0,
+            focus: (0.5, 0.5),
+        };
+        let (_, left, _) = view.with(zoom).fit(g);
+        let moved = zoom.dragged(view, g, 30.0, 0.0);
+        let (_, left2, _) = view.with(moved).fit(g);
+        assert!(
+            (left2 - left - 30.0).abs() < 1e-3,
+            "the scene follows the hand"
+        );
+        let corner = zoom.centered(view, g, 1.0, 1.0);
+        let (x0, y0, x1, y1) = view.with(corner).visible(g);
+        assert!(
+            (x1 - 20.0).abs() < 1e-3 && (y1 - 10.0).abs() < 1e-3,
+            "{x0} {y0}"
+        );
+        let whole = GmZoom::FIT.dragged(view, g, 500.0, 500.0);
+        assert_eq!(
+            view.with(whole).fit(g),
+            view.fit(g),
+            "the whole scene does not move"
+        );
+    }
+
     #[test]
     fn gm_view_finds_cells() {
         let view = GmMapView {
@@ -590,6 +821,7 @@ mod tests {
             top: 100.0,
             width: 400.0,
             height: 200.0,
+            zoom: GmZoom::FIT,
         };
         let g = grid(20, 5);
         assert_eq!(view.cell_at(10.5, 150.5, g), Some(CellPos::new(0, 0)));

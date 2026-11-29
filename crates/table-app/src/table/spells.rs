@@ -12,12 +12,12 @@ use table_core::grid::CellPos;
 use table_core::light::LightMap;
 use table_core::menu::{Command, Placing};
 use table_core::spells::{
-    Area, Cast, Lasting, Point, Reach, SPELLS, Shape, angle_to, covered, describe,
+    Area, Burst, Cast, Lasting, Point, Reach, SPELLS, Shape, angle_to, covered, describe,
     light_with_casts, next_reach, snap_origin, with_casts,
 };
 
 use super::gm_menu::GmMenu;
-use super::{TABLE_LAYER, Table, gm_map_view, map_corner};
+use super::{GmView, TABLE_LAYER, Table, gm_map_view, map_corner};
 
 /// Above the light, under the fog: players see a spell only where the fog is open.
 const Z_TABLE: f32 = -0.45;
@@ -48,6 +48,11 @@ const fn breath(lasting: Lasting) -> (f32, f32) {
     }
 }
 
+/// How a placed spell flashes as it is cast.
+pub(super) fn burst(spell: usize) -> Burst {
+    SPELLS.get(spell).map_or(Burst::None, |s| s.burst)
+}
+
 /// What a placed spell leaves on the map.
 pub(super) fn lasting(spell: usize) -> Lasting {
     SPELLS.get(spell).map_or(Lasting::Instant, |s| s.lasting)
@@ -76,6 +81,11 @@ const PREVIEW_ALPHA: f32 = 0.3;
 pub(super) struct PlacedSpell {
     pub spell: usize,
     pub cells: Vec<CellPos>,
+    /// Where it started and where it pointed, for its flash.
+    pub from: Point,
+    pub angle: f32,
+    /// When it was cast, in seconds of the app's clock.
+    pub cast_at: f64,
 }
 
 /// The spell the left button places, as the GM resized it and chose how walls stop it.
@@ -162,6 +172,8 @@ fn rgb(color: [u8; 3]) -> [f32; 3] {
 
 /// The area under the mouse, and a click that places it.
 pub(super) fn aim_spell(
+    gm_view: Res<GmView>,
+    time: Res<Time>,
     mouse: Res<ButtonInput<MouseButton>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     menu: Res<GmMenu>,
@@ -180,7 +192,7 @@ pub(super) fn aim_spell(
     let grid = table.scene.grid();
     let Some(at) = window
         .cursor_position()
-        .and_then(|c| gm_map_view(window).point_at(c.x, c.y, grid))
+        .and_then(|c| gm_map_view(window, &gm_view).point_at(c.x, c.y, grid))
         .map(|(x, y)| Point::new(x, y))
     else {
         if aim.preview.is_some() {
@@ -215,6 +227,9 @@ pub(super) fn aim_spell(
     table.spells.push(PlacedSpell {
         spell: armed.spell,
         cells,
+        from: origin,
+        angle,
+        cast_at: time.elapsed_secs_f64(),
     });
     aim.origin = None;
 }
@@ -222,13 +237,14 @@ pub(super) fn aim_spell(
 /// Draws the placed spells on both windows and the one being aimed on the GM map, again
 /// only when the map, the spells or the aim changed.
 pub(super) fn draw_spells(
+    gm_view: Res<GmView>,
     mut commands: Commands,
     table: Res<Table>,
     aim: Res<SpellAim>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     old: Query<Entity, With<SpellCell>>,
 ) {
-    if !table.is_changed() && !aim.is_changed() {
+    if !table.is_changed() && !aim.is_changed() && !gm_view.is_changed() {
         return;
     }
     for entity in &old {
@@ -238,7 +254,7 @@ pub(super) fn draw_spells(
         return;
     };
     let grid = table.scene.grid();
-    let (gm_cell, gm_left, gm_top) = gm_map_view(window).fit(grid);
+    let (gm_cell, gm_left, gm_top) = gm_map_view(window, &gm_view).fit(grid);
     let (left, top, cell) = map_corner(&table);
     let on_gm = |pos: CellPos| {
         #[allow(clippy::cast_precision_loss)]

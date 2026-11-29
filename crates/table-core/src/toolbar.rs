@@ -2,14 +2,15 @@
 //! always in sight. What they hold and where each button lies is decided here; the app only
 //! draws them.
 
-use crate::edit::{Paint, Tool};
 use crate::effects::EffectKind;
+use crate::layers::Layer;
 use crate::menu::{Command, MenuEntry, MenuInfo, Placing, context_menu};
 use crate::scene::Scene;
 use crate::spells::{SPELLS, describe};
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 7] = [
+pub const MENU_TITLES: [&str; 9] = [
+    "Файл",
     "Редактор",
     "Карта",
     "Туман",
@@ -17,6 +18,7 @@ pub const MENU_TITLES: [&str; 7] = [
     "Предметы",
     "Эффекты",
     "Заклинания",
+    "Вид",
 ];
 
 /// One menu of the menu bar: its title and what drops down under it.
@@ -58,8 +60,24 @@ fn entry(label: String, command: Command) -> MenuEntry {
 /// The menus of the menu bar, in order: the right-click menu's sections without the
 /// actions on a clicked cell, and the effects to place with the left button.
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
-    let mut menus: Vec<BarMenu> = Vec::new();
+    let back = if info.in_campaign {
+        "Сохранить и вернуться к кампании"
+    } else {
+        "Сохранить и вернуться в реестр"
+    };
+    let mut menus: Vec<BarMenu> = vec![BarMenu {
+        title: "Файл".to_owned(),
+        entries: vec![
+            MenuEntry {
+                label: "   Сохранить сцену".to_owned(),
+                key: "Ctrl+S",
+                command: Some(Command::SaveScene),
+            },
+            entry(format!("   {back}"), Command::ToRegistry),
+        ],
+    }];
     for e in context_menu(scene, None, info) {
         match (e.command, menus.last_mut()) {
             (None, _) => menus.push(BarMenu {
@@ -112,7 +130,50 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
         title: "Заклинания".to_owned(),
         entries: spells.0,
     });
+    let mut view = vec![
+        MenuEntry {
+            label: mark(info.grid, "Сетка"),
+            key: "G",
+            command: Some(Command::ToggleGrid),
+        },
+        entry(
+            mark(info.table_frame, "Рамка стола"),
+            Command::ToggleTableFrame,
+        ),
+        MenuEntry {
+            label: "   Приблизить".to_owned(),
+            key: "колесо",
+            command: Some(Command::ZoomIn),
+        },
+        entry("   Отдалить".to_owned(), Command::ZoomOut),
+        MenuEntry {
+            label: "   Вся карта".to_owned(),
+            key: "Home",
+            command: Some(Command::ZoomFit),
+        },
+    ];
+    view.extend(Layer::ALL.into_iter().map(|layer| {
+        entry(
+            mark(info.layers.shows(layer), &format!("Слой: {}", layer.hint())),
+            Command::ToggleLayer(layer),
+        )
+    }));
+    menus.push(BarMenu {
+        title: "Вид".to_owned(),
+        entries: view,
+    });
     menus
+}
+
+/// What the menu bar shows at its right end: the scene, its theme and size.
+#[must_use]
+pub fn scene_line(name: &str, theme: &str, cols: u32, rows: u32) -> String {
+    let theme = theme.split(':').next().unwrap_or(theme).trim();
+    if theme.is_empty() {
+        format!("Сцена: {name} · {cols}×{rows} клеток")
+    } else {
+        format!("Сцена: {name} · тема: {theme} · {cols}×{rows} клеток")
+    }
 }
 
 /// The way back from the map, in the top-left corner before the menus: it saves the scene
@@ -131,149 +192,6 @@ pub fn back_button(info: &MenuInfo) -> Button {
         active: false,
         group: false,
     }
-}
-
-/// The buttons that act on the table at once and are never lit.
-const TABLE_BUTTONS: [(&str, &str, Command, bool, bool); 4] = [
-    (
-        "← Стол",
-        "Повернуть карту на столе против часовой. Клавиша <.",
-        Command::TurnCounterclockwise,
-        false,
-        true,
-    ),
-    (
-        "Стол →",
-        "Повернуть карту на столе по часовой. Клавиша >.",
-        Command::TurnClockwise,
-        false,
-        false,
-    ),
-    (
-        "Свет",
-        "Общий свет: темнота, сумерки, день. Клавиша N.",
-        Command::NextLight,
-        false,
-        true,
-    ),
-    (
-        "Тема",
-        "Следующая тема текстур. Клавиша T.",
-        Command::NextTheme,
-        false,
-        false,
-    ),
-];
-
-/// The curtain's button, lit while the table is closed.
-const fn curtain_row(closed: bool) -> (&'static str, &'static str, Command, bool, bool) {
-    (
-        "Шторка",
-        "Стол становится чёрным, игроки не видят карту; ещё раз открывает. Клавиша Пробел.",
-        Command::ToggleCurtain,
-        closed,
-        true,
-    )
-}
-
-/// The button row: what the left button does, drawing tools and materials, and the table.
-#[must_use]
-pub fn toolbar(info: &MenuInfo) -> Vec<Button> {
-    let fog = !info.editing && info.placing.is_none();
-    let draw = info.editing && info.placing.is_none();
-    let tool = |t: Tool| draw && info.tool == t;
-    let paint = |p: Paint| draw && info.paint == p;
-    // Label, hint, command, lit, starts a group.
-    let rows: [(&str, &str, Command, bool, bool); 11] = [
-        (
-            "Туман",
-            "Левая кнопка открывает туман, с Shift скрывает. Tab переключает.",
-            Command::FogMode,
-            fog,
-            false,
-        ),
-        (
-            "Рисование",
-            "Левая кнопка рисует сцену. Tab переключает.",
-            Command::DrawMode,
-            draw,
-            false,
-        ),
-        (
-            "Кисть",
-            "Кисть: рисует под курсором. Клавиша B, размер [ и ].",
-            Command::SetTool(Tool::Brush),
-            tool(Tool::Brush),
-            true,
-        ),
-        (
-            "Прямоуг.",
-            "Прямоугольник от нажатия до отпускания, у стены пустой внутри. Клавиша U.",
-            Command::SetTool(Tool::Rect),
-            tool(Tool::Rect),
-            false,
-        ),
-        (
-            "Комната",
-            "Комната: стены по краю, пол внутри. Клавиша K.",
-            Command::SetTool(Tool::Room),
-            tool(Tool::Room),
-            false,
-        ),
-        (
-            "Линия",
-            "Стена по точкам: щёлкайте точки, правая кнопка или Esc — конец. Клавиша L.",
-            Command::SetTool(Tool::Line),
-            tool(Tool::Line),
-            false,
-        ),
-        (
-            "Заливка",
-            "Заливка: вся область того же вида. Клавиша F.",
-            Command::SetTool(Tool::Fill),
-            tool(Tool::Fill),
-            false,
-        ),
-        (
-            "Пол",
-            "Рисовать пол. Клавиша Z.",
-            Command::SetPaint(Paint::Floor),
-            paint(Paint::Floor),
-            true,
-        ),
-        (
-            "Стена",
-            "Рисовать стены. Клавиша X.",
-            Command::SetPaint(Paint::Wall),
-            paint(Paint::Wall),
-            false,
-        ),
-        (
-            "Дверь",
-            "Ставить двери. Клавиша C.",
-            Command::SetPaint(Paint::Door),
-            paint(Paint::Door),
-            false,
-        ),
-        (
-            "Пустота",
-            "Стирать до пустоты. Клавиша V.",
-            Command::SetPaint(Paint::Void),
-            paint(Paint::Void),
-            false,
-        ),
-    ];
-    rows.into_iter()
-        .chain(TABLE_BUTTONS)
-        .chain([curtain_row(info.curtain)])
-        .map(|(label, hint, command, active, group)| Button {
-            label: label.to_owned(),
-            hint: hint.to_owned(),
-            command,
-            active,
-            group,
-        })
-        .collect()
 }
 
 /// Height of a bar button, the space between buttons and the wider gap between groups,
@@ -299,7 +217,9 @@ pub struct Rect {
 }
 
 impl Rect {
-    fn contains(&self, x: f32, y: f32) -> bool {
+    /// The point lies inside: left and top edges count, right and bottom ones do not.
+    #[must_use]
+    pub fn contains(&self, x: f32, y: f32) -> bool {
         (self.x..self.x + self.w).contains(&x) && (self.y..self.y + self.h).contains(&y)
     }
 }
@@ -315,6 +235,19 @@ pub struct BarLayout {
 impl BarLayout {
     #[must_use]
     pub fn place(widths: &[f32], groups: &[bool], left: f32, top: f32, max_width: f32) -> Self {
+        Self::place_high(widths, groups, left, top, max_width, BAR_HEIGHT)
+    }
+
+    /// Like [`BarLayout::place`], with buttons this high.
+    #[must_use]
+    pub fn place_high(
+        widths: &[f32],
+        groups: &[bool],
+        left: f32,
+        top: f32,
+        max_width: f32,
+        height: f32,
+    ) -> Self {
         let mut rects = Vec::with_capacity(widths.len());
         let (mut x, mut y) = (left, top);
         for (i, &w) in widths.iter().enumerate() {
@@ -327,17 +260,28 @@ impl BarLayout {
             }
             if i > 0 && x + w > left + max_width {
                 x = left;
-                y += BAR_HEIGHT + BAR_SPACING;
+                y += height + BAR_SPACING;
             }
-            rects.push(Rect {
-                x,
-                y,
-                w,
-                h: BAR_HEIGHT,
-            });
+            rects.push(Rect { x, y, w, h: height });
             x += w;
         }
         Self { rects, top }
+    }
+
+    /// Moves a button to end at `right_edge`, if nothing else on its row is in the way.
+    pub fn push_right(&mut self, i: usize, right_edge: f32) {
+        let Some(&r) = self.rects.get(i) else {
+            return;
+        };
+        let x = right_edge - r.w;
+        let blocked = self
+            .rects
+            .iter()
+            .enumerate()
+            .any(|(j, o)| j != i && (o.y - r.y).abs() < 0.5 && o.x + o.w > x && o.x >= r.x);
+        if x > r.x && !blocked {
+            self.rects[i].x = x;
+        }
     }
 
     /// # Panics
@@ -394,6 +338,10 @@ mod tests {
             look: 0,
             placing: None,
             in_campaign: false,
+            carrying: None,
+            layers: crate::layers::Layers::default(),
+            grid: false,
+            table_frame: false,
             spells: 0,
             curtain: false,
         }
@@ -414,6 +362,7 @@ mod tests {
         assert!(back.hint.contains("реестр"));
         let campaign = back_button(&MenuInfo {
             in_campaign: true,
+            carrying: None,
             ..info()
         });
         assert!(campaign.hint.contains("кампани"));
@@ -446,6 +395,50 @@ mod tests {
                 | Command::EditNoteAt(_)
                 | Command::RemoveNoteAt(_)
         )));
+    }
+
+    #[test]
+    fn file_saves_and_goes_back_and_view_holds_grid_zoom_and_layers() {
+        let menus = menu_bar(&demo_tavern(), &info());
+        let file = &menus[0];
+        assert_eq!(file.title, "Файл");
+        let got: Vec<Command> = file.entries.iter().filter_map(|e| e.command).collect();
+        assert_eq!(got, [Command::SaveScene, Command::ToRegistry]);
+        let view = menus.last().unwrap();
+        assert_eq!(view.title, "Вид");
+        let got: Vec<Command> = view.entries.iter().filter_map(|e| e.command).collect();
+        for c in [
+            Command::ToggleGrid,
+            Command::ToggleTableFrame,
+            Command::ZoomIn,
+            Command::ZoomOut,
+            Command::ZoomFit,
+            Command::ToggleLayer(Layer::Fog),
+        ] {
+            assert!(got.contains(&c), "{c:?}");
+        }
+        let grid_on = MenuInfo {
+            grid: true,
+            ..info()
+        };
+        let menus = menu_bar(&demo_tavern(), &grid_on);
+        let grid = menus
+            .last()
+            .unwrap()
+            .entries
+            .iter()
+            .find(|e| e.command == Some(Command::ToggleGrid))
+            .unwrap();
+        assert!(grid.label.starts_with("• "), "{}", grid.label);
+    }
+
+    #[test]
+    fn the_scene_line_names_the_scene_its_theme_and_size() {
+        assert_eq!(
+            scene_line("Таверна", "Светлая: таверна и дом", 24, 14),
+            "Сцена: Таверна · тема: Светлая · 24×14 клеток"
+        );
+        assert_eq!(scene_line("Пусто", "", 5, 5), "Сцена: Пусто · 5×5 клеток");
     }
 
     #[test]
@@ -499,81 +492,6 @@ mod tests {
     }
 
     #[test]
-    fn buttons_switch_modes_tools_materials_and_the_table() {
-        let buttons = toolbar(&info());
-        let got: Vec<Command> = buttons.iter().map(|b| b.command).collect();
-        for c in [
-            Command::FogMode,
-            Command::DrawMode,
-            Command::TurnCounterclockwise,
-            Command::TurnClockwise,
-            Command::NextLight,
-            Command::NextTheme,
-        ] {
-            assert!(got.contains(&c), "{c:?}");
-        }
-        for tool in [Tool::Brush, Tool::Rect, Tool::Room, Tool::Line, Tool::Fill] {
-            assert!(got.contains(&Command::SetTool(tool)), "{tool:?}");
-        }
-        for paint in [Paint::Floor, Paint::Wall, Paint::Door, Paint::Void] {
-            assert!(got.contains(&Command::SetPaint(paint)), "{paint:?}");
-        }
-        for b in &buttons {
-            assert!(!b.label.is_empty() && !b.hint.is_empty(), "{b:?}");
-            assert!(b.label.chars().count() <= 12, "short labels: {}", b.label);
-        }
-    }
-
-    #[test]
-    fn the_buttons_show_what_the_left_button_does_now() {
-        let active = |info: &MenuInfo| -> Vec<Command> {
-            toolbar(info)
-                .into_iter()
-                .filter(|b| b.active)
-                .map(|b| b.command)
-                .collect()
-        };
-        assert_eq!(active(&info()), [Command::FogMode]);
-        let drawing = MenuInfo {
-            editing: true,
-            tool: Tool::Room,
-            paint: Paint::Wall,
-            ..info()
-        };
-        assert_eq!(
-            active(&drawing),
-            [
-                Command::DrawMode,
-                Command::SetTool(Tool::Room),
-                Command::SetPaint(Paint::Wall)
-            ]
-        );
-        let placing = MenuInfo {
-            placing: Some(Placing::Prop),
-            ..drawing
-        };
-        assert!(
-            active(&placing).is_empty(),
-            "placing is neither fog nor drawing"
-        );
-    }
-
-    #[test]
-    fn the_hint_names_the_key() {
-        let buttons = toolbar(&info());
-        let room = buttons
-            .iter()
-            .find(|b| b.command == Command::SetTool(Tool::Room))
-            .unwrap();
-        assert!(room.hint.contains('K'), "{}", room.hint);
-        let line = buttons
-            .iter()
-            .find(|b| b.command == Command::SetTool(Tool::Line))
-            .unwrap();
-        assert!(line.hint.contains('L'), "{}", line.hint);
-    }
-
-    #[test]
     fn buttons_lie_left_to_right_and_wrap_inside_the_window() {
         let widths = [80.0, 120.0, 60.0, 200.0];
         let gaps = [false, false, true, false];
@@ -598,25 +516,5 @@ mod tests {
     fn a_label_is_wide_enough_for_its_text() {
         assert!(label_width("Комната", 15.0) > label_width("Пол", 15.0));
         assert!(label_width("Пол", 15.0) >= 3.0 * 7.0);
-    }
-
-    #[test]
-    fn the_curtain_button_is_lit_while_the_table_is_closed() {
-        let curtain = |info: &MenuInfo| {
-            toolbar(info)
-                .into_iter()
-                .find(|b| b.command == Command::ToggleCurtain)
-                .expect("a curtain button")
-        };
-        let open = curtain(&info());
-        assert_eq!(open.label, "Шторка");
-        assert!(!open.active);
-        assert!(open.group, "it stands apart");
-        assert!(open.hint.contains("Пробел"));
-        let closed = MenuInfo {
-            curtain: true,
-            ..info()
-        };
-        assert!(curtain(&closed).active);
     }
 }

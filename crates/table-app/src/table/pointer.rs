@@ -8,9 +8,11 @@ use bevy::window::{CursorIcon, PrimaryWindow, SystemCursorIcon};
 use table_core::cursor::{Block, CursorLook, Mark, Pointer, cursor_look};
 use table_core::edit::Paint;
 use table_core::grid::CellPos;
+use table_core::layout::cell_name;
+use table_core::menu::Placing;
 
 use super::gm_menu::{GmMenu, menu_info};
-use super::{Table, gm_map_view, ui_font};
+use super::{GmView, Table, gm_map_view, ui_font};
 use crate::textures::Pack;
 
 const Z_MARK: f32 = 4.0;
@@ -85,6 +87,7 @@ fn icon(pointer: Pointer) -> SystemCursorIcon {
 /// Sets the pointer's shape and redraws the tint and the tag when they change.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn show_pointer(
+    gm_view: Res<GmView>,
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
     table: Res<Table>,
@@ -99,7 +102,7 @@ pub(super) fn show_pointer(
         return;
     };
     let grid = table.scene.grid();
-    let view = gm_map_view(window);
+    let view = gm_map_view(window, &gm_view);
     let cursor = window.cursor_position();
     // Over the bars or an open menu the pointer is a plain arrow.
     let cell = cursor
@@ -109,7 +112,8 @@ pub(super) fn show_pointer(
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let size = (window.width() as u32, window.height() as u32);
     let seen = Some((cell, shift, size));
-    let fresh = table.is_changed() || pack.as_ref().is_some_and(Res::is_changed);
+    let fresh =
+        table.is_changed() || gm_view.is_changed() || pack.as_ref().is_some_and(Res::is_changed);
     if fresh || state.seen != seen || state.look.is_none() {
         let info = menu_info(&table, pack.as_deref());
         let prop_size = pack
@@ -131,6 +135,15 @@ pub(super) fn show_pointer(
         ) {
             let text: String = note.text.chars().take(70).collect();
             look.tag = format!("Заметка: {text}");
+        } else if let (Some(look), Some(c)) = (state.look.as_mut(), cell)
+            && let Some(Placing::Prop | Placing::Effect(_)) = table.placing
+        {
+            let how = if table.placing == Some(Placing::Prop) {
+                "Колесо или R — повернуть · ПКМ — отмена"
+            } else {
+                "ПКМ — отмена"
+            };
+            look.tag = format!("{} · клетка {}\n{how}", look.tag, cell_name(c));
         }
         state.seen = seen;
     }
@@ -151,7 +164,7 @@ pub(super) fn show_pointer(
         }
     }
     let marks_for = Some((look.cells.clone(), look.mark, look.block, size));
-    if state.marks_for != marks_for {
+    if state.marks_for != marks_for || gm_view.is_changed() {
         state.marks_for = marks_for;
         for entity in &marks {
             commands.entity(entity).despawn();
@@ -216,8 +229,12 @@ fn draw_marks(
 
 /// The tag next to the pointer: a dark back and the text.
 fn spawn_tag(commands: &mut Commands, text: &str, cursor: Vec2, window: &Window) {
+    let longest = text.lines().map(|l| l.chars().count()).max().unwrap_or(0);
     #[allow(clippy::cast_precision_loss)]
-    let width = text.chars().count() as f32 * TAG_FONT * 0.6 + 14.0;
+    let (width, height) = (
+        longest as f32 * TAG_FONT * 0.6 + 14.0,
+        text.lines().count().max(1) as f32 * 18.0 + 4.0,
+    );
     let at = tag_at(cursor, width, window).extend(Z_TAG);
     commands
         .spawn((
@@ -227,7 +244,7 @@ fn spawn_tag(commands: &mut Commands, text: &str, cursor: Vec2, window: &Window)
         ))
         .with_children(|tag| {
             tag.spawn((
-                Sprite::from_color(TAG_BACK, Vec2::new(width, 22.0)),
+                Sprite::from_color(TAG_BACK, Vec2::new(width, height)),
                 Anchor::CENTER_LEFT,
                 Transform::default(),
             ));
