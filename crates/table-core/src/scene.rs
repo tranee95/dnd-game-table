@@ -201,6 +201,14 @@ pub struct PlacedLight {
     pub source: LightSource,
 }
 
+/// A cell the GM painted with its own light: a lit hall in a dark dungeon, a dark cellar
+/// on a sunny day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LightZone {
+    pub pos: CellPos,
+    pub level: LightLevel,
+}
+
 /// A GM note: a dot on the map with text. Never shown on the table.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Note {
@@ -256,6 +264,9 @@ pub struct Scene {
     pub ambient: LightLevel,
     #[serde(default)]
     lights: Vec<PlacedLight>,
+    /// Cells the GM painted lit or dark, instead of the scene's ambient light.
+    #[serde(default)]
+    light_zones: Vec<LightZone>,
     /// Hidden and revealed cells. Missing in older files: everything starts hidden.
     #[serde(default)]
     fog: Fog,
@@ -281,6 +292,7 @@ impl Scene {
             next_id: 1,
             ambient: LightLevel::Dark,
             lights: Vec::new(),
+            light_zones: Vec::new(),
             fog: Fog::default(),
             effects: Vec::new(),
             tags: Vec::new(),
@@ -533,18 +545,46 @@ impl Scene {
     /// The scene as the table shows it: closed secret doors are walls.
     #[must_use]
     pub fn table_view(&self) -> Self {
-        self.clone()
+        let mut seen = self.clone();
+        for cell in &mut seen.cells {
+            if cell.kind
+                == (CellKind::Door {
+                    open: false,
+                    secret: true,
+                })
+            {
+                cell.kind = CellKind::Wall;
+                cell.look = 0;
+            }
+        }
+        seen
     }
 
     /// The light painted on a cell, if any.
     #[must_use]
-    pub fn light_zone(&self, _pos: CellPos) -> Option<LightLevel> {
-        None
+    pub fn light_zone(&self, pos: CellPos) -> Option<LightLevel> {
+        self.light_zones
+            .iter()
+            .find(|z| z.pos == pos)
+            .map(|z| z.level)
     }
 
     /// Paints light on a cell, or clears it with `None`. Returns whether anything changed.
-    pub fn set_light_zone(&mut self, _pos: CellPos, _level: Option<LightLevel>) -> bool {
-        false
+    pub fn set_light_zone(&mut self, pos: CellPos, level: Option<LightLevel>) -> bool {
+        if !self.grid.contains(pos) || self.light_zone(pos) == level {
+            return false;
+        }
+        self.light_zones.retain(|z| z.pos != pos);
+        if let Some(level) = level {
+            self.light_zones.push(LightZone { pos, level });
+        }
+        true
+    }
+
+    /// Every painted light, for the light map.
+    #[must_use]
+    pub fn light_zones(&self) -> &[LightZone] {
+        &self.light_zones
     }
 
     #[must_use]
@@ -683,6 +723,7 @@ impl Scene {
         self.lights
             .iter_mut()
             .for_each(|l| shift(&mut l.source.pos));
+        self.light_zones.iter_mut().for_each(|z| shift(&mut z.pos));
         Ok(growth)
     }
 
@@ -706,6 +747,9 @@ impl Scene {
         }
         if !self.lights.iter().all(|l| self.grid.contains(l.source.pos)) {
             return corrupt("a light lies outside the scene");
+        }
+        if !self.light_zones.iter().all(|z| self.grid.contains(z.pos)) {
+            return corrupt("a light zone lies outside the scene");
         }
         self.fog.validate(self.grid).map_err(SceneError::Corrupt)?;
         let mut ids: Vec<u32> = self

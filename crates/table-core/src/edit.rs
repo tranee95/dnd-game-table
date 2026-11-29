@@ -252,19 +252,88 @@ pub fn paint_room(scene: &mut Scene, a: CellPos, b: CellPos) -> usize {
 /// `with_walls` the walls and doors round it come too, so revealing a room shows its walls.
 /// A click on a wall or a door is no room.
 #[must_use]
-pub fn room_cells(_scene: &Scene, _start: CellPos, _with_walls: bool) -> Vec<CellPos> {
-    Vec::new()
+pub fn room_cells(scene: &Scene, start: CellPos, with_walls: bool) -> Vec<CellPos> {
+    let grid = scene.grid();
+    let open = |c: CellPos| {
+        scene
+            .cell(c)
+            .is_some_and(|cell| matches!(cell.kind, CellKind::Floor | CellKind::Void))
+    };
+    if !open(start) {
+        return Vec::new();
+    }
+    let cols = grid.cols() as usize;
+    let at = |c: CellPos| c.y as usize * cols + c.x as usize;
+    let mut seen = vec![false; cols * grid.rows() as usize];
+    seen[at(start)] = true;
+    let mut stack = vec![start];
+    let mut cells = Vec::new();
+    let mut edge = Vec::new();
+    while let Some(c) = stack.pop() {
+        cells.push(c);
+        for dy in -1_i64..=1 {
+            for dx in -1_i64..=1 {
+                let (Ok(x), Ok(y)) = (
+                    u32::try_from(i64::from(c.x) + dx),
+                    u32::try_from(i64::from(c.y) + dy),
+                ) else {
+                    continue;
+                };
+                let n = CellPos::new(x, y);
+                if (dx == 0 && dy == 0) || !grid.contains(n) || seen[at(n)] {
+                    continue;
+                }
+                let side = dx == 0 || dy == 0;
+                if open(n) {
+                    // The room spreads sideways only, never through a gap between corners.
+                    if side {
+                        seen[at(n)] = true;
+                        stack.push(n);
+                    }
+                } else {
+                    seen[at(n)] = true;
+                    edge.push(n);
+                }
+            }
+        }
+    }
+    if with_walls {
+        cells.extend(edge);
+    }
+    cells
 }
 
 /// Puts a closed door into a wall (or turns a door plain or secret). Anything but a wall or
 /// a door is left alone. Returns whether the cell is now that door.
-pub fn place_door(_scene: &mut Scene, _pos: CellPos, _secret: bool) -> bool {
-    false
+pub fn place_door(scene: &mut Scene, pos: CellPos, secret: bool) -> bool {
+    let Some(mut cell) = scene.cell(pos) else {
+        return false;
+    };
+    let open = match cell.kind {
+        CellKind::Wall => false,
+        CellKind::Door { open, .. } => open,
+        CellKind::Floor | CellKind::Void => return false,
+    };
+    if !matches!(cell.kind, CellKind::Door { .. }) {
+        cell.look = 0;
+    }
+    cell.kind = CellKind::Door { open, secret };
+    // Inside the grid: the cell was just read from it.
+    scene.set_cell(pos, cell).is_ok()
 }
 
 /// Walls and doors among `cells` become floor. Returns how many changed.
-pub fn remove_walls(_scene: &mut Scene, _cells: &[CellPos]) -> usize {
-    0
+pub fn remove_walls(scene: &mut Scene, cells: &[CellPos]) -> usize {
+    let walls: Vec<CellPos> = cells
+        .iter()
+        .copied()
+        .filter(|&c| {
+            scene
+                .cell(c)
+                .is_some_and(|cell| matches!(cell.kind, CellKind::Wall | CellKind::Door { .. }))
+        })
+        .collect();
+    paint(scene, &walls, Paint::Floor)
 }
 
 #[cfg(test)]

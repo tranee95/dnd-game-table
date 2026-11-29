@@ -135,12 +135,18 @@ pub fn line_of_sight(scene: &Scene, from: CellPos, to: CellPos) -> bool {
     true
 }
 
-/// Light of every cell: the scene's ambient light raised by every source that reaches it.
+/// Light of every cell: the scene's ambient light (or the light painted on the cell) raised
+/// by every source that reaches it.
 #[must_use]
 pub fn compute_lightmap(scene: &Scene, ambient: LightLevel, sources: &[LightSource]) -> LightMap {
     let grid = scene.grid();
     let cols = grid.cols() as usize;
     let mut levels = vec![ambient; cols * grid.rows() as usize];
+    for zone in scene.light_zones() {
+        if grid.contains(zone.pos) {
+            levels[zone.pos.y as usize * cols + zone.pos.x as usize] = zone.level;
+        }
+    }
     for source in sources.iter().filter(|s| grid.contains(s.pos)) {
         let bright = u64::from(source.bright_ft);
         let reach = bright + u64::from(source.dim_ft);
