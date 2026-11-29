@@ -28,41 +28,76 @@ impl Nav {
     /// A big button of the start menu was pressed. Returns true when the file dialog for
     /// importing scenes should open as well.
     pub fn start(&mut self, item: StartItem) -> bool {
-        let _ = item;
+        self.picking = false;
+        self.in_trash = false;
+        match item {
+            StartItem::Editor => self.screen = Screen::Registry,
+            StartItem::Import => {
+                self.screen = Screen::Registry;
+                return true;
+            }
+            StartItem::Session => self.screen = Screen::Campaigns,
+        }
         false
     }
 
     /// The trash button of the registry.
-    pub fn open_trash(&mut self) {}
+    pub const fn open_trash(&mut self) {
+        self.in_trash = true;
+    }
 
     /// «Add scene» of a campaign: choose from the registry.
-    pub fn start_picking(&mut self) {}
+    pub const fn start_picking(&mut self) {
+        self.picking = true;
+        self.in_trash = false;
+        self.screen = Screen::Registry;
+    }
 
     /// A tile of the registry or a campaign was opened into a screen.
-    pub fn open_campaign(&mut self) {}
+    pub const fn open_campaign(&mut self) {
+        self.screen = Screen::Campaign;
+    }
 
     /// A scene was picked, or the picking ended another way.
-    pub fn stop_picking(&mut self) {}
+    pub const fn stop_picking(&mut self) {
+        self.picking = false;
+    }
 
     /// The trash became empty or an import brought scenes: the plain registry again.
-    pub fn leave_trash(&mut self) {}
+    pub const fn leave_trash(&mut self) {
+        self.in_trash = false;
+    }
 
     /// The way back, by the corner button or Esc: out of picking or the trash first, then one
     /// screen up. Returns true when the scroll should go back to the top.
     pub fn back(&mut self) -> bool {
-        false
+        if self.picking {
+            self.picking = false;
+            self.screen = Screen::Campaign;
+        } else if self.in_trash && self.screen == Screen::Registry {
+            self.in_trash = false;
+        } else {
+            self.screen = match self.screen {
+                Screen::Campaign => Screen::Campaigns,
+                _ => Screen::Start,
+            };
+        }
+        true
     }
 
     /// The registry's search field is shown.
     #[must_use]
     pub fn searching(self) -> bool {
-        false
+        self.screen == Screen::Registry && !self.in_trash
     }
 
     /// A screen that belongs to the menus, not the map.
     #[must_use]
     pub fn is_menu(self) -> bool {
-        false
+        matches!(
+            self.screen,
+            Screen::Registry | Screen::Campaigns | Screen::Campaign
+        )
     }
 }
 

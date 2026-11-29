@@ -50,6 +50,9 @@ Tools, menus, GM window layout
   is the table), `render` (cell colours, fog and light overlays), `outline`, `preview`.
 
 Screens, files, library
+- `nav` (`Screen` and `Nav`: which screen is shown and the trash and picking modes of the
+  registry; every move of the buttons and Esc: `start`, `back`, `open_trash`, `start_picking`,
+  `searching`, `is_menu`). The app runs a move through `library::navigate`.
 - `screens` (start menu, registry, campaign screens: layouts, dialogs, `Autosave`, `Curtain`,
   Documents folder candidates), `registry` (scene tiles, search, file names), `campaign`
   (a campaign keeps its own copies of scenes), `store` (registry folder on disk, trash,
@@ -61,7 +64,8 @@ Screens, files, library
 `main.rs` builds the `App`: default plugins, the primary window (GM, 1280x720,
 `close_when_requested: false`, exit when the primary window closes), then `table::TablePlugin`.
 
-`table.rs` holds the `TablePlugin` (system order), the `Table` resource, the draw-order
+`table.rs` holds the `TablePlugin` (systems in three ordered sets, `TableSet::Screens`,
+`Input`, `Redraw`: put a new system in the set that says what it does), the `Table` resource, the draw-order
 constants and a few shared helpers. Submodules in `table/` (the last four were cut from
 `table.rs` and share its imports):
 
@@ -174,11 +178,12 @@ committed first.
 
 Found by the review of 2026-11-29 (list with file and line: the review file in the project
 folder) and being worked off:
-- logic without tests in `table-app`: screen navigation and library actions
-  (`library_actions.rs`), status line text; plan: move it into `table-core` next (the command
-  interpreter, `sync_tools` and the key table are already there);
-- the systems are still registered in one `TablePlugin` with long `.chain()` tuples; plan:
-  separate plugins (window, render, GM editor, library) with named system sets;
+- logic without tests in `table-app`: library actions on files (`library_actions.rs`),
+  status line text; plan: move them into `table-core` (the command interpreter, `sync_tools`,
+  the key table and screen navigation `nav` are already there);
+- the `app` `Screen` enum mirrors `nav::Screen` (a Bevy resource cannot be a core type);
+  `library::navigate` converts. `in_trash` and `picking` still live in `Library`;
+- the systems are in three sets in one `TablePlugin`; plan: split into plugins per area;
 - `Mode` is matched in about eight places; plan: one table per mode (`ModeSpec`);
   `cursor_look` ignores `Mode` for some modes;
 - one coarse change flag on `Table` redraws light, tiles and props on any change;
