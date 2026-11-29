@@ -24,7 +24,10 @@ fn every_ribbon_icon_is_a_credited_svg_of_the_shipped_pack() {
             .unwrap_or_else(|e| panic!("{icon:?}: {file}: {e}"));
         assert!(svg.starts_with("<svg"), "{icon:?}: {file}");
         assert!(svg.contains("<path"), "{icon:?}: {file}");
-        assert!(credits.contains(file), "{icon:?}: {file} is not in CREDITS.md");
+        assert!(
+            credits.contains(file),
+            "{icon:?}: {file} is not in CREDITS.md"
+        );
     }
 }
 

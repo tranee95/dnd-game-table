@@ -34,5 +34,5 @@ other franchises are not used.
 | Сетка | empty-chessboard.svg | Delapouite |
 | Повернуть против часовой | anticlockwise-rotation.svg | Delapouite |
 | Повернуть по часовой | clockwise-rotation.svg | Delapouite |
-| Слой виден | semi-closed-eye.svg | Lorc |
+| Слой виден | eye-target.svg | Delapouite |
 | Слой скрыт | sight-disabled.svg | Skoll |

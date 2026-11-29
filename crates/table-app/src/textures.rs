@@ -79,6 +79,11 @@ impl Minis {
 /// The pack folder: next to the program, or in a parent folder (running from `target/release`
 /// in a checkout finds the repository's `assets`).
 fn find_pack() -> Option<PathBuf> {
+    find_dir(PACK, "pack.ron")
+}
+
+/// The folder `rel` holding the file `marker`: next to the program, or in a parent folder.
+pub fn find_dir(rel: &str, marker: &str) -> Option<PathBuf> {
     let mut starts = Vec::new();
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
@@ -91,8 +96,8 @@ fn find_pack() -> Option<PathBuf> {
     starts
         .iter()
         .flat_map(|start| start.ancestors().take(5))
-        .map(|dir| dir.join(PACK))
-        .find(|dir| dir.join("pack.ron").is_file())
+        .map(|dir| dir.join(rel))
+        .find(|dir| dir.join(marker).is_file())
 }
 
 fn decode(path: &Path, sampler: ImageSampler) -> Result<Image, String> {

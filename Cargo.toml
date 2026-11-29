@@ -17,6 +17,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 ron = "0.12.3"
 tempfile = "3.27.0"
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
+resvg = { version = "0.50.0", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
