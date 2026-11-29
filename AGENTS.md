@@ -1,5 +1,11 @@
 # Rules for contributors and AI agents
 
+## The map of the app
+
+`docs/ARCHITECTURE.md` is the map: modules, resources, screens, data flows, saved data and
+where to add things. Read it before working on the code, and update it in the same pull
+request whenever you change any of those.
+
 ## Tests first
 
 1. Write a failing test for the behaviour, commit it (`test: ...`).
