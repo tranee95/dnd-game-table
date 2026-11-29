@@ -17,6 +17,7 @@ use table_core::calibration::Calibration;
 use table_core::demo::demo_tavern;
 use table_core::display::{MonitorInfo, TableMonitor, choose_table_monitor};
 use table_core::grid::CellPos;
+use table_core::keys::{Key, command_for_key};
 use table_core::layers::Layers;
 use table_core::layout::{EditorLayout, cell_name};
 use table_core::light::LightLevel;
@@ -30,7 +31,7 @@ use table_core::viewport::{GmMapView, GmZoom, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
 use table_core::menu::{Command, Placing};
-use table_core::tools::{Mode, ToolKind};
+use table_core::tools::Mode;
 
 use crate::textures::{Pack, Tile, load_pack};
 
@@ -504,6 +505,35 @@ fn follow_gm_size(
     }
 }
 
+/// The editor's name for a key of the window, if it has a command (see `table_core::keys`).
+fn key_of(code: KeyCode) -> Option<Key> {
+    let letter = |c| Some(Key::Letter(c));
+    match code {
+        KeyCode::KeyS => letter('S'),
+        KeyCode::KeyM => letter('M'),
+        KeyCode::KeyW => letter('W'),
+        KeyCode::KeyP => letter('P'),
+        KeyCode::KeyE => letter('E'),
+        KeyCode::KeyL => letter('L'),
+        KeyCode::KeyF => letter('F'),
+        KeyCode::KeyZ => letter('Z'),
+        KeyCode::KeyT => letter('T'),
+        KeyCode::KeyR => letter('R'),
+        KeyCode::KeyN => letter('N'),
+        KeyCode::KeyG => letter('G'),
+        KeyCode::Period => Some(Key::Period),
+        KeyCode::Comma => Some(Key::Comma),
+        KeyCode::Equal | KeyCode::NumpadAdd => Some(Key::Plus),
+        KeyCode::Minus | KeyCode::NumpadSubtract => Some(Key::Minus),
+        KeyCode::BracketLeft => Some(Key::BracketLeft),
+        KeyCode::BracketRight => Some(Key::BracketRight),
+        KeyCode::Tab => Some(Key::Tab),
+        KeyCode::Space => Some(Key::Space),
+        KeyCode::Home => Some(Key::Home),
+        _ => None,
+    }
+}
+
 /// The keys of the GM window, each turned into the same [`Command`] the menu gives.
 fn handle_keys(
     keys: Res<ButtonInput<KeyCode>>,
@@ -523,41 +553,11 @@ fn handle_keys(
     if dx != 0 || dy != 0 {
         commands.push(Command::Pan { dx, dy });
     }
-    let simple = [
-        (KeyCode::Period, Command::TurnClockwise),
-        (KeyCode::Comma, Command::TurnCounterclockwise),
-        (KeyCode::Equal, Command::CellBigger),
-        (KeyCode::NumpadAdd, Command::CellBigger),
-        (KeyCode::Minus, Command::CellSmaller),
-        (KeyCode::NumpadSubtract, Command::CellSmaller),
-        (KeyCode::BracketLeft, Command::BrushSmaller),
-        (KeyCode::BracketRight, Command::BrushBigger),
-        (KeyCode::KeyT, Command::NextTheme),
-        (KeyCode::KeyR, Command::TurnProp),
-        (KeyCode::KeyN, Command::NextLight),
-        (KeyCode::Tab, Command::ToggleEditor),
-        (KeyCode::Space, Command::ToggleCurtain),
-        (KeyCode::KeyS, Command::SetToolKind(ToolKind::Select)),
-        (KeyCode::KeyM, Command::SetToolKind(ToolKind::Terrain)),
-        (KeyCode::KeyW, Command::SetToolKind(ToolKind::Walls)),
-        (KeyCode::KeyP, Command::SetToolKind(ToolKind::Props)),
-        (KeyCode::KeyE, Command::SetToolKind(ToolKind::Effects)),
-        (KeyCode::KeyL, Command::SetToolKind(ToolKind::Light)),
-        (KeyCode::KeyF, Command::SetToolKind(ToolKind::Fog)),
-        (KeyCode::KeyZ, Command::SetToolKind(ToolKind::Spells)),
-        (KeyCode::KeyG, Command::ToggleGrid),
-        (KeyCode::Home, Command::ZoomFit),
-    ];
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-    if ctrl && keys.just_pressed(KeyCode::KeyS) {
-        commands.push(Command::SaveScene);
-    }
     commands.extend(
-        simple
-            .into_iter()
-            .filter(|(key, _)| keys.just_pressed(*key))
-            .filter(|(key, _)| !(ctrl && *key == KeyCode::KeyS))
-            .map(|(_, command)| command),
+        keys.get_just_pressed()
+            .filter_map(|&code| key_of(code))
+            .filter_map(|key| command_for_key(key, ctrl)),
     );
     for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
         .into_iter()
@@ -571,16 +571,12 @@ fn handle_keys(
             commands.push(Command::ToggleArea(id));
         }
     }
-    // Esc first closes an open menu, then ends a line or drops what the select tool
-    // carries; only then does it go back to the select tool.
-    if keys.just_pressed(KeyCode::Escape) && !menu.is_open() {
-        if table.session.stroke_start.is_some() {
-            table.session.stroke_start = None;
-        } else if table.session.carrying.is_some() {
-            table.session.carrying = None;
-        } else if table.session.tools.tool() != ToolKind::Select {
-            commands.push(Command::SetToolKind(ToolKind::Select));
-        }
+    // Esc first closes an open menu; then the session decides (see `Session::escape`).
+    if keys.just_pressed(KeyCode::Escape)
+        && !menu.is_open()
+        && let Some(command) = table.session.escape()
+    {
+        commands.push(command);
     }
     for command in commands {
         apply(&mut table, pack.as_deref(), command);
