@@ -273,6 +273,13 @@ fn blocks(scene: &Scene, x: i64, y: i64) -> bool {
 /// at a corner.
 #[must_use]
 pub fn clear_line(scene: &Scene, from: Point, to: CellPos) -> bool {
+    clear_line_from(scene, from, to, None)
+}
+
+/// [`clear_line`], and when `starts` is given the line must also begin in one of those
+/// cells: a point on the joint of a diagonal wall touches cells on both sides of it, and a
+/// spell there belongs to one side only.
+fn clear_line_from(scene: &Scene, from: Point, to: CellPos, starts: Option<&[(i64, i64)]>) -> bool {
     let target = Point::center(to);
     let (dx, dy) = (target.x - from.x, target.y - from.y);
     let length = dx.hypot(dy);
@@ -286,6 +293,9 @@ pub fn clear_line(scene: &Scene, from: Point, to: CellPos) -> bool {
         (from.x + dx / length * 1e-4).floor() as i64,
         (from.y + dy / length * 1e-4).floor() as i64,
     );
+    if starts.is_some_and(|starts| !starts.contains(&(x, y))) {
+        return false;
+    }
     let (sx, sy) = (i64::from(dx > 0.0) * 2 - 1, i64::from(dy > 0.0) * 2 - 1);
     // How far along the line (0 to 1) the next vertical and horizontal grid lines are.
     #[allow(clippy::cast_precision_loss)]
@@ -360,26 +370,62 @@ impl PartialOrd for Step {
     }
 }
 
-/// How far every cell is from the point of origin when walked along the passages, as far
-/// as `limit` cells: straight and diagonal steps, never cutting a blocked corner.
-fn walk(scene: &Scene, origin: Point, limit: f32) -> std::collections::HashMap<(i64, i64), f32> {
-    let mut far = std::collections::HashMap::new();
-    let mut queue = BinaryHeap::new();
+/// The open cells a spread starts in: the cells the point of origin touches (one, two on an
+/// edge or four on a corner). Where walls meet at the point, the open cells may lie on two
+/// sides of them; only the cells that connect with the first one are kept, so a spell never
+/// fills both sides of a wall.
+fn start_cells(scene: &Scene, origin: Point) -> Vec<(i64, i64)> {
     #[allow(clippy::cast_possible_truncation)]
     let (ox, oy) = (origin.x.floor() as i64, origin.y.floor() as i64);
-    // The cells the point touches: one, two on an edge or four on a corner.
+    let mut starts: Vec<(i64, i64)> = Vec::new();
     for (x, y) in [(ox, oy), (ox - 1, oy), (ox, oy - 1), (ox - 1, oy - 1)] {
         #[allow(clippy::cast_precision_loss)]
         let center = Point::new(x as f32 + 0.5, y as f32 + 0.5);
         let touches =
             (center.x - origin.x).abs() <= 0.5 + EPS && (center.y - origin.y).abs() <= 0.5 + EPS;
         if touches && !blocks(scene, x, y) {
-            queue.push(Step {
-                far: center.distance(origin),
-                x,
-                y,
-            });
+            starts.push((x, y));
         }
+    }
+    let joined = |a: (i64, i64), b: (i64, i64)| {
+        let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+        dx == 0 || dy == 0 || !blocks(scene, a.0 + dx, a.1) || !blocks(scene, a.0, a.1 + dy)
+    };
+    let Some(&first) = starts.first() else {
+        return starts;
+    };
+    let mut group = vec![first];
+    let mut grew = true;
+    while grew {
+        grew = false;
+        for &cell in &starts {
+            if !group.contains(&cell) && group.iter().any(|&g| joined(g, cell)) {
+                group.push(cell);
+                grew = true;
+            }
+        }
+    }
+    group
+}
+
+/// How far every cell is from the point of origin when walked along the passages, as far
+/// as `limit` cells: straight and diagonal steps, never cutting a blocked corner.
+fn walk(
+    scene: &Scene,
+    origin: Point,
+    starts: &[(i64, i64)],
+    limit: f32,
+) -> std::collections::HashMap<(i64, i64), f32> {
+    let mut far = std::collections::HashMap::new();
+    let mut queue = BinaryHeap::new();
+    for &(x, y) in starts {
+        #[allow(clippy::cast_precision_loss)]
+        let center = Point::new(x as f32 + 0.5, y as f32 + 0.5);
+        queue.push(Step {
+            far: center.distance(origin),
+            x,
+            y,
+        });
     }
     while let Some(Step { far: d, x, y }) = queue.pop() {
         if d > limit + EPS || far.contains_key(&(x, y)) {
@@ -435,9 +481,10 @@ pub fn covered(scene: &Scene, area: &Area) -> Vec<CellPos> {
         let high = ((o + reach_cells).ceil().max(0.0) as u32).min(max);
         low..high
     };
+    let starts = start_cells(scene, area.origin);
     let walked = match (reach, area.shape) {
         (Reach::Spread, Shape::Sphere { radius_ft }) => {
-            walk(scene, area.origin, cells_of(radius_ft))
+            walk(scene, area.origin, &starts, cells_of(radius_ft))
         }
         _ => std::collections::HashMap::new(),
     };
@@ -461,7 +508,7 @@ pub fn covered(scene: &Scene, area: &Area) -> Vec<CellPos> {
                     walked.contains_key(&(i64::from(x), i64::from(y)))
                         || (shaped
                             && !scene.blocks_at(pos).areas
-                            && clear_line(scene, area.origin, pos))
+                            && clear_line_from(scene, area.origin, pos, Some(&starts)))
                 }
             };
             if ok {
@@ -1225,9 +1272,9 @@ mod tests {
 
     #[test]
     fn a_spread_from_the_joint_of_a_diagonal_wall_stays_on_one_side() {
-        // Walls at (1,1) and (2,2) meet at the point (2,2); the floors (2,1) and (1,2) lie
-        // on the two sides of that wall and a sphere may not fill both.
-        let scene = field(&["....", ".#..", "..#.", "...."]);
+        // A wall runs corner to corner; its cells (1,1) and (2,2) meet at the point (2,2),
+        // and the floors (2,1) and (1,2) lie on its two sides. A sphere may not fill both.
+        let scene = field(&["#....", ".#...", "..#..", "...#.", "....#"]);
         let cells = covered(&scene, &sphere(15, 2.0, 2.0, Reach::Spread));
         assert!(
             has(&cells, 2, 1) ^ has(&cells, 1, 2),
