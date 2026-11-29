@@ -23,10 +23,10 @@ use table_core::menu::Command;
 use table_core::registry::{SceneEntry, TileRect, filtered};
 use table_core::scene::Scene;
 use table_core::screens::{
-    Autosave, CampaignButton, RegistryButton, RegistryMode, StartItem, TileAction,
+    Autosave, CampaignButton, EscapeStep, RegistryButton, RegistryMode, StartItem, TileAction,
     campaign_buttons, campaign_list_buttons, campaign_tile_actions, campaigns_dir, dialog_rects,
-    documents_candidates, edit_text, header_buttons, hit, menu_rects, registry_dir, start_buttons,
-    tile_actions, tiles_layout,
+    documents_candidates, edit_text, escape_step, header_buttons, hit, menu_rects, registry_dir,
+    start_buttons, tile_actions, tiles_layout,
 };
 use table_core::store::{TRASH, free_file_name, load_campaigns, load_registry, save_scene};
 
@@ -622,20 +622,25 @@ fn type_keys(
     answer
 }
 
-/// Esc closes what is on top: a dialog, a menu, the trash or the search, then the screen.
+/// Esc closes what is on top; the order is decided in `table-core` (`escape_step`).
 fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &mut Option<bool>) {
-    if library.dialog.is_some() {
-        *answer = Some(false);
-    } else if library.menu.is_some() {
-        library.menu = None;
-    } else if !library.search.is_empty() {
-        library.search.clear();
-    } else if matches!(
+    let searching = **screen == Screen::Registry && !library.in_trash;
+    let menu_screen = matches!(
         **screen,
         Screen::Registry | Screen::Campaigns | Screen::Campaign
+    );
+    match escape_step(
+        library.dialog.is_some(),
+        library.menu.is_some(),
+        &library.search,
+        searching,
+        menu_screen,
     ) {
-        // On the map Esc ends placing or a line; only the menu screens go back with it.
-        go_back(library, screen);
+        EscapeStep::CloseDialog => *answer = Some(false),
+        EscapeStep::CloseMenu => library.menu = None,
+        EscapeStep::ClearSearch => library.search.clear(),
+        EscapeStep::GoBack => go_back(library, screen),
+        EscapeStep::Nothing => {}
     }
 }
 

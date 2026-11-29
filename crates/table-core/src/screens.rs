@@ -424,6 +424,7 @@ pub enum EscapeStep {
 /// Esc closes what is on top: a dialog, a menu, the search (only where it is shown, and
 /// not empty), then the screen goes back. `searching` is true where the search field shows.
 #[must_use]
+#[allow(clippy::fn_params_excessive_bools)] // four independent facts about what is open
 pub fn escape_step(
     dialog: bool,
     menu: bool,
