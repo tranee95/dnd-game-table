@@ -14,7 +14,7 @@ use bevy::window::{
     WindowResolution,
 };
 use table_core::calibration::Calibration;
-use table_core::demo::{DEMO_DOOR, demo_tavern};
+use table_core::demo::demo_tavern;
 use table_core::display::{MonitorInfo, TableMonitor, choose_table_monitor};
 use table_core::effects::EffectId;
 use table_core::grid::CellPos;
@@ -625,7 +625,6 @@ fn handle_keys(
         (KeyCode::NumpadAdd, Command::CellBigger),
         (KeyCode::Minus, Command::CellSmaller),
         (KeyCode::NumpadSubtract, Command::CellSmaller),
-        (KeyCode::KeyD, Command::ToggleDoor(DEMO_DOOR)),
         (KeyCode::BracketLeft, Command::BrushSmaller),
         (KeyCode::BracketRight, Command::BrushBigger),
         (KeyCode::KeyT, Command::NextTheme),

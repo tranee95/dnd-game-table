@@ -544,8 +544,9 @@ pub(super) fn show_refusals(
     };
     let flashing = time.elapsed_secs_f64() - table.refused.1 < super::editor::REFUSED_FLASH;
     let refused: &[CellPos] = if flashing { &table.refused.0 } else { &[] };
-    let misplaced = match (pack.as_deref(), table.editing) {
-        (Some(p), true) => placement::misplaced(&table.scene, &p.def.props),
+    // Props that stand against the rules are framed in red in every editing tool.
+    let misplaced = match (pack.as_deref(), table.tools.in_game()) {
+        (Some(p), false) => placement::misplaced(&table.scene, &p.def.props),
         _ => Vec::new(),
     };
     let key = format!(
