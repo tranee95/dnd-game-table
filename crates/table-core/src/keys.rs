@@ -76,7 +76,11 @@ mod tests {
     }
 
     #[test]
-    fn save_is_ctrl_s_and_nothing_else_works_with_ctrl() {
+    fn undo_and_save_have_distinct_control_shortcuts() {
+        assert_eq!(
+            command_for_key(Key::Letter('Z'), true),
+            Some(Command::Undo)
+        );
         assert_eq!(
             command_for_key(Key::Letter('S'), true),
             Some(Command::SaveScene)
