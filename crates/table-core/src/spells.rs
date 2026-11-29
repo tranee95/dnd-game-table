@@ -803,6 +803,61 @@ pub const SPELLS: [Spell; 14] = [
     },
 ];
 
+/// A spell on the map.
+#[derive(Debug, Clone)]
+pub struct PlacedSpell {
+    pub spell: usize,
+    pub cells: Vec<CellPos>,
+    /// Where it started and where it pointed, for its flash.
+    pub from: Point,
+    pub angle: f32,
+    /// When it was cast, in seconds of the app's clock.
+    pub cast_at: f64,
+}
+
+/// The spell the left button places, as the GM resized it and chose how walls stop it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Armed {
+    pub spell: usize,
+    pub shape: Shape,
+    pub reach: Reach,
+}
+
+impl Armed {
+    #[must_use]
+    pub fn new(spell: usize) -> Option<Self> {
+        SPELLS.get(spell).map(|s| Self {
+            spell,
+            shape: s.shape,
+            reach: s.reach,
+        })
+    }
+
+    /// Five feet bigger or smaller.
+    pub fn resize(&mut self, bigger: bool) {
+        let ft = self.shape.size_ft();
+        let ft = if bigger { ft + 5 } else { ft.saturating_sub(5) };
+        self.shape = self.shape.with_size(ft.min(300));
+    }
+
+    pub fn next_reach(&mut self) {
+        self.reach = next_reach(self.shape, self.reach);
+    }
+
+    /// What the left button does, for the status line.
+    #[must_use]
+    pub fn status(&self) -> String {
+        let name = SPELLS.get(self.spell).map_or("", |s| s.name);
+        let how = describe(self.shape, self.reach);
+        let next = if self.shape.aimed() {
+            "щёлкните, откуда, потом куда"
+        } else {
+            "щёлкните, где центр"
+        };
+        format!("ставит «{name}»: {how}; {next}. [ ] размер, R огибание, Esc хватит")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
