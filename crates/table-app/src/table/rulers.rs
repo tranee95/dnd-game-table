@@ -43,7 +43,7 @@ pub(super) fn redraw_rulers(
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    let grid = table.scene.grid();
+    let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let cell = window
         .cursor_position()

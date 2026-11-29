@@ -172,17 +172,17 @@ pub(super) fn answer_dialog(
 /// A note's text written into the cell; an empty text takes the note away.
 fn write_note(table: &mut Table, cell: table_core::grid::CellPos, text: &str) {
     let text = text.trim();
-    let old = table.scene.note_at(cell).map(|n| n.id);
+    let old = table.session.scene.note_at(cell).map(|n| n.id);
     match (old, text.is_empty()) {
         (Some(id), true) => {
-            table.scene.remove_note(id);
+            table.session.scene.remove_note(id);
         }
         (Some(id), false) => {
-            table.scene.edit_note(id, text);
+            table.session.scene.edit_note(id, text);
         }
         (None, false) => {
             // The cell came from the map, so it is inside the scene.
-            let _ = table.scene.add_note(cell, text);
+            let _ = table.session.scene.add_note(cell, text);
         }
         (None, true) => {}
     }
@@ -243,11 +243,11 @@ fn show_on_map(ctx: &mut Ctx, scene: Scene, opened: Opened, editing: bool) {
     ctx.library.saved_copy = Some(scene.clone());
     ctx.library.autosave = table_core::screens::Autosave::default();
     ctx.library.menu = None;
-    table.in_campaign = matches!(opened, Opened::Campaign { .. });
+    table.session.in_campaign = matches!(opened, Opened::Campaign { .. });
     open_scene(table, ctx.images, scene);
     // The table stays black until the GM opens the curtain (Space).
-    table.curtain.close();
-    table.tools.set_game(!editing);
+    table.session.curtain.close();
+    table.session.tools.set_game(!editing);
     super::sync_tools(table);
     *ctx.screen = Screen::Edit;
 }
@@ -469,11 +469,11 @@ pub(super) fn write_open_scene(library: &mut Library, table: &mut Table, now: f6
     let result = match library.open.clone() {
         Some(Opened::Registry(file)) => {
             library.previews.remove(&file);
-            save_scene(&library.dir, &file, &table.scene)
+            save_scene(&library.dir, &file, &table.session.scene)
         }
         Some(Opened::Campaign { file, id }) => {
             if let Some(scene) = library.campaign_mut(&file).and_then(|c| c.scene_mut(id)) {
-                *scene = table.scene.clone();
+                *scene = table.session.scene.clone();
             }
             library.previews.clear();
             match library.campaigns.iter().find(|(f, _)| *f == file) {
@@ -490,9 +490,9 @@ pub(super) fn write_open_scene(library: &mut Library, table: &mut Table, now: f6
     match result {
         Ok(()) => {
             library.autosave.saved();
-            library.saved_copy = Some(table.scene.clone());
-            if table.save_note.is_some() {
-                table.save_note = None;
+            library.saved_copy = Some(table.session.scene.clone());
+            if table.session.save_note.is_some() {
+                table.session.save_note = None;
             }
             true
         }
@@ -500,7 +500,7 @@ pub(super) fn write_open_scene(library: &mut Library, table: &mut Table, now: f6
             warn!("scene not saved: {e}");
             // The changes keep waiting: tried again in a moment, or at the next Ctrl+S.
             library.autosave.failed(now);
-            table.save_note = Some(e.to_string());
+            table.session.save_note = Some(e.to_string());
             false
         }
     }

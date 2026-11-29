@@ -112,8 +112,8 @@ fn items(table: &Table, pack: Option<&Pack>, tab: Tab, info: &MenuInfo) -> Vec<P
             &p.def,
             scene_theme(table),
             info,
-            table.prop,
-            table.scene.ambient,
+            table.session.prop,
+            table.session.scene.ambient,
         )
     })
 }
@@ -232,7 +232,7 @@ pub(super) fn handle_panel(
             }
         }
     }
-    let grid = table.scene.grid();
+    let grid = table.session.scene.grid();
     // A drag on the minimap goes on while its button is held, wherever the mouse is.
     if let (Some(drag), Some(cursor)) = (panel.drag, window.cursor_position()) {
         let held = match drag {
@@ -253,8 +253,8 @@ pub(super) fn handle_panel(
                         ((fx * grid.cols() as f32) as u32).min(grid.cols() - 1),
                         ((fy * grid.rows() as f32) as u32).min(grid.rows() - 1),
                     );
-                    let before = table.viewport.shown(grid);
-                    let mut after = table.viewport;
+                    let before = table.session.viewport.shown(grid);
+                    let mut after = table.session.viewport;
                     after.center_on(cell, grid);
                     if after.shown(grid) != before {
                         apply(&mut table, pack, Command::CenterOn(cell));
@@ -568,12 +568,12 @@ pub(super) fn redraw_panel(
     let art = art.as_deref();
     // The minimap's picture follows the scene.
     let mut new_picture = false;
-    if table.is_changed() && panel.minimap_scene.as_ref() != Some(&table.scene) {
-        let image = images.add(make_preview(&table.scene, pack));
+    if table.is_changed() && panel.minimap_scene.as_ref() != Some(&table.session.scene) {
+        let image = images.add(make_preview(&table.session.scene, pack));
         if let Some(old_image) = panel.minimap.replace(image) {
             images.remove(&old_image);
         }
-        panel.minimap_scene = Some(table.scene.clone());
+        panel.minimap_scene = Some(table.session.scene.clone());
         new_picture = true;
     }
     let Some(side) = editor_layout(window).side else {
@@ -586,9 +586,9 @@ pub(super) fn redraw_panel(
     };
     let info = menu_info(&table, pack);
     let (all, list, chip_list) = listing(&table, pack, &panel, &info);
-    let grid = table.scene.grid();
+    let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
-    let shown_cells = table.viewport.shown(grid);
+    let shown_cells = table.session.viewport.shown(grid);
     let key = format!(
         "{}x{} {:?} {:?} {:?} {} {} {:?} {:?} {:?} {:?} {:?} {:?} {} {} {}",
         window.width(),

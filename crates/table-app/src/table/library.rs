@@ -503,7 +503,9 @@ pub(super) fn show_screen(
 ) {
     let edit = *screen == Screen::Edit;
     // The curtain closes the table over an open map too.
-    let covered = table.as_ref().is_none_or(|t| t.curtain.covers(edit));
+    let covered = table
+        .as_ref()
+        .is_none_or(|t| t.session.curtain.covers(edit));
     for mut visibility in &mut covers {
         let wanted = if covered {
             Visibility::Inherited
@@ -814,12 +816,13 @@ pub(super) fn autosave(
     mut screen: ResMut<Screen>,
 ) {
     let now = time.elapsed_secs_f64();
-    if table.is_changed() && library.saved_copy.as_ref() != Some(&table.scene) {
+    if table.is_changed() && library.saved_copy.as_ref() != Some(&table.session.scene) {
         library.autosave.changed(now);
     }
-    let wants = table.bypass_change_detection().wants.take();
+    let wants = table.bypass_change_detection().session.wants.take();
     if let Some(Command::AddNoteAt(cell) | Command::EditNoteAt(cell)) = wants {
         let text = table
+            .session
             .scene
             .note_at(cell)
             .map(|n| n.text.clone())
@@ -876,8 +879,8 @@ pub(super) fn handle_close(
         } else {
             *warned = true;
             if let Some(table) = table.as_deref_mut() {
-                let why = table.save_note.take().unwrap_or_default();
-                table.save_note = Some(format!(
+                let why = table.session.save_note.take().unwrap_or_default();
+                table.session.save_note = Some(format!(
                     "Не сохранено: {why}. Закрой окно ещё раз, чтобы выйти без сохранения"
                 ));
             }

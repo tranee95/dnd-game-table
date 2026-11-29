@@ -199,7 +199,7 @@ pub(super) fn handle_bar(
                     r.w - SLIDER_LEFT - SLIDER_RIGHT,
                     cursor.x,
                 );
-                if size != table.tools.brush() {
+                if size != table.session.tools.brush() {
                     apply(&mut table, pack.as_deref(), Command::SetBrush(size));
                 }
             }
@@ -224,7 +224,7 @@ pub(super) fn handle_bar(
             menu.swallow_click();
         }
         Some(Hover::Title(i)) => {
-            let all = menu_bar(&table.scene, &info);
+            let all = menu_bar(&table.session.scene, &info);
             if let Some(list) = all.into_iter().nth(i) {
                 let r = menus.rect(i + 1);
                 menu.open_at(list.entries, r.x, r.y + r.h, window);
@@ -270,12 +270,17 @@ pub(super) fn redraw_bar(
     };
     let info = with_view(menu_info(&table, pack.as_deref()), &gm_view);
     let buttons = ribbon(&info);
-    let grid = table.scene.grid();
+    let grid = table.session.scene.grid();
     let theme_name = pack
         .as_ref()
         .and_then(|p| p.def.themes.get(usize::from(scene_theme(&table).0)))
         .map_or_else(String::new, |t| t.name.clone());
-    let line = scene_line(&table.scene.name, &theme_name, grid.cols(), grid.rows());
+    let line = scene_line(
+        &table.session.scene.name,
+        &theme_name,
+        grid.cols(),
+        grid.rows(),
+    );
     // Everything drawn goes into the key: the buttons, the swatches' textures, the hover.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let key = (
@@ -283,7 +288,7 @@ pub(super) fn redraw_bar(
         window.height() as u32,
         format!(
             "{buttons:?}{:?}{}{:?}{line}",
-            bar.hover, table.look, table.paint
+            bar.hover, table.session.look, table.session.paint
         ),
     );
     if bar.drawn_for.as_ref() == Some(&key) {

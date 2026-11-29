@@ -12,7 +12,9 @@ use table_core::menu::{Command, MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW
 use table_core::scene::{Rotation, ThemeId};
 use table_core::spells::SPELLS;
 
-use super::{Carry, GmView, Table, apply, gm_map_view, ui_font};
+use table_core::session::Carry;
+
+use super::{GmView, Table, apply, gm_map_view, ui_font};
 use crate::textures::Pack;
 
 const Z_MENU: f32 = 20.0;
@@ -77,68 +79,70 @@ impl GmMenu {
 pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
     MenuInfo {
         prop_name: pack
-            .and_then(|p| p.def.props.get(table.prop))
+            .and_then(|p| p.def.props.get(table.session.prop))
             .map(|p| p.name.clone()),
-        brush: table.brush,
-        prop_turn: match table.rotation {
+        brush: table.session.brush,
+        prop_turn: match table.session.rotation {
             Rotation::R0 => 0,
             Rotation::R90 => 90,
             Rotation::R180 => 180,
             Rotation::R270 => 270,
         },
-        editing: table.editing,
-        tool: table.tool,
-        paint: table.paint,
+        editing: table.session.editing,
+        tool: table.session.tool,
+        paint: table.session.paint,
         looks: pack.map_or_else(Vec::new, |p| {
             let theme = table
+                .session
                 .scene
                 .cell(CellPos::new(0, 0))
                 .map_or(ThemeId(0), |c| c.theme);
             p.def
-                .choices(theme, table.paint.kind())
+                .choices(theme, table.session.paint.kind())
                 .iter()
                 .map(|m| m.name.clone())
                 .collect()
         }),
-        look: table.look,
-        placing: table.placing,
-        tools: table.tools.clone(),
-        in_campaign: table.in_campaign,
-        carrying: table.carrying.and_then(|carry| match carry {
+        look: table.session.look,
+        placing: table.session.placing,
+        tools: table.session.tools.clone(),
+        in_campaign: table.session.in_campaign,
+        carrying: table.session.carrying.and_then(|carry| match carry {
             Carry::Object(id) => {
-                let object = table.scene.objects().iter().find(|o| o.id == id)?;
+                let object = table.session.scene.objects().iter().find(|o| o.id == id)?;
                 Some(
                     pack.and_then(|p| p.def.prop(&object.prop))
                         .map_or_else(|| object.prop.clone(), |p| p.name.clone()),
                 )
             }
             Carry::Effect(id) => {
-                let effect = table.scene.effects().iter().find(|e| e.id == id)?;
+                let effect = table.session.scene.effects().iter().find(|e| e.id == id)?;
                 Some(effect.kind.name().to_owned())
             }
         }),
-        spells: table.spells.len(),
-        curtain: table.curtain.is_closed(),
+        spells: table.session.spells.len(),
+        curtain: table.session.curtain.is_closed(),
         ..MenuInfo::default()
     }
 }
 
 /// What the short menu needs to know about one cell: the names of what stands in it.
 fn here_at(table: &Table, pack: Option<&Pack>, cell: CellPos) -> Here {
-    let scene = &table.scene;
+    let scene = &table.session.scene;
     Here {
         prop_name: scene.object_at(cell).map(|object| {
             pack.and_then(|p| p.def.prop(&object.prop))
                 .map_or_else(|| object.prop.clone(), |p| p.name.clone())
         }),
         spell: table
+            .session
             .spells
             .iter()
             .rev()
             .find(|s| s.cells.contains(&cell))
             .and_then(|s| SPELLS.get(s.spell))
             .map(|s| s.name.to_owned()),
-        spells: table.spells.len(),
+        spells: table.session.spells.len(),
         looks: match (pack, scene.cell(cell)) {
             (Some(p), Some(at)) => p
                 .def
@@ -199,8 +203,11 @@ pub(super) fn handle_menu(
     };
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
         // The right button first ends a line of points being drawn.
-        if table.editing && table.tool == Tool::Line && table.stroke_start.is_some() {
-            table.stroke_start = None;
+        if table.session.editing
+            && table.session.tool == Tool::Line
+            && table.session.stroke_start.is_some()
+        {
+            table.session.stroke_start = None;
             return;
         }
         // The right button over the panel is the panel's: it keeps favourites.
@@ -211,16 +218,16 @@ pub(super) fn handle_menu(
             return;
         }
         // What the select tool carries is put back by the right button.
-        if table.carrying.is_some() {
-            table.carrying = None;
+        if table.session.carrying.is_some() {
+            table.session.carrying = None;
             return;
         }
-        let grid = table.scene.grid();
+        let grid = table.session.scene.grid();
         let cell = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid);
         let here = cell
             .map(|c| here_at(&table, pack.as_deref(), c))
             .unwrap_or_default();
-        let entries = context_menu(&table.scene, cell, &here);
+        let entries = context_menu(&table.session.scene, cell, &here);
         if entries.is_empty() {
             menu.close();
             return;
@@ -259,7 +266,7 @@ pub(super) fn handle_menu(
         // A thing chosen from several opens its own list in the same place.
         if let Some(Command::MenuFor(cell, thing)) = command {
             let here = here_at(&table, pack.as_deref(), cell);
-            let entries = thing_menu(&table.scene, cell, thing, &here);
+            let entries = thing_menu(&table.session.scene, cell, thing, &here);
             if let Some(open) = menu.open.as_ref() {
                 let (x, y) = (open.layout.left, open.layout.top);
                 menu.open_at(entries, x, y, window);

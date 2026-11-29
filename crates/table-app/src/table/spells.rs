@@ -10,10 +10,10 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use table_core::grid::CellPos;
 use table_core::light::LightMap;
-use table_core::menu::{Command, Placing};
+use table_core::menu::Placing;
 use table_core::spells::{
-    Area, Burst, Cast, Lasting, Point, Reach, SPELLS, Shape, angle_to, covered, describe,
-    light_with_casts, next_reach, snap_origin, with_casts,
+    Area, Burst, Cast, Lasting, PlacedSpell, Point, SPELLS, angle_to, covered, light_with_casts,
+    snap_origin, with_casts,
 };
 
 use super::gm_menu::GmMenu;
@@ -61,6 +61,7 @@ pub(super) fn lasting(spell: usize) -> Lasting {
 /// The spells on the map as the rules see them.
 pub(super) fn casts(table: &Table) -> Vec<Cast<'_>> {
     table
+        .session
         .spells
         .iter()
         .map(|s| Cast {
@@ -72,82 +73,9 @@ pub(super) fn casts(table: &Table) -> Vec<Cast<'_>> {
 
 /// Light of the map with its spells: darkness, and walls of fire that hide and burn.
 pub(super) fn light(table: &Table) -> LightMap {
-    light_with_casts(&table.scene, &casts(table))
+    light_with_casts(&table.session.scene, &casts(table))
 }
 const PREVIEW_ALPHA: f32 = 0.3;
-
-/// A spell on the map.
-#[derive(Debug, Clone)]
-pub(super) struct PlacedSpell {
-    pub spell: usize,
-    pub cells: Vec<CellPos>,
-    /// Where it started and where it pointed, for its flash.
-    pub from: Point,
-    pub angle: f32,
-    /// When it was cast, in seconds of the app's clock.
-    pub cast_at: f64,
-}
-
-/// The spell the left button places, as the GM resized it and chose how walls stop it.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Armed {
-    pub spell: usize,
-    pub shape: Shape,
-    pub reach: Reach,
-}
-
-impl Armed {
-    pub(super) fn new(spell: usize) -> Option<Self> {
-        SPELLS.get(spell).map(|s| Self {
-            spell,
-            shape: s.shape,
-            reach: s.reach,
-        })
-    }
-
-    /// Five feet bigger or smaller.
-    pub(super) fn resize(&mut self, bigger: bool) {
-        let ft = self.shape.size_ft();
-        let ft = if bigger { ft + 5 } else { ft.saturating_sub(5) };
-        self.shape = self.shape.with_size(ft.min(300));
-    }
-
-    pub(super) fn next_reach(&mut self) {
-        self.reach = next_reach(self.shape, self.reach);
-    }
-
-    /// What the left button does, for the status line.
-    pub(super) fn status(&self) -> String {
-        let name = SPELLS.get(self.spell).map_or("", |s| s.name);
-        let how = describe(self.shape, self.reach);
-        let next = if self.shape.aimed() {
-            "щёлкните, откуда, потом куда"
-        } else {
-            "щёлкните, где центр"
-        };
-        format!("ставит «{name}»: {how}; {next}. [ ] размер, R огибание, Esc хватит")
-    }
-}
-
-/// The spell commands: taking spells off, and while a spell is chosen, [ and ] size it and
-/// R changes how walls stop it. True when the command was one of them.
-pub(super) fn apply(table: &mut Table, command: Command) -> bool {
-    let placing_spell = matches!(table.placing, Some(Placing::Spell(_)));
-    match command {
-        Command::RemoveSpellAt(cell) => table.spells.retain(|s| !s.cells.contains(&cell)),
-        Command::ClearSpells => table.spells.clear(),
-        Command::BrushBigger | Command::BrushSmaller | Command::TurnProp if placing_spell => {
-            if let Some(armed) = table.armed_spell.as_mut() {
-                match command {
-                    Command::TurnProp => armed.next_reach(),
-                    _ => armed.resize(matches!(command, Command::BrushBigger)),
-                }
-            }
-        }
-        _ => return false,
-    }
-    true
-}
 
 /// Where the spell being placed would go now.
 #[derive(Resource, Default)]
@@ -180,7 +108,8 @@ pub(super) fn aim_spell(
     mut aim: ResMut<SpellAim>,
     mut table: ResMut<Table>,
 ) {
-    let (Some(Placing::Spell(_)), Some(armed)) = (table.placing, table.armed_spell) else {
+    let (Some(Placing::Spell(_)), Some(armed)) = (table.session.placing, table.session.armed_spell)
+    else {
         if aim.origin.is_some() || aim.preview.is_some() {
             *aim = SpellAim::default();
         }
@@ -189,7 +118,7 @@ pub(super) fn aim_spell(
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    let grid = table.scene.grid();
+    let grid = table.session.scene.grid();
     let Some(at) = window
         .cursor_position()
         .and_then(|c| gm_map_view(window, &gm_view).point_at(c.x, c.y, grid))
@@ -223,8 +152,8 @@ pub(super) fn aim_spell(
         return;
     }
     // Walls of force already on the map stop the new spell too.
-    let cells = covered(&with_casts(&table.scene, &casts(&table)), &area);
-    table.spells.push(PlacedSpell {
+    let cells = covered(&with_casts(&table.session.scene, &casts(&table)), &area);
+    table.session.spells.push(PlacedSpell {
         spell: armed.spell,
         cells,
         from: origin,
@@ -253,7 +182,7 @@ pub(super) fn draw_spells(
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    let grid = table.scene.grid();
+    let grid = table.session.scene.grid();
     let (gm_cell, gm_left, gm_top) = gm_map_view(window, &gm_view).fit(grid);
     let (left, top, cell) = map_corner(&table);
     let on_gm = |pos: CellPos| {
@@ -271,7 +200,7 @@ pub(super) fn draw_spells(
             -(top + (pos.y as f32 + 0.5) * cell),
         )
     };
-    for (n, placed) in table.spells.iter().enumerate() {
+    for (n, placed) in table.session.spells.iter().enumerate() {
         let Some(spell) = SPELLS.get(placed.spell) else {
             continue;
         };
@@ -279,7 +208,7 @@ pub(super) fn draw_spells(
         let kind = spell.lasting;
         #[allow(clippy::cast_precision_loss)]
         let phase = n as f32 * 1.7;
-        let shown = table_core::spells::shown_cells(&table.scene, &placed.cells);
+        let shown = table_core::spells::shown_cells(&table.session.scene, &placed.cells);
         for &pos in &placed.cells {
             let at = on_gm(pos);
             commands.spawn((
@@ -338,10 +267,11 @@ fn draw_preview(
         return;
     };
     let color = rgb(table
+        .session
         .armed_spell
         .and_then(|a| SPELLS.get(a.spell))
         .map_or([255, 255, 255], |s| s.color));
-    for pos in covered(&with_casts(&table.scene, &casts(table)), &area) {
+    for pos in covered(&with_casts(&table.session.scene, &casts(table)), &area) {
         let at = on_gm(pos);
         commands.spawn((
             SpellCell {

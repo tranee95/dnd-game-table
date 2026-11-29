@@ -512,7 +512,7 @@ impl Session {
 
     /// The eraser: every prop and effect touching the brush's cells goes. Returns whether
     /// something went, so holding the button over bare floor costs nothing.
-    pub fn erase_at(&mut self, cell: CellPos) {
+    pub fn erase_at(&mut self, cell: CellPos) -> bool {
         let grid = self.scene.grid();
         let cells = crate::edit::brush_cells(grid, cell, self.brush);
         let mode = self.tools.mode();
@@ -543,7 +543,7 @@ impl Session {
                 || (lights && (light_here(c).is_some() || scene.light_zone(c).is_some()))
         });
         if !any {
-            return;
+            return false;
         }
         for c in cells {
             while let Some(id) = props
@@ -576,6 +576,7 @@ impl Session {
                 self.scene.set_light_zone(c, None);
             }
         }
+        true
     }
 }
 
@@ -841,7 +842,7 @@ mod tests {
             cast_at: 0.0,
         });
         let grid = GridSize::new(4, 4).unwrap();
-        let viewport = s.viewport.clone();
+        let viewport = s.viewport;
         s.open_scene(Scene::new("другая", grid, ThemeId(0)), viewport);
         assert_eq!(s.scene.name, "другая");
         assert!(s.editing && s.placing.is_none() && s.stroke_start.is_none());
