@@ -1219,6 +1219,35 @@ mod tests {
     }
 
     #[test]
+    fn a_line_is_as_wide_as_the_spell_says() {
+        // Gust of Wind is 60 ft long and 10 ft wide: two rows, not three.
+        let rows = |width_ft: u32| {
+            let area = Area {
+                shape: Shape::Line {
+                    length_ft: 60,
+                    width_ft,
+                },
+                reach: Reach::Spread,
+                origin: Point::center(CellPos::new(2, 10)),
+                angle: 0.0,
+            };
+            let mut ys: Vec<u32> = covered(&open(30), &area).iter().map(|c| c.y).collect();
+            ys.sort_unstable();
+            ys.dedup();
+            ys
+        };
+        assert_eq!(rows(5), [10]);
+        assert_eq!(rows(10).len(), 2, "{:?}", rows(10));
+        assert_eq!(rows(15), [9, 10, 11]);
+    }
+
+    #[test]
+    fn wall_of_force_is_a_hundred_feet_long() {
+        let wall = SPELLS.iter().find(|s| s.name == "Стена силы").unwrap();
+        assert!(matches!(wall.shape, Shape::Line { length_ft: 100, .. }));
+    }
+
+    #[test]
     fn lasting_spells_are_in_the_list() {
         let lasting = |name: &str| SPELLS.iter().find(|s| s.name == name).unwrap().lasting;
         assert_eq!(lasting("Тьма"), Lasting::Darkness);
