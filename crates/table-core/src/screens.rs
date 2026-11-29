@@ -433,6 +433,12 @@ impl Curtain {
         self.closed = !self.closed;
     }
 
+    /// Closes it: a scene that is opened does not reach the table until the GM opens the
+    /// curtain, so the next scene's secrets are never shown by accident.
+    pub const fn close(&mut self) {
+        self.closed = true;
+    }
+
     /// The table is black: the curtain is closed, or no map is open yet.
     #[must_use]
     pub const fn covers(self, map_open: bool) -> bool {
@@ -462,7 +468,10 @@ mod tests {
         curtain.close();
         assert!(curtain.is_closed());
         curtain.close();
-        assert!(curtain.is_closed(), "closing a closed curtain keeps it closed");
+        assert!(
+            curtain.is_closed(),
+            "closing a closed curtain keeps it closed"
+        );
     }
 
     fn inside(r: TileRect, w: f32, h: f32) -> bool {

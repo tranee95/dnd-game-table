@@ -245,6 +245,8 @@ fn show_on_map(ctx: &mut Ctx, scene: Scene, opened: Opened, editing: bool) {
     ctx.library.menu = None;
     table.in_campaign = matches!(opened, Opened::Campaign { .. });
     open_scene(table, ctx.images, scene);
+    // The table stays black until the GM opens the curtain (Space).
+    table.curtain.close();
     table.tools.set_game(!editing);
     super::sync_tools(table);
     *ctx.screen = Screen::Edit;
