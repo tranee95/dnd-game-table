@@ -13,8 +13,11 @@ use table_core::grid::CellPos;
 use table_core::menu::Command;
 use table_core::tools::Mode;
 
+use table_core::placement::refuse_walls;
+
 use super::gm_menu::GmMenu;
 use super::{GmView, Table, gm_map_view};
+use crate::textures::Pack;
 
 /// Draws with the chosen tool and material while the editor is on.
 pub(super) fn draw_scene(
@@ -22,6 +25,8 @@ pub(super) fn draw_scene(
     mouse: Res<ButtonInput<MouseButton>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     menu: Res<GmMenu>,
+    pack: Option<Res<Pack>>,
+    time: Res<Time>,
     mut table: ResMut<Table>,
 ) {
     let Ok(window) = gm_windows.single() else {
@@ -48,14 +53,53 @@ pub(super) fn draw_scene(
     if !table.editing || table.placing.is_some() || menu.blocks_mouse() {
         return;
     }
-    if draw_by_mode(
-        &mut table,
-        cell,
-        mouse.just_pressed(MouseButton::Left),
-        held,
-    ) {
-        return;
+    // Walls never go through props that stand on the floor: a stroke is checked against
+    // the scene as it was, and the cells it could not take flash red.
+    let before = (held || mouse.just_released(MouseButton::Left))
+        .then(|| table.scene.clone())
+        .filter(|s| !s.objects().is_empty());
+    'draw: {
+        if draw_by_mode(
+            &mut table,
+            cell,
+            mouse.just_pressed(MouseButton::Left),
+            held,
+        ) {
+            break 'draw;
+        }
+        draw_with_tool(&mut table, &mouse, cell, cursor, &view);
     }
+    if let (Some(before), Some(pack)) = (before, pack.as_deref()) {
+        let refused = refuse_walls(
+            &before,
+            &mut table.bypass_change_detection().scene,
+            &pack.def.props,
+        );
+        if !refused.is_empty() {
+            let now = time.elapsed_secs_f64();
+            let flash = &mut table.refused;
+            if now - flash.1 > REFUSED_FLASH {
+                flash.0.clear();
+            }
+            flash.0.extend(refused);
+            flash.1 = now;
+        }
+    }
+}
+
+/// How long cells that refused a wall stay red, in seconds.
+pub(super) const REFUSED_FLASH: f64 = 1.5;
+
+/// The old drawing tools: brush, fill, line, rectangle and room.
+fn draw_with_tool(
+    table: &mut ResMut<Table>,
+    mouse: &ButtonInput<MouseButton>,
+    cell: Option<CellPos>,
+    cursor: Option<Vec2>,
+    view: &table_core::viewport::GmMapView,
+) {
+    let grid = table.scene.grid();
+    let held = mouse.pressed(MouseButton::Left);
     let (tool, what, look) = (table.tool, table.paint, table.look);
     match tool {
         Tool::Brush => {

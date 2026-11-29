@@ -12,6 +12,7 @@ use table_core::layers::Layer;
 use table_core::menu::{Command, Placing};
 use table_core::pack::tile_offset;
 use table_core::palette::effect_look;
+use table_core::placement;
 use table_core::render::gm_shade;
 use table_core::scene::{CellKind, Rotation};
 use table_core::toolbar::Rect as UiRect;
@@ -52,7 +53,15 @@ pub(super) struct GmMapState {
     /// Where the mouse was last frame while dragging the map.
     drag_from: Option<Vec2>,
     ghost_for: Option<String>,
+    refusals_for: Option<String>,
 }
+
+/// A red mark on the GM map: a cell that refused a wall, or the frame of a misplaced prop.
+#[derive(Component)]
+pub(super) struct GmRefusal;
+
+const REFUSED: Color = Color::srgba(0.95, 0.15, 0.1, 0.55);
+const MISPLACED: Color = Color::srgba(0.95, 0.15, 0.1, 0.9);
 
 #[derive(Component)]
 pub(super) struct GmTile;
@@ -514,5 +523,87 @@ pub(super) fn show_ghost(
             ));
         }
         Some(Placing::Select | Placing::Erase | Placing::Spell(_)) | None => {}
+    }
+}
+
+/// Red over the cells where the last stroke could not put a wall, for a moment, and a red
+/// frame round every prop that stands where its kind cannot.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn show_refusals(
+    mut commands: Commands,
+    table: Res<Table>,
+    gm_view: Res<GmView>,
+    pack: Option<Res<Pack>>,
+    time: Res<Time>,
+    mut state: ResMut<GmMapState>,
+    old: Query<Entity, With<GmRefusal>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+) {
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let flashing = time.elapsed_secs_f64() - table.refused.1 < super::editor::REFUSED_FLASH;
+    let refused: &[CellPos] = if flashing { &table.refused.0 } else { &[] };
+    let misplaced = match (pack.as_deref(), table.editing) {
+        (Some(p), true) => placement::misplaced(&table.scene, &p.def.props),
+        _ => Vec::new(),
+    };
+    let key = format!(
+        "{refused:?} {misplaced:?} {:?} {} {}x{}",
+        gm_view.zoom,
+        table.scene.objects().len(),
+        window.width(),
+        window.height()
+    );
+    if state.refusals_for.as_ref() == Some(&key) && !gm_view.is_changed() {
+        return;
+    }
+    state.refusals_for = Some(key);
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    let grid = table.scene.grid();
+    let (side, left, top) = gm_map_view(window, &gm_view).fit(grid);
+    let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
+    #[allow(clippy::cast_precision_loss)]
+    for c in refused {
+        let at = to_world(
+            left + (c.x as f32 + 0.5) * side,
+            top + (c.y as f32 + 0.5) * side,
+        );
+        commands.spawn((
+            GmRefusal,
+            Sprite::from_color(REFUSED, Vec2::splat(side)),
+            Transform::from_xyz(at.x, at.y, Z_GHOST + 0.1),
+        ));
+    }
+    let line = (side / 12.0).max(2.0);
+    for object in table
+        .scene
+        .objects()
+        .iter()
+        .filter(|o| misplaced.contains(&o.id))
+    {
+        let (w, h) = object.footprint();
+        #[allow(clippy::cast_precision_loss)]
+        let (x0, y0, x1, y1) = (
+            left + object.pos.x as f32 * side,
+            top + object.pos.y as f32 * side,
+            left + (object.pos.x + w) as f32 * side,
+            top + (object.pos.y + h) as f32 * side,
+        );
+        for (cx, cy, sw, sh) in [
+            (f32::midpoint(x0, x1), y0, x1 - x0, line),
+            (f32::midpoint(x0, x1), y1, x1 - x0, line),
+            (x0, f32::midpoint(y0, y1), line, y1 - y0),
+            (x1, f32::midpoint(y0, y1), line, y1 - y0),
+        ] {
+            let at = to_world(cx, cy);
+            commands.spawn((
+                GmRefusal,
+                Sprite::from_color(MISPLACED, Vec2::new(sw, sh)),
+                Transform::from_xyz(at.x, at.y, Z_GHOST + 0.1),
+            ));
+        }
     }
 }

@@ -22,8 +22,9 @@ use table_core::layers::Layers;
 use table_core::layout::{EditorLayout, cell_name};
 use table_core::light::LightLevel;
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
-use table_core::pack::tile_offset;
+use table_core::pack::{Prop, tile_offset};
 use table_core::particles::{effect_clock, flow_offset};
+use table_core::placement::{self, breaks_rules};
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
 use table_core::scene::{Cell, CellKind, MapObject, ObjectId, Rotation, Scene, ThemeId};
 use table_core::screens::Curtain;
@@ -147,6 +148,7 @@ impl Plugin for TablePlugin {
                         gm_menu::redraw_menu,
                         pointer::show_pointer.run_if(in_edit),
                         map_view::show_ghost.run_if(in_edit),
+                        map_view::show_refusals,
                         living::animate_effects,
                         (flow_water, spells::glow_spells),
                     )
@@ -229,6 +231,8 @@ struct Table {
     armed_spell: Option<spells::Armed>,
     /// The black cover over the table; closed when the program starts.
     curtain: Curtain,
+    /// Cells where the last stroke could not put a wall, flashed red, and when.
+    refused: (Vec<CellPos>, f64),
 }
 
 /// The map and its tools take the mouse and keys only while a scene is open, and not in
@@ -539,6 +543,7 @@ fn open_table_window(
         spells: Vec::new(),
         armed_spell: None,
         curtain: Curtain::default(),
+        refused: (Vec::new(), 0.0),
     });
 }
 
@@ -876,9 +881,20 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
         Command::PrevProp => table.prop = (table.prop + props - 1) % props,
         Command::TurnProp => table.rotation = table.rotation.clockwise(),
         Command::PlacePropAt(cell) => {
-            if let Some(prop) = pack.and_then(|p| p.def.props.get(table.prop)) {
-                // A prop that would stick out of the scene is not placed.
-                let _ = table.scene.add_object(prop.place(cell, table.rotation));
+            if let Some(pack) = pack
+                && let Some(prop) = pack.def.props.get(table.prop)
+            {
+                let new = prop.place(cell, table.rotation);
+                // A prop that would stick out of the scene, or stand where its kind cannot,
+                // is not placed.
+                if placement::fits(
+                    &table.scene,
+                    &pack.def.props,
+                    &placement::ghost(&new),
+                    prop.placement,
+                ) {
+                    let _ = table.scene.add_object(new);
+                }
             }
         }
         Command::SetAmbient(level) => table.scene.ambient = level,
@@ -908,7 +924,13 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
         Command::TurnPropAt { cell, clockwise } => {
             if let Some(id) = table.scene.object_at(cell).map(|o| o.id) {
                 // A prop that cannot stand turned here keeps its place.
+                let before = table.scene.clone();
                 let _ = table.scene.turn_object(id, clockwise);
+                if let Some(pack) = pack
+                    && breaks_rules(&table.scene, &pack.def.props, id)
+                {
+                    table.scene = before;
+                }
             }
         }
         Command::TurnEffectAt { cell, clockwise } => {
@@ -1066,7 +1088,8 @@ fn place_on_click(
         Placing::Prop => Command::PlacePropAt(cell),
         Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
         Placing::Select => {
-            select_at(&mut table, cell);
+            let props = pack.as_deref().map_or(&[][..], |p| &p.def.props[..]);
+            select_at(&mut table, props, cell);
             return;
         }
         Placing::Erase => {
@@ -1080,11 +1103,15 @@ fn place_on_click(
 }
 
 /// The select tool's click: picks up what stands in the cell, or puts down what it carries.
-fn select_at(table: &mut Table, cell: CellPos) {
+fn select_at(table: &mut Table, props: &[Prop], cell: CellPos) {
     match table.carrying.take() {
         Some(Carry::Object(id)) => {
-            // A prop that would stick out stays where it was.
-            let _ = table.scene.move_object(id, cell);
+            // A prop that would stick out, or stand where its kind cannot, stays in hand.
+            let before = table.scene.clone();
+            if table.scene.move_object(id, cell).is_err() || breaks_rules(&table.scene, props, id) {
+                table.scene = before;
+                table.carrying = Some(Carry::Object(id));
+            }
         }
         Some(Carry::Effect(id)) => {
             // The cell came from the map, so it is inside the scene.

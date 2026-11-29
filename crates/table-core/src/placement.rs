@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::CellPos;
 use crate::pack::Prop;
-use crate::scene::{CellKind, MapObject, ObjectId, Scene};
+use crate::scene::{CellKind, MapObject, NewObject, ObjectId, Scene};
 
 /// Where a prop of the pack belongs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -108,10 +108,50 @@ pub fn misplaced(scene: &Scene, props: &[Prop]) -> Vec<ObjectId> {
         .collect()
 }
 
+/// The prop as it would stand once placed, to check before placing it.
+#[must_use]
+pub fn ghost(new: &NewObject) -> MapObject {
+    MapObject {
+        id: ObjectId(u32::MAX),
+        prop: new.prop.clone(),
+        pos: new.pos,
+        width: new.width,
+        height: new.height,
+        rotation: new.rotation,
+        blocks: new.blocks,
+    }
+}
+
+/// The placed prop stands where its kind cannot: in a wall, off a table, over another prop.
+#[must_use]
+pub fn breaks_rules(scene: &Scene, props: &[Prop], id: ObjectId) -> bool {
+    scene
+        .objects()
+        .iter()
+        .find(|o| o.id == id)
+        .is_some_and(|o| !fits(scene, props, o, rule(props, &o.prop).0))
+}
+
 /// Puts back every cell that became a wall or a door over a prop that cannot stand in a
 /// wall, and gives those cells, for the GM window to flash red.
-pub fn refuse_walls(_before: &Scene, _after: &mut Scene, _props: &[Prop]) -> Vec<CellPos> {
-    Vec::new()
+pub fn refuse_walls(before: &Scene, after: &mut Scene, props: &[Prop]) -> Vec<CellPos> {
+    let solid = |kind: CellKind| matches!(kind, CellKind::Wall | CellKind::Door { .. });
+    let grid = after.grid();
+    let mut refused = Vec::new();
+    for y in 0..grid.rows() {
+        for x in 0..grid.cols() {
+            let pos = CellPos::new(x, y);
+            let (Some(old), Some(new)) = (before.cell(pos), after.cell(pos)) else {
+                continue;
+            };
+            if solid(new.kind) && !solid(old.kind) && !wall_allowed(after, props, pos) {
+                // The cell is inside the scene, so putting it back cannot fail.
+                let _ = after.set_cell(pos, old);
+                refused.push(pos);
+            }
+        }
+    }
+    refused
 }
 
 /// Where the pack's prop belongs and whether things stand on it; unknown props are floor props.
@@ -146,7 +186,7 @@ fn neighbours(c: CellPos) -> [Option<CellPos>; 4] {
 mod tests {
     use super::*;
     use crate::grid::GridSize;
-    use crate::scene::{Blocks, Cell, NewObject, Rotation, ThemeId};
+    use crate::scene::{Blocks, Cell, Rotation, ThemeId};
 
     /// An 8×6 room: walls round the edge, floor inside, a door in the left wall.
     fn room() -> Scene {
@@ -355,9 +395,24 @@ mod tests {
         }
         let refused = refuse_walls(&before, &mut after, &props());
         assert_eq!(refused, [CellPos::new(3, 3)]);
-        assert_eq!(after.cell(CellPos::new(3, 3)).unwrap().kind, CellKind::Floor);
+        assert_eq!(
+            after.cell(CellPos::new(3, 3)).unwrap().kind,
+            CellKind::Floor
+        );
         assert_eq!(after.cell(CellPos::new(4, 3)).unwrap().kind, CellKind::Wall);
         assert_eq!(after.cell(CellPos::new(3, 0)).unwrap().kind, CellKind::Wall);
+    }
+
+    #[test]
+    fn a_ghost_checks_like_the_prop_and_a_moved_prop_can_break_the_rules() {
+        let mut scene = room();
+        let p = &props()[0];
+        let new = p.place(CellPos::new(0, 3), Rotation::R0);
+        assert!(!fits(&scene, &props(), &super::ghost(&new), p.placement));
+        let id = put(&mut scene, "barrel", 3, 3);
+        assert!(!breaks_rules(&scene, &props(), id));
+        scene.move_object(id, CellPos::new(7, 3)).unwrap();
+        assert!(breaks_rules(&scene, &props(), id));
     }
 
     #[test]
