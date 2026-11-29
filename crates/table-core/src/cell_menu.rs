@@ -5,7 +5,7 @@
 use crate::grid::CellPos;
 use crate::light::LightLevel;
 use crate::menu::{Command, MenuEntry};
-use crate::scene::Scene;
+use crate::scene::{CellKind, Scene};
 
 /// Something in a cell the right-click menu acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,28 +38,218 @@ pub struct Here {
 
 /// The things in the cell, in the order the chooser lists them.
 #[must_use]
-pub fn things_at(_scene: &Scene, _cell: CellPos, _here: &Here) -> Vec<Thing> {
-    Vec::new()
+pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
+    let Some(kind) = scene.cell(cell).map(|c| c.kind) else {
+        return Vec::new();
+    };
+    let mut things = Vec::new();
+    if scene.object_at(cell).is_some() {
+        things.push(Thing::Prop);
+    }
+    if scene.effect_at(cell).is_some() {
+        things.push(Thing::Effect);
+    }
+    if light_at(scene, cell) {
+        things.push(Thing::Light);
+    }
+    if here.spell.is_some() {
+        things.push(Thing::Spell);
+    }
+    if scene.note_at(cell).is_some() {
+        things.push(Thing::Note);
+    }
+    if scene.light_zone(cell).is_some() {
+        things.push(Thing::Zone);
+    }
+    things.push(if matches!(kind, CellKind::Door { .. }) {
+        Thing::Door
+    } else {
+        Thing::Ground
+    });
+    things
 }
 
 /// The menu for a right click on `cell` (`None` when the click missed the map).
 #[must_use]
-pub fn context_menu(_scene: &Scene, _cell: Option<CellPos>, _here: &Here) -> Vec<MenuEntry> {
-    Vec::new()
+pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<MenuEntry> {
+    let Some(cell) = cell else {
+        return Vec::new();
+    };
+    let things = things_at(scene, cell, here);
+    match things.as_slice() {
+        [] => Vec::new(),
+        [one] => thing_menu(scene, cell, *one, here),
+        many => {
+            let mut menu = vec![title("Что в клетке?")];
+            menu.extend(many.iter().map(|&thing| {
+                item(
+                    name(scene, cell, thing, here),
+                    Command::MenuFor(cell, thing),
+                )
+            }));
+            menu
+        }
+    }
 }
 
 /// The actions on one thing in the cell.
 #[must_use]
-pub fn thing_menu(_scene: &Scene, _cell: CellPos, _thing: Thing, _here: &Here) -> Vec<MenuEntry> {
-    Vec::new()
+pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Vec<MenuEntry> {
+    let mut menu = vec![title(&name(scene, cell, thing, here))];
+    match thing {
+        Thing::Prop => {
+            turns(&mut menu, |clockwise| Command::TurnPropAt {
+                cell,
+                clockwise,
+            });
+            menu.push(item("Убрать предмет", Command::RemovePropAt(cell)));
+        }
+        Thing::Effect => {
+            turns(&mut menu, |clockwise| Command::TurnEffectAt {
+                cell,
+                clockwise,
+            });
+            menu.push(item("Убрать эффект", Command::RemoveEffectAt(cell)));
+        }
+        Thing::Light => menu.push(item("Убрать свет", Command::RemoveLightAt(cell))),
+        Thing::Spell => {
+            menu.push(item("Убрать это заклинание", Command::RemoveSpellAt(cell)));
+            menu.push(item(
+                format!("Убрать все заклинания ({})", here.spells),
+                Command::ClearSpells,
+            ));
+        }
+        Thing::Note => {
+            menu.push(item("Изменить заметку…", Command::EditNoteAt(cell)));
+            menu.push(item("Удалить заметку", Command::RemoveNoteAt(cell)));
+        }
+        Thing::Zone => {
+            let now = scene.light_zone(cell);
+            for level in [LightLevel::Bright, LightLevel::Dim, LightLevel::Dark] {
+                if now != Some(level) {
+                    menu.push(item(
+                        format!("Сделать: {}", level_word(level)),
+                        Command::SetZoneAt(cell, Some(level)),
+                    ));
+                }
+            }
+            menu.push(item("Убрать зону света", Command::SetZoneAt(cell, None)));
+        }
+        Thing::Door => {
+            let (open, secret) = match scene.cell(cell).map(|c| c.kind) {
+                Some(CellKind::Door { open, secret }) => (open, secret),
+                _ => (false, false),
+            };
+            let toggle = if open {
+                "Закрыть дверь"
+            } else {
+                "Открыть дверь"
+            };
+            menu.push(item(toggle, Command::ToggleDoor(cell)));
+            let secret = if secret {
+                "Сделать обычной"
+            } else {
+                "Сделать тайной (стол видит стену)"
+            };
+            menu.push(item(secret, Command::ToggleSecretDoor(cell)));
+            ground_actions(&mut menu, scene, cell, here);
+        }
+        Thing::Ground => ground_actions(&mut menu, scene, cell, here),
+    }
+    menu
 }
 
-#[allow(dead_code)]
+/// Textures of the cell, a note and wiping: what any cell offers by itself.
+fn ground_actions(menu: &mut Vec<MenuEntry>, scene: &Scene, cell: CellPos, here: &Here) {
+    let Some(at) = scene.cell(cell) else {
+        return;
+    };
+    if here.looks.len() > 1 {
+        for (i, look) in (0..=u8::MAX).zip(&here.looks) {
+            let mark = if i == at.look { "•" } else { " " };
+            menu.push(item(
+                format!("{mark} Текстура: {look}"),
+                Command::SetLookAt(cell, i),
+            ));
+        }
+    }
+    if scene.note_at(cell).is_none() {
+        menu.push(item("Заметка мастера сюда…", Command::AddNoteAt(cell)));
+    }
+    if at.kind != CellKind::Void {
+        menu.push(item("Стереть клетку", Command::EraseCellAt(cell)));
+    }
+}
+
+/// Turning both ways, by the command for one way.
+fn turns(menu: &mut Vec<MenuEntry>, command: impl Fn(bool) -> Command) {
+    for (clockwise, way) in [(true, "по часовой"), (false, "против часовой")]
+    {
+        menu.push(item(format!("Повернуть {way}"), command(clockwise)));
+    }
+}
+
+fn light_at(scene: &Scene, cell: CellPos) -> bool {
+    scene.lights().iter().any(|l| l.source.pos == cell)
+}
+
+/// How the menu calls the thing: its kind and, where it has one, its name.
+fn name(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> String {
+    match thing {
+        Thing::Prop => match &here.prop_name {
+            Some(prop) => format!("Предмет «{prop}»"),
+            None => "Предмет".to_owned(),
+        },
+        Thing::Effect => scene.effect_at(cell).map_or_else(
+            || "Эффект".to_owned(),
+            |e| format!("Эффект «{}»", e.kind.name()),
+        ),
+        Thing::Light => "Источник света".to_owned(),
+        Thing::Spell => format!("Заклинание «{}»", here.spell.as_deref().unwrap_or("")),
+        Thing::Note => {
+            let text: String = scene
+                .note_at(cell)
+                .map(|n| n.text.chars().take(30).collect())
+                .unwrap_or_default();
+            format!("Заметка «{text}»")
+        }
+        Thing::Zone => format!(
+            "Зона света: {}",
+            scene.light_zone(cell).map_or("", level_word)
+        ),
+        Thing::Door => match scene.cell(cell).map(|c| c.kind) {
+            Some(CellKind::Door { secret: true, .. }) => "Тайная дверь".to_owned(),
+            _ => "Дверь".to_owned(),
+        },
+        Thing::Ground => match scene.cell(cell).map(|c| c.kind) {
+            Some(CellKind::Floor) => "Пол".to_owned(),
+            Some(CellKind::Wall) => "Стена".to_owned(),
+            _ => "Пустота".to_owned(),
+        },
+    }
+}
+
 fn level_word(level: LightLevel) -> &'static str {
     match level {
         LightLevel::Bright => "освещено",
         LightLevel::Dim => "слабо освещено",
         LightLevel::Dark => "темнота",
+    }
+}
+
+fn title(label: &str) -> MenuEntry {
+    MenuEntry {
+        label: label.to_owned(),
+        key: "",
+        command: None,
+    }
+}
+
+fn item(label: impl Into<String>, command: Command) -> MenuEntry {
+    MenuEntry {
+        label: label.into(),
+        key: "",
+        command: Some(command),
     }
 }
 

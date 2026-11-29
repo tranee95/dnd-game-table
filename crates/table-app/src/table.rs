@@ -25,7 +25,7 @@ use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
 use table_core::particles::{effect_clock, flow_offset};
 use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
-use table_core::scene::{CellKind, MapObject, ObjectId, Rotation, Scene, ThemeId};
+use table_core::scene::{Cell, CellKind, MapObject, ObjectId, Rotation, Scene, ThemeId};
 use table_core::screens::Curtain;
 use table_core::viewport::{GmMapView, GmZoom, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
@@ -936,8 +936,50 @@ fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
                 table.scene.remove_note(id);
             }
         }
-        // Done by `spells::apply` before this match.
-        Command::RemoveSpellAt(_) | Command::ClearSpells => {}
+        // Spells are done by `spells::apply` before this match; the menu opens the chosen
+        // thing's own list itself.
+        Command::RemoveSpellAt(_) | Command::ClearSpells | Command::MenuFor(..) => {}
+        Command::SetLookAt(cell, look) => {
+            if let Some(old) = table.scene.cell(cell) {
+                let _ = table.scene.set_cell(cell, Cell { look, ..old });
+            }
+        }
+        Command::ToggleSecretDoor(cell) => {
+            if let Some(old) = table.scene.cell(cell)
+                && let CellKind::Door { open, secret } = old.kind
+            {
+                let kind = CellKind::Door {
+                    open,
+                    secret: !secret,
+                };
+                let _ = table.scene.set_cell(cell, Cell { kind, ..old });
+            }
+        }
+        Command::RemoveLightAt(cell) => {
+            let ids: Vec<_> = table
+                .scene
+                .lights()
+                .iter()
+                .filter(|l| l.source.pos == cell)
+                .map(|l| l.id)
+                .collect();
+            for id in ids {
+                let _ = table.scene.remove_light(id);
+            }
+        }
+        Command::SetZoneAt(cell, level) => {
+            table.scene.set_light_zone(cell, level);
+        }
+        Command::EraseCellAt(cell) => {
+            if let Some(old) = table.scene.cell(cell) {
+                let blank = Cell {
+                    kind: CellKind::Void,
+                    look: 0,
+                    ..old
+                };
+                let _ = table.scene.set_cell(cell, blank);
+            }
+        }
     }
 }
 
@@ -1119,7 +1161,7 @@ fn erase_at(table: &mut ResMut<Table>, cell: CellPos) {
                 .find(|l| l.source.pos == c)
                 .map(|l| l.id)
             {
-                table.scene.remove_light(id);
+                let _ = table.scene.remove_light(id);
             }
             table.scene.set_light_zone(c, None);
         }

@@ -5,10 +5,12 @@
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
+use table_core::cell_menu::{Here, context_menu, thing_menu};
 use table_core::edit::Tool;
 use table_core::grid::CellPos;
-use table_core::menu::{MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT, context_menu};
+use table_core::menu::{Command, MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT};
 use table_core::scene::{Rotation, ThemeId};
+use table_core::spells::SPELLS;
 
 use super::{Carry, GmView, Table, apply, gm_map_view, ui_font};
 use crate::textures::Pack;
@@ -121,6 +123,34 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
     }
 }
 
+/// What the short menu needs to know about one cell: the names of what stands in it.
+fn here_at(table: &Table, pack: Option<&Pack>, cell: CellPos) -> Here {
+    let scene = &table.scene;
+    Here {
+        prop_name: scene.object_at(cell).map(|object| {
+            pack.and_then(|p| p.def.prop(&object.prop))
+                .map_or_else(|| object.prop.clone(), |p| p.name.clone())
+        }),
+        spell: table
+            .spells
+            .iter()
+            .rev()
+            .find(|s| s.cells.contains(&cell))
+            .and_then(|s| SPELLS.get(s.spell))
+            .map(|s| s.name.to_owned()),
+        spells: table.spells.len(),
+        looks: match (pack, scene.cell(cell)) {
+            (Some(p), Some(at)) => p
+                .def
+                .choices(at.theme, at.kind)
+                .iter()
+                .map(|m| m.name.clone())
+                .collect(),
+            _ => Vec::new(),
+        },
+    }
+}
+
 /// The menu info with what the GM window shows: layers, grid and the table's frame.
 pub(super) fn with_view(info: MenuInfo, view: &GmView) -> MenuInfo {
     MenuInfo {
@@ -187,8 +217,14 @@ pub(super) fn handle_menu(
         }
         let grid = table.scene.grid();
         let cell = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid);
-        let info = menu_info(&table, pack.as_deref());
-        let entries = context_menu(&table.scene, cell, &info);
+        let here = cell
+            .map(|c| here_at(&table, pack.as_deref(), c))
+            .unwrap_or_default();
+        let entries = context_menu(&table.scene, cell, &here);
+        if entries.is_empty() {
+            menu.close();
+            return;
+        }
         let layout = MenuLayout::place(
             cursor.x,
             cursor.y,
@@ -220,6 +256,17 @@ pub(super) fn handle_menu(
             .open
             .as_ref()
             .and_then(|o| o.hover.and_then(|row| o.entries[row].command));
+        // A thing chosen from several opens its own list in the same place.
+        if let Some(Command::MenuFor(cell, thing)) = command {
+            let here = here_at(&table, pack.as_deref(), cell);
+            let entries = thing_menu(&table.scene, cell, thing, &here);
+            if let Some(open) = menu.open.as_ref() {
+                let (x, y) = (open.layout.left, open.layout.top);
+                menu.open_at(entries, x, y, window);
+                menu.swallow = true;
+            }
+            return;
+        }
         if let Some(command) = command {
             apply(&mut table, pack.as_deref(), command);
         }
