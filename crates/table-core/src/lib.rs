@@ -19,6 +19,7 @@ pub mod layout;
 pub mod light;
 pub mod logo;
 pub mod menu;
+pub mod nav;
 pub mod outline;
 pub mod pack;
 pub mod palette;
