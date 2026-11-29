@@ -110,7 +110,7 @@ pub fn spell_particles(lasting: Lasting, cells: &[CellPos], seed: u32, t: f32) -
     let per_cell = match lasting {
         Lasting::Fire => 4,
         Lasting::Cloud | Lasting::Darkness => 2,
-        Lasting::Instant | Lasting::Force => return Vec::new(),
+        Lasting::Instant | Lasting::Area | Lasting::Force => return Vec::new(),
     };
     let step = (cells.len() * per_cell)
         .div_ceil(MAX_SPELL_PARTICLES)

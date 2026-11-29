@@ -559,6 +559,8 @@ impl Burst {
 pub enum Lasting {
     /// Over at once: the area only shows who is hit.
     Instant,
+    /// An ongoing area marker without light or blocking rules.
+    Area,
     /// Magical darkness: no light in it, not even a torch inside, and nothing seen through.
     Darkness,
     /// A wall of fire: opaque, burns bright, can be walked through.
@@ -574,7 +576,7 @@ impl Lasting {
     #[must_use]
     pub const fn blocks(self) -> Blocks {
         match self {
-            Self::Instant => Blocks::NONE,
+            Self::Instant | Self::Area => Blocks::NONE,
             Self::Darkness | Self::Fire | Self::Cloud => Blocks {
                 light: true,
                 ..Blocks::NONE
@@ -713,7 +715,7 @@ pub const SPELLS: [Spell; 14] = [
         name: "Духовные стражи",
         shape: Shape::Sphere { radius_ft: 15 },
         reach: Reach::Through,
-        lasting: Lasting::Instant,
+        lasting: Lasting::Area,
         burst: Burst::Radiant,
         color: [240, 220, 120],
     },
@@ -759,7 +761,7 @@ pub const SPELLS: [Spell; 14] = [
             width_ft: 10,
         },
         reach: Reach::Sight,
-        lasting: Lasting::Instant,
+        lasting: Lasting::Area,
         burst: Burst::Wind,
         color: [200, 230, 220],
     },
@@ -797,7 +799,7 @@ pub const SPELLS: [Spell; 14] = [
         name: "Паутина",
         shape: Shape::Cube { side_ft: 20 },
         reach: Reach::Sight,
-        lasting: Lasting::Instant,
+        lasting: Lasting::Area,
         burst: Burst::None,
         color: [225, 225, 215],
     },
@@ -813,6 +815,17 @@ pub struct PlacedSpell {
     pub angle: f32,
     /// When it was cast, in seconds of the app's clock.
     pub cast_at: f64,
+}
+
+impl PlacedSpell {
+    /// An instantaneous spell stays visible only for its casting flash.
+    #[must_use]
+    pub fn expired(&self, now: f64) -> bool {
+        now >= self.cast_at + f64::from(crate::particles::BURST_SECS)
+            && SPELLS
+                .get(self.spell)
+                .is_some_and(|spell| spell.lasting == Lasting::Instant)
+    }
 }
 
 /// The spell the left button places, as the GM resized it and chose how walls stop it.
