@@ -796,6 +796,23 @@ mod tests {
         cells.contains(&CellPos::new(x, y))
     }
 
+
+    #[test]
+    fn the_table_sees_only_the_cells_of_a_spell_the_fog_does_not_hide() {
+        let mut scene = field(&["....", "...."]);
+        let grid = scene.grid();
+        scene.fog_mut().set_all(grid, false);
+        scene.fog_mut().set_revealed(grid, CellPos::new(1, 0), true);
+        let cells = [
+            CellPos::new(0, 0),
+            CellPos::new(1, 0),
+            CellPos::new(3, 1),
+        ];
+        assert_eq!(shown_cells(&scene, &cells), [CellPos::new(1, 0)]);
+        scene.fog_mut().set_all(grid, true);
+        assert_eq!(shown_cells(&scene, &cells), cells);
+    }
+
     #[test]
     fn a_sphere_is_a_round_set_of_cells_around_its_corner() {
         let cells = covered(&open(20), &sphere(20, 10.0, 10.0, Reach::Sight));
