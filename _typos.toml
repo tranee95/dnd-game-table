@@ -4,3 +4,7 @@ extend-exclude = ["Cargo.lock", "target/", "assets/packs/game-icons/icons/"]
 [default]
 # Russian text in docs is checked by eye, typos only knows English.
 extend-ignore-re = ["[А-Яа-яЁё]+"]
+
+[default.extend-words]
+# An icon author's name in the Game-icons.net credits.
+viscious = "viscious"
