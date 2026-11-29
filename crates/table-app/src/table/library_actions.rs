@@ -16,8 +16,9 @@ use table_core::store::{
     free_file_name, import_scene, restore_scene, save_campaign, save_scene, trash_scene,
 };
 
-use super::library::{Button, Ctx, Dialog, Library, Opened, Screen};
+use super::library::{Button, Ctx, Dialog, Library, Opened, Screen, navigate};
 use super::{Table, open_scene};
+use table_core::nav::Nav;
 
 /// Size of a new scene in cells: a room of 150 by 100 feet.
 const NEW_SCENE: (u32, u32) = (30, 20);
@@ -314,25 +315,8 @@ fn copy_into_campaign(ctx: &mut Ctx, file: &str) {
         return;
     };
     let id = campaign.add_scene_copy(&scene, Some(file.to_owned()));
-    ctx.library.picking = false;
+    navigate(ctx.library, ctx.screen, Nav::stop_picking);
     play(ctx, id);
-}
-
-/// The way back, by the button in the corner or by Esc: out of picking or the trash first,
-/// then one screen up.
-pub(super) fn go_back(library: &mut Library, screen: &mut Screen) {
-    library.scroll = 0.0;
-    if library.picking {
-        library.picking = false;
-        *screen = Screen::Campaign;
-    } else if library.in_trash && *screen == Screen::Registry {
-        library.in_trash = false;
-    } else {
-        *screen = match *screen {
-            Screen::Campaign => Screen::Campaigns,
-            _ => Screen::Start,
-        };
-    }
 }
 
 /// A button on top of a screen.
@@ -342,11 +326,12 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
         Button::Registry(RegistryButton::NewScene) => new_scene(ctx),
         Button::Registry(RegistryButton::Import) => start_picker(library),
         Button::Registry(RegistryButton::Trash) => {
-            library.in_trash = true;
+            navigate(library, ctx.screen, Nav::open_trash);
             library.scroll = 0.0;
         }
         Button::Registry(RegistryButton::Back) | Button::Campaign(CampaignButton::Back) => {
-            go_back(library, ctx.screen);
+            library.scroll = 0.0;
+            navigate(library, ctx.screen, Nav::back);
         }
         Button::Campaign(CampaignButton::NewCampaign) => {
             library.dialog = Some(Dialog::NewCampaign {
@@ -354,10 +339,8 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
             });
         }
         Button::Campaign(CampaignButton::AddScene) => {
-            library.picking = true;
-            library.in_trash = false;
+            navigate(library, ctx.screen, Nav::start_picking);
             library.scroll = 0.0;
-            *ctx.screen = Screen::Registry;
         }
         Button::Campaign(CampaignButton::Players) => {
             let text = library
@@ -417,7 +400,7 @@ fn scene_tile(ctx: &mut Ctx, action: TileAction, file: &str) {
             });
             library.reload();
             if library.trash.is_empty() {
-                library.in_trash = false;
+                navigate(library, ctx.screen, Nav::leave_trash);
             }
         }
         _ => {}
@@ -439,7 +422,7 @@ fn campaign_tile(ctx: &mut Ctx, action: TileAction, file: &str) {
         TileAction::Open => {
             library.campaign = Some(file);
             library.scroll = 0.0;
-            *ctx.screen = Screen::Campaign;
+            navigate(library, ctx.screen, Nav::open_campaign);
         }
         TileAction::Rename => library.dialog = Some(Dialog::RenameCampaign { file, text: name }),
         TileAction::Delete => library.dialog = Some(Dialog::DeleteCampaign { file, name }),

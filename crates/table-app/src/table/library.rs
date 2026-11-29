@@ -31,7 +31,7 @@ use table_core::screens::{
 use table_core::store::{TRASH, free_file_name, load_campaigns, load_registry, save_scene};
 
 use super::library_actions::{
-    answer_dialog, button_pressed, go_back, import_files, poll_picker, start_picker, tile_pressed,
+    answer_dialog, button_pressed, import_files, poll_picker, start_picker, tile_pressed,
     write_open_scene,
 };
 use super::{GmCamera, TABLE_LAYER, Table};
@@ -52,6 +52,50 @@ pub(crate) enum Screen {
     Campaigns,
     Campaign,
     Edit,
+}
+
+impl From<Screen> for table_core::nav::Screen {
+    fn from(screen: Screen) -> Self {
+        match screen {
+            Screen::Start => Self::Start,
+            Screen::Registry => Self::Registry,
+            Screen::Campaigns => Self::Campaigns,
+            Screen::Campaign => Self::Campaign,
+            Screen::Edit => Self::Edit,
+        }
+    }
+}
+
+impl From<table_core::nav::Screen> for Screen {
+    fn from(screen: table_core::nav::Screen) -> Self {
+        use table_core::nav::Screen as Core;
+        match screen {
+            Core::Start => Self::Start,
+            Core::Registry => Self::Registry,
+            Core::Campaigns => Self::Campaigns,
+            Core::Campaign => Self::Campaign,
+            Core::Edit => Self::Edit,
+        }
+    }
+}
+
+/// Runs a move of `table_core::nav::Nav` on the screen and the library's two modes, and
+/// writes the result back. Returns what the move returned.
+pub(super) fn navigate<R>(
+    library: &mut Library,
+    screen: &mut Screen,
+    mv: impl FnOnce(&mut table_core::nav::Nav) -> R,
+) -> R {
+    let mut nav = table_core::nav::Nav {
+        screen: (*screen).into(),
+        in_trash: library.in_trash,
+        picking: library.picking,
+    };
+    let out = mv(&mut nav);
+    *screen = nav.screen.into();
+    library.in_trash = nav.in_trash;
+    library.picking = nav.picking;
+    out
 }
 
 /// A question that waits for an answer: yes or no, or a line of text.
@@ -572,18 +616,10 @@ pub(super) fn start_input(
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    match item {
-        Some(StartItem::Editor) => {
-            library.picking = false;
-            *screen = Screen::Registry;
-        }
-        Some(StartItem::Import) => {
-            library.picking = false;
-            *screen = Screen::Registry;
-            start_picker(&mut library);
-        }
-        Some(StartItem::Session) => *screen = Screen::Campaigns,
-        None => {}
+    if let Some(item) = item
+        && navigate(&mut library, &mut screen, |nav| nav.start(item))
+    {
+        start_picker(&mut library);
     }
 }
 
@@ -609,7 +645,7 @@ fn type_keys(
                 if typed.is_empty() && !backspace {
                     continue;
                 }
-                let searching = **screen == Screen::Registry && !library.in_trash;
+                let searching = navigate(library, screen, |nav| nav.searching());
                 if let Some(text) = library.dialog.as_mut().and_then(Dialog::text_mut) {
                     edit_text(text, typed, backspace);
                 } else if library.dialog.is_none() && searching {
@@ -624,11 +660,8 @@ fn type_keys(
 
 /// Esc closes what is on top; the order is decided in `table-core` (`escape_step`).
 fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &mut Option<bool>) {
-    let searching = **screen == Screen::Registry && !library.in_trash;
-    let menu_screen = matches!(
-        **screen,
-        Screen::Registry | Screen::Campaigns | Screen::Campaign
-    );
+    let (searching, menu_screen) =
+        navigate(library, screen, |nav| (nav.searching(), nav.is_menu()));
     match escape_step(
         library.dialog.is_some(),
         library.menu.is_some(),
@@ -639,7 +672,10 @@ fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &m
         EscapeStep::CloseDialog => *answer = Some(false),
         EscapeStep::CloseMenu => library.menu = None,
         EscapeStep::ClearSearch => library.search.clear(),
-        EscapeStep::GoBack => go_back(library, screen),
+        EscapeStep::GoBack => {
+            library.scroll = 0.0;
+            navigate(library, screen, table_core::nav::Nav::back);
+        }
         EscapeStep::Nothing => {}
     }
 }

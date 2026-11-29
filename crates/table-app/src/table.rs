@@ -110,6 +110,14 @@ impl Plugin for TablePlugin {
                     logo::load_logo.after(library::setup_library),
                 ),
             )
+            .configure_sets(
+                Update,
+                (TableSet::Screens, TableSet::Input, TableSet::Redraw).chain(),
+            )
+            .configure_sets(
+                Update,
+                (TableSet::Input, TableSet::Redraw).run_if(resource_exists::<Table>),
+            )
             .add_systems(
                 Update,
                 (
@@ -123,55 +131,72 @@ impl Plugin for TablePlugin {
                     library_draw::draw_screens,
                 )
                     .chain()
-                    .before(follow_table_size),
+                    .in_set(TableSet::Screens),
+            )
+            .add_systems(
+                Update,
+                (
+                    follow_table_size,
+                    follow_gm_size,
+                    handle_keys.run_if(in_edit),
+                    gm_menu::handle_menu.run_if(in_edit),
+                    gm_bar::handle_bar.run_if(in_edit),
+                    panel::handle_panel.run_if(in_edit),
+                    map_view::apply_view_wants,
+                    map_view::zoom_and_drag.run_if(in_edit),
+                    (place_on_click, spells::aim_spell).run_if(in_edit),
+                    paint_fog.run_if(in_edit),
+                    editor::draw_scene.run_if(in_edit),
+                    remove_props.run_if(in_edit),
+                )
+                    .chain()
+                    .in_set(TableSet::Input),
+            )
+            .add_systems(
+                Update,
+                (
+                    redraw_map,
+                    map_view::redraw_gm_map,
+                    redraw_tiles,
+                    (redraw_gm_props, spells::draw_spells),
+                    redraw_grid,
+                    update_gm_status,
+                    gm_bar::redraw_bar,
+                    panel::redraw_panel,
+                    rulers::redraw_rulers,
+                    gm_menu::redraw_menu,
+                    pointer::show_pointer.run_if(in_edit),
+                    map_view::show_ghost.run_if(in_edit),
+                    map_view::show_refusals,
+                    living::animate_effects,
+                    (flow_water, spells::glow_spells),
+                )
+                    .chain()
+                    .in_set(TableSet::Redraw),
             )
             .add_systems(
                 Update,
                 (
                     open_table_window.run_if(not(resource_exists::<Table>)),
-                    (
-                        (
-                            follow_table_size,
-                            follow_gm_size,
-                            handle_keys.run_if(in_edit),
-                            gm_menu::handle_menu.run_if(in_edit),
-                            gm_bar::handle_bar.run_if(in_edit),
-                            panel::handle_panel.run_if(in_edit),
-                            map_view::apply_view_wants,
-                            map_view::zoom_and_drag.run_if(in_edit),
-                            (place_on_click, spells::aim_spell).run_if(in_edit),
-                            paint_fog.run_if(in_edit),
-                            editor::draw_scene.run_if(in_edit),
-                            remove_props.run_if(in_edit),
-                        )
-                            .chain(),
-                        redraw_map,
-                        map_view::redraw_gm_map,
-                        redraw_tiles,
-                        (redraw_gm_props, spells::draw_spells),
-                        redraw_grid,
-                        update_gm_status,
-                        gm_bar::redraw_bar,
-                        panel::redraw_panel,
-                        rulers::redraw_rulers,
-                        gm_menu::redraw_menu,
-                        pointer::show_pointer.run_if(in_edit),
-                        map_view::show_ghost.run_if(in_edit),
-                        map_view::show_refusals,
-                        living::animate_effects,
-                        (flow_water, spells::glow_spells),
-                    )
-                        .chain()
+                    logo::place_curtain_logo
+                        .after(follow_table_size)
                         .run_if(resource_exists::<Table>),
                 ),
-            )
-            .add_systems(
-                Update,
-                logo::place_curtain_logo
-                    .after(follow_table_size)
-                    .run_if(resource_exists::<Table>),
             );
     }
+}
+
+/// The order of the table's systems in one frame: the menu screens first, then what reads
+/// input and changes the session, then everything that draws from the result. A new system
+/// goes into the set that says what it does; see `docs/ARCHITECTURE.md`.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+enum TableSet {
+    /// The screens before the map: start, registry, campaigns, autosave, window close.
+    Screens,
+    /// Keys, mouse and menus, the view, and drawing strokes; changes the session.
+    Input,
+    /// Pictures, sprites and overlays rebuilt from the session, then animations.
+    Redraw,
 }
 
 #[derive(Resource, Debug)]
