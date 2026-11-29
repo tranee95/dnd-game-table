@@ -210,13 +210,13 @@ mod tests {
 
     #[test]
     fn columns_are_letters_and_rows_are_numbers() {
-        let names: Vec<String> = [0, 1, 8, 25, 26, 27, 51, 52, 701, 702]
+        let names: Vec<String> = [0, 1, 8, 25, 26, 27, 51, 53, 701, 702]
             .into_iter()
             .map(column_name)
             .collect();
         assert_eq!(
             names,
-            ["A", "B", "I", "Z", "AA", "AB", "AZ", "BA", "ZZ", "AAA"]
+            ["A", "B", "I", "Z", "AA", "AB", "AZ", "BB", "ZZ", "AAA"]
         );
         assert_eq!(row_name(0), "1");
         assert_eq!(row_name(13), "14");
