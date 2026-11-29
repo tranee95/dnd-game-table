@@ -160,10 +160,10 @@ fn spell_lists(
     for_table: &mut Vec<Particle>,
     for_gm: &mut Vec<Particle>,
 ) {
-    for (n, placed) in table.spells.iter().enumerate() {
+    for (n, placed) in table.session.spells.iter().enumerate() {
         #[allow(clippy::cast_possible_truncation)]
         let seed = n as u32 + 1;
-        let shown = table_core::spells::shown_cells(&table.scene, &placed.cells);
+        let shown = table_core::spells::shown_cells(&table.session.scene, &placed.cells);
         let lasting = super::spells::lasting(placed.spell);
         // The flash as it is cast, for its first moments.
         #[allow(clippy::cast_possible_truncation)]
@@ -207,12 +207,14 @@ pub(super) fn animate_effects(
     let t = effect_clock(time.elapsed_secs_f64());
     // The GM sees every effect; the table only those the fog does not hide.
     let gm_all: Vec<Particle> = table
+        .session
         .scene
         .effects()
         .iter()
         .flat_map(|e| particles(e, t))
         .collect();
     let table_all: Vec<Particle> = table
+        .session
         .scene
         .shown_effects()
         .flat_map(|e| particles(e, t))
@@ -233,7 +235,7 @@ pub(super) fn animate_effects(
     let table_z = super::Z_SHADE + 0.02;
     // GM preview: world origin at the window center, y up.
     let gm = gm_windows.single().ok().map(|window| {
-        let (cell, left, top) = gm_map_view(window, &gm_view).fit(table.scene.grid());
+        let (cell, left, top) = gm_map_view(window, &gm_view).fit(table.session.scene.grid());
         (
             Vec2::new(left - window.width() / 2.0, window.height() / 2.0 - top),
             cell,

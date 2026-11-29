@@ -23,10 +23,10 @@ use table_core::menu::Command;
 use table_core::registry::{SceneEntry, TileRect, filtered};
 use table_core::scene::Scene;
 use table_core::screens::{
-    Autosave, CampaignButton, RegistryButton, RegistryMode, StartItem, TileAction,
+    Autosave, CampaignButton, EscapeStep, RegistryButton, RegistryMode, StartItem, TileAction,
     campaign_buttons, campaign_list_buttons, campaign_tile_actions, campaigns_dir, dialog_rects,
-    documents_candidates, edit_text, header_buttons, hit, menu_rects, registry_dir, start_buttons,
-    tile_actions, tiles_layout,
+    documents_candidates, edit_text, escape_step, header_buttons, hit, menu_rects, registry_dir,
+    start_buttons, tile_actions, tiles_layout,
 };
 use table_core::store::{TRASH, free_file_name, load_campaigns, load_registry, save_scene};
 
@@ -503,7 +503,9 @@ pub(super) fn show_screen(
 ) {
     let edit = *screen == Screen::Edit;
     // The curtain closes the table over an open map too.
-    let covered = table.as_ref().is_none_or(|t| t.curtain.covers(edit));
+    let covered = table
+        .as_ref()
+        .is_none_or(|t| t.session.curtain.covers(edit));
     for mut visibility in &mut covers {
         let wanted = if covered {
             Visibility::Inherited
@@ -620,20 +622,25 @@ fn type_keys(
     answer
 }
 
-/// Esc closes what is on top: a dialog, a menu, the trash or the search, then the screen.
+/// Esc closes what is on top; the order is decided in `table-core` (`escape_step`).
 fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &mut Option<bool>) {
-    if library.dialog.is_some() {
-        *answer = Some(false);
-    } else if library.menu.is_some() {
-        library.menu = None;
-    } else if !library.search.is_empty() {
-        library.search.clear();
-    } else if matches!(
+    let searching = **screen == Screen::Registry && !library.in_trash;
+    let menu_screen = matches!(
         **screen,
         Screen::Registry | Screen::Campaigns | Screen::Campaign
+    );
+    match escape_step(
+        library.dialog.is_some(),
+        library.menu.is_some(),
+        &library.search,
+        searching,
+        menu_screen,
     ) {
-        // On the map Esc ends placing or a line; only the menu screens go back with it.
-        go_back(library, screen);
+        EscapeStep::CloseDialog => *answer = Some(false),
+        EscapeStep::CloseMenu => library.menu = None,
+        EscapeStep::ClearSearch => library.search.clear(),
+        EscapeStep::GoBack => go_back(library, screen),
+        EscapeStep::Nothing => {}
     }
 }
 
@@ -814,12 +821,13 @@ pub(super) fn autosave(
     mut screen: ResMut<Screen>,
 ) {
     let now = time.elapsed_secs_f64();
-    if table.is_changed() && library.saved_copy.as_ref() != Some(&table.scene) {
+    if table.is_changed() && library.saved_copy.as_ref() != Some(&table.session.scene) {
         library.autosave.changed(now);
     }
-    let wants = table.bypass_change_detection().wants.take();
+    let wants = table.bypass_change_detection().session.wants.take();
     if let Some(Command::AddNoteAt(cell) | Command::EditNoteAt(cell)) = wants {
         let text = table
+            .session
             .scene
             .note_at(cell)
             .map(|n| n.text.clone())
@@ -876,8 +884,8 @@ pub(super) fn handle_close(
         } else {
             *warned = true;
             if let Some(table) = table.as_deref_mut() {
-                let why = table.save_note.take().unwrap_or_default();
-                table.save_note = Some(format!(
+                let why = table.session.save_note.take().unwrap_or_default();
+                table.session.save_note = Some(format!(
                     "Не сохранено: {why}. Закрой окно ещё раз, чтобы выйти без сохранения"
                 ));
             }

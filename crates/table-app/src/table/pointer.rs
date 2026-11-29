@@ -103,7 +103,7 @@ pub(super) fn show_pointer(
     let Ok((window_entity, window, current)) = gm_windows.single() else {
         return;
     };
-    let grid = table.scene.grid();
+    let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let cursor = window.cursor_position();
     // Over the bars or an open menu the pointer is a plain arrow.
@@ -120,27 +120,27 @@ pub(super) fn show_pointer(
         let info = menu_info(&table, pack.as_deref());
         let prop_size = pack
             .as_ref()
-            .and_then(|p| p.def.props.get(table.prop))
+            .and_then(|p| p.def.props.get(table.session.prop))
             .map(|p| (p.width, p.height));
         state.look = Some(cursor_look(
-            &table.scene,
+            &table.session.scene,
             &info,
             cell,
             shift,
             prop_size,
-            table.stroke_start.filter(|_| table.editing),
+            table.session.stroke_start.filter(|_| table.session.editing),
         ));
         // Over a note the tag reads it out, so the GM need not open the menu.
         if let (Some(look), Some(note)) = (
             state.look.as_mut(),
-            cell.and_then(|c| table.scene.note_at(c)),
+            cell.and_then(|c| table.session.scene.note_at(c)),
         ) {
             let text: String = note.text.chars().take(70).collect();
             look.tag = format!("Заметка: {text}");
         } else if let (Some(look), Some(c)) = (state.look.as_mut(), cell)
-            && let Some(Placing::Prop | Placing::Effect(_)) = table.placing
+            && let Some(Placing::Prop | Placing::Effect(_)) = table.session.placing
         {
-            let how = if table.placing == Some(Placing::Prop) {
+            let how = if table.session.placing == Some(Placing::Prop) {
                 "Колесо или R — повернуть · ПКМ — отмена"
             } else {
                 "ПКМ — отмена"
@@ -196,16 +196,20 @@ pub(super) fn show_pointer(
 /// Splits off the cells that would refuse what the left button puts there: a prop where
 /// its kind cannot stand, a wall over a prop on the floor.
 fn mark_refusals(look: &mut CursorLook, table: &Table, props: &[Prop], cell: CellPos) {
-    if table.placing == Some(Placing::Prop) {
-        let Some(prop) = props.get(table.prop) else {
+    if table.session.placing == Some(Placing::Prop) {
+        let Some(prop) = props.get(table.session.prop) else {
             return;
         };
-        let new = prop.place(cell, table.rotation);
-        let checked =
-            placement::check(&table.scene, props, &placement::ghost(&new), prop.placement);
+        let new = prop.place(cell, table.session.rotation);
+        let checked = placement::check(
+            &table.session.scene,
+            props,
+            &placement::ghost(&new),
+            prop.placement,
+        );
         if checked
             .iter()
-            .any(|&(c, _)| !table.scene.grid().contains(c))
+            .any(|&(c, _)| !table.session.scene.grid().contains(c))
         {
             return;
         }
@@ -223,15 +227,15 @@ fn mark_refusals(look: &mut CursorLook, table: &Table, props: &[Prop], cell: Cel
             look.tag = format!("Сюда нельзя: {}", where_it_goes(prop.placement));
             look.pointer = Pointer::NotAllowed;
         }
-    } else if table.editing
-        && table.placing.is_none()
+    } else if table.session.editing
+        && table.session.placing.is_none()
         && matches!(look.mark, Mark::Paint(Paint::Wall | Paint::Door))
     {
         look.blocked = look
             .cells
             .iter()
             .copied()
-            .filter(|&c| !placement::wall_allowed(&table.scene, props, c))
+            .filter(|&c| !placement::wall_allowed(&table.session.scene, props, c))
             .collect();
         look.cells.retain(|c| !look.blocked.contains(c));
     }

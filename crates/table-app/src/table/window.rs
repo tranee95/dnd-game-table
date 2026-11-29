@@ -1,0 +1,179 @@
+//! The two windows: the GM window's camera and size, and the table window on the TV, its
+//! monitor choice, fullscreen mode and size.
+
+// These files were cut from `table.rs` and share its imports and constants.
+#[allow(clippy::wildcard_imports)]
+use super::*;
+
+pub(super) fn setup_gm_window(mut commands: Commands) {
+    commands.spawn((
+        Camera2d,
+        GmCamera,
+        RenderLayers::layer(library::SCREEN_LAYER),
+    ));
+    commands.spawn((
+        GmStatus,
+        Text2d::new("Ищу монитор для стола..."),
+        ui_font(GM_STATUS_FONT),
+        TextColor(Color::srgb(0.9, 0.88, 0.82)),
+        Anchor::CENTER_LEFT,
+        Transform::default(),
+    ));
+}
+
+pub(super) fn monitor_infos(list: &[(Entity, &Monitor, bool)]) -> Vec<MonitorInfo> {
+    list.iter()
+        .map(|(_, m, primary)| MonitorInfo {
+            name: m.name.clone().unwrap_or_default(),
+            is_primary: *primary,
+            width_px: m.physical_width,
+            height_px: m.physical_height,
+        })
+        .collect()
+}
+
+#[allow(clippy::too_many_lines)]
+pub(super) fn open_table_window(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
+) {
+    let list: Vec<(Entity, &Monitor, bool)> = monitors.iter().collect();
+    if list.is_empty() {
+        return;
+    }
+    let infos = monitor_infos(&list);
+    // Remembering the TV by name comes with the settings file in a later step.
+    let choice = choose_table_monitor(&infos, None);
+    let (index, mode) = match choice {
+        TableMonitor::Separate(i) => (
+            i,
+            WindowMode::BorderlessFullscreen(MonitorSelection::Entity(list[i].0)),
+        ),
+        // No TV: open the table as a normal window so the GM can still prepare.
+        TableMonitor::OnlyOne(i) => (i, WindowMode::Windowed),
+        TableMonitor::NotFound => return,
+    };
+    let info = &infos[index];
+    let (width, height) = match mode {
+        WindowMode::Windowed => (1280, 720),
+        _ => (info.width_px, info.height_px),
+    };
+    let window = commands
+        .spawn(Window {
+            title: "Игровой стол".into(),
+            mode,
+            // Scale factor 1: one logical pixel is one physical pixel, so cells stay crisp
+            // whatever the Windows display scaling is.
+            resolution: WindowResolution::new(width, height).with_scale_factor_override(1.0),
+            ..default()
+        })
+        .id();
+    let camera = commands
+        .spawn((
+            Camera2d,
+            RenderTarget::Window(WindowRef::Entity(window)),
+            RenderLayers::layer(TABLE_LAYER),
+        ))
+        .id();
+
+    let scene = demo_tavern();
+    let map_image = images.add(cell_image(&scene));
+    let map = commands
+        .spawn((
+            Sprite::from_image(map_image.clone()),
+            Transform::default(),
+            RenderLayers::layer(TABLE_LAYER),
+        ))
+        .id();
+    // Light shade and fog lie over the map, hidden until a texture pack needs them.
+    let mut overlay = |image: &Handle<Image>| {
+        commands
+            .spawn((
+                Sprite::from_image(image.clone()),
+                Transform::default(),
+                Visibility::Hidden,
+                RenderLayers::layer(TABLE_LAYER),
+            ))
+            .id()
+    };
+    let shade_image = images.add(smooth_cell_image(&scene));
+    let shade = overlay(&shade_image);
+    let fog_image = images.add(cell_image(&scene));
+    let fog = overlay(&fog_image);
+    let gm_image = images.add(cell_image(&scene));
+    let gm_map = commands
+        .spawn((Sprite::from_image(gm_image.clone()), Transform::default()))
+        .id();
+    let screen = ScreenSize {
+        width_px: width,
+        height_px: height,
+    };
+    commands.insert_resource(Table {
+        window,
+        camera,
+        session: Session::new(scene, Viewport::new(screen, Calibration::default())),
+        map,
+        map_image,
+        gm_map,
+        gm_image,
+        shade,
+        shade_image,
+        fog,
+        fog_image,
+        monitor: choice,
+        monitor_name: info.name.clone(),
+    });
+}
+
+pub(super) fn follow_table_size(
+    mut table: ResMut<Table>,
+    windows: Query<&Window>,
+    mut cameras: Query<&mut Transform, With<Camera2d>>,
+) {
+    let Ok(window) = windows.get(table.window) else {
+        return;
+    };
+    let screen = ScreenSize {
+        width_px: window.physical_width().max(1),
+        height_px: window.physical_height().max(1),
+    };
+    if screen != table.session.viewport.screen() {
+        let grid = table.session.scene.grid();
+        table.session.viewport.set_screen(screen, grid);
+    }
+    // Put world (0, 0) at the top-left pixel of the map's turned frame, y going down as -y,
+    // and turn the camera so the map turns clockwise on the table.
+    if let Ok(mut transform) = cameras.get_mut(table.camera) {
+        let view = table.session.viewport.view_size();
+        #[allow(clippy::cast_precision_loss)]
+        let target = Vec3::new(
+            view.width_px as f32 / 2.0,
+            -(view.height_px as f32) / 2.0,
+            0.0,
+        );
+        let turn = Quat::from_rotation_z(
+            f32::from(table.session.viewport.turn()) * std::f32::consts::FRAC_PI_2,
+        );
+        if transform.translation != target || transform.rotation != turn {
+            transform.translation = target;
+            transform.rotation = turn;
+        }
+    }
+}
+
+/// When the GM window changes size, the map preview moves (the buttons may wrap): redraw it.
+pub(super) fn follow_gm_size(
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    mut last: Local<Option<(u32, u32)>>,
+    mut table: ResMut<Table>,
+) {
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let size = (window.physical_width(), window.physical_height());
+    if *last != Some(size) {
+        *last = Some(size);
+        table.set_changed();
+    }
+}

@@ -75,11 +75,11 @@ pub(super) fn apply_view_wants(
     mut gm_view: ResMut<GmView>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
 ) {
-    if table.view_wants.is_empty() {
+    if table.session.view_wants.is_empty() {
         return;
     }
-    let wants = std::mem::take(&mut table.view_wants);
-    let grid = table.scene.grid();
+    let wants = std::mem::take(&mut table.session.view_wants);
+    let grid = table.session.scene.grid();
     let view = gm_windows.single().ok().map(|w| gm_map_view(w, &gm_view));
     for command in wants {
         let zoom_by = |factor: f32, zoom: GmZoom| {
@@ -133,7 +133,7 @@ pub(super) fn zoom_and_drag(
         state.drag_from = None;
         return;
     };
-    let grid = table.scene.grid();
+    let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let over_map = cursor.x >= view.left
         && cursor.y >= view.top
@@ -164,7 +164,7 @@ pub(super) fn zoom_and_drag(
     if notches == 0.0 || !over_map || menu.is_open() {
         return;
     }
-    if table.placing == Some(Placing::Prop) {
+    if table.session.placing == Some(Placing::Prop) {
         apply(&mut table, pack.as_deref(), Command::TurnProp);
         return;
     }
@@ -178,7 +178,7 @@ pub(super) fn zoom_and_drag(
 
 /// A door leaf on the GM map: across the doorway when shut, along one side when open.
 fn door_leaf(table: &Table, pos: CellPos, open: bool, cell: f32) -> (Vec2, Vec2) {
-    let scene = &table.scene;
+    let scene = &table.session.scene;
     let vertical = is_wall(scene, i64::from(pos.x), i64::from(pos.y) - 1)
         || is_wall(scene, i64::from(pos.x), i64::from(pos.y) + 1);
     let (long, thick) = (cell, cell * 0.22);
@@ -232,7 +232,7 @@ pub(super) fn redraw_gm_map(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    let scene = &table.scene;
+    let scene = &table.session.scene;
     let grid = scene.grid();
     let view = gm_map_view(window, &gm_view);
     let (cell, left, top) = view.fit(grid);
@@ -383,7 +383,7 @@ pub(super) fn redraw_gm_map(
     }
     // What the table shows: a gold dashed frame, named in its corner.
     if gm_view.table_frame {
-        let shown = table.viewport.shown(grid);
+        let shown = table.session.viewport.shown(grid);
         #[allow(clippy::cast_precision_loss)]
         let frame = UiRect {
             x: left + shown.first.x as f32 * cell,
@@ -435,7 +435,7 @@ pub(super) fn show_ghost(
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    let grid = table.scene.grid();
+    let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let cell = window
         .cursor_position()
@@ -443,9 +443,9 @@ pub(super) fn show_ghost(
         .and_then(|c| view.cell_at(c.x, c.y, grid));
     let key = format!(
         "{cell:?} {:?} {} {:?} {:?} {}x{}",
-        table.placing,
-        table.prop,
-        table.rotation,
+        table.session.placing,
+        table.session.prop,
+        table.session.rotation,
         gm_view.zoom,
         window.width(),
         window.height()
@@ -463,10 +463,10 @@ pub(super) fn show_ghost(
     let (side, left, top) = view.fit(grid);
     let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
     let faint = Color::srgba(1.0, 1.0, 1.0, GHOST_ALPHA);
-    match table.placing {
+    match table.session.placing {
         Some(Placing::Prop) => {
             let Some((def, tile)) = pack.as_deref().and_then(|p| {
-                let def = p.def.props.get(table.prop)?;
+                let def = p.def.props.get(table.session.prop)?;
                 Some((def, p.props.get(&def.id)?))
             }) else {
                 return;
@@ -476,7 +476,7 @@ pub(super) fn show_ghost(
             #[allow(clippy::cast_precision_loss)]
             let (img_w, img_h) = (tile.width.max(1) as f32, tile.height.max(1) as f32);
             let scale = (cells_w / img_w).min(cells_h / img_h);
-            let (turn, (fw, fh)) = match table.rotation {
+            let (turn, (fw, fh)) = match table.session.rotation {
                 Rotation::R0 => (0.0, (def.width, def.height)),
                 Rotation::R90 => (-std::f32::consts::FRAC_PI_2, (def.height, def.width)),
                 Rotation::R180 => (std::f32::consts::PI, (def.width, def.height)),
@@ -542,17 +542,21 @@ pub(super) fn show_refusals(
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    let flashing = time.elapsed_secs_f64() - table.refused.1 < super::editor::REFUSED_FLASH;
-    let refused: &[CellPos] = if flashing { &table.refused.0 } else { &[] };
+    let flashing = time.elapsed_secs_f64() - table.session.refused.1 < super::editor::REFUSED_FLASH;
+    let refused: &[CellPos] = if flashing {
+        &table.session.refused.0
+    } else {
+        &[]
+    };
     // Props that stand against the rules are framed in red in every editing tool.
-    let misplaced = match (pack.as_deref(), table.tools.in_game()) {
-        (Some(p), false) => placement::misplaced(&table.scene, &p.def.props),
+    let misplaced = match (pack.as_deref(), table.session.tools.in_game()) {
+        (Some(p), false) => placement::misplaced(&table.session.scene, &p.def.props),
         _ => Vec::new(),
     };
     let key = format!(
         "{refused:?} {misplaced:?} {:?} {} {}x{}",
         gm_view.zoom,
-        table.scene.objects().len(),
+        table.session.scene.objects().len(),
         window.width(),
         window.height()
     );
@@ -563,7 +567,7 @@ pub(super) fn show_refusals(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    let grid = table.scene.grid();
+    let grid = table.session.scene.grid();
     let (side, left, top) = gm_map_view(window, &gm_view).fit(grid);
     let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
     #[allow(clippy::cast_precision_loss)]
@@ -580,6 +584,7 @@ pub(super) fn show_refusals(
     }
     let line = (side / 12.0).max(2.0);
     for object in table
+        .session
         .scene
         .objects()
         .iter()

@@ -410,6 +410,41 @@ pub fn registry_dir(documents: PathBuf) -> PathBuf {
     documents.join("DnD Table").join("Сцены")
 }
 
+/// What Esc does on the screens before the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EscapeStep {
+    CloseDialog,
+    CloseMenu,
+    ClearSearch,
+    GoBack,
+    /// Not a menu screen: on the map Esc ends placing or a line instead.
+    Nothing,
+}
+
+/// Esc closes what is on top: a dialog, a menu, the search (only where it is shown, and
+/// not empty), then the screen goes back. `searching` is true where the search field shows.
+#[must_use]
+#[allow(clippy::fn_params_excessive_bools)] // four independent facts about what is open
+pub fn escape_step(
+    dialog: bool,
+    menu: bool,
+    search: &str,
+    searching: bool,
+    menu_screen: bool,
+) -> EscapeStep {
+    if dialog {
+        EscapeStep::CloseDialog
+    } else if menu {
+        EscapeStep::CloseMenu
+    } else if searching && !search.is_empty() {
+        EscapeStep::ClearSearch
+    } else if menu_screen {
+        EscapeStep::GoBack
+    } else {
+        EscapeStep::Nothing
+    }
+}
+
 /// The black cover the GM drops over the table so players see nothing: while the GM looks
 /// for something on the map, or before the game starts. The program starts with it closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -459,6 +494,22 @@ impl Curtain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn esc_closes_what_is_on_top_first() {
+        use EscapeStep::{ClearSearch, CloseDialog, CloseMenu, GoBack, Nothing};
+        let step = |dialog, menu, search: &str, searching, menu_screen| {
+            escape_step(dialog, menu, search, searching, menu_screen)
+        };
+        assert_eq!(step(true, true, "x", true, true), CloseDialog);
+        assert_eq!(step(false, true, "x", true, true), CloseMenu);
+        assert_eq!(step(false, false, "x", true, true), ClearSearch);
+        assert_eq!(step(false, false, "", true, true), GoBack);
+        assert_eq!(step(false, false, "", false, false), Nothing, "on the map");
+        // A search typed on the registry, then left: the other screens show no search
+        // field, so Esc there goes back and does not clear text nobody can see.
+        assert_eq!(step(false, false, "склеп", false, true), GoBack);
+    }
 
     #[test]
     fn closing_the_curtain_closes_it_whatever_it_was() {

@@ -1,0 +1,227 @@
+//! Keys and the left and right mouse buttons over the GM map, turned into core's `Command`s
+//! and session calls. The rules are in `table-core` (`keys`, `session`).
+
+// These files were cut from `table.rs` and share its imports and constants.
+#[allow(clippy::wildcard_imports)]
+use super::*;
+
+/// The editor's name for a key of the window, if it has a command (see `table_core::keys`).
+pub(super) fn key_of(code: KeyCode) -> Option<Key> {
+    let letter = |c| Some(Key::Letter(c));
+    match code {
+        KeyCode::KeyS => letter('S'),
+        KeyCode::KeyM => letter('M'),
+        KeyCode::KeyW => letter('W'),
+        KeyCode::KeyP => letter('P'),
+        KeyCode::KeyE => letter('E'),
+        KeyCode::KeyL => letter('L'),
+        KeyCode::KeyF => letter('F'),
+        KeyCode::KeyZ => letter('Z'),
+        KeyCode::KeyT => letter('T'),
+        KeyCode::KeyR => letter('R'),
+        KeyCode::KeyN => letter('N'),
+        KeyCode::KeyG => letter('G'),
+        KeyCode::Period => Some(Key::Period),
+        KeyCode::Comma => Some(Key::Comma),
+        KeyCode::Equal | KeyCode::NumpadAdd => Some(Key::Plus),
+        KeyCode::Minus | KeyCode::NumpadSubtract => Some(Key::Minus),
+        KeyCode::BracketLeft => Some(Key::BracketLeft),
+        KeyCode::BracketRight => Some(Key::BracketRight),
+        KeyCode::Tab => Some(Key::Tab),
+        KeyCode::Space => Some(Key::Space),
+        KeyCode::Home => Some(Key::Home),
+        _ => None,
+    }
+}
+
+/// The keys of the GM window, each turned into the same [`Command`] the menu gives.
+pub(super) fn handle_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    pack: Option<Res<Pack>>,
+    menu: Res<gm_menu::GmMenu>,
+    panel: Res<panel::GmPanel>,
+    mut table: ResMut<Table>,
+) {
+    // Letters typed into the palette's search are not commands.
+    if panel.typing() {
+        return;
+    }
+    let step = |code| i32::from(keys.just_pressed(code));
+    let dx = step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
+    let dy = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp);
+    let mut commands = Vec::new();
+    if dx != 0 || dy != 0 {
+        commands.push(Command::Pan { dx, dy });
+    }
+    let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    commands.extend(
+        keys.get_just_pressed()
+            .filter_map(|&code| key_of(code))
+            .filter_map(|key| command_for_key(key, ctrl)),
+    );
+    for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
+        .into_iter()
+        .enumerate()
+    {
+        // In the editor the digits choose palette tiles instead.
+        if keys.just_pressed(key)
+            && table.session.tools.in_game()
+            && let Some(id) = table.session.scene.fog().areas().get(i).map(|a| a.id)
+        {
+            commands.push(Command::ToggleArea(id));
+        }
+    }
+    // Esc first closes an open menu; then the session decides (see `Session::escape`).
+    if keys.just_pressed(KeyCode::Escape)
+        && !menu.is_open()
+        && let Some(command) = table.session.escape()
+    {
+        commands.push(command);
+    }
+    for command in commands {
+        apply(&mut table, pack.as_deref(), command);
+    }
+}
+
+/// Fills the fields the drawing code reads from the chosen tool and mode.
+pub(super) fn sync_tools(table: &mut Table) {
+    table.session.sync_tools();
+}
+
+/// Does one GM command to the table.
+pub(super) fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
+    table.session.apply(pack.map(|p| &p.def), command);
+}
+
+/// Left mouse button over the GM map reveals fog with the brush; with Shift it hides.
+pub(super) fn paint_fog(
+    gm_view: Res<GmView>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    menu: Res<gm_menu::GmMenu>,
+    mut table: ResMut<Table>,
+) {
+    let mode = table.session.tools.mode();
+    let starts = mouse.just_pressed(MouseButton::Left);
+    let acts = match mode {
+        Mode::FogBrush => mouse.pressed(MouseButton::Left),
+        Mode::FogRoom => starts,
+        _ => false,
+    };
+    if !acts || menu.blocks_mouse() {
+        return;
+    }
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let grid = table.session.scene.grid();
+    let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) else {
+        return;
+    };
+    let reveal = !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    if mode == Mode::FogRoom {
+        let cells = table_core::edit::room_cells(&table.session.scene, cell, true);
+        let fog = table.session.scene.fog_mut();
+        for c in cells {
+            fog.set_revealed(grid, c, reveal);
+        }
+        return;
+    }
+    let brush = table.session.brush;
+    // Only mark the table changed when a cell really changed, so light is not recomputed
+    // on every frame while the button is held.
+    let changed = table
+        .bypass_change_detection()
+        .session
+        .scene
+        .fog_mut()
+        .brush(grid, cell, brush, reveal);
+    if changed > 0 {
+        table.set_changed();
+    }
+}
+
+/// While a prop or effect is chosen, each left click on the GM map places one. The select
+/// tool picks up what stands in the clicked cell and puts it down at the next click; the
+/// eraser wipes props and effects off the cells under the brush while the button is held.
+pub(super) fn place_on_click(
+    mouse: Res<ButtonInput<MouseButton>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    gm_view: Res<GmView>,
+    pack: Option<Res<Pack>>,
+    menu: Res<gm_menu::GmMenu>,
+    mut table: ResMut<Table>,
+) {
+    let Some(placing) = table.session.placing else {
+        return;
+    };
+    let erasing = placing == Placing::Erase && mouse.pressed(MouseButton::Left);
+    if !(mouse.just_pressed(MouseButton::Left) || erasing) || menu.blocks_mouse() {
+        return;
+    }
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let grid = table.session.scene.grid();
+    let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) else {
+        return;
+    };
+    let command = match placing {
+        Placing::Prop => Command::PlacePropAt(cell),
+        Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
+        Placing::Select => {
+            let props = pack.as_deref().map_or(&[][..], |p| &p.def.props[..]);
+            select_at(&mut table, props, cell);
+            return;
+        }
+        Placing::Erase => {
+            // Only a real change marks the table changed: holding the button over bare floor
+            // costs nothing.
+            if table.bypass_change_detection().session.erase_at(cell) {
+                table.set_changed();
+            }
+            return;
+        }
+        // Spells aim with fractions of a cell: `spells::aim_spell` places them.
+        Placing::Spell(_) => return,
+    };
+    apply(&mut table, pack.as_deref(), command);
+}
+
+/// The select tool's click: picks up what stands in the cell, or puts down what it carries.
+pub(super) fn select_at(table: &mut Table, props: &[Prop], cell: CellPos) {
+    table.session.select_at(props, cell);
+}
+
+/// Shift and the right mouse button over the GM map remove the prop there at once; the
+/// right button alone opens the menu.
+pub(super) fn remove_props(
+    gm_view: Res<GmView>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    mut table: ResMut<Table>,
+) {
+    if !mouse.just_pressed(MouseButton::Right)
+        || !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
+    {
+        return;
+    }
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    let grid = table.session.scene.grid();
+    if let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) {
+        apply(&mut table, None, Command::RemovePropAt(cell));
+    }
+}
