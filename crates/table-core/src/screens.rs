@@ -454,6 +454,17 @@ impl Curtain {
 mod tests {
     use super::*;
 
+    #[test]
+    fn closing_the_curtain_closes_it_whatever_it_was() {
+        let mut curtain = Curtain::default();
+        curtain.toggle();
+        assert!(!curtain.is_closed());
+        curtain.close();
+        assert!(curtain.is_closed());
+        curtain.close();
+        assert!(curtain.is_closed(), "closing a closed curtain keeps it closed");
+    }
+
     fn inside(r: TileRect, w: f32, h: f32) -> bool {
         r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= w && r.y + r.h <= h
     }
