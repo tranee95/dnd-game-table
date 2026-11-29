@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::grid::CellPos;
 use crate::pack::Prop;
-use crate::scene::{MapObject, ObjectId, Scene};
+use crate::scene::{CellKind, MapObject, ObjectId, Scene};
 
 /// Where a prop of the pack belongs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -27,12 +27,56 @@ pub enum Placement {
 /// Whether each cell under a prop lets it stand there, in the order of its footprint.
 #[must_use]
 pub fn check(
-    _scene: &Scene,
-    _props: &[Prop],
-    _object: &MapObject,
-    _placement: Placement,
+    scene: &Scene,
+    props: &[Prop],
+    object: &MapObject,
+    placement: Placement,
 ) -> Vec<(CellPos, bool)> {
-    Vec::new()
+    let cells = footprint(object);
+    let others: Vec<(&MapObject, Placement, bool)> = scene
+        .objects()
+        .iter()
+        .filter(|o| o.id != object.id)
+        .map(|o| {
+            let (placement, surface) = rule(props, &o.prop);
+            (o, placement, surface)
+        })
+        .collect();
+    let under = |cell: CellPos| others.iter().filter(move |(o, ..)| o.covers(cell));
+    let against_wall = placement != Placement::AgainstWall
+        || cells.iter().any(|&c| {
+            neighbours(c)
+                .into_iter()
+                .flatten()
+                .any(|n| scene.cell(n).is_some_and(|n| n.kind == CellKind::Wall))
+        });
+    cells
+        .into_iter()
+        .map(|cell| {
+            let kind = scene.cell(cell).map(|c| c.kind);
+            let ok = match placement {
+                Placement::Floor | Placement::AgainstWall => {
+                    kind == Some(CellKind::Floor)
+                        && against_wall
+                        && under(cell)
+                            .all(|(_, p, _)| *p == Placement::Rug || *p == Placement::InWall)
+                }
+                Placement::Rug => {
+                    kind == Some(CellKind::Floor)
+                        && under(cell).all(|(_, p, _)| *p != Placement::Rug)
+                }
+                Placement::OnTop => {
+                    under(cell).any(|(_, _, surface)| *surface)
+                        && under(cell).all(|(_, p, _)| *p != Placement::OnTop)
+                }
+                Placement::InWall => {
+                    kind == Some(CellKind::Wall)
+                        && under(cell).all(|(_, p, _)| *p != Placement::InWall)
+                }
+            };
+            (cell, ok)
+        })
+        .collect()
 }
 
 /// The prop can stand where `object` says, every cell of it.
@@ -45,21 +89,64 @@ pub fn fits(scene: &Scene, props: &[Prop], object: &MapObject, placement: Placem
 
 /// A wall may be drawn in the cell: nothing but in-wall props stands there.
 #[must_use]
-pub fn wall_allowed(_scene: &Scene, _props: &[Prop], _cell: CellPos) -> bool {
-    true
+pub fn wall_allowed(scene: &Scene, props: &[Prop], cell: CellPos) -> bool {
+    scene
+        .objects()
+        .iter()
+        .filter(|o| o.covers(cell))
+        .all(|o| rule(props, &o.prop).0 == Placement::InWall)
 }
 
 /// Props already on the map that stand where they could not be placed now.
 #[must_use]
-pub fn misplaced(_scene: &Scene, _props: &[Prop]) -> Vec<ObjectId> {
+pub fn misplaced(scene: &Scene, props: &[Prop]) -> Vec<ObjectId> {
+    scene
+        .objects()
+        .iter()
+        .filter(|o| !fits(scene, props, o, rule(props, &o.prop).0))
+        .map(|o| o.id)
+        .collect()
+}
+
+/// Puts back every cell that became a wall or a door over a prop that cannot stand in a
+/// wall, and gives those cells, for the GM window to flash red.
+pub fn refuse_walls(_before: &Scene, _after: &mut Scene, _props: &[Prop]) -> Vec<CellPos> {
     Vec::new()
+}
+
+/// Where the pack's prop belongs and whether things stand on it; unknown props are floor props.
+#[must_use]
+pub fn rule(props: &[Prop], id: &str) -> (Placement, bool) {
+    props
+        .iter()
+        .find(|p| p.id == id)
+        .map_or((Placement::Floor, false), |p| (p.placement, p.surface))
+}
+
+/// The cells the prop covers, row by row.
+fn footprint(object: &MapObject) -> Vec<CellPos> {
+    let (w, h) = object.footprint();
+    (object.pos.y..object.pos.y.saturating_add(h))
+        .flat_map(|y| {
+            (object.pos.x..object.pos.x.saturating_add(w)).map(move |x| CellPos::new(x, y))
+        })
+        .collect()
+}
+
+fn neighbours(c: CellPos) -> [Option<CellPos>; 4] {
+    [
+        c.x.checked_sub(1).map(|x| CellPos::new(x, c.y)),
+        c.y.checked_sub(1).map(|y| CellPos::new(c.x, y)),
+        Some(CellPos::new(c.x + 1, c.y)),
+        Some(CellPos::new(c.x, c.y + 1)),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::grid::GridSize;
-    use crate::scene::{Blocks, Cell, CellKind, NewObject, Rotation, ThemeId};
+    use crate::scene::{Blocks, Cell, NewObject, Rotation, ThemeId};
 
     /// An 8×6 room: walls round the edge, floor inside, a door in the left wall.
     fn room() -> Scene {
@@ -251,6 +338,26 @@ mod tests {
         };
         scene.set_cell(CellPos::new(3, 3), wall).unwrap();
         assert_eq!(misplaced(&scene, &props()), [barrel]);
+    }
+
+    #[test]
+    fn a_wall_drawn_over_a_barrel_is_not_drawn_there_and_the_cell_is_named() {
+        let mut before = room();
+        put(&mut before, "barrel", 3, 3);
+        put(&mut before, "sconce", 3, 0);
+        let mut after = before.clone();
+        let wall = Cell {
+            kind: CellKind::Wall,
+            ..Cell::default()
+        };
+        for x in 1..7 {
+            after.set_cell(CellPos::new(x, 3), wall).unwrap();
+        }
+        let refused = refuse_walls(&before, &mut after, &props());
+        assert_eq!(refused, [CellPos::new(3, 3)]);
+        assert_eq!(after.cell(CellPos::new(3, 3)).unwrap().kind, CellKind::Floor);
+        assert_eq!(after.cell(CellPos::new(4, 3)).unwrap().kind, CellKind::Wall);
+        assert_eq!(after.cell(CellPos::new(3, 0)).unwrap().kind, CellKind::Wall);
     }
 
     #[test]
