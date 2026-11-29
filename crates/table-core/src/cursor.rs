@@ -283,6 +283,7 @@ mod tests {
     use crate::edit::fill_cells;
     use crate::effects::EffectKind;
     use crate::scene::{CellKind, Scene};
+    use crate::tools::Mode;
 
     fn scene() -> Scene {
         crate::demo::demo_tavern()
@@ -516,5 +517,104 @@ mod tests {
             "{}",
             look.tag
         );
+    }
+
+    /// A small scene: floor at (1,1) and (2,1), void everywhere else, no walls.
+    fn open_scene() -> Scene {
+        let mut s = Scene::new(
+            "open",
+            crate::grid::GridSize::new(6, 4).unwrap(),
+            crate::scene::ThemeId(0),
+        );
+        for x in 1..=2 {
+            let cell = crate::scene::Cell {
+                kind: CellKind::Floor,
+                theme: crate::scene::ThemeId(0),
+                look: 0,
+            };
+            s.set_cell(CellPos::new(x, 1), cell).unwrap();
+        }
+        s
+    }
+
+    fn in_mode(mode: Mode) -> MenuInfo {
+        let mut i = info();
+        i.tools.set_mode(mode);
+        i
+    }
+
+    #[test]
+    fn the_terrain_fill_previews_the_room_it_paints() {
+        let s = open_scene();
+        let mut i = in_mode(Mode::TerrainFill);
+        i.editing = true;
+        i.tool = Tool::Fill;
+        let look = cursor_look(&s, &i, at(1, 1), false, None, None);
+        assert_eq!(
+            look.cells,
+            crate::edit::room_cells(&s, CellPos::new(1, 1), false),
+            "what the click paints, not the same-kind region"
+        );
+    }
+
+    #[test]
+    fn the_fog_room_previews_the_room_and_its_walls() {
+        let s = open_scene();
+        let i = in_mode(Mode::FogRoom);
+        let look = cursor_look(&s, &i, at(1, 1), false, None, None);
+        assert_eq!(look.pointer, Pointer::Cell);
+        assert_eq!(look.mark, Mark::Reveal);
+        assert_eq!(
+            look.cells,
+            crate::edit::room_cells(&s, CellPos::new(1, 1), true)
+        );
+        assert!(look.tag.contains("комнату"), "{}", look.tag);
+        let hide = cursor_look(&s, &i, at(1, 1), true, None, None);
+        assert_eq!(hide.mark, Mark::Hide);
+        assert!(hide.tag.contains("Скрыть"), "{}", hide.tag);
+    }
+
+    #[test]
+    fn removing_a_spell_says_so_and_aims_at_one_cell() {
+        let mut i = in_mode(Mode::SpellRemove);
+        i.editing = true;
+        let look = cursor_look(&scene(), &i, at(4, 4), false, None, None);
+        assert_eq!(look.cells, vec![CellPos::new(4, 4)]);
+        assert!(look.tag.contains("заклинание"), "{}", look.tag);
+        assert_eq!(look.mark, Mark::Hide);
+    }
+
+    #[test]
+    fn light_zones_and_wall_removal_show_what_they_are() {
+        let mut zone = in_mode(Mode::LightZone(crate::light::LightLevel::Dim));
+        zone.editing = true;
+        zone.brush = 2;
+        let look = cursor_look(&scene(), &zone, at(5, 5), false, None, None);
+        assert_eq!(
+            look.tag,
+            Mode::LightZone(crate::light::LightLevel::Dim).name()
+        );
+        assert_eq!(look.mark, Mark::Place, "not a floor paint");
+        assert_eq!(
+            look.cells,
+            brush_cells(scene().grid(), CellPos::new(5, 5), 2)
+        );
+        let mut gone = in_mode(Mode::WallRemove);
+        gone.editing = true;
+        let look = cursor_look(&scene(), &gone, at(5, 5), false, None, None);
+        assert_eq!(look.tag, "Убрать стену");
+        assert_eq!(look.mark, Mark::Hide);
+    }
+
+    #[test]
+    fn doors_name_their_kind() {
+        for mode in [Mode::Door, Mode::SecretDoor] {
+            let mut i = in_mode(mode);
+            i.editing = true;
+            i.paint = Paint::Door;
+            let look = cursor_look(&scene(), &i, at(5, 5), false, None, None);
+            assert_eq!(look.cells, vec![CellPos::new(5, 5)]);
+            assert_eq!(look.tag, mode.name());
+        }
     }
 }
