@@ -222,7 +222,8 @@ fn inside(area: &Area, center: Point) -> bool {
     let (dx, dy) = (center.x - area.origin.x, center.y - area.origin.y);
     let (cos, sin) = (area.angle.cos(), area.angle.sin());
     let along = dx * cos + dy * sin;
-    let across = (dx * sin - dy * cos).abs();
+    let side = dx * sin - dy * cos;
+    let across = side.abs();
     match area.shape {
         Shape::Sphere { radius_ft } => dx.hypot(dy) <= cells_of(radius_ft) + EPS,
         Shape::Cube { side_ft } => {
@@ -236,9 +237,13 @@ fn inside(area: &Area, center: Point) -> bool {
             length_ft,
             width_ft,
         } => {
+            // Half open, so that an even width (Gust of Wind: 10 ft) covers two rows and
+            // not three, and an odd one (5 ft, 15 ft) stays centered.
+            let half = cells_of(width_ft) / 2.0;
             along > EPS
                 && along <= cells_of(length_ft) + EPS
-                && across < cells_of(width_ft) / 2.0 + EPS
+                && side >= -half - EPS
+                && side < half - EPS
         }
     }
 }
@@ -725,7 +730,7 @@ pub const SPELLS: [Spell; 14] = [
     Spell {
         name: "Стена силы",
         shape: Shape::Line {
-            length_ft: 50,
+            length_ft: 100,
             width_ft: 5,
         },
         reach: Reach::Sight,
