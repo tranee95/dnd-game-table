@@ -223,6 +223,17 @@ mod tests {
     }
 
     #[test]
+    fn a_new_name_never_takes_the_place_of_a_file_that_failed_to_load() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Новая сцена.ron"), "из новой версии").unwrap();
+        assert_eq!(free_file_name(dir.path(), "Новая сцена"), "Новая сцена (2)");
+        // Case does not matter on Windows.
+        std::fs::write(dir.path().join("ТАВЕРНА.ron"), "битый").unwrap();
+        assert_eq!(free_file_name(dir.path(), "таверна"), "таверна (2)");
+        assert_eq!(free_file_name(dir.path(), "Склеп"), "Склеп");
+    }
+
+    #[test]
     fn a_missing_folder_is_an_empty_registry() {
         let dir = tempfile::tempdir().unwrap();
         let (loaded, errors) = load_registry(&dir.path().join("нет"));
