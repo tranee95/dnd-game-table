@@ -762,17 +762,14 @@ mod tests {
     }
 
     #[test]
-    fn icons_are_square_distinct_and_never_blank() {
+    fn icons_name_distinct_svg_files_of_the_pack() {
         let mut seen = Vec::new();
         for icon in Icon::ALL {
-            let rows = icon_rows(icon);
-            for row in rows {
-                assert_eq!(row.len(), ICON_SIDE, "{icon:?}: {row}");
-                assert!(row.chars().all(|c| c == '#' || c == '.'), "{icon:?}: {row}");
-            }
-            assert!(rows.iter().any(|r| r.contains('#')), "{icon:?}");
-            assert!(!seen.contains(&rows), "{icon:?} looks like another icon");
-            seen.push(rows);
+            let file = icon_file(icon);
+            assert!(file.ends_with(".svg"), "{icon:?}: {file}");
+            assert!(!file.contains('/'), "{icon:?}: {file}");
+            assert!(!seen.contains(&file), "{icon:?} looks like another icon");
+            seen.push(file);
         }
     }
 
