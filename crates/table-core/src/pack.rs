@@ -421,7 +421,14 @@ mod tests {
         assert_eq!(p.material_for(cell(CellKind::Floor, 1)).id, "stone");
         assert_eq!(p.material_for(cell(CellKind::Void, 1)).id, "rock");
         assert_eq!(
-            p.material_for(cell(CellKind::Door { open: false }, 1)).id,
+            p.material_for(cell(
+                CellKind::Door {
+                    open: false,
+                    secret: false
+                },
+                1
+            ))
+            .id,
             "stone",
             "a door stands on the floor"
         );
@@ -456,7 +463,16 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ids(CellKind::Floor, 0), ["wood", "rug"]);
-        assert_eq!(ids(CellKind::Door { open: true }, 0), ["wood", "rug"]);
+        assert_eq!(
+            ids(
+                CellKind::Door {
+                    open: true,
+                    secret: false
+                },
+                0
+            ),
+            ["wood", "rug"]
+        );
         assert_eq!(ids(CellKind::Wall, 0), ["brick"]);
         assert_eq!(ids(CellKind::Void, 1), ["rock"]);
         assert_eq!(ids(CellKind::Floor, 9), ["wood", "rug"], "unknown theme");

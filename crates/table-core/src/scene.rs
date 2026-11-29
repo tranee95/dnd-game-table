@@ -60,6 +60,9 @@ pub enum CellKind {
     Wall,
     Door {
         open: bool,
+        /// The table shows a closed secret door as wall; the GM sees the door.
+        #[serde(default)]
+        secret: bool,
     },
 }
 
@@ -67,14 +70,14 @@ impl CellKind {
     #[must_use]
     pub fn blocks(self) -> Blocks {
         match self {
-            Self::Floor | Self::Door { open: true } => Blocks::NONE,
+            Self::Floor | Self::Door { open: true, .. } => Blocks::NONE,
             // Outside the map: nobody walks there, but light from a campfire in a meadow
             // spreads over the ground drawn around it.
             Self::Void => Blocks {
                 light: false,
                 ..Blocks::ALL
             },
-            Self::Wall | Self::Door { open: false } => Blocks::ALL,
+            Self::Wall | Self::Door { open: false, .. } => Blocks::ALL,
         }
     }
 }
@@ -334,7 +337,7 @@ impl Scene {
     /// [`SceneError::OutOfBounds`] or [`SceneError::NotADoor`].
     pub fn toggle_door(&mut self, pos: CellPos) -> Result<bool, SceneError> {
         let i = self.index(pos).ok_or(SceneError::OutOfBounds(pos))?;
-        let CellKind::Door { open } = &mut self.cells[i].kind else {
+        let CellKind::Door { open, .. } = &mut self.cells[i].kind else {
             return Err(SceneError::NotADoor(pos));
         };
         *open = !*open;
@@ -525,6 +528,23 @@ impl Scene {
     /// Fog methods take the grid: `let g = scene.grid(); scene.fog_mut().brush(g, ...)`.
     pub fn fog_mut(&mut self) -> &mut Fog {
         &mut self.fog
+    }
+
+    /// The scene as the table shows it: closed secret doors are walls.
+    #[must_use]
+    pub fn table_view(&self) -> Self {
+        self.clone()
+    }
+
+    /// The light painted on a cell, if any.
+    #[must_use]
+    pub fn light_zone(&self, _pos: CellPos) -> Option<LightLevel> {
+        None
+    }
+
+    /// Paints light on a cell, or clears it with `None`. Returns whether anything changed.
+    pub fn set_light_zone(&mut self, _pos: CellPos, _level: Option<LightLevel>) -> bool {
+        false
     }
 
     #[must_use]
@@ -964,8 +984,22 @@ mod tests {
         assert_eq!(CellKind::Floor.blocks(), Blocks::NONE);
         assert_eq!(CellKind::Wall.blocks(), Blocks::ALL);
         assert!(CellKind::Void.blocks().movement);
-        assert_eq!(CellKind::Door { open: false }.blocks(), Blocks::ALL);
-        assert_eq!(CellKind::Door { open: true }.blocks(), Blocks::NONE);
+        assert_eq!(
+            CellKind::Door {
+                open: false,
+                secret: false
+            }
+            .blocks(),
+            Blocks::ALL
+        );
+        assert_eq!(
+            CellKind::Door {
+                open: true,
+                secret: false
+            }
+            .blocks(),
+            Blocks::NONE
+        );
     }
 
     #[test]
@@ -984,7 +1018,14 @@ mod tests {
     fn doors_toggle() {
         let mut s = scene(3, 3);
         let p = CellPos::new(1, 1);
-        s.set_cell(p, cell(CellKind::Door { open: false })).unwrap();
+        s.set_cell(
+            p,
+            cell(CellKind::Door {
+                open: false,
+                secret: false,
+            }),
+        )
+        .unwrap();
         assert_eq!(s.toggle_door(p), Ok(true));
         assert_eq!(s.blocks_at(p), Blocks::NONE);
         assert_eq!(s.toggle_door(p), Ok(false));
@@ -1338,5 +1379,56 @@ mod tests {
         assert!(s.effect_at(CellPos::new(9, 9)).is_some());
         assert!(s.move_effect(fire, CellPos::new(10, 0)).is_err());
         assert!(s.effect_at(CellPos::new(9, 9)).is_some());
+    }
+
+    #[test]
+    fn a_closed_secret_door_is_a_wall_on_the_table() {
+        let mut s = scene(3, 1);
+        let door = CellPos::new(1, 0);
+        s.set_cell(
+            door,
+            cell(CellKind::Door {
+                open: false,
+                secret: true,
+            }),
+        )
+        .unwrap();
+        assert_eq!(s.table_view().cell(door).unwrap().kind, CellKind::Wall);
+        s.toggle_door(door).unwrap();
+        assert_eq!(
+            s.table_view().cell(door).unwrap().kind,
+            CellKind::Door {
+                open: true,
+                secret: true
+            },
+            "once opened the players see it"
+        );
+    }
+
+    #[test]
+    fn plain_doors_load_from_older_files() {
+        let c: Cell = ron::from_str("(kind: Door(open: true), theme: (0))").unwrap();
+        assert_eq!(
+            c.kind,
+            CellKind::Door {
+                open: true,
+                secret: false
+            }
+        );
+    }
+
+    #[test]
+    fn light_zones_are_set_cleared_and_move_with_growth() {
+        let mut s = scene(4, 4);
+        let at = CellPos::new(1, 1);
+        assert!(s.set_light_zone(at, Some(LightLevel::Bright)));
+        assert!(!s.set_light_zone(at, Some(LightLevel::Bright)), "no change");
+        assert_eq!(s.light_zone(at), Some(LightLevel::Bright));
+        s.grow_to_include(-1, 0).unwrap();
+        assert_eq!(s.light_zone(CellPos::new(2, 1)), Some(LightLevel::Bright));
+        assert!(s.set_light_zone(CellPos::new(2, 1), None));
+        assert_eq!(s.light_zone(CellPos::new(2, 1)), None);
+        assert!(!s.set_light_zone(CellPos::new(9, 9), Some(LightLevel::Dim)));
+        s.validate().unwrap();
     }
 }

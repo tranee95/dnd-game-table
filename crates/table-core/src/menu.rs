@@ -305,7 +305,7 @@ impl Menu {
         in_campaign: bool,
     ) {
         self.title("Сцена");
-        if let Some((c, CellKind::Door { open })) = here {
+        if let Some((c, CellKind::Door { open, .. })) = here {
             let label = if open {
                 "Закрыть дверь"
             } else {

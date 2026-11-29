@@ -22,7 +22,10 @@ impl Paint {
         match self {
             Self::Floor => CellKind::Floor,
             Self::Wall => CellKind::Wall,
-            Self::Door => CellKind::Door { open: false },
+            Self::Door => CellKind::Door {
+                open: false,
+                secret: false,
+            },
             Self::Void => CellKind::Void,
         }
     }
@@ -245,6 +248,25 @@ pub fn paint_room(scene: &mut Scene, a: CellPos, b: CellPos) -> usize {
     paint(scene, &walls, Paint::Wall) + paint(scene, &floor, Paint::Floor)
 }
 
+/// The room `start` lies in: connected floor and ground up to walls and doors. With
+/// `with_walls` the walls and doors round it come too, so revealing a room shows its walls.
+/// A click on a wall or a door is no room.
+#[must_use]
+pub fn room_cells(_scene: &Scene, _start: CellPos, _with_walls: bool) -> Vec<CellPos> {
+    Vec::new()
+}
+
+/// Puts a closed door into a wall (or turns a door plain or secret). Anything but a wall or
+/// a door is left alone. Returns whether the cell is now that door.
+pub fn place_door(_scene: &mut Scene, _pos: CellPos, _secret: bool) -> bool {
+    false
+}
+
+/// Walls and doors among `cells` become floor. Returns how many changed.
+pub fn remove_walls(_scene: &mut Scene, _cells: &[CellPos]) -> usize {
+    0
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -344,7 +366,13 @@ mod tests {
         );
         assert_eq!(paint(&mut s, &[p(1, 1)], Paint::Wall), 0, "already a wall");
         assert_eq!(paint(&mut s, &[p(3, 3)], Paint::Door), 1);
-        assert_eq!(kind(&s, 3, 3), CellKind::Door { open: false });
+        assert_eq!(
+            kind(&s, 3, 3),
+            CellKind::Door {
+                open: false,
+                secret: false
+            }
+        );
         assert_eq!(paint(&mut s, &[p(1, 1)], Paint::Void), 1);
         assert_eq!(kind(&s, 1, 1), CellKind::Void);
     }
@@ -529,5 +557,91 @@ mod tests {
         unique.sort_unstable_by_key(|c| (c.y, c.x));
         unique.dedup();
         assert_eq!(unique.len(), wide.len(), "each cell once");
+    }
+
+    fn room_map(rows: &[&str]) -> Scene {
+        let h = u32::try_from(rows.len()).unwrap();
+        let w = u32::try_from(rows[0].len()).unwrap();
+        let mut s = Scene::new("t", grid(w, h), ThemeId(0));
+        for (y, row) in (0..).zip(rows) {
+            for (x, ch) in (0..).zip(row.chars()) {
+                let kind = match ch {
+                    '#' => CellKind::Wall,
+                    'D' => CellKind::Door {
+                        open: false,
+                        secret: false,
+                    },
+                    ' ' => CellKind::Void,
+                    _ => CellKind::Floor,
+                };
+                s.set_cell(
+                    p(x, y),
+                    Cell {
+                        kind,
+                        theme: ThemeId(0),
+                        look: 0,
+                    },
+                )
+                .unwrap();
+            }
+        }
+        s
+    }
+
+    #[test]
+    fn a_room_ends_at_its_walls_and_doors() {
+        let s = room_map(&["#######", "#..#..#", "#..D..#", "#..#..#", "#######"]);
+        let inside = sorted(room_cells(&s, p(1, 1), false));
+        assert_eq!(inside.len(), 6, "{inside:?}");
+        assert!(inside.iter().all(|c| c.x < 3));
+        let with_walls = room_cells(&s, p(1, 1), true);
+        assert!(
+            with_walls.contains(&p(0, 0)),
+            "corner wall shows with the room"
+        );
+        assert!(with_walls.contains(&p(3, 2)), "the door shows too");
+        assert!(!with_walls.contains(&p(4, 2)), "the next room stays hidden");
+    }
+
+    #[test]
+    fn a_click_on_a_wall_is_no_room() {
+        let s = room_map(&["###", "#.#", "###"]);
+        assert!(room_cells(&s, p(0, 0), true).is_empty());
+    }
+
+    #[test]
+    fn a_door_goes_only_into_a_wall() {
+        let mut s = room_map(&["#####", "#...#", "#####"]);
+        assert!(!place_door(&mut s, p(2, 1), false), "not into the floor");
+        assert_eq!(kind(&s, 2, 1), CellKind::Floor);
+        assert!(place_door(&mut s, p(2, 0), true));
+        assert_eq!(
+            kind(&s, 2, 0),
+            CellKind::Door {
+                open: false,
+                secret: true
+            }
+        );
+        assert!(
+            place_door(&mut s, p(2, 0), false),
+            "a secret door can become plain"
+        );
+        assert_eq!(
+            kind(&s, 2, 0),
+            CellKind::Door {
+                open: false,
+                secret: false
+            }
+        );
+    }
+
+    #[test]
+    fn removing_walls_leaves_floor_and_spares_everything_else() {
+        let mut s = room_map(&["#D#", "#. ", "###"]);
+        let all: Vec<CellPos> = rect_cells(grid(3, 3), p(0, 0), p(2, 2));
+        assert_eq!(remove_walls(&mut s, &all), 7);
+        assert_eq!(kind(&s, 1, 0), CellKind::Floor, "the door went too");
+        assert_eq!(kind(&s, 2, 1), CellKind::Void, "ground outside stays");
+        assert_eq!(remove_walls(&mut s, &all), 0);
     }
 }

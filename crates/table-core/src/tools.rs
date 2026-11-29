@@ -22,10 +22,12 @@ pub enum ToolKind {
     Light,
     /// What the players see: revealed with the brush, by room or all at once.
     Fog,
+    /// Spell areas laid over the map during a fight; never saved.
+    Spells,
 }
 
 impl ToolKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Select,
         Self::Terrain,
         Self::Walls,
@@ -33,6 +35,7 @@ impl ToolKind {
         Self::Effects,
         Self::Light,
         Self::Fog,
+        Self::Spells,
     ];
 
     #[must_use]
@@ -45,6 +48,7 @@ impl ToolKind {
             Self::Effects => "Эффекты",
             Self::Light => "Свет",
             Self::Fog => "Туман войны",
+            Self::Spells => "Заклинания",
         }
     }
 
@@ -59,6 +63,7 @@ impl ToolKind {
             Self::Effects => "E",
             Self::Light => "L",
             Self::Fog => "F",
+            Self::Spells => "Z",
         }
     }
 
@@ -95,6 +100,7 @@ impl ToolKind {
                 Mode::LightRemove,
             ],
             Self::Fog => &[Mode::FogBrush, Mode::FogRoom],
+            Self::Spells => &[Mode::SpellCast, Mode::SpellRemove],
         }
     }
 }
@@ -139,6 +145,10 @@ pub enum Mode {
     FogBrush,
     /// Reveals the whole room under the click; with Shift it hides it.
     FogRoom,
+    /// Lays the spell chosen in the palette, aimed with the mouse.
+    SpellCast,
+    /// Takes the spell under the click off the map.
+    SpellRemove,
 }
 
 impl Mode {
@@ -160,6 +170,7 @@ impl Mode {
             Self::EffectPlace | Self::EffectRemove => ToolKind::Effects,
             Self::LightSource | Self::LightZone(_) | Self::LightRemove => ToolKind::Light,
             Self::FogBrush | Self::FogRoom => ToolKind::Fog,
+            Self::SpellCast | Self::SpellRemove => ToolKind::Spells,
         }
     }
 
@@ -202,6 +213,8 @@ impl Mode {
             Self::LightRemove => "Убрать свет",
             Self::FogBrush => "Показать кистью",
             Self::FogRoom => "Показать комнату",
+            Self::SpellCast => "Наложить",
+            Self::SpellRemove => "Убрать заклинание",
         }
     }
 
@@ -209,20 +222,18 @@ impl Mode {
     #[must_use]
     pub const fn hint(self) -> &'static str {
         match self {
-            Self::Select => {
-                "Щёлкните предмет, эффект или свет, затем клетку, куда его перенести."
-            }
+            Self::Select => "Щёлкните предмет, эффект или свет, затем клетку, куда его перенести.",
             Self::TerrainBrush => "Рисует выбранный пол или землю под кистью.",
             Self::TerrainRect => "Заливает прямоугольник от нажатия до отпускания.",
             Self::TerrainFill => "Заливает всю комнату под щелчком, до стен и дверей.",
             Self::TerrainErase => "Возвращает клетки под кистью к земле снаружи.",
             Self::WallRect => "Стены по краю прямоугольника, внутри пусто.",
             Self::WallRoom => "Комната: стены по краю, пол внутри.",
-            Self::WallLine => {
-                "Стена по точкам: щёлкайте точки, правая кнопка или Esc — конец."
-            }
+            Self::WallLine => "Стена по точкам: щёлкайте точки, правая кнопка или Esc — конец.",
             Self::Door => "Дверь ставится только в стену.",
-            Self::SecretDoor => "Тайная дверь: мастер видит дверь, стол — стену, пока её не откроют.",
+            Self::SecretDoor => {
+                "Тайная дверь: мастер видит дверь, стол — стену, пока её не откроют."
+            }
             Self::WallRemove => "Стены и двери под кистью становятся полом.",
             Self::PropPlace => "Ставит предмет, выбранный в палитре.",
             Self::PropRemove => "Убирает предметы под кистью.",
@@ -235,6 +246,8 @@ impl Mode {
             Self::LightRemove => "Убирает источники и зоны света под кистью.",
             Self::FogBrush => "Открывает туман под кистью, с Shift скрывает.",
             Self::FogRoom => "Открывает всю комнату под щелчком, с Shift скрывает.",
+            Self::SpellCast => "Накладывает заклинание, выбранное в палитре.",
+            Self::SpellRemove => "Убирает заклинание под щелчком.",
         }
     }
 }
@@ -253,8 +266,8 @@ pub const fn brush_radius(size: u32) -> u32 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolState {
     tool: ToolKind,
-    modes: [Mode; 7],
-    brushes: [u32; 7],
+    modes: [Mode; 8],
+    brushes: [u32; 8],
     /// The tool «Правка» goes back to after «Игра».
     last_edit: ToolKind,
 }
@@ -264,7 +277,7 @@ impl Default for ToolState {
         Self {
             tool: ToolKind::Fog,
             modes: ToolKind::ALL.map(|t| t.modes()[0]),
-            brushes: [3; 7],
+            brushes: [3; 8],
             last_edit: ToolKind::Terrain,
         }
     }
@@ -363,7 +376,16 @@ mod tests {
         let names: Vec<&str> = ToolKind::ALL.iter().map(|t| t.name()).collect();
         assert_eq!(
             names,
-            ["Выбор", "Местность", "Стены", "Предметы", "Эффекты", "Свет", "Туман войны"]
+            [
+                "Выбор",
+                "Местность",
+                "Стены",
+                "Предметы",
+                "Эффекты",
+                "Свет",
+                "Туман войны",
+                "Заклинания"
+            ]
         );
     }
 

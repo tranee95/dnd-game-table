@@ -1320,7 +1320,7 @@ fn redraw_tiles(
                     tile: UVec2::new(tile.width, tile.height),
                 });
             }
-            if let CellKind::Door { open } = c.kind {
+            if let CellKind::Door { open, .. } = c.kind {
                 spawn_door(&mut commands, scene, pos, open, Vec2::new(cx, cy), cell);
             }
         }

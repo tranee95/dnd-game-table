@@ -290,7 +290,7 @@ pub(super) fn redraw_gm_map(
                         }
                     }
                 }
-                if let (CellKind::Door { open }, true) = (c.kind, walls) {
+                if let (CellKind::Door { open, .. }, true) = (c.kind, walls) {
                     let (size, offset) = door_leaf(&table, pos, open, cell);
                     commands.spawn((
                         GmTile,

@@ -197,8 +197,14 @@ mod tests {
                 let kind = match ch {
                     '.' => CellKind::Floor,
                     '#' => CellKind::Wall,
-                    'D' => CellKind::Door { open: false },
-                    'O' => CellKind::Door { open: true },
+                    'D' => CellKind::Door {
+                        open: false,
+                        secret: false,
+                    },
+                    'O' => CellKind::Door {
+                        open: true,
+                        secret: false,
+                    },
                     other => panic!("unknown cell {other}"),
                 };
                 let pos = CellPos::new(u32::try_from(x).unwrap(), u32::try_from(y).unwrap());
@@ -423,5 +429,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_light_zone_takes_the_place_of_the_maps_light() {
+        let mut s = open_floor(9);
+        s.set_light_zone(p(1, 1), Some(LightLevel::Bright));
+        s.set_light_zone(p(2, 1), Some(LightLevel::Dark));
+        let m = compute_lightmap(&s, LightLevel::Dim, &[]);
+        assert_eq!(m.get(p(1, 1)), LightLevel::Bright);
+        assert_eq!(m.get(p(2, 1)), LightLevel::Dark);
+        assert_eq!(m.get(p(5, 5)), LightLevel::Dim);
+        let lit = compute_lightmap(&s, LightLevel::Dim, &[LightSource::torch(p(2, 2))]);
+        assert_eq!(
+            lit.get(p(2, 1)),
+            LightLevel::Bright,
+            "a torch still lights a dark zone"
+        );
     }
 }
