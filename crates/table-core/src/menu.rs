@@ -228,39 +228,13 @@ impl Menu {
             "Включить рисование левой кнопкой"
         };
         self.item(toggle, "Tab", Command::ToggleEditor);
-        let mark = |on: bool, label: &str| {
-            if on {
-                format!("• {label}")
-            } else {
-                format!("   {label}")
-            }
-        };
-        for (tool, label, key) in [
-            (Tool::Brush, "Кисть", "B"),
-            (Tool::Rect, "Прямоугольник", "U"),
-            (Tool::Room, "Комната со стенами", "K"),
-            (Tool::Line, "Стена по точкам", "L"),
-            (Tool::Fill, "Заливка", "F"),
-        ] {
-            self.item(mark(info.tool == tool, label), key, Command::SetTool(tool));
-        }
-        for (paint, label, key) in [
-            (Paint::Floor, "Пол", "Z"),
-            (Paint::Wall, "Стена", "X"),
-            (Paint::Door, "Дверь", "C"),
-            (Paint::Void, "Стереть (пустота)", "V"),
-        ] {
+        // The tools and their keys come from the tool list, so the menu cannot drift from it.
+        for tool in ToolKind::ALL {
             self.item(
-                mark(info.paint == paint, label),
-                key,
-                Command::SetPaint(paint),
+                format!("   {}", tool.name()),
+                tool.key(),
+                Command::SetToolKind(tool),
             );
-        }
-        if info.looks.len() > 1 {
-            for (i, name) in (0..=u8::MAX).zip(&info.looks) {
-                let label = format!("Текстура: {name}");
-                self.item(mark(info.look == i, &label), "", Command::SetLook(i));
-            }
         }
     }
 
@@ -597,49 +571,19 @@ mod tests {
     }
 
     #[test]
-    fn editor_section_offers_the_textures_of_the_chosen_material() {
-        let entries = full_menu(&demo_tavern(), None, &info());
-        let got = commands(&entries);
-        for i in 0..3 {
-            assert!(got.contains(&Command::SetLook(i)), "{i}");
-        }
-        assert!(label_of(&entries, Command::SetLook(1)).starts_with("• "));
-        assert!(label_of(&entries, Command::SetLook(1)).contains("Ковёр"));
-        assert!(!label_of(&entries, Command::SetLook(0)).starts_with("• "));
-        let single = MenuInfo {
-            looks: vec!["Доски".into()],
-            look: 0,
-            ..info()
-        };
-        let entries = full_menu(&demo_tavern(), None, &single);
-        assert!(
-            !commands(&entries).contains(&Command::SetLook(0)),
-            "nothing to choose from one texture"
-        );
-    }
-
-    #[test]
-    fn editor_section_switches_mode_tool_and_material() {
+    fn editor_section_switches_the_mode_and_picks_the_tools() {
         let entries = full_menu(&demo_tavern(), None, &info());
         assert!(label_of(&entries, Command::ToggleEditor).contains("Включить"));
         let got = commands(&entries);
-        for tool in [Tool::Brush, Tool::Rect, Tool::Room, Tool::Line, Tool::Fill] {
-            assert!(got.contains(&Command::SetTool(tool)), "{tool:?}");
-        }
-        for paint in [Paint::Floor, Paint::Wall, Paint::Door, Paint::Void] {
-            assert!(got.contains(&Command::SetPaint(paint)), "{paint:?}");
+        for tool in ToolKind::ALL {
+            assert!(got.contains(&Command::SetToolKind(tool)), "{tool:?}");
         }
         let editing = MenuInfo {
             editing: true,
-            tool: Tool::Room,
-            paint: Paint::Wall,
             ..info()
         };
         let entries = full_menu(&demo_tavern(), None, &editing);
         assert!(label_of(&entries, Command::ToggleEditor).contains("Выключить"));
-        assert!(label_of(&entries, Command::SetTool(Tool::Room)).starts_with("• "));
-        assert!(!label_of(&entries, Command::SetTool(Tool::Brush)).starts_with("• "));
-        assert!(label_of(&entries, Command::SetPaint(Paint::Wall)).starts_with("• "));
     }
 
     fn commands(entries: &[MenuEntry]) -> Vec<Command> {

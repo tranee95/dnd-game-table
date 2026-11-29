@@ -325,6 +325,7 @@ mod tests {
     use crate::edit::{Paint, Tool};
     use crate::effects::EffectKind;
     use crate::menu::{Command, MenuInfo};
+    use crate::tools::ToolKind;
 
     fn info() -> MenuInfo {
         MenuInfo {
@@ -396,6 +397,32 @@ mod tests {
                 | Command::EditNoteAt(_)
                 | Command::RemoveNoteAt(_)
         )));
+    }
+
+    #[test]
+    fn the_editor_menu_lists_the_tools_with_their_keys_and_no_old_keys() {
+        let menus = menu_bar(&demo_tavern(), &info());
+        let editor = menus.iter().find(|m| m.title == "Редактор").unwrap();
+        for tool in ToolKind::ALL {
+            let found = editor
+                .entries
+                .iter()
+                .find(|e| e.command == Some(Command::SetToolKind(tool)))
+                .unwrap_or_else(|| panic!("{tool:?} is not in the menu"));
+            assert_eq!(found.key, tool.key(), "{tool:?}");
+        }
+        // The brush, rectangle, room and paint keys of the old editor do nothing now.
+        assert!(!editor.entries.iter().any(|e| matches!(
+            e.command,
+            Some(Command::SetTool(_) | Command::SetPaint(_) | Command::SetLook(_))
+        )));
+        assert!(
+            editor
+                .entries
+                .iter()
+                .any(|e| e.command == Some(Command::ToggleEditor)),
+            "the edit/play switch stays"
+        );
     }
 
     #[test]

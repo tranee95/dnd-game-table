@@ -16,6 +16,8 @@ fn main() -> AppExit {
                 ..default()
             }),
             exit_condition: ExitCondition::OnPrimaryClosed,
+            // `handle_close` saves the open scene before the program leaves.
+            close_when_requested: false,
             ..default()
         }))
         .add_plugins(table::TablePlugin)

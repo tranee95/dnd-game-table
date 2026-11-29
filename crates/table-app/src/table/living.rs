@@ -150,6 +150,44 @@ fn place(p: &Particle, aspect: f32, origin: Vec2, cell: f32) -> (Vec2, Vec2) {
     )
 }
 
+/// The particles of the placed spells: the flash as each is cast, then flames along walls of
+/// fire and puffs over clouds and darkness while they last. The GM gets every cell; the
+/// table only those the fog does not hide, whether or not a fog picture is drawn over it.
+fn spell_lists(
+    table: &Table,
+    t: f32,
+    now: f64,
+    for_table: &mut Vec<Particle>,
+    for_gm: &mut Vec<Particle>,
+) {
+    for (n, placed) in table.spells.iter().enumerate() {
+        #[allow(clippy::cast_possible_truncation)]
+        let seed = n as u32 + 1;
+        let shown = table_core::spells::shown_cells(&table.scene, &placed.cells);
+        let lasting = super::spells::lasting(placed.spell);
+        // The flash as it is cast, for its first moments.
+        #[allow(clippy::cast_possible_truncation)]
+        let age = (now - placed.cast_at) as f32;
+        let flash = age <= BURST_SECS;
+        let all = |cells: &[CellPos]| {
+            let mut ps = spell_particles(lasting, cells, seed, t);
+            if flash {
+                ps.extend(burst_particles(
+                    super::spells::burst(placed.spell),
+                    cells,
+                    placed.from,
+                    placed.angle,
+                    seed,
+                    age,
+                ));
+            }
+            ps
+        };
+        for_table.extend(all(&shown));
+        for_gm.extend(all(&placed.cells));
+    }
+}
+
 /// Moves the pooled sprites to this frame's particles, adding sprites when there are too few
 /// and hiding the rest.
 #[allow(clippy::too_many_arguments)]
@@ -179,31 +217,15 @@ pub(super) fn animate_effects(
         .shown_effects()
         .flat_map(|e| particles(e, t))
         .collect();
-    // Spells: the flash as each is cast, then flames along walls of fire and puffs over
-    // clouds and darkness while they last. The fog over the table covers them where it is
-    // closed.
     let mut table_all = table_all;
     let mut gm_all = gm_all;
-    for (n, placed) in table.spells.iter().enumerate() {
-        #[allow(clippy::cast_possible_truncation)]
-        let seed = n as u32 + 1;
-        let mut ps = spell_particles(super::spells::lasting(placed.spell), &placed.cells, seed, t);
-        // The flash as it is cast, for its first moments.
-        #[allow(clippy::cast_possible_truncation)]
-        let age = (time.elapsed_secs_f64() - placed.cast_at) as f32;
-        if age <= BURST_SECS {
-            ps.extend(burst_particles(
-                super::spells::burst(placed.spell),
-                &placed.cells,
-                placed.from,
-                placed.angle,
-                seed,
-                age,
-            ));
-        }
-        table_all.extend_from_slice(&ps);
-        gm_all.extend(ps);
-    }
+    spell_lists(
+        &table,
+        t,
+        time.elapsed_secs_f64(),
+        &mut table_all,
+        &mut gm_all,
+    );
     let lists = [&table_all, &gm_all];
     // Table: world (0, 0) is the table's top-left pixel, y going down as -y.
     let (left, top, cell) = map_corner(&table);

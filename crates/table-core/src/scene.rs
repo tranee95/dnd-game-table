@@ -767,6 +767,9 @@ impl Scene {
         if ids.last().is_some_and(|&max| max >= self.next_id) {
             return corrupt("next id is not above the used ids");
         }
+        if self.next_id == u32::MAX {
+            return corrupt("the id counter is used up");
+        }
         Ok(())
     }
 }
@@ -1336,6 +1339,11 @@ mod tests {
             matches!(s.validate(), Err(SceneError::Corrupt(_))),
             "next id must be above every used id"
         );
+
+        // An id counter at the top would wrap and give two items the same id.
+        let mut s = scene(4, 4);
+        s.next_id = u32::MAX;
+        assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
     }
 
     proptest! {

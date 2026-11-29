@@ -20,7 +20,7 @@ use table_core::campaign::{Campaign, CampaignSceneId};
 use table_core::demo::demo_tavern;
 use table_core::grid::CellPos;
 use table_core::menu::Command;
-use table_core::registry::{SceneEntry, TileRect, file_name_for, filtered};
+use table_core::registry::{SceneEntry, TileRect, filtered};
 use table_core::scene::Scene;
 use table_core::screens::{
     Autosave, CampaignButton, RegistryButton, RegistryMode, StartItem, TileAction,
@@ -28,7 +28,7 @@ use table_core::screens::{
     documents_candidates, edit_text, header_buttons, hit, menu_rects, registry_dir, start_buttons,
     tile_actions, tiles_layout,
 };
-use table_core::store::{TRASH, load_campaigns, load_registry, save_scene};
+use table_core::store::{TRASH, free_file_name, load_campaigns, load_registry, save_scene};
 
 use super::library_actions::{
     answer_dialog, button_pressed, go_back, import_files, poll_picker, start_picker, tile_pressed,
@@ -218,10 +218,6 @@ impl Library {
             .iter()
             .find(|(e, _)| e.file == file)
             .map(|(_, s)| s)
-    }
-
-    pub fn taken(&self) -> Vec<String> {
-        self.scenes.iter().map(|(e, _)| e.file.clone()).collect()
     }
 
     /// The campaign whose screen is open.
@@ -477,7 +473,7 @@ pub(super) fn setup_library(mut commands: Commands) {
     library.reload();
     if library.scenes.is_empty() && library.trash.is_empty() {
         let demo = demo_tavern();
-        let file = file_name_for(&demo.name, &[]);
+        let file = free_file_name(&library.dir, &demo.name);
         match save_scene(&library.dir, &file, &demo) {
             Ok(()) => library.reload(),
             Err(e) => library.notice = Some(format!("Папка сцен недоступна: {e}")),
@@ -813,7 +809,6 @@ fn click(ctx: &mut Ctx, hover: Option<Hover>, keys: &[String], actions: &[TileAc
 /// when the window is closed; opens the note dialog a menu command asked for.
 pub(super) fn autosave(
     time: Res<Time>,
-    mut closing: MessageReader<WindowCloseRequested>,
     mut table: ResMut<Table>,
     mut library: ResMut<Library>,
     mut screen: ResMut<Screen>,
@@ -832,11 +827,9 @@ pub(super) fn autosave(
         library.dialog = Some(Dialog::Note { cell, text });
         return;
     }
-    let closing = closing.read().count() > 0;
-    let now_please = wants.is_some() || closing;
     let mut written = true;
-    if library.autosave.pending() && (now_please || library.autosave.due(now)) {
-        written = write_open_scene(&mut library, &mut table);
+    if library.autosave.pending() && (wants.is_some() || library.autosave.due(now)) {
+        written = write_open_scene(&mut library, &mut table, now);
     }
     // A scene that could not be written stays open, with the reason in the status line.
     if wants == Some(Command::ToRegistry) && written {
@@ -847,5 +840,47 @@ pub(super) fn autosave(
         library.saved_copy = None;
         library.reload();
         *screen = back;
+    }
+}
+
+/// The primary window's close button: the open scene is written first, and if that fails the
+/// program stays open with the reason in the status line; a second press leaves anyway. The
+/// table window's close button only closes that window.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn handle_close(
+    mut closing: MessageReader<WindowCloseRequested>,
+    primary: Query<(), With<PrimaryWindow>>,
+    mut commands: Commands,
+    mut exit: MessageWriter<AppExit>,
+    time: Res<Time>,
+    screen: Res<Screen>,
+    table: Option<ResMut<Table>>,
+    mut library: ResMut<Library>,
+    mut warned: Local<bool>,
+) {
+    let mut table = table;
+    for request in closing.read() {
+        if !primary.contains(request.window) {
+            commands.entity(request.window).despawn();
+            continue;
+        }
+        let mut written = true;
+        if let Some(table) = table.as_deref_mut()
+            && *screen == Screen::Edit
+            && library.autosave.pending()
+        {
+            written = write_open_scene(&mut library, table, time.elapsed_secs_f64());
+        }
+        if written || *warned {
+            exit.write(AppExit::Success);
+        } else {
+            *warned = true;
+            if let Some(table) = table.as_deref_mut() {
+                let why = table.save_note.take().unwrap_or_default();
+                table.save_note = Some(format!(
+                    "Не сохранено: {why}. Закрой окно ещё раз, чтобы выйти без сохранения"
+                ));
+            }
+        }
     }
 }

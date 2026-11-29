@@ -61,6 +61,14 @@ fn scene_files(dir: &Path) -> Vec<(String, PathBuf)> {
     files
 }
 
+/// A file name for `name` that no file of the folder has, readable or not: a damaged file or
+/// one from a newer program must never be replaced by a new scene or campaign.
+#[must_use]
+pub fn free_file_name(dir: &Path, name: &str) -> String {
+    let taken: Vec<String> = scene_files(dir).into_iter().map(|(n, _)| n).collect();
+    file_name_for(name, &taken)
+}
+
 /// Reads a file's text, refusing one too large before reading it all.
 fn read_checked(path: &Path) -> Result<String, StoreError> {
     let len = std::fs::metadata(path)?.len();
@@ -220,6 +228,17 @@ mod tests {
         let files: Vec<&str> = loaded.iter().map(|(e, _)| e.file.as_str()).collect();
         assert_eq!(files, ["Склеп", "Таверна"]);
         assert_eq!(loaded[1].1, scene("Таверна"));
+    }
+
+    #[test]
+    fn a_new_name_never_takes_the_place_of_a_file_that_failed_to_load() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("Новая сцена.ron"), "из новой версии").unwrap();
+        assert_eq!(free_file_name(dir.path(), "Новая сцена"), "Новая сцена (2)");
+        // Case does not matter on Windows.
+        std::fs::write(dir.path().join("ТАВЕРНА.ron"), "битый").unwrap();
+        assert_eq!(free_file_name(dir.path(), "таверна"), "таверна (2)");
+        assert_eq!(free_file_name(dir.path(), "Склеп"), "Склеп");
     }
 
     #[test]

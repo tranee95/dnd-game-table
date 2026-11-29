@@ -1,0 +1,170 @@
+# Architecture map
+
+Read this before touching the code, and update it in the same pull request whenever you
+change modules, plugins, resources, screens, data flows, saved formats or where something
+is added. It is the map; `AGENTS.md` holds the rules; module docs (`//!` at the top of each
+file) say what one file does. Last checked against `main` on 2026-11-29.
+
+## What the program is
+
+A desktop program for running in-person D&D on a TV laid flat as a table. The GM works in
+the **GM window** on the laptop; a second fullscreen **table window** on the TV shows the map
+under the players' miniatures. Offline, no network, no accounts. One grid cell is 5 ft and
+one miniature base. Target: 30 to 45 FPS at 2K on weak PCs. Stack: Rust 2024, Bevy 0.20
+(2D), `egui` is not used; all UI is drawn by the program with sprites and text.
+
+## Two crates
+
+| Crate | Depends on Bevy | What lives there | How it is tested |
+|---|---|---|---|
+| `crates/table-core` | never (CI and `cargo-deny` enforce it) | all rules and numbers: scene model, light, fog, spells, tools, menus, layouts of the screens, file formats | unit tests next to the code, `proptest`, fixtures in `tests/` |
+| `crates/table-app` | yes | binary `dnd-table`: reads input, calls core, uploads pictures, draws windows | clippy and by eye; keep logic out of it |
+
+Rule of thumb: if a thing can be decided without a window (what a click does, which cells a
+spell covers, where a button lies, what is shown on the table), it belongs in `table-core`
+with a test. `table-app` only turns core's answers into entities and sprites.
+
+## table-core modules
+
+Scene and rules
+- `scene` (Scene, Cell, objects, notes, lights, light zones, fog, effects, ids, growth,
+  validation), `grid` (GridSize, CellPos), `walls`, `placement` (where a prop may stand),
+  `edit` (strokes: brush, rect, room, line, fill; room flood fill), `fog`, `light`
+  (per-cell 5e light, three levels), `effects` (fires, smoke, flies, birds, wind),
+  `spells` (areas, flood fill around corners, the spell list), `particles` and `art`
+  (pure functions of time and code-drawn pictures for effects), `layers` (what the GM hides
+  in the GM window).
+
+Tools, menus, GM window layout
+- `tools` (ToolKind, Mode, ToolState, brush sizes), `ribbon` (buttons and their layout),
+  `toolbar` (menu bar), `menu` (Command, MenuInfo, the old full menu), `cell_menu` (the short
+  right-click menu), `cursor` (what the pointer over the map shows), `palette` (tabs, tiles,
+  favourites file), `layout` (editor window geometry), `viewport` (table view and the GM map
+  view, zoom, grid lines), `calibration` (cell size on the TV), `display` (which monitor
+  is the table), `render` (cell colours, fog and light overlays), `outline`, `preview`.
+
+Screens, files, library
+- `screens` (start menu, registry, campaign screens: layouts, dialogs, `Autosave`, `Curtain`,
+  Documents folder candidates), `registry` (scene tiles, search, file names), `campaign`
+  (a campaign keeps its own copies of scenes), `store` (registry folder on disk, trash,
+  import), `files` (RON formats with a version, atomic write), `pack` (texture packs:
+  `pack.ron`, themes, props), `logo`, `demo` (built-in tavern).
+
+## table-app layout
+
+`main.rs` builds the `App`: default plugins, the primary window (GM, 1280x720,
+`close_when_requested: false`, exit when the primary window closes), then `table::TablePlugin`.
+
+`table.rs` (the biggest file; the plan is to split it) holds the `TablePlugin`, the system
+order, the `Table` resource and most of the table-window drawing. Submodules in `table/`:
+
+| File | Role |
+|---|---|
+| `library.rs`, `library_actions.rs`, `library_draw.rs` | the screens before the map (start, registry, campaigns), their input, actions on files, drawing; `Library` resource; autosave and the window close button |
+| `editor.rs` | drawing the scene with the left button (strokes) |
+| `gm_bar.rs`, `gm_menu.rs`, `panel.rs`, `rulers.rs`, `pointer.rs` | menu bar and ribbon, right-click menu, palette and minimap, rulers and status bar, pointer shapes and tints |
+| `map_view.rs` | GM map: textures, light, fog, zoom/pan, ghost of what would be placed, red refusals |
+| `spells.rs`, `living.rs` | spell aiming and drawing; effect and spell particles |
+| `logo.rs` | logo on the start menu and on the closed curtain |
+| `textures.rs` (in `src/`) | loads `assets/packs/dndavid` into `Pack` (GPU images) |
+
+Resources: `Table` (window and camera entities, the open `Scene`, images, `ToolState` and
+the old tool fields derived from it by `sync_tools`, viewport, curtain, spells, save note),
+`Library` (registry, trash, campaigns, search, dialogs, previews, `Autosave`, open scene
+origin), `Screen` (`Start`, `Registry`, `Campaigns`, `Campaign`, `Edit`), `GmView`,
+`GmMapState`, `GmBar`, `GmPanel`, `GmMenu`, `GmRulers`, `GmPointer`, `LightCache`,
+`SpellAim`, `Pack`, `Art`.
+`Table` is created lazily by `open_table_window`; most systems run only when it exists.
+
+## Windows and draw order
+
+Two windows. Entities for the table carry `RenderLayers::layer(TABLE_LAYER = 1)` and are seen
+by the table camera; GM entities are on layer 0. Z order on the table, back to front (consts
+in `table.rs`): map, tiles, wall lines, doors, prop outlines, props, light shade, fog, with
+particles and spells between shade and fog. **The table's safety against showing hidden
+cells relies on the fog layer covering everything**, except where core filters first
+(`Scene::shown_effects`, `spells::shown_cells`). Anything new drawn on the table must be
+filtered by the fog in core, not only covered by z order.
+The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
+The curtain (`Curtain`, Space) is a black cover sprite over the table; it starts closed and
+closes again whenever a scene is opened.
+
+## Data flow
+
+1. Input (keys, mouse, ribbon and menu clicks) is read by systems in `table.rs` and
+   `table/*`. Menus and keys both produce a `menu::Command`.
+2. `apply` in `table.rs` changes `Table` (scene edits, tool changes, view commands). Saving,
+   leaving and the note dialog are passed to `library::autosave` through `Table.wants`.
+3. Changing `Table` (any field) marks it changed; the redraw systems (`redraw_map`,
+   `redraw_tiles`, `map_view::redraw_gm_map`, ...) rebuild pictures and sprites from the
+   scene using core's `render`, `light`, `fog`, `walls` functions.
+4. Light is recomputed from the scene plus spells (`spells::light_with_casts`), cached in
+   `LightCache`.
+5. Particles are pure functions of time (`particles`), asked every frame in `living.rs`.
+
+Screens: `Screen` decides which systems run. `Start` and library screens draw with
+`library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
+Opening a scene: `library_actions::show_on_map` sets `Library.open`, calls `open_scene`,
+closes the curtain, switches to `Screen::Edit`.
+
+## Saved data
+
+Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
+(`SCENE_FORMAT`, `CAMPAIGN_FORMAT`, now 2). Adding or changing a saved field bumps the
+format with a migration and a fixture (see `AGENTS.md`). Files are refused above 64 MB on
+read and on write.
+
+On disk, under the user's Documents folder (Windows profile or OneDrive, else
+`XDG_DOCUMENTS_DIR`, else `~/Documents`):
+- `DnD Table/Сцены/` one `.ron` per scene, `trash/` for deleted ones, and
+  `palette-favorites.txt`;
+- `DnD Table/Кампании/` one `.ron` per campaign (holds copies of its scenes and the session
+  journal).
+Spells are never saved: they live in `Table.spells` only. Edits made to a scene during play in
+a campaign are saved into the campaign's copy.
+
+Assets: `assets/packs/dndavid` (textures, props, effects; credits in `CREDITS.md`),
+`assets/packs/game-icons` (ribbon icons, CC BY 3.0), `assets/branding` (logo, fonts).
+The program looks for `assets/` next to the executable and in parent folders.
+
+## Where to add things
+
+- **A tool or mode**: `tools.rs` (`ToolKind`, `Mode`, `modes()`, names, hints, brush use),
+  the ribbon in `ribbon.rs`, the old-field mapping `sync_tools` in `table.rs`, the click
+  behaviour (`table/editor.rs` `draw_by_mode`/`erase_at`, or the fog and place systems in
+  `table.rs`), the pointer preview in `cursor.rs`. Search for `Mode::` to find every match.
+- **A key or menu entry**: `Command` in `menu.rs`, the key in `handle_keys` (`table.rs`),
+  the menu entry in `toolbar.rs`/`menu.rs`, the ribbon button in `ribbon.rs`.
+- **A prop, texture or theme**: add the PNG and an entry in `assets/packs/dndavid/pack.ron`
+  (`placement` and `surface` for props), credit it in `CREDITS.md`; generators are in
+  `tools/`. Tests: `tests/shipped_pack.rs`.
+- **An effect**: `EffectKind` and looks in `effects.rs`, particles in `particles.rs`, art in
+  `art.rs`.
+- **A spell**: an entry in `SPELLS` (`spells.rs`); a new shape means a new `Shape` variant
+  (`inside`, `extent`, `snap_origin`).
+- **A new kind of map content** (saved): a field in `Scene` (`scene.rs`), `validate`,
+  `grow_to_include`, format bump, drawing in `table.rs`/`map_view.rs`, filtering by fog.
+- **A screen before the map**: `Screen` and `Dialog`, layout in `core::screens`, drawing in
+  `library_draw.rs`, actions in `library_actions.rs`.
+- **A rule about where things may stand**: `placement.rs`.
+
+## Checks
+
+`mise run check` (hk): rustfmt, Clippy (pedantic, `-D warnings`), tests, `cargo-deny`,
+typos, Betterleaks and the Bevy-free-core guard. CI: GitHub Actions on Linux and Windows
+(`.github/workflows/ci.yml`). Dependencies by Renovate. Strict TDD: a failing test is
+committed first.
+
+## Known weak spots and the plan
+
+Found by the review of 2026-11-29 (list with file and line: the review file in the project
+folder) and being worked off:
+- logic without tests in `table-app` (screen navigation and library actions, the command
+  interpreter `apply`, `sync_tools`, status line text); plan: move it into `table-core`;
+- `table.rs` mixes about nine jobs and `Table` holds too much; plan: split into plugins
+  (window, render, GM editor, library) with named system sets;
+- `Mode` is matched in about eight places and keys are listed in four; plan: one table per
+  mode and one key table;
+- one coarse change flag on `Table` redraws light, tiles and props on any change;
+- `Scene` mixes all content kinds; saved files use the live type, so migrations have no
+  frozen old shape; campaigns are one file with all copies.

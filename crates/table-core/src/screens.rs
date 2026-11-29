@@ -371,6 +371,12 @@ impl Autosave {
     pub fn saved(&mut self) {
         self.changed_at = None;
     }
+
+    /// The write failed at `now` seconds: the changes still wait, and the next try comes
+    /// after [`AUTOSAVE_DELAY`] seconds.
+    pub fn failed(&mut self, now: f64) {
+        self.changed_at = Some(now);
+    }
 }
 
 /// Where the Documents folder may be, most likely first. Windows: the profile's `Documents`,
@@ -427,6 +433,12 @@ impl Curtain {
         self.closed = !self.closed;
     }
 
+    /// Closes it: a scene that is opened does not reach the table until the GM opens the
+    /// curtain, so the next scene's secrets are never shown by accident.
+    pub const fn close(&mut self) {
+        self.closed = true;
+    }
+
     /// The table is black: the curtain is closed, or no map is open yet.
     #[must_use]
     pub const fn covers(self, map_open: bool) -> bool {
@@ -447,6 +459,20 @@ impl Curtain {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_the_curtain_closes_it_whatever_it_was() {
+        let mut curtain = Curtain::default();
+        curtain.toggle();
+        assert!(!curtain.is_closed());
+        curtain.close();
+        assert!(curtain.is_closed());
+        curtain.close();
+        assert!(
+            curtain.is_closed(),
+            "closing a closed curtain keeps it closed"
+        );
+    }
 
     fn inside(r: TileRect, w: f32, h: f32) -> bool {
         r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= w && r.y + r.h <= h
@@ -646,6 +672,16 @@ mod tests {
         assert!(save.due(13.5));
         save.saved();
         assert!(!save.pending() && !save.due(20.0));
+    }
+
+    #[test]
+    fn a_failed_write_keeps_the_changes_waiting_and_is_tried_again() {
+        let mut save = Autosave::default();
+        save.changed(10.0);
+        save.failed(12.0);
+        assert!(save.pending(), "unsaved changes are still unsaved");
+        assert!(!save.due(12.5), "no new try on every frame");
+        assert!(save.due(14.0));
     }
 
     #[test]

@@ -73,9 +73,10 @@ pub fn filtered<'a>(
 #[must_use]
 pub fn file_name_for(name: &str, taken: &[String]) -> String {
     const MAX: usize = 60;
-    const RESERVED: [&str; 22] = [
-        "con", "prn", "aux", "nul", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-        "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    const RESERVED: [&str; 26] = [
+        "con", "prn", "aux", "nul", "conin$", "conout$", "com0", "com1", "com2", "com3", "com4",
+        "com5", "com6", "com7", "com8", "com9", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5",
+        "lpt6", "lpt7", "lpt8", "lpt9",
     ];
     let cleaned: String = name
         .chars()
@@ -95,7 +96,9 @@ pub fn file_name_for(name: &str, taken: &[String]) -> String {
     if base.is_empty() {
         "Сцена".clone_into(&mut base);
     }
-    if RESERVED.contains(&base.to_lowercase().as_str()) {
+    // Windows treats `nul.txt` as the device too: only the part before the first dot counts.
+    let stem = base.split('.').next().unwrap_or_default().to_lowercase();
+    if RESERVED.contains(&stem.as_str()) {
         base.insert(0, '_');
     }
     let free = |candidate: &str| {
@@ -319,6 +322,13 @@ mod tests {
             "nothing left: a plain name"
         );
         assert_eq!(file_name_for("con", &[]), "_con", "a name Windows reserves");
+        assert_eq!(
+            file_name_for("nul.карта", &[]),
+            "_nul.карта",
+            "also before a dot"
+        );
+        assert_eq!(file_name_for("COM0", &[]), "_COM0");
+        assert_eq!(file_name_for("conin$", &[]), "_conin$");
         let long = "Очень длинное название ".repeat(10);
         assert!(file_name_for(&long, &[]).chars().count() <= 60);
     }

@@ -9,10 +9,12 @@ use bevy::prelude::*;
 use table_core::campaign::{Campaign, CampaignSceneId, date_of};
 use table_core::grid::GridSize;
 use table_core::light::LightLevel;
-use table_core::registry::{file_name_for, parse_tags};
+use table_core::registry::parse_tags;
 use table_core::scene::{Scene, ThemeId};
 use table_core::screens::{CampaignButton, RegistryButton, TileAction};
-use table_core::store::{import_scene, restore_scene, save_campaign, save_scene, trash_scene};
+use table_core::store::{
+    free_file_name, import_scene, restore_scene, save_campaign, save_scene, trash_scene,
+};
 
 use super::library::{Button, Ctx, Dialog, Library, Opened, Screen};
 use super::{Table, open_scene};
@@ -222,8 +224,7 @@ fn new_campaign(library: &mut Library, name: &str, screen: &mut Screen) {
     } else {
         name
     };
-    let taken: Vec<String> = library.campaigns.iter().map(|(f, _)| f.clone()).collect();
-    let file = file_name_for(name, &taken);
+    let file = free_file_name(&library.campaigns_dir, name);
     if let Err(e) = save_campaign(&library.campaigns_dir, &file, &Campaign::new(name)) {
         library.notice = Some(format!("Кампания не создалась: {e}"));
         return;
@@ -244,6 +245,8 @@ fn show_on_map(ctx: &mut Ctx, scene: Scene, opened: Opened, editing: bool) {
     ctx.library.menu = None;
     table.in_campaign = matches!(opened, Opened::Campaign { .. });
     open_scene(table, ctx.images, scene);
+    // The table stays black until the GM opens the curtain (Space).
+    table.curtain.close();
     table.tools.set_game(!editing);
     super::sync_tools(table);
     *ctx.screen = Screen::Edit;
@@ -286,7 +289,7 @@ fn new_scene(ctx: &mut Ctx) {
     let Ok(grid) = GridSize::new(NEW_SCENE.0, NEW_SCENE.1) else {
         return;
     };
-    let file = file_name_for("Новая сцена", &ctx.library.taken());
+    let file = free_file_name(&ctx.library.dir, "Новая сцена");
     let mut scene = Scene::new(file.clone(), grid, ThemeId(0));
     // A new scene is built in the open; the GM hides parts of it for the players later.
     scene.fog_mut().set_all(grid, true);
@@ -462,7 +465,7 @@ fn copy_tile(ctx: &mut Ctx, action: TileAction, id: CampaignSceneId) {
 }
 
 /// Writes the open scene where it came from; false when that failed.
-pub(super) fn write_open_scene(library: &mut Library, table: &mut Table) -> bool {
+pub(super) fn write_open_scene(library: &mut Library, table: &mut Table, now: f64) -> bool {
     let result = match library.open.clone() {
         Some(Opened::Registry(file)) => {
             library.previews.remove(&file);
@@ -475,14 +478,18 @@ pub(super) fn write_open_scene(library: &mut Library, table: &mut Table) -> bool
             library.previews.clear();
             match library.campaigns.iter().find(|(f, _)| *f == file) {
                 Some((_, c)) => save_campaign(&library.campaigns_dir, &file, c),
-                None => Ok(()),
+                None => Err(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "the campaign of this scene is gone",
+                )
+                .into()),
             }
         }
         None => Ok(()),
     };
-    library.autosave.saved();
     match result {
         Ok(()) => {
+            library.autosave.saved();
             library.saved_copy = Some(table.scene.clone());
             if table.save_note.is_some() {
                 table.save_note = None;
@@ -491,7 +498,8 @@ pub(super) fn write_open_scene(library: &mut Library, table: &mut Table) -> bool
         }
         Err(e) => {
             warn!("scene not saved: {e}");
-            // Tried again after the next change, or the next Ctrl+S.
+            // The changes keep waiting: tried again in a moment, or at the next Ctrl+S.
+            library.autosave.failed(now);
             table.save_note = Some(e.to_string());
             false
         }
