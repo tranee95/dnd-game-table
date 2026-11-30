@@ -14,7 +14,7 @@ use table_core::pack::tile_offset;
 use table_core::palette::effect_look;
 use table_core::placement;
 use table_core::render::gm_shade;
-use table_core::scene::{CellKind, Rotation};
+use table_core::scene::CellKind;
 use table_core::toolbar::Rect as UiRect;
 use table_core::viewport::{GmMapView, GmZoom};
 
@@ -101,6 +101,21 @@ pub(super) fn apply_view_wants(
             Command::ZoomIn => gm_view.zoom = zoom_by(MENU_ZOOM, gm_view.zoom),
             Command::ZoomOut => gm_view.zoom = zoom_by(1.0 / MENU_ZOOM, gm_view.zoom),
             Command::ZoomFit => gm_view.zoom = GmZoom::FIT,
+            #[allow(clippy::cast_precision_loss)]
+            Command::CenterGmOn(cell) => {
+                if let Some(view) = view {
+                    let zoom = GmZoom {
+                        zoom: gm_view.zoom.zoom.max(2.0),
+                        ..gm_view.zoom
+                    };
+                    gm_view.zoom = zoom.centered(
+                        view,
+                        grid,
+                        (cell.x as f32 + 0.5) / grid.cols() as f32,
+                        (cell.y as f32 + 0.5) / grid.rows() as f32,
+                    );
+                }
+            }
             _ => {}
         }
     }
@@ -455,7 +470,13 @@ pub(super) fn show_ghost(
         window.width(),
         window.height()
     );
-    if state.ghost_for.as_ref() == Some(&key) {
+    let scatter = table.session.tools.mode() == table_core::tools::Mode::PropScatter;
+    let key = if scatter {
+        format!("{key} · scatter {}", table.session.brush)
+    } else {
+        key
+    };
+    if state.ghost_for.as_ref() == Some(&key) && !(scatter && table.is_changed()) {
         return;
     }
     state.ghost_for = Some(key);
@@ -468,66 +489,61 @@ pub(super) fn show_ghost(
     let (side, left, top) = view.fit(grid);
     let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
     let faint = Color::srgba(1.0, 1.0, 1.0, GHOST_ALPHA);
-    match table.session.placing {
-        Some(Placing::Prop) => {
-            let Some((def, tile)) = pack.as_deref().and_then(|p| {
-                let def = p.def.props.get(table.session.prop)?;
-                Some((def, p.props.get(&def.id)?))
-            }) else {
-                return;
+    if let Some(pack) = pack.as_deref() {
+        let objects = if scatter {
+            let cells = table_core::edit::brush_cells(grid, pos, table.session.brush);
+            table_core::placement::undergrowth(&table.session.scene, &pack.def, &cells)
+        } else if table.session.placing == Some(Placing::Prop) {
+            pack.def
+                .props
+                .get(table.session.prop)
+                .map(|prop| prop.place(pos, table.session.rotation))
+                .into_iter()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for new in objects {
+            let object = table_core::placement::ghost(&new);
+            let Some(tile) = pack.props.get(&object.prop) else {
+                continue;
             };
-            #[allow(clippy::cast_precision_loss)]
-            let (cells_w, cells_h) = (def.width as f32 * side, def.height as f32 * side);
-            #[allow(clippy::cast_precision_loss)]
-            let (img_w, img_h) = (tile.width.max(1) as f32, tile.height.max(1) as f32);
-            let scale = (cells_w / img_w).min(cells_h / img_h);
-            let (turn, (fw, fh)) = match table.session.rotation {
-                Rotation::R0 => (0.0, (def.width, def.height)),
-                Rotation::R90 => (-std::f32::consts::FRAC_PI_2, (def.height, def.width)),
-                Rotation::R180 => (std::f32::consts::PI, (def.width, def.height)),
-                Rotation::R270 => (std::f32::consts::FRAC_PI_2, (def.height, def.width)),
-            };
-            #[allow(clippy::cast_precision_loss)]
-            let at = to_world(
-                left + (pos.x as f32 + fw as f32 / 2.0) * side,
-                top + (pos.y as f32 + fh as f32 / 2.0) * side,
-            );
+            let (dimensions, rotation, center) = super::draw::prop_sprite(&object, tile, side);
+            let at = to_world(left + center.x, top + center.y);
             commands.spawn((
                 GmGhost,
                 Sprite {
                     image: tile.image.clone(),
-                    custom_size: Some(Vec2::new(img_w * scale, img_h * scale)),
+                    custom_size: Some(dimensions),
                     color: faint,
                     ..default()
                 },
-                Transform::from_xyz(at.x, at.y, Z_GHOST).with_rotation(Quat::from_rotation_z(turn)),
+                Transform::from_xyz(at.x, at.y, Z_GHOST).with_rotation(rotation),
             ));
         }
-        Some(Placing::Effect(kind)) => {
-            let Some((image, aspect)) = art.as_deref().and_then(|a| a.0.get(&effect_look(kind)))
-            else {
-                return;
-            };
-            #[allow(clippy::cast_precision_loss)]
-            let at = to_world(
-                left + (pos.x as f32 + 0.5) * side,
-                top + (pos.y as f32 + 0.5) * side,
-            );
-            // The aspect is height over width.
-            let scale = side.min(side / aspect.max(0.01));
-            let fit = Vec2::new(scale, aspect * scale);
-            commands.spawn((
-                GmGhost,
-                Sprite {
-                    image: image.clone(),
-                    custom_size: Some(fit),
-                    color: faint,
-                    ..default()
-                },
-                Transform::from_xyz(at.x, at.y, Z_GHOST),
-            ));
-        }
-        Some(Placing::Select | Placing::Erase | Placing::Spell(_)) | None => {}
+    }
+    if let Some(Placing::Effect(kind)) = table.session.placing {
+        let Some((image, aspect)) = art.as_deref().and_then(|a| a.0.get(&effect_look(kind))) else {
+            return;
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let at = to_world(
+            left + (pos.x as f32 + 0.5) * side,
+            top + (pos.y as f32 + 0.5) * side,
+        );
+        // The aspect is height over width.
+        let scale = side.min(side / aspect.max(0.01));
+        let fit = Vec2::new(scale, aspect * scale);
+        commands.spawn((
+            GmGhost,
+            Sprite {
+                image: image.clone(),
+                custom_size: Some(fit),
+                color: faint,
+                ..default()
+            },
+            Transform::from_xyz(at.x, at.y, Z_GHOST),
+        ));
     }
 }
 

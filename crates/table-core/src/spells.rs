@@ -806,7 +806,7 @@ pub const SPELLS: [Spell; 14] = [
 ];
 
 /// A spell on the map.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlacedSpell {
     pub spell: usize,
     pub cells: Vec<CellPos>,

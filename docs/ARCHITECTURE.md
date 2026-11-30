@@ -27,6 +27,14 @@ with a test. `table-app` only turns core's answers into entities and sprites.
 ## table-core modules
 
 Session and keys
+- `Session` records up to 30 completed scene edits for Ctrl+Z. Sparse terrain edits retain
+  previous values of changed cells. The input schedule groups held-button edits until release.
+  Opening a scene clears history, route and pointer. The note dialog keeps its own text history.
+- The Select tool also has Pointer and Route modes. `Session` stores their transient state.
+  `table/aids.rs` draws the route on the GM window and the fog-filtered pointer on the table.
+  The Notes menu sends a GM-only view command to center the selected cell.
+- The Props tool's Undergrowth mode uses `placement::undergrowth` for both preview and placement.
+  It draws from the pack's nature category and skips flowing ground materials.
 - `session` (the GM's session: the open scene plus everything the editor remembers, and the
   rules that change it: `apply` for every `Command`, `set_mode`, `sync_tools`, `select_at`,
   `erase_at`, `escape`, `open_scene`), `keys` (the one key table: key to `Command`, checked
@@ -176,6 +184,14 @@ The program looks for `assets/` next to the executable and in parent folders.
 typos, Betterleaks and the Bevy-free-core guard. CI: GitHub Actions on Linux and Windows
 (`.github/workflows/ci.yml`). Dependencies by Renovate. Strict TDD: a failing test is
 committed first.
+
+## Backlog: map props
+
+- Crossing: short wooden bridge, modular decking, flat stepping stones.
+- Ruins: intact and broken columns, rubble, stairs down.
+- Camp: tent, bedroll, fallen log, fire pit.
+- Prototype a ruined crossing using the bridge, stones and both columns. Check that
+  players can identify both routes from opposite sides of the calibrated table.
 
 ## Known weak spots and the plan
 

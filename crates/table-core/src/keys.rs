@@ -25,7 +25,11 @@ pub enum Key {
 #[must_use]
 pub fn command_for_key(key: Key, ctrl: bool) -> Option<Command> {
     if ctrl {
-        return (key == Key::Letter('S')).then_some(Command::SaveScene);
+        return match key {
+            Key::Letter('S') => Some(Command::SaveScene),
+            Key::Letter('Z') => Some(Command::Undo),
+            _ => None,
+        };
     }
     let command = match key {
         Key::Period => Command::TurnClockwise,
@@ -77,10 +81,7 @@ mod tests {
 
     #[test]
     fn undo_and_save_have_distinct_control_shortcuts() {
-        assert_eq!(
-            command_for_key(Key::Letter('Z'), true),
-            Some(Command::Undo)
-        );
+        assert_eq!(command_for_key(Key::Letter('Z'), true), Some(Command::Undo));
         assert_eq!(
             command_for_key(Key::Letter('S'), true),
             Some(Command::SaveScene)

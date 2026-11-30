@@ -106,24 +106,39 @@ pub(super) fn paint_fog(
     let starts = mouse.just_pressed(MouseButton::Left);
     let acts = match action {
         ModeAction::FogBrush => mouse.pressed(MouseButton::Left),
-        ModeAction::FogRoom => starts,
+        ModeAction::FogRoom => starts || mouse.just_released(MouseButton::Left),
         _ => false,
     };
-    if !acts || menu.blocks_mouse() {
+    if !acts {
         return;
     }
-    let Ok(window) = gm_windows.single() else {
-        return;
-    };
-    let Some(cursor) = window.cursor_position() else {
-        return;
-    };
     let grid = table.session.scene.grid();
-    let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) else {
+    let cell = gm_windows
+        .single()
+        .ok()
+        .filter(|_| !menu.blocks_mouse())
+        .and_then(|window| {
+            window
+                .cursor_position()
+                .and_then(|cursor| gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid))
+        });
+    if action == ModeAction::FogRoom && starts {
+        table.session.stroke_start = cell;
+        return;
+    }
+    let pending_room = if action == ModeAction::FogRoom {
+        table.session.stroke_start.take()
+    } else {
+        None
+    };
+    let Some(cell) = cell else {
         return;
     };
     let reveal = !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     if action == ModeAction::FogRoom {
+        if pending_room != Some(cell) {
+            return;
+        }
         let cells = table_core::edit::room_cells(&table.session.scene, cell, true);
         let fog = table.session.scene.fog_mut();
         for c in cells {
@@ -156,6 +171,38 @@ pub(super) fn place_on_click(
     menu: Res<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
 ) {
+    let action = table.session.tools.mode().spec().action;
+    if matches!(action, ModeAction::Pointer | ModeAction::Route) {
+        if mouse.just_pressed(MouseButton::Left)
+            && !menu.blocks_mouse()
+            && let Ok(window) = gm_windows.single()
+            && let Some(cell) = window.cursor_position().and_then(|c| {
+                gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.session.scene.grid())
+            })
+        {
+            let command = if action == ModeAction::Pointer {
+                Command::PointAt(cell)
+            } else {
+                Command::RoutePoint(cell)
+            };
+            apply(&mut table, None, command);
+        }
+        return;
+    }
+    if action == ModeAction::ScatterProps {
+        if mouse.pressed(MouseButton::Left)
+            && !menu.blocks_mouse()
+            && let Some(pack) = pack
+            && let Ok(window) = gm_windows.single()
+            && let Some(cell) = window.cursor_position().and_then(|c| {
+                gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.session.scene.grid())
+            })
+            && table.session.brush_last != Some(cell)
+        {
+            table.session.scatter_props(&pack.def, cell);
+        }
+        return;
+    }
     let Some(placing) = table.session.placing else {
         return;
     };

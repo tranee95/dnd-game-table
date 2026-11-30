@@ -135,7 +135,10 @@ pub(super) fn answer_dialog(
     match dialog {
         Dialog::Note { cell, text } => {
             if let Some(table) = table {
+                table.session.finish_edit();
+                table.session.begin_edit();
                 write_note(table, cell, &text);
+                table.session.finish_edit();
             }
         }
         Dialog::NewCampaign { text } => new_campaign(library, text.trim(), screen),

@@ -33,6 +33,9 @@ pub fn check(
     placement: Placement,
 ) -> Vec<(CellPos, bool)> {
     let cells = footprint(object);
+    let nature = props
+        .iter()
+        .any(|prop| prop.id == object.prop && prop.category == "nature");
     let others: Vec<(&MapObject, Placement, bool)> = scene
         .objects()
         .iter()
@@ -56,7 +59,8 @@ pub fn check(
             let kind = scene.cell(cell).map(|c| c.kind);
             let ok = match placement {
                 Placement::Floor | Placement::AgainstWall => {
-                    kind == Some(CellKind::Floor)
+                    (kind == Some(CellKind::Floor)
+                        || nature && placement == Placement::Floor && kind == Some(CellKind::Void))
                         && against_wall
                         && under(cell)
                             .all(|(_, p, _)| *p == Placement::Rug || *p == Placement::InWall)
@@ -77,6 +81,47 @@ pub fn check(
             (cell, ok)
         })
         .collect()
+}
+
+/// Plans a deterministic scatter over the supplied brush cells.
+#[must_use]
+pub fn undergrowth(
+    scene: &Scene,
+    pack: &crate::pack::TexturePack,
+    cells: &[CellPos],
+) -> Vec<NewObject> {
+    let props = &pack.props;
+    let palette: Vec<_> = props
+        .iter()
+        .filter(|prop| prop.category == "nature")
+        .collect();
+    if palette.is_empty() {
+        return Vec::new();
+    }
+    let mut occupied = std::collections::HashSet::new();
+    let mut planned = Vec::new();
+    for &cell in cells {
+        let seed = cell.x.wrapping_mul(0x9E37_79B9) ^ cell.y.wrapping_mul(0x85EB_CA6B);
+        let mixed = (seed ^ (seed >> 16)).wrapping_mul(0x045D_9F3B);
+        if mixed % 5 != 0 {
+            continue;
+        }
+        let prop = palette[((mixed >> 8) as usize) % palette.len()];
+        let new = prop.place(cell, crate::scene::Rotation::R0);
+        let object = ghost(&new);
+        let footprint = footprint(&object);
+        if footprint.iter().all(|pos| {
+            !occupied.contains(pos)
+                && scene
+                    .cell(*pos)
+                    .is_some_and(|cell| !pack.material_for(cell).flow)
+        }) && fits(scene, props, &object, prop.placement)
+        {
+            occupied.extend(footprint);
+            planned.push(new);
+        }
+    }
+    planned
 }
 
 /// The prop can stand where `object` says, every cell of it.

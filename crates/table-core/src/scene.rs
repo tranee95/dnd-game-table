@@ -278,6 +278,48 @@ pub struct Scene {
     pub tags: Vec<String>,
 }
 
+/// Dense terrain edits keep the old cell buffer. Sparse edits keep only changed cells.
+#[derive(Debug)]
+pub(crate) struct UndoEdit {
+    before: Scene,
+    sparse: Option<Vec<(usize, Cell)>>,
+}
+
+impl UndoEdit {
+    pub(crate) fn between(mut before: Scene, after: &Scene) -> Self {
+        let mut sparse = None;
+        if before.grid == after.grid {
+            let changed = before
+                .cells
+                .iter()
+                .zip(&after.cells)
+                .filter(|(a, b)| a != b)
+                .count();
+            if changed * size_of::<(usize, Cell)>() < before.cells.len() * size_of::<Cell>() {
+                sparse = Some(
+                    std::mem::take(&mut before.cells)
+                        .into_iter()
+                        .zip(&after.cells)
+                        .enumerate()
+                        .filter_map(|(i, (a, b))| (a != *b).then_some((i, a)))
+                        .collect(),
+                );
+            }
+        }
+        Self { before, sparse }
+    }
+
+    pub(crate) fn restore(mut self, scene: &mut Scene) {
+        if let Some(changes) = self.sparse {
+            self.before.cells = std::mem::take(&mut scene.cells);
+            for (i, cell) in changes {
+                self.before.cells[i] = cell;
+            }
+        }
+        *scene = self.before;
+    }
+}
+
 impl Scene {
     /// An empty scene: every cell is void.
     #[must_use]

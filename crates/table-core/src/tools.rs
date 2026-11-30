@@ -77,7 +77,7 @@ impl ToolKind {
     #[must_use]
     pub const fn modes(self) -> &'static [Mode] {
         match self {
-            Self::Select => &[Mode::Select],
+            Self::Select => &[Mode::Select, Mode::Pointer, Mode::Route],
             Self::Terrain => &[
                 Mode::TerrainBrush,
                 Mode::TerrainRect,
@@ -92,7 +92,7 @@ impl ToolKind {
                 Mode::SecretDoor,
                 Mode::WallRemove,
             ],
-            Self::Props => &[Mode::PropPlace, Mode::PropRemove],
+            Self::Props => &[Mode::PropPlace, Mode::PropScatter, Mode::PropRemove],
             Self::Effects => &[Mode::EffectPlace, Mode::EffectRemove],
             Self::Light => &[
                 Mode::LightSource,
@@ -111,6 +111,8 @@ impl ToolKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mode {
     Select,
+    Pointer,
+    Route,
     /// Paints the chosen floor or ground under a round brush.
     TerrainBrush,
     /// Paints a filled rectangle from press to release.
@@ -132,6 +134,7 @@ pub enum Mode {
     /// Walls and doors under the brush become floor.
     WallRemove,
     PropPlace,
+    PropScatter,
     /// Props under the brush go.
     PropRemove,
     EffectPlace,
@@ -169,12 +172,15 @@ pub struct ModeSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeAction {
     Select,
+    Pointer,
+    Route,
     Terrain(Tool),
     EraseTerrain,
     Wall(Tool),
     Door { secret: bool },
     RemoveWalls,
     PlaceProp,
+    ScatterProps,
     PlaceEffect,
     PlaceLight,
     RemoveProps,
@@ -212,6 +218,24 @@ impl Mode {
                 uses_brush: false,
                 name: "Выбор",
                 hint: "Щёлкните предмет, эффект или свет, затем клетку, куда его перенести.",
+                icon: Icon::Select,
+                preview: ModePreview::Default,
+            },
+            Self::Pointer => ModeSpec {
+                action: ModeAction::Pointer,
+                tool: ToolKind::Select,
+                uses_brush: false,
+                name: "Указатель",
+                hint: "Щёлкните открытую клетку, чтобы показать её на столе.",
+                icon: Icon::Stamp,
+                preview: ModePreview::Default,
+            },
+            Self::Route => ModeSpec {
+                action: ModeAction::Route,
+                tool: ToolKind::Select,
+                uses_brush: false,
+                name: "Маршрут",
+                hint: "Щёлкайте клетки по порядку. Esc очищает маршрут.",
                 icon: Icon::Select,
                 preview: ModePreview::Default,
             },
@@ -314,6 +338,15 @@ impl Mode {
                 icon: Icon::Stamp,
                 preview: ModePreview::Default,
             },
+            Self::PropScatter => ModeSpec {
+                action: ModeAction::ScatterProps,
+                tool: ToolKind::Props,
+                uses_brush: true,
+                name: "Подлесок",
+                hint: "Кисть для деревьев, кустов и пней. Полупрозрачные предметы показывают следующую расстановку.",
+                icon: Icon::Stamp,
+                preview: ModePreview::Default,
+            },
             Self::PropRemove => ModeSpec {
                 action: ModeAction::RemoveProps,
                 tool: ToolKind::Props,
@@ -400,7 +433,7 @@ impl Mode {
                 tool: ToolKind::Fog,
                 uses_brush: false,
                 name: "Показать комнату",
-                hint: "Открывает всю комнату под щелчком, с Shift скрывает.",
+                hint: "Отпустите над той же клеткой, чтобы открыть комнату. С Shift скрывает.",
                 icon: Icon::Room,
                 preview: ModePreview::FogRoom,
             },
