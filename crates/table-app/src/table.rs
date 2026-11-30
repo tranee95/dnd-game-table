@@ -35,6 +35,7 @@ use table_core::tools::ModeAction;
 
 use crate::textures::{Pack, Tile, load_pack};
 
+mod aids;
 mod draw;
 mod editor;
 mod gm_bar;
@@ -139,6 +140,7 @@ impl Plugin for TablePlugin {
                 (
                     follow_table_size,
                     follow_gm_size,
+                    begin_edit.run_if(in_edit),
                     handle_keys.run_if(in_edit),
                     gm_menu::handle_menu.run_if(in_edit),
                     gm_bar::handle_bar.run_if(in_edit),
@@ -149,7 +151,7 @@ impl Plugin for TablePlugin {
                     paint_fog.run_if(in_edit),
                     editor::draw_scene.run_if(in_edit),
                     remove_props.run_if(in_edit),
-                    spells::expire_spells.run_if(in_edit),
+                    (spells::expire_spells.run_if(in_edit), finish_edit).chain(),
                 )
                     .chain()
                     .in_set(TableSet::Input),
@@ -172,6 +174,7 @@ impl Plugin for TablePlugin {
                     map_view::show_ghost.run_if(in_edit),
                     map_view::show_refusals,
                     living::animate_effects,
+                    (aids::draw_route, aids::draw_pointer),
                     (flow_water, spells::glow_spells),
                 )
                     .chain()
@@ -224,8 +227,23 @@ struct Table {
     monitor_name: String,
 }
 
-/// The map and its tools take the mouse and keys only while a scene is open, and not in
-/// the frame it opened: the click that opened it must not also draw on it.
+fn begin_edit(
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut table: ResMut<Table>,
+) {
+    if mouse.get_just_pressed().next().is_some() || keys.get_just_pressed().next().is_some() {
+        table.bypass_change_detection().session.begin_edit();
+    }
+}
+
+fn finish_edit(mouse: Res<ButtonInput<MouseButton>>, mut table: ResMut<Table>) {
+    if !mouse.pressed(MouseButton::Left) {
+        table.bypass_change_detection().session.finish_edit();
+    }
+}
+
+/// The click that opens the scene belongs to the previous screen.
 fn in_edit(screen: Res<Screen>, library: Option<Res<library::Library>>) -> bool {
     *screen == Screen::Edit && !screen.is_changed() && library.is_none_or(|l| l.dialog.is_none())
 }

@@ -77,10 +77,15 @@ pub(super) fn update_gm_status(
                 .map_or_else(String::new, |t| t.name.clone())
         },
     );
-    let left_button = table.session.save_note.as_ref().map_or_else(
-        || format!("Левая кнопка — {}", left_button(&table, pack.as_deref())),
-        |note| format!("Не удалось сохранить: {note}"),
-    );
+    let left_button = if table.session.route.is_empty() {
+        table.session.save_note.as_ref().map_or_else(
+            || format!("Левая кнопка — {}", left_button(&table, pack.as_deref())),
+            |note| format!("Не удалось сохранить: {note}"),
+        )
+    } else {
+        let cells = table.session.route_length();
+        format!("Маршрут: {cells} кл. · {} фт · Esc — очистить", cells * 5)
+    };
     // A narrow window drops the less needed parts instead of running past its edge.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let fits = ((bar.w - 24.0) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;

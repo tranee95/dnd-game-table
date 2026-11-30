@@ -188,6 +188,7 @@ pub(super) struct Library {
     /// The tile menu: which tile, and where it opened.
     pub menu: Option<(String, Vec2)>,
     pub dialog: Option<Dialog>,
+    note_text_history: std::collections::VecDeque<String>,
     pub hover: Option<Hover>,
     /// The last thing that happened, shown at the bottom: imports, errors.
     pub notice: Option<String>,
@@ -216,6 +217,7 @@ impl Library {
             picking: false,
             menu: None,
             dialog: None,
+            note_text_history: std::collections::VecDeque::new(),
             hover: None,
             notice: None,
             previews: HashMap::new(),
@@ -628,6 +630,7 @@ fn type_keys(
     library: &mut ResMut<Library>,
     keys: &mut MessageReader<KeyboardInput>,
     screen: &mut ResMut<Screen>,
+    ctrl: bool,
 ) -> Option<bool> {
     let mut answer = None;
     for key in keys.read() {
@@ -640,13 +643,30 @@ fn type_keys(
                 answer = Some(true);
             }
             KeyCode::Escape => escape(library, screen, &mut answer),
+            KeyCode::KeyZ if ctrl => {
+                let library = &mut **library;
+                if let Some(Dialog::Note { text, .. }) = &mut library.dialog
+                    && let Some(previous) = library.note_text_history.pop_back()
+                {
+                    *text = previous;
+                }
+            }
             _ => {
                 let typed = key.text.as_deref().unwrap_or("");
                 if typed.is_empty() && !backspace {
                     continue;
                 }
                 let searching = navigate(library, screen, |nav| nav.searching());
-                if let Some(text) = library.dialog.as_mut().and_then(Dialog::text_mut) {
+                if let Some(Dialog::Note { text, .. }) = &mut library.dialog {
+                    let before = text.clone();
+                    edit_text(text, typed, backspace);
+                    if *text != before {
+                        if library.note_text_history.len() == 30 {
+                            library.note_text_history.pop_front();
+                        }
+                        library.note_text_history.push_back(before);
+                    }
+                } else if let Some(text) = library.dialog.as_mut().and_then(Dialog::text_mut) {
                     edit_text(text, typed, backspace);
                 } else if library.dialog.is_none() && searching {
                     edit_text(&mut library.search, typed, backspace);
@@ -711,6 +731,7 @@ pub(super) fn screen_input(
     mut commands: Commands,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut keys: MessageReader<KeyboardInput>,
+    keyboard: Res<ButtonInput<KeyCode>>,
     mut wheel: MessageReader<MouseWheel>,
     mut dropped: MessageReader<FileDragAndDrop>,
     mut screen: ResMut<Screen>,
@@ -744,7 +765,8 @@ pub(super) fn screen_input(
         poll_picker(&mut library);
     }
     // The table is borrowed only when used: borrowing it mutably marks it changed.
-    if let Some(yes) = type_keys(&mut library, &mut keys, &mut screen) {
+    let ctrl = super::input::ctrl_active(&keyboard);
+    if let Some(yes) = type_keys(&mut library, &mut keys, &mut screen, ctrl) {
         answer_dialog(
             &mut library,
             yes,
@@ -868,6 +890,7 @@ pub(super) fn autosave(
             .note_at(cell)
             .map(|n| n.text.clone())
             .unwrap_or_default();
+        library.note_text_history.clear();
         library.dialog = Some(Dialog::Note { cell, text });
         return;
     }

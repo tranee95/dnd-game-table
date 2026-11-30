@@ -9,7 +9,7 @@ use crate::scene::Scene;
 use crate::spells::{SPELLS, describe};
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 9] = [
+pub const MENU_TITLES: [&str; 10] = [
     "Файл",
     "Редактор",
     "Карта",
@@ -18,6 +18,7 @@ pub const MENU_TITLES: [&str; 9] = [
     "Предметы",
     "Эффекты",
     "Заклинания",
+    "Заметки",
     "Вид",
 ];
 
@@ -130,7 +131,38 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
         title: "Заклинания".to_owned(),
         entries: spells.0,
     });
+    let notes = if scene.notes().is_empty() {
+        vec![MenuEntry {
+            label: "В сцене пока нет заметок".to_owned(),
+            key: "",
+            command: None,
+        }]
+    } else {
+        scene
+            .notes()
+            .iter()
+            .map(|note| {
+                let title: String = note
+                    .text
+                    .lines()
+                    .next()
+                    .unwrap_or("")
+                    .chars()
+                    .take(36)
+                    .collect();
+                entry(
+                    format!("{} · {title}", crate::layout::cell_name(note.pos)),
+                    Command::CenterGmOn(note.pos),
+                )
+            })
+            .collect()
+    };
+    menus.push(BarMenu {
+        title: "Заметки".to_owned(),
+        entries: notes,
+    });
     let mut view = vec![
+        entry("Очистить маршрут".to_owned(), Command::ClearRoute),
         MenuEntry {
             label: mark(info.grid, "Сетка"),
             key: "G",
@@ -376,7 +408,10 @@ mod tests {
         let titles: Vec<&str> = menus.iter().map(|m| m.title.as_str()).collect();
         assert_eq!(titles, MENU_TITLES);
         for m in &menus {
-            assert!(m.entries.iter().any(|e| e.command.is_some()), "{}", m.title);
+            assert!(!m.entries.is_empty(), "{}", m.title);
+            if m.title != "Заметки" {
+                assert!(m.entries.iter().any(|e| e.command.is_some()), "{}", m.title);
+            }
         }
         let got = all(&menus);
         for kind in EffectKind::ALL {
@@ -467,6 +502,19 @@ mod tests {
             "Сцена: Таверна · тема: Светлая · 24×14 клеток"
         );
         assert_eq!(scene_line("Пусто", "", 5, 5), "Сцена: Пусто · 5×5 клеток");
+    }
+
+    #[test]
+    fn notes_menu_points_to_cells_in_the_gm_view() {
+        let mut scene = demo_tavern();
+        let cell = crate::grid::CellPos::new(2, 3);
+        scene.add_note(cell, "Рычаг за алтарём").unwrap();
+        let menus = menu_bar(&scene, &info());
+        let notes = menus.iter().find(|menu| menu.title == "Заметки").unwrap();
+        assert!(notes.entries.iter().any(|item| {
+            item.label.contains("Рычаг за алтарём")
+                && item.command == Some(Command::CenterGmOn(cell))
+        }));
     }
 
     #[test]

@@ -167,7 +167,7 @@ pub(super) fn aim_spell(
 pub(super) fn expire_spells(time: Res<Time>, mut table: ResMut<Table>) {
     let now = time.elapsed_secs_f64();
     if table.session.spells.iter().any(|spell| spell.expired(now)) {
-        table.session.spells.retain(|spell| !spell.expired(now));
+        table.session.expire_spells(now);
     }
 }
 

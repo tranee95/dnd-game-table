@@ -91,6 +91,11 @@ pub enum Command {
     RemoveEffectAt(CellPos),
     /// Writes the scene to its file now.
     SaveScene,
+    Undo,
+    PointAt(CellPos),
+    RoutePoint(CellPos),
+    ClearRoute,
+    CenterGmOn(CellPos),
     /// Saves the scene and goes back to the registry of scenes, or to the campaign in play.
     ToRegistry,
     /// Asks for the text of a new GM note in the cell.
@@ -222,6 +227,7 @@ impl Menu {
 
     fn editor_section(&mut self, info: &MenuInfo) {
         self.title("Редактор");
+        self.item("Отменить", "Ctrl+Z", Command::Undo);
         let toggle = if info.editing {
             "Выключить рисование (ЛКМ снова открывает туман)"
         } else {
@@ -321,6 +327,7 @@ impl Menu {
             Command::NextLight,
         );
         self.item("Сменить тему текстур", "T", Command::NextTheme);
+
         self.item("Сохранить сцену", "Ctrl+S", Command::SaveScene);
         let back = if in_campaign {
             "← К кампании"

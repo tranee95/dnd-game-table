@@ -25,9 +25,22 @@ pub enum Carry {
 /// A drawing tool and the material and texture it draws with.
 type Stroke = (Tool, (Paint, u8));
 
+const UNDO_LIMIT: usize = 30;
+
+#[derive(Debug)]
+struct UndoStep {
+    scene: Option<crate::scene::UndoEdit>,
+    spells: Option<Vec<PlacedSpell>>,
+}
+
 #[derive(Debug)]
 pub struct Session {
     pub scene: Scene,
+    history: std::collections::VecDeque<UndoStep>,
+    before_edit: Option<(Scene, Vec<PlacedSpell>)>,
+    pub route: Vec<CellPos>,
+    pub pointer: Option<CellPos>,
+    pub pointer_generation: u64,
     /// The chosen tool, its mode and every tool's brush. The fields below up to `placing`
     /// follow from it (see [`Session::sync_tools`]); the drawing code reads them.
     pub tools: ToolState,
@@ -85,6 +98,11 @@ impl Session {
     pub fn new(scene: Scene, viewport: Viewport) -> Self {
         Self {
             scene,
+            history: std::collections::VecDeque::new(),
+            before_edit: None,
+            route: Vec::new(),
+            pointer: None,
+            pointer_generation: 0,
             tools: ToolState::default(),
             terrain: Paint::Floor,
             terrain_look: 0,
@@ -119,6 +137,11 @@ impl Session {
     /// gone (they dissipate when the GM leaves a scene).
     pub fn open_scene(&mut self, scene: Scene, viewport: Viewport) {
         self.viewport = viewport;
+        self.history.clear();
+        self.route.clear();
+        self.pointer = None;
+        self.before_edit = None;
+        self.carrying = None;
         self.scene = scene;
         self.editing = true;
         self.placing = None;
@@ -155,6 +178,9 @@ impl Session {
     /// then it drops what the select tool carries, and only then does it go back to the
     /// select tool. Returns the command to do, if any.
     pub fn escape(&mut self) -> Option<Command> {
+        if !self.route.is_empty() {
+            return Some(Command::ClearRoute);
+        }
         if self.stroke_start.is_some() {
             self.stroke_start = None;
         } else if self.carrying.is_some() {
@@ -185,13 +211,19 @@ impl Session {
                 (Some((Tool::Brush, (Paint::Floor, 0))), None)
             }
             ModeAction::PlaceProp => (None, Some(Placing::Prop)),
+
             ModeAction::PlaceEffect => (None, Some(Placing::Effect(self.effect))),
             ModeAction::PlaceLight => (None, Some(Placing::Effect(self.light_effect))),
             ModeAction::RemoveProps | ModeAction::RemoveEffects | ModeAction::RemoveLights => {
                 (None, Some(Placing::Erase))
             }
             ModeAction::CastSpell => (None, Some(Placing::Spell(self.spell))),
-            ModeAction::RemoveSpell | ModeAction::FogBrush | ModeAction::FogRoom => (None, None),
+            ModeAction::ScatterProps
+            | ModeAction::Pointer
+            | ModeAction::Route
+            | ModeAction::RemoveSpell
+            | ModeAction::FogBrush
+            | ModeAction::FogRoom => (None, None),
         };
         self.editing = stroke.is_some() || action == ModeAction::RemoveSpell;
         if let Some((tool, (paint, look))) = stroke {
@@ -290,6 +322,60 @@ impl Session {
         self.sync_tools();
     }
 
+    pub fn begin_edit(&mut self) {
+        if self.before_edit.is_none() {
+            self.before_edit = Some((self.scene.clone(), self.spells.clone()));
+        }
+    }
+
+    pub fn finish_edit(&mut self) {
+        let Some((scene, spells)) = self.before_edit.take() else {
+            return;
+        };
+        let step = UndoStep {
+            scene: (scene != self.scene)
+                .then(|| crate::scene::UndoEdit::between(scene, &self.scene)),
+            spells: (spells != self.spells).then_some(spells),
+        };
+        if step.scene.is_some() || step.spells.is_some() {
+            if self.history.len() == UNDO_LIMIT {
+                self.history.pop_front();
+            }
+            self.history.push_back(step);
+        }
+    }
+
+    /// Timed expiration is not an edit.
+    pub fn expire_spells(&mut self, now: f64) {
+        self.spells.retain(|spell| !spell.expired(now));
+        if let Some((_, spells)) = &mut self.before_edit {
+            spells.retain(|spell| !spell.expired(now));
+        }
+    }
+
+    pub fn scatter_props(&mut self, pack: &TexturePack, cell: CellPos) {
+        let cells = crate::edit::drag_cells(self.scene.grid(), self.brush_last, cell, self.brush);
+        for object in placement::undergrowth(&self.scene, pack, &cells) {
+            let _ = self.scene.add_object(object);
+        }
+        self.brush_last = Some(cell);
+    }
+
+    /// Distance in cells, counting a diagonal as one cell on each leg.
+    #[must_use]
+    pub fn route_length(&self) -> u64 {
+        self.route
+            .windows(2)
+            .map(|leg| u64::from(leg[0].x.abs_diff(leg[1].x).max(leg[0].y.abs_diff(leg[1].y))))
+            .sum()
+    }
+
+    #[must_use]
+    pub fn visible_pointer(&self) -> Option<CellPos> {
+        self.pointer
+            .filter(|&cell| self.scene.fog().is_revealed(self.scene.grid(), cell))
+    }
+
     /// Does one GM command.
     #[allow(clippy::too_many_lines)]
     pub fn apply(&mut self, pack: Option<&TexturePack>, command: Command) {
@@ -300,6 +386,33 @@ impl Session {
         let calibration = self.viewport.calibration();
         let props = pack.map_or(1, |p| p.props.len().max(1));
         match command {
+            Command::Undo => {
+                self.finish_edit();
+                if let Some(edit) = self.history.pop_back() {
+                    if let Some(scene) = edit.scene {
+                        scene.restore(&mut self.scene);
+                        self.viewport.pan_by(0, 0, self.scene.grid());
+                    }
+                    if let Some(spells) = edit.spells {
+                        self.spells = spells;
+                    }
+                    self.route.retain(|&pos| self.scene.grid().contains(pos));
+                    self.carrying = None;
+                    self.stroke_start = None;
+                    self.brush_last = None;
+                }
+            }
+            Command::PointAt(cell) => {
+                self.pointer = Some(cell).filter(|&pos| self.scene.fog().is_revealed(grid, pos));
+                self.pointer_generation = self.pointer_generation.wrapping_add(1);
+            }
+            Command::RoutePoint(cell) => {
+                if grid.contains(cell) && self.route.last() != Some(&cell) {
+                    self.route.push(cell);
+                }
+            }
+            Command::ClearRoute => self.route.clear(),
+
             Command::ToggleCurtain => self.curtain.toggle(),
             Command::TurnClockwise => self.viewport.turn_clockwise(grid),
             Command::TurnCounterclockwise => self.viewport.turn_counterclockwise(grid),
@@ -375,7 +488,8 @@ impl Session {
                 }
             }
             Command::SetAmbient(level) => self.scene.ambient = level,
-            Command::ToggleLayer(_)
+            Command::CenterGmOn(_)
+            | Command::ToggleLayer(_)
             | Command::ToggleGrid
             | Command::ToggleTableFrame
             | Command::ZoomIn
@@ -586,6 +700,63 @@ mod tests {
     use crate::scene::{Blocks, NewObject};
     use crate::viewport::ScreenSize;
 
+    #[test]
+    fn undo_keeps_thirty_completed_edits_and_skips_no_ops() {
+        let mut s = session();
+        for i in 0..32 {
+            s.begin_edit();
+            s.scene.name = i.to_string();
+            s.finish_edit();
+            s.begin_edit();
+            s.finish_edit();
+        }
+        for _ in 0..31 {
+            s.apply(None, Command::Undo);
+        }
+        assert_eq!(s.scene.name, "1");
+    }
+
+    #[test]
+    fn route_counts_each_leg_and_ping_respects_fog() {
+        let mut s = session();
+        let cell = CellPos::new(2, 3);
+        for pos in [CellPos::new(0, 0), CellPos::new(2, 0), cell] {
+            s.apply(None, Command::RoutePoint(pos));
+        }
+        assert_eq!(s.route_length(), 5);
+        s.apply(None, Command::PointAt(cell));
+        assert_eq!(s.visible_pointer(), None);
+        s.apply(None, Command::RevealAt(cell));
+        s.apply(None, Command::PointAt(cell));
+        assert_eq!(s.visible_pointer(), Some(cell));
+    }
+
+    #[test]
+    fn dense_undo_restores_thirty_full_size_edits() {
+        let mut s = session();
+        let grid = GridSize::new(512, 512).unwrap();
+        s.open_scene(Scene::new("large", grid, ThemeId(0)), s.viewport);
+        let original = s.scene.clone();
+        let cells: Vec<_> = (0..grid.rows())
+            .flat_map(|y| (0..grid.cols()).map(move |x| CellPos::new(x, y)))
+            .collect();
+        for look in 0..30 {
+            s.begin_edit();
+            crate::edit::paint_look(&mut s.scene, &cells, Paint::Floor, look);
+            s.finish_edit();
+        }
+        let start = std::time::Instant::now();
+        for _ in 0..30 {
+            s.apply(None, Command::Undo);
+        }
+        eprintln!(
+            "30 dense undos: {:?}; terrain buffers: {} bytes",
+            start.elapsed(),
+            30 * cells.len() * size_of::<Cell>()
+        );
+        assert_eq!(s.scene, original);
+    }
+
     fn session() -> Session {
         let grid = GridSize::new(10, 8).unwrap();
         let mut scene = Scene::new("проба", grid, ThemeId(0));
@@ -714,7 +885,7 @@ mod tests {
         s.apply(None, Command::RemoveSpellAt(CellPos::new(1, 1)));
         assert_eq!(s.spells.len(), 1);
         s.apply(None, Command::ClearSpells);
-        assert!(s.spells.is_empty());
+        assert_eq!(s.spells, []);
     }
 
     #[test]
