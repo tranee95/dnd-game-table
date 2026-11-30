@@ -11,7 +11,7 @@ use table_core::grid::GridSize;
 use table_core::light::LightLevel;
 use table_core::registry::parse_tags;
 use table_core::scene::{Scene, ThemeId};
-use table_core::screens::{CampaignButton, RegistryButton, TileAction};
+use table_core::screens::{CampaignButton, RegistryButton, TileAction, new_scene_size};
 use table_core::store::{
     free_file_name, import_scene, restore_scene, save_campaign, save_scene, trash_scene,
 };
@@ -19,9 +19,6 @@ use table_core::store::{
 use super::library::{Button, Ctx, Dialog, Library, Opened, Screen, navigate};
 use super::{Table, open_scene};
 use table_core::nav::Nav;
-
-/// Size of a new scene in cells: a room of 150 by 100 feet.
-const NEW_SCENE: (u32, u32) = (30, 20);
 
 /// Opens the system's dialog for choosing scene files, without stopping the window.
 pub(super) fn start_picker(library: &mut Library) {
@@ -119,22 +116,28 @@ fn change_campaign(library: &mut Library, change: impl FnOnce(&mut Campaign)) {
 }
 
 /// Does what the dialog asked, if the answer is yes, and closes it.
-pub(super) fn answer_dialog(
-    library: &mut Library,
-    yes: bool,
-    table: Option<&mut Table>,
-    images: &mut Assets<Image>,
-    screen: &mut Screen,
-) {
-    let Some(dialog) = library.dialog.take() else {
+pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
+    let Some(dialog) = ctx.library.dialog.take() else {
         return;
     };
     if !yes {
         return;
     }
+    let library = &mut *ctx.library;
+    let screen = &mut *ctx.screen;
     match dialog {
+        Dialog::NewScene { text, .. } => {
+            if let Some(grid) = new_scene_size(&text) {
+                new_scene(ctx, grid);
+            } else {
+                library.dialog = Some(Dialog::NewScene {
+                    text,
+                    invalid: true,
+                });
+            }
+        }
         Dialog::Note { cell, text } => {
-            if let Some(table) = table {
+            if let Some(table) = ctx.table.as_deref_mut() {
                 table.session.finish_edit();
                 table.session.begin_edit();
                 write_note(table, cell, &text);
@@ -170,7 +173,6 @@ pub(super) fn answer_dialog(
         }
         other => scene_dialog(library, other),
     }
-    let _ = images;
 }
 
 /// A note's text written into the cell; an empty text takes the note away.
@@ -248,7 +250,7 @@ fn show_on_map(ctx: &mut Ctx, scene: Scene, opened: Opened, editing: bool) {
     ctx.library.autosave = table_core::screens::Autosave::default();
     ctx.library.menu = None;
     table.session.in_campaign = matches!(opened, Opened::Campaign { .. });
-    open_scene(table, ctx.images, scene);
+    open_scene(table, scene);
     // The table stays black until the GM opens the curtain (Space).
     table.session.curtain.close();
     table.session.tools.set_game(!editing);
@@ -289,10 +291,7 @@ fn play(ctx: &mut Ctx, id: CampaignSceneId) {
 }
 
 /// Makes an empty scene under a free name, saves it and opens it.
-fn new_scene(ctx: &mut Ctx) {
-    let Ok(grid) = GridSize::new(NEW_SCENE.0, NEW_SCENE.1) else {
-        return;
-    };
+fn new_scene(ctx: &mut Ctx, grid: GridSize) {
     let file = free_file_name(&ctx.library.dir, "Новая сцена");
     let mut scene = Scene::new(file.clone(), grid, ThemeId(0));
     // A new scene is built in the open; the GM hides parts of it for the players later.
@@ -326,7 +325,12 @@ fn copy_into_campaign(ctx: &mut Ctx, file: &str) {
 pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
     let library = &mut *ctx.library;
     match button {
-        Button::Registry(RegistryButton::NewScene) => new_scene(ctx),
+        Button::Registry(RegistryButton::NewScene) => {
+            ctx.library.dialog = Some(Dialog::NewScene {
+                text: String::new(),
+                invalid: false,
+            });
+        }
         Button::Registry(RegistryButton::Import) => start_picker(library),
         Button::Registry(RegistryButton::Trash) => {
             navigate(library, ctx.screen, Nav::open_trash);

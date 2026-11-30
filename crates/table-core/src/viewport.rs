@@ -269,7 +269,7 @@ pub struct GmZoom {
 }
 
 /// Closest the GM can look: a cell this many times as big as with the whole scene shown.
-pub const MAX_GM_ZOOM: f32 = 8.0;
+pub const MAX_GM_ZOOM: f32 = 64.0;
 
 impl GmZoom {
     /// The whole scene.
@@ -368,6 +368,40 @@ impl GmMapView {
     #[must_use]
     pub const fn with(self, zoom: GmZoom) -> Self {
         Self { zoom, ..self }
+    }
+
+    /// Keeps the full map visible in fit mode. When zoomed in, keeps the old scale and
+    /// the point under the cursor as close as the new bounds allow.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn zoom_after_growth(
+        self,
+        old: GridSize,
+        new: GridSize,
+        growth: crate::scene::Growth,
+        (x, y): (f32, f32),
+    ) -> GmZoom {
+        if self.zoom.zoom <= GmZoom::FIT.zoom {
+            return GmZoom::FIT;
+        }
+        let (cell, left, top) = self.fit(old);
+        let (fit, _, _) = self.with(GmZoom::FIT).fit(new);
+        if fit <= 0.0 || cell <= 0.0 {
+            return self.zoom;
+        }
+        let zoom = (cell / fit).clamp(1.0, MAX_GM_ZOOM);
+        let new_cell = fit * zoom;
+        let focus = (
+            ((x - left) / cell
+                + growth.shift_x as f32
+                + (self.left + self.width / 2.0 - x) / new_cell)
+                / new.cols() as f32,
+            ((y - top) / cell
+                + growth.shift_y as f32
+                + (self.top + self.height / 2.0 - y) / new_cell)
+                / new.rows() as f32,
+        );
+        GmZoom { zoom, focus }.clamped(self, new)
     }
 
     /// Side of a cell and the top-left corner of the scene. A scene smaller than the view is
@@ -751,13 +785,41 @@ mod tests {
     }
 
     #[test]
-    fn zoom_stays_between_the_whole_scene_and_eight_times() {
+    fn zoom_stays_between_the_whole_scene_and_maximum() {
         let view = gm_view();
         let g = grid(20, 10);
         let far = GmZoom::FIT.zoomed_at(view, g, 50.0, 150.0, 0.1);
         assert!((far.zoom - 1.0).abs() < 1e-4);
         let near = GmZoom::FIT.zoomed_at(view, g, 50.0, 150.0, 100.0);
         assert!((near.zoom - MAX_GM_ZOOM).abs() < 1e-4);
+    }
+
+    #[test]
+    fn growth_keeps_the_old_cell_under_the_cursor() {
+        let old = grid(20, 10);
+        let new = grid(24, 14);
+        let growth = crate::scene::Growth {
+            shift_x: 4,
+            shift_y: 4,
+        };
+        let fit = gm_view();
+        assert_eq!(
+            fit.zoom_after_growth(old, new, growth, (20.0, 110.0)),
+            GmZoom::FIT
+        );
+        let view = fit.with(GmZoom {
+            zoom: 2.0,
+            focus: (0.25, 0.25),
+        });
+        let (size, left, top) = view.fit(old);
+        let cursor = (left + size * 0.5, top + size * 0.5);
+        let zoom = view.zoom_after_growth(old, new, growth, cursor);
+        let grown = view.with(zoom);
+        assert_eq!(
+            grown.cell_at(cursor.0, cursor.1, new),
+            Some(CellPos::new(4, 4))
+        );
+        assert!((grown.fit(new).0 - size).abs() < 1e-3);
     }
 
     #[test]

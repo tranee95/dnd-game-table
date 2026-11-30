@@ -19,6 +19,75 @@ use super::gm_menu::GmMenu;
 use super::{GmView, Table, gm_map_view};
 use crate::textures::Pack;
 
+/// Expands the scene before the active drawing or placement system reads the cursor.
+pub(super) fn grow_map(
+    mut gm_view: ResMut<GmView>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    menu: Res<GmMenu>,
+    pack: Option<Res<Pack>>,
+    mut table: ResMut<Table>,
+    mut previous: Local<Option<(Vec2, Option<CellPos>)>>,
+) {
+    gm_view.bypass_change_detection().edit_cell = None;
+    let pressed = mouse.just_pressed(MouseButton::Left);
+    let held = mouse.pressed(MouseButton::Left);
+    let released = mouse.just_released(MouseButton::Left);
+    let last = previous.take().filter(|_| !pressed);
+    if menu.blocks_mouse() || table.session.tools.in_game() {
+        return;
+    }
+    let action = table.session.tools.mode().spec().action;
+    let active = match action {
+        ModeAction::Terrain(Tool::Rect) | ModeAction::Wall(Tool::Rect | Tool::Room) => {
+            pressed || ((held || released) && table.session.stroke_start.is_some())
+        }
+        ModeAction::Terrain(Tool::Brush) | ModeAction::ScatterProps | ModeAction::LightZone(_) => {
+            held
+        }
+        ModeAction::Terrain(_)
+        | ModeAction::Wall(_)
+        | ModeAction::Door { .. }
+        | ModeAction::PlaceProp
+        | ModeAction::PlaceEffect
+        | ModeAction::PlaceLight => pressed,
+        _ => false,
+    };
+    if !active {
+        return;
+    }
+    let Ok(window) = windows.single() else { return };
+    let Some(cursor) = window.cursor_position() else {
+        return;
+    };
+    // A stationary held button keeps editing the same cell, even if fitting the larger
+    // scene moved that cell away from the cursor. It must not grow the map every frame.
+    if let Some((_, mapped)) = last.filter(|(at, _)| *at == cursor) {
+        gm_view.bypass_change_detection().edit_cell = mapped;
+        *previous = held.then_some((cursor, mapped));
+        return;
+    }
+    *previous = held.then_some((cursor, None));
+    let view = gm_map_view(window, &gm_view);
+    let old = table.session.scene.grid();
+    let Some(cell) = view.cell_at(cursor.x, cursor.y, old) else {
+        return;
+    };
+    let Some(growth) = table
+        .bypass_change_detection()
+        .session
+        .expand_for_edit(cell, pack.as_deref().map(|p| &p.def))
+    else {
+        return;
+    };
+    table.set_changed();
+    let grid = table.session.scene.grid();
+    gm_view.zoom = view.zoom_after_growth(old, grid, growth, (cursor.x, cursor.y));
+    let mapped = Some(growth.translate(cell));
+    gm_view.bypass_change_detection().edit_cell = mapped;
+    *previous = held.then_some((cursor, mapped));
+}
+
 /// Draws with the chosen tool and material while the editor is on.
 pub(super) fn draw_scene(
     gm_view: Res<GmView>,
@@ -35,7 +104,9 @@ pub(super) fn draw_scene(
     let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let cursor = window.cursor_position();
-    let cell = cursor.and_then(|c| view.cell_at(c.x, c.y, grid));
+    let cell = gm_view
+        .edit_cell
+        .or_else(|| cursor.and_then(|c| view.cell_at(c.x, c.y, grid)));
     let held = mouse.pressed(MouseButton::Left);
     // A brush stroke that leaves the map starts afresh when it comes back, so no stray line
     // joins where it left and where it came in.
@@ -55,9 +126,10 @@ pub(super) fn draw_scene(
     }
     // Walls never go through props that stand on the floor: a stroke is checked against
     // the scene as it was, and the cells it could not take flash red.
-    let before = (held || mouse.just_released(MouseButton::Left))
-        .then(|| table.session.scene.clone())
-        .filter(|s| !s.objects().is_empty());
+    let before = (table.session.paint == Paint::Wall
+        && !table.session.scene.objects().is_empty()
+        && (held || mouse.just_released(MouseButton::Left)))
+    .then(|| table.session.scene.clone());
     'draw: {
         if draw_by_mode(
             &mut table,
@@ -140,8 +212,8 @@ fn draw_with_tool(
                 && let Some(start) = table.session.stroke_start.take()
             {
                 // Released past the edge: the stroke ends on the nearest cell of the map.
-                let end = cursor
-                    .and_then(|c| view.cell_at_clamped(c.x, c.y, grid))
+                let end = cell
+                    .or_else(|| cursor.and_then(|c| view.cell_at_clamped(c.x, c.y, grid)))
                     .unwrap_or(start);
                 if tool == Tool::Room {
                     paint_room(&mut table.session.scene, start, end);

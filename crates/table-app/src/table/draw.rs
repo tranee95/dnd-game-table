@@ -236,6 +236,17 @@ pub(super) fn redraw_map(
     let changes = redraw.0;
     let pack_changed = pack.as_ref().is_some_and(Res::is_changed);
     let scene = &table.session.scene;
+    let grid = scene.grid();
+    if changes.viewport
+        && images
+            .get(&table.map_image)
+            .is_some_and(|image| image.width() != grid.cols() || image.height() != grid.rows())
+    {
+        for handle in [&table.map_image, &table.gm_image, &table.fog_image] {
+            let _ = images.insert(handle, cell_image(scene));
+        }
+        let _ = images.insert(&table.shade_image, smooth_cell_image(scene));
+    }
     if changes.light {
         light_cache.0 = Some(spells::light(&table));
     }
@@ -270,7 +281,6 @@ pub(super) fn redraw_map(
         return;
     }
     let (left, top, cell) = map_corner(&table);
-    let grid = scene.grid();
     #[allow(clippy::cast_precision_loss)]
     let (w, h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
     for (entity, z, shown) in [
@@ -314,7 +324,7 @@ pub(super) fn is_wall(scene: &Scene, x: i64, y: i64) -> bool {
 }
 
 /// Spawns one textured sprite per visible cell, plus door leaves. Only visible cells get a
-/// sprite, so even a 512×512 scene costs about a screenful of sprites.
+/// sprite, so even a 1000×1000 scene costs about a screenful of sprites.
 /// A door leaf with its dark outline: across the doorway when shut, along one side when open.
 pub(super) fn spawn_door(
     commands: &mut Commands,

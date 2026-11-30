@@ -8,12 +8,12 @@ use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::grid::CellPos;
-use table_core::layers::Layer;
+use table_core::layers::{Layer, Layers};
 use table_core::menu::{Command, Placing};
 use table_core::pack::tile_offset;
 use table_core::palette::effect_look;
 use table_core::placement;
-use table_core::render::gm_shade;
+use table_core::render::{Palette, View, cell_colors, gm_overview, gm_shade};
 use table_core::scene::CellKind;
 use table_core::toolbar::Rect as UiRect;
 use table_core::viewport::{GmMapView, GmZoom};
@@ -38,6 +38,8 @@ const Z_GHOST: f32 = 4.5;
 const GRID_LINE: Color = Color::srgba(0.0, 0.0, 0.0, 0.35);
 /// Cells smaller than this get no grid lines: they would hide the map.
 const GRID_MIN_CELL: f32 = 5.0;
+/// At distant zoom levels use one texture for the overview instead of thousands of tiles.
+const TEXTURE_MIN_CELL: f32 = 8.0;
 const GHOST_ALPHA: f32 = 0.6;
 /// How much one notch of the wheel zooms.
 const ZOOM_STEP: f32 = 1.15;
@@ -51,6 +53,7 @@ pub(super) struct GmMapState {
     /// What the map drawing shows.
     drawn_for: Option<String>,
     shade: Option<(Entity, Handle<Image>)>,
+    overview_layers: Option<Layers>,
     /// Where the mouse was last frame while dragging the map.
     drag_from: Option<Vec2>,
     ghost_for: Option<String>,
@@ -261,7 +264,31 @@ pub(super) fn redraw_gm_map(
     // GM camera: world origin at the window center, y up.
     let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
     let middle = to_world(left + w / 2.0, top + h / 2.0);
-    let textured = pack.is_some();
+    let textured = pack.is_some() && cell >= TEXTURE_MIN_CELL;
+    let overview = pack.is_some() && !textured;
+    if overview {
+        if (redraw.0.gm_map || state.overview_layers != Some(gm_view.layers))
+            && let Some(mut image) = images.get_mut(&table.gm_image)
+        {
+            image.data = Some(pixels(gm_overview(
+                scene,
+                &Palette::default(),
+                gm_view.layers,
+            )));
+        }
+        state.overview_layers = Some(gm_view.layers);
+    } else if state.overview_layers.take().is_some()
+        && pack.is_none()
+        && let Some(light) = light.0.as_ref()
+        && let Some(mut image) = images.get_mut(&table.gm_image)
+    {
+        image.data = Some(pixels(cell_colors(
+            scene,
+            light,
+            &Palette::default(),
+            View::Gm,
+        )));
+    }
     if let Ok((mut sprite, mut transform, mut visibility)) = sprites.get_mut(table.gm_map) {
         sprite.custom_size = Some(Vec2::new(w, h));
         *transform = Transform::from_xyz(middle.x, middle.y, -1.0);
@@ -280,7 +307,7 @@ pub(super) fn redraw_gm_map(
         (x1.ceil() as u32).min(grid.cols()),
         (y1.ceil() as u32).min(grid.rows()),
     );
-    if let Some(pack) = pack.as_deref() {
+    if textured && let Some(pack) = pack.as_deref() {
         let floor = gm_view.layers.shows(Layer::Floor);
         let walls = gm_view.layers.shows(Layer::Walls);
         let src = pack.def.cell_px;
@@ -341,7 +368,9 @@ pub(super) fn redraw_gm_map(
                 }
             }
         }
-        // Light and fog over the tiles, one texel per cell.
+    }
+    if pack.is_some() {
+        // Light and fog over either the tiles or the overview, one texel per cell.
         let lit = gm_view.layers.shows(Layer::Light);
         let fog = gm_view.layers.shows(Layer::Fog);
         if let Some(map) = light.0.as_ref() {

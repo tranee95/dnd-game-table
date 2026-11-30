@@ -147,6 +147,7 @@ impl Plugin for TablePlugin {
                     panel::handle_panel.run_if(in_edit),
                     map_view::apply_view_wants,
                     map_view::zoom_and_drag.run_if(in_edit),
+                    editor::grow_map.run_if(in_edit),
                     (place_on_click, spells::aim_spell).run_if(in_edit),
                     paint_fog.run_if(in_edit),
                     editor::draw_scene.run_if(in_edit),
@@ -252,16 +253,9 @@ fn in_edit(screen: Res<Screen>, library: Option<Res<library::Library>>) -> bool 
 #[derive(Component)]
 struct GmCamera;
 
-/// Puts a scene from the registry on the table: new pictures of its size, the view from its
-/// top-left corner turned as before, and the left button drawing it.
-fn open_scene(table: &mut Table, images: &mut Assets<Image>, scene: Scene) {
+/// Puts a scene from the registry on the table, turned as before.
+fn open_scene(table: &mut Table, scene: Scene) {
     let grid = scene.grid();
-    if grid != table.session.scene.grid() {
-        for handle in [&table.map_image, &table.gm_image, &table.fog_image] {
-            let _ = images.insert(handle, cell_image(&scene));
-        }
-        let _ = images.insert(&table.shade_image, smooth_cell_image(&scene));
-    }
     let old = table.session.viewport;
     let mut viewport = Viewport::new(old.screen(), old.calibration());
     for _ in 0..old.turn() {
@@ -306,6 +300,7 @@ fn gm_map_view(window: &Window, view: &GmView) -> GmMapView {
 #[derive(Resource, Debug)]
 struct GmView {
     zoom: GmZoom,
+    edit_cell: Option<CellPos>,
     layers: Layers,
     grid: bool,
     table_frame: bool,
@@ -315,6 +310,7 @@ impl Default for GmView {
     fn default() -> Self {
         Self {
             zoom: GmZoom::FIT,
+            edit_cell: None,
             layers: Layers::default(),
             grid: true,
             table_frame: true,

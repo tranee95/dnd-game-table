@@ -13,24 +13,12 @@ use crate::scene::Scene;
 /// Current version of the scene file format. Bump it, in the same change, whenever a field or
 /// an enum variant is added or changed, and add a migration: a program that finds a newer
 /// format refuses the file, while an old program that finds a new field it does not know
-/// would drop it silently on its next save. Format 2 only marks files written after the
-/// fields `look`, `secret`, `ambient`, `lights`, `fog`, `effects` and `tags` arrived.
-pub const SCENE_FORMAT: u32 = 2;
+/// would drop it silently on its next save. Format 3 supports the larger grid and fog mask.
+pub const SCENE_FORMAT: u32 = 3;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
-pub const CAMPAIGN_FORMAT: u32 = 2;
+pub const CAMPAIGN_FORMAT: u32 = 3;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
-
-#[cfg(test)]
-#[test]
-fn largest_scene_round_trips_through_files() {
-    let grid = crate::grid::GridSize::new(1000, 1000).unwrap();
-    let scene = Scene::new("Large map", grid, crate::scene::ThemeId(0));
-    let text = scene_to_ron(&scene).unwrap();
-    assert!(scene_from_ron(&text).unwrap() == scene);
-    assert!(crate::grid::GridSize::new(1001, 1000).is_err());
-    assert!(crate::grid::GridSize::new(1000, 1001).is_err());
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileError {
@@ -92,8 +80,14 @@ struct CampaignFileV1 {
 }
 
 fn to_ron<T: Serialize>(value: &T) -> Result<String, FileError> {
-    let text = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
-        .map_err(|e| FileError::Parse(e.to_string()))?;
+    let write_error = |e: ron::Error| FileError::Parse(e.to_string());
+    let mut text = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
+        .map_err(write_error)?;
+    // Preserve readable RON for smaller scenes and keep large grids within the read limit.
+    if text.len() > MAX_FILE_BYTES {
+        drop(text);
+        text = ron::to_string(value).map_err(write_error)?;
+    }
     guard_size(text, MAX_FILE_BYTES)
 }
 
@@ -143,7 +137,7 @@ pub fn scene_to_ron(scene: &Scene) -> Result<String, FileError> {
 pub fn scene_from_ron(text: &str) -> Result<Scene, FileError> {
     // Each future format gets an arm that parses it and migrates to the current model.
     let scene = match read_format(text, SCENE_FORMAT)? {
-        1 | 2 => parse::<SceneFileV1>(text)?.scene,
+        1..=3 => parse::<SceneFileV1>(text)?.scene,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     scene
@@ -169,7 +163,7 @@ pub fn campaign_to_ron(campaign: &Campaign) -> Result<String, FileError> {
 /// See [`FileError`].
 pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
     let campaign = match read_format(text, CAMPAIGN_FORMAT)? {
-        1 | 2 => parse::<CampaignFileV1>(text)?.campaign,
+        1..=3 => parse::<CampaignFileV1>(text)?.campaign,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     campaign.validate().map_err(FileError::Invalid)?;
@@ -254,7 +248,7 @@ mod tests {
     fn scene_round_trips() {
         let scene = sample_scene();
         let text = scene_to_ron(&scene).unwrap();
-        assert!(text.contains("format: 2"), "{text}");
+        assert!(text.contains("format: 3"), "{text}");
         assert_eq!(scene_from_ron(&text).unwrap(), scene);
     }
 
@@ -266,10 +260,36 @@ mod tests {
     }
 
     #[test]
+    fn loads_format_2_fixtures() {
+        let scene = scene_from_ron(include_str!("../tests/fixtures/scene_v2.ron")).unwrap();
+        assert_eq!(scene.grid(), GridSize::new(1, 1).unwrap());
+        assert!(scene.fog().is_revealed(scene.grid(), CellPos::new(0, 0)));
+        assert_eq!(scene.cell(CellPos::new(0, 0)).unwrap().look, 2);
+        let campaign =
+            campaign_from_ron(include_str!("../tests/fixtures/campaign_v2.ron")).unwrap();
+        assert_eq!(campaign.scenes()[0].scene, scene);
+    }
+
+    #[test]
+    fn largest_scene_round_trips_through_files() {
+        let grid = GridSize::new(1000, 1000).unwrap();
+        let mut scene = Scene::new("Large map", grid, ThemeId(0));
+        scene.fog_mut().set_all(grid, true);
+        let text = scene_to_ron(&scene).unwrap();
+        assert!(scene_from_ron(&text).unwrap() == scene);
+        let mut campaign = Campaign::new("Large campaign");
+        campaign.add_scene_copy(&scene, None);
+        let text = campaign_to_ron(&campaign).unwrap();
+        assert!(campaign_from_ron(&text).unwrap() == campaign);
+        assert!(GridSize::new(1001, 1000).is_err());
+        assert!(GridSize::new(1000, 1001).is_err());
+    }
+
+    #[test]
     fn refuses_newer_format() {
         let text = scene_to_ron(&sample_scene())
             .unwrap()
-            .replace("format: 2", "format: 7");
+            .replace("format: 3", "format: 7");
         assert_eq!(
             scene_from_ron(&text),
             Err(FileError::Newer {
@@ -327,21 +347,21 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 2", "format: 3")),
-            Err(FileError::Newer { found: 3, .. })
+            campaign_from_ron(&text.replace("format: 3", "format: 4")),
+            Err(FileError::Newer { found: 4, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
 
-    /// A format 1 campaign still loads, and new ones are written as format 2: a program that
+    /// A format 1 campaign still loads, and new ones are written as format 3: a program that
     /// does not know a field refuses the file instead of dropping the field on its next save.
     #[test]
-    fn campaigns_are_written_as_format_2_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_3_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 2"), "{text}");
+        assert!(text.contains("format: 3"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 2", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 3", "format: 1")).unwrap(),
             c
         );
     }

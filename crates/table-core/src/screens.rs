@@ -496,6 +496,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn new_scene_dimensions_accept_the_default_and_validate_both_sides() {
+        let default = new_scene_size("").unwrap();
+        assert_eq!((default.cols(), default.rows()), DEFAULT_SCENE_SIZE);
+        let custom = new_scene_size(" 1000 х 1 ").unwrap();
+        assert_eq!((custom.cols(), custom.rows()), (1000, 1));
+        for invalid in ["1×0", "0x1", "1001x1", "3×1001", "3×", "3×4×5", "foo"] {
+            assert!(new_scene_size(invalid).is_none(), "{invalid}");
+        }
+    }
+
+    #[test]
     fn esc_closes_what_is_on_top_first() {
         use EscapeStep::{ClearSearch, CloseDialog, CloseMenu, GoBack, Nothing};
         let step = |dialog, menu, search: &str, searching, menu_screen| {
@@ -806,4 +817,19 @@ mod tests {
         curtain.toggle();
         assert_eq!(curtain.note(), None);
     }
+}
+/// The starting size of an empty scene when no dimensions are entered.
+pub const DEFAULT_SCENE_SIZE: (u32, u32) = (30, 20);
+
+/// Parses the new scene's width and height in cells.
+#[must_use]
+pub fn new_scene_size(text: &str) -> Option<crate::grid::GridSize> {
+    let text = text.trim();
+    let (cols, rows) = if text.is_empty() {
+        DEFAULT_SCENE_SIZE
+    } else {
+        let (cols, rows) = text.split_once(['×', 'x', 'X', 'х', 'Х', '*'])?;
+        (cols.trim().parse().ok()?, rows.trim().parse().ok()?)
+    };
+    crate::grid::GridSize::new(cols, rows).ok()
 }
