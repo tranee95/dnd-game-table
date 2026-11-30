@@ -13,8 +13,13 @@ local fast = new Mapping<String, Step> {
         fix = "typos --force-exclude --write-changes"
     }
     ["betterleaks"] = (Builtins.betterleaks) {
-        // Keep the asset paths within the Windows command-line limit.
+        exclude = List("assets/packs/game-icons/icons/**")
         batch = true
+    }
+    ["betterleaks_icons"] {
+        glob = "assets/packs/game-icons/icons/**"
+        // Betterleaks initializes a detector for each path argument.
+        check = "betterleaks dir --redact --verbose --no-banner assets/packs/game-icons/icons"
     }
 }
 
