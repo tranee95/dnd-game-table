@@ -572,8 +572,7 @@ pub(super) struct Drawn {
     board: Option<ImageBoard>,
     view: ImageView,
     gm_size: Vec2,
-    table_size: Vec2,
-    table_camera: Transform,
+    players: Option<(Vec2, Transform)>,
     texture: Option<Handle<Image>>,
     hover: Option<usize>,
     pending: bool,
@@ -604,20 +603,20 @@ pub(super) fn draw(
         }
         return;
     }
-    let (Ok(gm), Ok(window), Ok(camera)) = (
-        gm.single(),
-        windows.get(table.window),
-        cameras.get(table.camera),
-    ) else {
+    let Ok(gm) = gm.single() else {
         return;
     };
+    let players = windows
+        .get(table.window)
+        .ok()
+        .zip(cameras.get(table.camera).ok())
+        .map(|(window, camera)| (Vec2::new(window.width(), window.height()), *camera));
     let controls = Controls::new(gm, &table, &state);
     let next = Drawn {
         board: table.session.scene.image_board.clone(),
         view: state.view,
         gm_size: Vec2::new(gm.width(), gm.height()),
-        table_size: Vec2::new(window.width(), window.height()),
-        table_camera: *camera,
+        players,
         texture: state.picture.as_ref().and_then(|p| p.texture.clone()),
         hover: gm.cursor_position().and_then(|p| controls.bar.at(p.x, p.y)),
         pending: state.picker.is_some(),
@@ -644,13 +643,13 @@ pub(super) fn draw(
         layer: 0,
         marker,
     };
-    let players = Surface {
-        size: next.table_size,
-        camera: *camera,
+    let players = next.players.map(|(size, camera)| Surface {
+        size,
+        camera,
         layer: TABLE_LAYER,
         marker,
-    };
-    for target in [&surface, &players] {
+    });
+    for target in std::iter::once(&surface).chain(players.as_ref()) {
         target.sprite(
             &mut commands,
             Sprite::from_color(BACK, target.size),
@@ -667,7 +666,9 @@ pub(super) fn draw(
             Vec2::new(0.0, controls.top),
             controls.size,
         );
-        if !next.closed {
+        if !next.closed
+            && let Some(players) = players
+        {
             players.contents(
                 &mut commands,
                 picture,
