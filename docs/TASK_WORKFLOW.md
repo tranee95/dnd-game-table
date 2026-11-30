@@ -12,6 +12,9 @@
 
 ## Review and check in parallel
 
+For changes limited to documentation or contributor rules, make a `docs:` commit.
+The full check suite applies to changes that affect code, app assets, builds or CI.
+
 After implementation, start one read-only reviewer subagent and the check runner in parallel against the same committed revision and a clean worktree. Give the reviewer the base and head SHAs, acceptance criteria and any relevant constraints. Ask for actionable findings with file and line references, or an explicit pass. Use a fresh context when supported. Repeat affected checks and review any follow-up diff before publishing. Record the manual visual checks and their results for UI changes.
 
 Use PowerShell 7 (`pwsh`) to run the checks as a background tool process. `mise install` installs the project's check tools.
@@ -20,7 +23,7 @@ Use PowerShell 7 (`pwsh`) to run the checks as a background tool process. `mise 
 # Test-first iteration: replace the filter with the regression test name.
 pwsh -NoProfile -File tools/agent-check.ps1 cargo test --locked -p table-core regression_test_name
 
-# Before pushing: use the same suite as the Linux CI job.
+# Before pushing code: use the same suite as the Windows CI job.
 pwsh -NoProfile -File tools/agent-check.ps1 mise run check
 ```
 
@@ -29,7 +32,7 @@ Read the summary and exit status. Open the log under `target/agent-checks/` when
 ## Publish, merge and close
 
 1. After local checks and review pass, push the task branch and open a PR targeting `main`. Include the outcome, checks and any visual checklist. Link a supplied issue. Use `Closes #N` when `main` is the GitHub default branch. Otherwise use `Refs #N` and close it after merge.
-2. Wait for **Checks (Linux)**, **Build and test (Windows)** and any other required GitHub gates on the current PR head. Resolve blocking findings and repeat verification when the head changes. Merge the verified head using the repository's allowed strategy. With GitHub CLI, pass `--match-head-commit <sha>` and the appropriate merge strategy to `gh pr merge`.
+2. Wait for **Build and test (Windows)** and any other required GitHub gates on the current PR head. For documentation-only PRs, the Windows job reports the required status after checking which files changed. Resolve blocking findings and repeat verification when the head changes. Merge the verified head using the repository's allowed strategy. With GitHub CLI, pass `--match-head-commit <sha>` and the appropriate merge strategy to `gh pr merge`.
 3. Confirm the PR is merged into `main`. Verify that the linked issue is closed and close it if it still needs manual closure. If a required gate blocks delivery, report the blocker and keep the task and worktree open.
 
 ## Clean up before reporting completion
