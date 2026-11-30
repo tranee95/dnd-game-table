@@ -21,6 +21,17 @@ pub const CAMPAIGN_FORMAT: u32 = 2;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
+#[cfg(test)]
+#[test]
+fn largest_scene_round_trips_through_files() {
+    let grid = crate::grid::GridSize::new(1000, 1000).unwrap();
+    let scene = Scene::new("Large map", grid, crate::scene::ThemeId(0));
+    let text = scene_to_ron(&scene).unwrap();
+    assert!(scene_from_ron(&text).unwrap() == scene);
+    assert!(crate::grid::GridSize::new(1001, 1000).is_err());
+    assert!(crate::grid::GridSize::new(1000, 1001).is_err());
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileError {
     TooLarge {
