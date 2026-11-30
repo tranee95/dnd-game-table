@@ -290,6 +290,9 @@ pub struct Scene {
     /// Words the GM finds the scene by in the registry: "город", "ночь", "бой".
     #[serde(default)]
     pub tags: Vec<String>,
+    /// A player-facing image, independent of the calibrated battle grid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_board: Option<crate::image_board::ImageBoard>,
 }
 
 /// Dense terrain edits keep the old cell buffer. Sparse edits keep only changed cells.
@@ -352,6 +355,7 @@ impl Scene {
             fog: Fog::default(),
             effects: Vec::new(),
             tags: Vec::new(),
+            image_board: None,
         }
     }
 
@@ -820,6 +824,13 @@ impl Scene {
             return corrupt("a light zone lies outside the scene");
         }
         self.fog.validate(self.grid).map_err(SceneError::Corrupt)?;
+        if self
+            .image_board
+            .as_ref()
+            .is_some_and(|board| !board.valid())
+        {
+            return corrupt("invalid scene image or markers");
+        }
         let mut ids: Vec<u32> = self
             .objects
             .iter()

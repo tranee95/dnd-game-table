@@ -1,11 +1,22 @@
-//! Pictures of particles, drawn in code: no outside art is needed, and each picture is made
-//! to stand out from painted floors (bright cores, dark rims, clear silhouettes).
+//! Code-drawn pictures of particles and image markers, with clear silhouettes that stand
+//! out from painted floors and imported images.
 
 // Drawing code reads like the formulas it follows: u, v, d, r, s.
 #![allow(clippy::many_single_char_names)]
 
 use crate::outline::Picture;
 use crate::particles::Look;
+
+/// A gold disc with a dark rim, so the numbered marker reads on light and dark images.
+#[must_use]
+pub fn image_marker() -> Picture {
+    draw(64, 64, |u, v| {
+        let radius = u.hypot(v);
+        let face = 1.0 - smoothstep(0.84, 0.88, radius);
+        let alpha = 1.0 - smoothstep(0.96, 1.0, radius);
+        [face, 0.76 * face, 0.30 * face, alpha]
+    })
+}
 
 /// The picture for a particle look, RGBA row by row.
 #[must_use]
@@ -359,6 +370,19 @@ fn draw(w: u32, h: u32, f: impl Fn(f32, f32) -> [f32; 4]) -> Picture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_marker_has_a_round_gold_face_with_a_dark_rim() {
+        let marker = image_marker();
+        assert_eq!(marker.width, marker.height);
+        let side = marker.width as usize;
+        let pixel = |x, y| &marker.pixels[(y * side + x) * 4..][..4];
+        let middle = side / 2;
+        assert_eq!(pixel(0, 0)[3], 0);
+        assert_eq!(pixel(2, middle), &[0, 0, 0, 255]);
+        assert_eq!(pixel(middle, 2), pixel(2, middle));
+        assert_eq!(pixel(middle, middle), &[255, 194, 77, 255]);
+    }
 
     const LOOKS: [Look; 15] = [
         Look::Glow,

@@ -48,11 +48,12 @@ Session and keys
 Scene and rules
 - `scene` (Scene, Cell, objects, notes, lights, light zones, fog, effects, ids, growth,
   validation), `grid` (GridSize, CellPos), `walls`, `placement` (where a prop may stand),
+  `image_board` (embedded images, marker placement, zoom and pan),
   `edit` (strokes: brush, rect, room, line, fill; room flood fill), `fog`, `light`
   (per-cell 5e light, three levels), `effects` (fires, smoke, flies, birds, wind),
   `spells` (areas, flood fill around corners, the spell list), `particles` and `art`
-  (pure functions of time and code-drawn pictures for effects), `layers` (what the GM hides
-  in the GM window).
+  (pure functions of time and code-drawn pictures for effects and image markers), `layers`
+  (what the GM hides in the GM window).
 
 Tools, menus, GM window layout
 - `tools` (ToolKind, Mode, ModeSpec, ToolState, brush sizes), `ribbon` (buttons and their layout),
@@ -88,6 +89,7 @@ constants and a few shared helpers. Submodules in `table/` (the last four were c
 | `editor.rs` | drawing the scene with the left button (strokes) |
 | `gm_bar.rs`, `gm_menu.rs`, `panel.rs`, `rulers.rs`, `pointer.rs` | menu bar and ribbon, right-click menu, palette and minimap, rulers and status bar, pointer shapes and tints |
 | `map_view.rs` | GM map: textures, light, fog, zoom/pan, ghost of what would be placed, red refusals |
+| `image_board.rs` | image picker, GM controls, image crop and numbered markers on both windows |
 | `spells.rs`, `living.rs` | spell aiming and drawing; effect and spell particles |
 | `logo.rs` | logo on the start menu and on the closed curtain |
 | `window.rs` | GM window camera and size; opening the table window on the chosen monitor; following window sizes |
@@ -102,7 +104,7 @@ from it by `Session::sync_tools`, viewport, curtain, spells, save note),
 `Library` (registry, trash, campaigns, search, dialogs, previews, `Autosave`, open scene
 origin), `Screen` (`Start`, `Registry`, `Campaigns`, `Campaign`, `Edit`), `GmView`,
 `GmMapState`, `GmBar`, `GmPanel`, `GmMenu`, `GmRulers`, `GmPointer`, `LightCache`,
-`SpellAim`, `Pack`, `Art`.
+`SpellAim`, `Presentation` (image texture, viewport and picker), `Pack`, `Art`.
 `Table` is created lazily by `open_table_window`; most systems run only when it exists.
 
 ## Windows and draw order
@@ -117,6 +119,12 @@ filtered by the fog in core, not only covered by z order.
 The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
 The curtain (`Curtain`, Space) is a black cover sprite over the table; it starts closed and
 closes again whenever a scene is opened.
+The scene menu's **Изображение для игроков** opens the image presentation over the battle map.
+The GM zooms with the wheel and pans with the middle mouse button. The left mouse button
+places round numbered markers and the right button removes them. Both windows use the same
+image focus and relative zoom. Markers use source pixels. The curtain controls what
+players see and closes when entering the presentation, replacing its image or returning
+to the battle map.
 
 ## Data flow
 
@@ -146,9 +154,12 @@ At distant GM zoom levels one overview texture replaces the individual terrain s
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT`, `CAMPAIGN_FORMAT`, now 3). Format 3 accepts 1000 cells per side and larger
-fog masks. The reader loads formats 1 and 2 with their existing defaults. Output that exceeds
-the 64 MB read limit in pretty RON is retried in compact RON.
+(`SCENE_FORMAT`, `CAMPAIGN_FORMAT`, now 4). Format 3 introduced grids of up to 1000 cells
+per side and larger fog masks. Format 4 adds an optional base64-encoded PNG or JPEG,
+its dimensions and marker positions. Older scenes load with no image. The import limits
+are 12 MiB, 8192 pixels per side and 32 million pixels total. Zoom, pan and the active
+presentation are session state. Output that exceeds the 64 MB read limit in pretty RON
+is retried in compact RON.
 
 On disk, under the user's Documents folder (Windows profile or OneDrive, else
 `XDG_DOCUMENTS_DIR`, else `~/Documents`):

@@ -1,0 +1,29 @@
+(
+    format: 3,
+    campaign: (
+        name: "A day outside",
+        players: [],
+        scenes: [(
+            id: (1),
+            source: Some("Courtyard"),
+            scene: (
+                name: "Courtyard",
+                theme: (0),
+                grid: (cols: 1, rows: 1),
+                cells: [(kind: Floor, theme: (0), look: 2)],
+                objects: [],
+                notes: [],
+                next_id: 1,
+                ambient: Bright,
+                lights: [],
+                light_zones: [],
+                fog: (revealed: (len: 1, runs: [(0, 1)]), areas: [], next_area: 1),
+                effects: [],
+                tags: ["outside"],
+            ),
+        )],
+        journal: [],
+        current: Some((1)),
+        next_id: 2,
+    ),
+)
