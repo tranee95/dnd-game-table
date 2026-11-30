@@ -201,10 +201,13 @@ from other franchises.
 
 ## Checks
 
-`mise run check` (hk): rustfmt, Clippy (pedantic, `-D warnings`), tests, `cargo-deny`,
-typos, Betterleaks and the Bevy-free-core guard. CI: GitHub Actions on Linux and Windows
-(`.github/workflows/ci.yml`). Dependencies by Renovate. Strict TDD: a failing test is
-committed first.
+`mise run check` (hk) runs rustfmt, Clippy (pedantic, `-D warnings`), tests, `cargo-deny`,
+typos, Betterleaks and the Bevy-free-core guard. GitHub Actions runs this suite and builds
+the Windows executable when code, app assets or build and CI configuration changes.
+Documentation and contributor rules alone skip these checks. See
+[`ci.yml`](../.github/workflows/ci.yml) for the push filters and
+[`ci-changes.ps1`](../tools/ci-changes.ps1) for pull requests.
+Dependencies are updated by Renovate. A failing regression test is committed first.
 
 ## Backlog: map props
 
