@@ -982,6 +982,37 @@ mod tests {
     }
 
     #[test]
+    fn undoing_growth_clears_a_route_through_removed_cells() {
+        let mut s = session();
+        let grid = s.scene.grid();
+        for y in 0..grid.rows() {
+            s.scene
+                .set_cell(
+                    CellPos::new(1, y),
+                    Cell {
+                        kind: CellKind::Wall,
+                        ..Cell::default()
+                    },
+                )
+                .unwrap();
+        }
+        s.apply(None, Command::SetMode(Mode::TerrainBrush));
+        let growth = s.expand_for_edit((0, 0), None).unwrap();
+        s.finish_edit();
+        let start = growth.translate(CellPos::new(0, 0));
+        let end = growth.translate(CellPos::new(2, 0));
+        s.apply(None, Command::RoutePoint(start));
+        s.apply(None, Command::RoutePoint(end));
+        assert_eq!(s.route.last(), Some(&end));
+        assert!(s.route.iter().any(|pos| pos.y < growth.shift_y));
+
+        s.apply(None, Command::Undo);
+        assert_eq!(s.scene.grid(), grid);
+        assert!(s.route.is_empty());
+        assert_eq!(s.route_feet(), 0);
+    }
+
+    #[test]
     fn a_stroke_can_cross_an_edge_and_then_continue_along_it() {
         let mut s = session();
         s.apply(None, Command::SetMode(Mode::TerrainRect));
