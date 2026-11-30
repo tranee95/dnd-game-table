@@ -7,7 +7,9 @@ use crate::edit::{
 use crate::grid::CellPos;
 use crate::menu::{MenuInfo, Placing};
 use crate::scene::Scene;
+#[cfg(test)]
 use crate::tools::Mode;
+use crate::tools::ModePreview;
 
 /// The fill shows the cells it would paint only up to this many; past it, just the cell
 /// under the pointer, so a huge open area does not cost a frame.
@@ -150,8 +152,8 @@ pub fn cursor_look(
 fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Option<CursorLook> {
     let grid = scene.grid();
     let mode = info.tools.mode();
-    Some(match mode {
-        Mode::TerrainFill => {
+    Some(match mode.spec().preview {
+        ModePreview::TerrainRoom => {
             let region = room_cells(scene, cell, false);
             if region.len() > FILL_PREVIEW_MAX {
                 look(
@@ -165,15 +167,15 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
                     Pointer::Cell,
                     Mark::Paint(info.paint),
                     region,
-                    "Залить комнату".to_owned(),
+                    mode.name().to_owned(),
                 )
             }
         }
-        Mode::FogRoom => {
+        ModePreview::FogRoom => {
             let (mark, tag) = if shift {
                 (Mark::Hide, "Скрыть комнату")
             } else {
-                (Mark::Reveal, "Показать комнату")
+                (Mark::Reveal, mode.name())
             };
             look(
                 Pointer::Cell,
@@ -182,31 +184,31 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
                 tag.to_owned(),
             )
         }
-        Mode::SpellRemove => look(
+        ModePreview::HideCell => look(
             Pointer::Crosshair,
             Mark::Hide,
             vec![cell],
             mode.name().to_owned(),
         ),
-        Mode::LightZone(_) => look(
+        ModePreview::LightBrush => look(
             Pointer::Crosshair,
             Mark::Place,
             brush_cells(grid, cell, info.brush),
             mode.name().to_owned(),
         ),
-        Mode::WallRemove => look(
+        ModePreview::HideBrush => look(
             Pointer::Crosshair,
             Mark::Hide,
             brush_cells(grid, cell, info.brush),
             mode.name().to_owned(),
         ),
-        Mode::Door | Mode::SecretDoor => look(
+        ModePreview::Door => look(
             Pointer::Crosshair,
             Mark::Paint(Paint::Door),
             vec![cell],
             mode.name().to_owned(),
         ),
-        _ => return None,
+        ModePreview::Default => return None,
     })
 }
 

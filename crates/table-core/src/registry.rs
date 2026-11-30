@@ -361,9 +361,9 @@ mod tests {
         let first = l.rect(0);
         assert_eq!((first.x, first.y), (20.0, 100.0));
         assert_eq!((first.w, first.h), (TILE_WIDTH, TILE_HEIGHT));
-        assert_eq!(l.rect(1).x, 20.0 + TILE_WIDTH + TILE_GAP);
-        assert_eq!(l.rect(4).y, 100.0 + TILE_HEIGHT + TILE_GAP);
-        assert_eq!(l.rect(4).x, 20.0);
+        assert!((l.rect(1).x - (20.0 + TILE_WIDTH + TILE_GAP)).abs() < f32::EPSILON);
+        assert!((l.rect(4).y - (100.0 + TILE_HEIGHT + TILE_GAP)).abs() < f32::EPSILON);
+        assert!((l.rect(4).x - 20.0).abs() < f32::EPSILON);
         let narrow = TileLayout { width: 100.0, ..l };
         assert_eq!(narrow.columns(), 1, "always at least one column");
     }
@@ -399,15 +399,21 @@ mod tests {
         let rows = 5.0;
         let content = rows * (TILE_HEIGHT + TILE_GAP) - TILE_GAP;
         assert!((l.max_scroll() - (content - 500.0)).abs() < 1e-3);
-        assert_eq!(l.scrolled(-50.0).scroll, 0.0);
+        assert!(l.scrolled(-50.0).scroll.abs() < f32::EPSILON);
         assert!((l.scrolled(1e6).scroll - l.max_scroll()).abs() < 1e-3);
         let down = l.scrolled(100.0);
-        assert_eq!(down.rect(0).y, 0.0, "the first row moved up");
+        assert!(
+            down.rect(0).y.abs() < f32::EPSILON,
+            "the first row moved up"
+        );
         assert_eq!(
             down.at(30.0, 10.0),
             None,
             "a tile above the area is not hit"
         );
-        assert_eq!(layout(3).max_scroll(), 0.0, "everything fits");
+        assert!(
+            layout(3).max_scroll().abs() < f32::EPSILON,
+            "everything fits"
+        );
     }
 }

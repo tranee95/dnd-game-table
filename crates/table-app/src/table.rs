@@ -31,7 +31,7 @@ use table_core::viewport::{GmMapView, GmZoom, ScreenSize, Viewport};
 use table_core::walls::{WALL_LINE, wall_outline};
 
 use table_core::menu::{Command, Placing};
-use table_core::tools::Mode;
+use table_core::tools::ModeAction;
 
 use crate::textures::{Pack, Tile, load_pack};
 
@@ -97,6 +97,7 @@ impl Plugin for TablePlugin {
             .init_resource::<rulers::GmRulers>()
             .init_resource::<pointer::GmPointer>()
             .init_resource::<living::LightCache>()
+            .init_resource::<draw::MapRedraw>()
             .init_resource::<spells::SpellAim>()
             .init_resource::<Screen>()
             .add_systems(
@@ -156,6 +157,7 @@ impl Plugin for TablePlugin {
             .add_systems(
                 Update,
                 (
+                    draw::track_map_redraw,
                     redraw_map,
                     map_view::redraw_gm_map,
                     redraw_tiles,
@@ -236,11 +238,12 @@ struct GmCamera;
 /// top-left corner turned as before, and the left button drawing it.
 fn open_scene(table: &mut Table, images: &mut Assets<Image>, scene: Scene) {
     let grid = scene.grid();
-    for handle in [&table.map_image, &table.gm_image, &table.fog_image] {
-        // The handles are kept by the table, so their images always exist.
-        let _ = images.insert(handle, cell_image(&scene));
+    if grid != table.session.scene.grid() {
+        for handle in [&table.map_image, &table.gm_image, &table.fog_image] {
+            let _ = images.insert(handle, cell_image(&scene));
+        }
+        let _ = images.insert(&table.shade_image, smooth_cell_image(&scene));
     }
-    let _ = images.insert(&table.shade_image, smooth_cell_image(&scene));
     let old = table.session.viewport;
     let mut viewport = Viewport::new(old.screen(), old.calibration());
     for _ in 0..old.turn() {

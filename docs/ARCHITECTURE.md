@@ -42,7 +42,7 @@ Scene and rules
   in the GM window).
 
 Tools, menus, GM window layout
-- `tools` (ToolKind, Mode, ToolState, brush sizes), `ribbon` (buttons and their layout),
+- `tools` (ToolKind, Mode, ModeSpec, ToolState, brush sizes), `ribbon` (buttons and their layout),
   `toolbar` (menu bar), `menu` (Command, MenuInfo, the old full menu), `cell_menu` (the short
   right-click menu), `cursor` (what the pointer over the map shows; `mode_look` follows the real click of the modes whose old fields mislead: terrain fill, fog room, spell removal, light zone, wall removal, doors), `palette` (tabs, tiles,
   favourites file), `layout` (editor window geometry), `viewport` (table view and the GM map
@@ -115,11 +115,12 @@ closes again whenever a scene is opened.
 3. At the end of `TableSet::Input`, `spells::expire_spells` removes instantaneous spells
    when their casting flash ends (1.6 seconds). The GM removes ongoing spell areas using
    the existing spell tools.
-4. Changing `Table` (any field) marks it changed; the redraw systems (`redraw_map`,
-   `redraw_tiles`, `map_view::redraw_gm_map`, ...) rebuild pictures and sprites from the
-   scene using core's `render`, `light`, `fog`, `walls` functions.
-5. Light is recomputed from the scene plus spells (`spells::light_with_casts`), cached in
-   `LightCache`.
+4. At the start of `TableSet::Redraw`, `render::RedrawState` compares the changed session's
+   map inputs and sets the flags consumed by the drawing systems. Tool selection leaves
+   the map alone. Moving the table view refreshes its geometry and the frame in the GM
+   view when shown. Fog changes refresh the overlays without rebuilding the table's tiles.
+5. The light cache is refreshed when geometry, objects, light sources, zones, ambient
+   light or placed spells change (`spells::light_with_casts`).
 6. Particles are pure functions of time (`particles`), asked every frame in `living.rs`.
 
 Screens: `Screen` decides which systems run. `Start` and library screens draw with
@@ -149,11 +150,10 @@ The program looks for `assets/` next to the executable and in parent folders.
 
 ## Where to add things
 
-- **A tool or mode**: `tools.rs` (`ToolKind`, `Mode`, `modes()`, names, hints, brush use),
-  the ribbon in `ribbon.rs`, the old-field mapping `Session::sync_tools` in `session.rs`, the
-  click behaviour (`table/editor.rs` `draw_by_mode`, `Session::erase_at`, or the fog and
-  place systems in `table/input.rs`), the pointer preview in `cursor.rs`. Search for `Mode::`
-  to find every match.
+- **A tool or mode**: `tools.rs` (`ToolKind`, `Mode`, `modes()`, and `ModeSpec` for the
+  name, hint, icon, brush use, action and pointer preview). For a new action, update
+  `Session::sync_tools`, the corresponding input handler in `table/editor.rs` or
+  `table/input.rs`, and the pointer preview in `cursor.rs`.
 - **A key or menu entry**: `Command` in `menu.rs`, its behaviour in `Session::apply`, the key
   in `keys.rs` (and `key_of` in `table/input.rs` for a new physical key), the menu entry in
   `toolbar.rs`/`menu.rs`, the ribbon button in `ribbon.rs`.
@@ -187,9 +187,10 @@ folder) and being worked off:
 - the `app` `Screen` enum mirrors `nav::Screen` (a Bevy resource cannot be a core type);
   `library::navigate` converts. `in_trash` and `picking` still live in `Library`;
 - the systems are in three sets in one `TablePlugin`; plan: split into plugins per area;
-- `Mode` is matched in about eight places; plan: one table per mode (`ModeSpec`); the
-  pointer preview already follows `Mode` for the modes that differed (`cursor::mode_look`),
-  the rest still go through the old `tool`/`paint`/`placing` fields;
-- one coarse change flag on `Table` redraws light, tiles and props on any change;
+- `ModeSpec` owns the ribbon metadata, left-button action and explicit pointer preview for
+  each mode. `Session::sync_tools` translates the action into the drawing and placement
+  fields also read by the default pointer preview;
+- the table and GM rebuild their visible tiles as a batch when tile data changes;
+  the GM map also rebuilds its tiles when updating the shade overlay;
 - `Scene` mixes all content kinds; saved files use the live type, so migrations have no
   frozen old shape; campaigns are one file with all copies.

@@ -18,6 +18,7 @@ use table_core::scene::{CellKind, Rotation};
 use table_core::toolbar::Rect as UiRect;
 use table_core::viewport::{GmMapView, GmZoom};
 
+use super::draw::MapRedraw;
 use super::gm_menu::GmMenu;
 use super::living::{Art, LightCache};
 use super::panel::{TABLE_FRAME, dashed};
@@ -211,6 +212,7 @@ pub(super) fn redraw_gm_map(
     mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility), Without<GmTile>>,
     old: Query<Entity, With<GmTile>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
+    redraw: Res<MapRedraw>,
 ) {
     let Ok(window) = gm_windows.single() else {
         return;
@@ -225,7 +227,10 @@ pub(super) fn redraw_gm_map(
         gm_view.table_frame,
         pack.is_some()
     );
-    if !table.is_changed() && state.drawn_for.as_ref() == Some(&key) {
+    let frame_changed = redraw.0.viewport && gm_view.table_frame;
+    let pack_changed = pack.as_ref().is_some_and(Res::is_changed);
+    let layout_changed = state.drawn_for.as_ref() != Some(&key);
+    if !(redraw.0.gm_map || frame_changed || pack_changed || layout_changed) {
         return;
     }
     state.drawn_for = Some(key);

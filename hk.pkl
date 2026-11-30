@@ -3,8 +3,15 @@ import "package://github.com/jdx/hk/releases/download/v2.11.1/hk@2.11.1#/Builtin
 
 // Fast steps run on every commit; `check`, pre-push and CI run everything.
 local fast = new Mapping<String, Step> {
-    ["cargo_fmt"] = Builtins.cargo_fmt
-    ["typos"] = Builtins.typos
+    ["cargo_fmt"] {
+        glob = List("**/*.rs", "**/Cargo.toml", "**/rustfmt.toml", "**/.rustfmt.toml")
+        check = "cargo fmt --all -- --check"
+        fix = "cargo fmt --all"
+    }
+    ["typos"] {
+        check = "typos --force-exclude"
+        fix = "typos --force-exclude --write-changes"
+    }
     ["betterleaks"] = Builtins.betterleaks
 }
 
@@ -21,7 +28,24 @@ local all = (fast) {
     // table-core must never depend on Bevy, not even through another crate.
     ["core_without_bevy"] {
         glob = List("**/Cargo.toml", "Cargo.lock")
-        check = "! cargo tree --locked -p table-core -e normal,build --prefix none | grep -i '^bevy'"
+        shell = if (read?("env:OS") == "Windows_NT")
+            "powershell.exe -NoProfile -NonInteractive -Command"
+        else
+            "sh -o errexit -c"
+        check = if (read?("env:OS") == "Windows_NT")
+            """
+            $deps = cargo tree --locked -p table-core -e normal,build --prefix none
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            if ($deps -match '^bevy') { Write-Error 'table-core depends on Bevy'; exit 1 }
+            """
+        else
+            """
+            deps=$(cargo tree --locked -p table-core -e normal,build --prefix none)
+            if printf '%s\\n' "$deps" | grep -i '^bevy'; then
+                echo 'table-core depends on Bevy' >&2
+                exit 1
+            fi
+            """
     }
 }
 
