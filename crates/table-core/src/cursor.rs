@@ -614,6 +614,31 @@ mod tests {
     }
 
     #[test]
+    fn new_tools_show_their_own_preview_instead_of_fog() {
+        let mut scene = open_scene();
+        let pos = CellPos::new(1, 1);
+        let route = in_mode(Mode::Route);
+        let preview = cursor_look(&scene, &route, Some(pos), false, None, None);
+        assert_eq!(preview.mark, Mark::Place);
+        assert_eq!(preview.cells, vec![pos]);
+        assert_eq!(preview.tag, "Маршрут");
+
+        let scatter = in_mode(Mode::PropScatter);
+        let preview = cursor_look(&scene, &scatter, Some(pos), false, None, None);
+        assert_eq!(preview.tag, "Подлесок");
+        assert!(preview.cells.is_empty(), "the object ghosts are the preview");
+
+        let pointer = in_mode(Mode::Pointer);
+        let hidden = cursor_look(&scene, &pointer, Some(pos), false, None, None);
+        assert_eq!(hidden.pointer, Pointer::NotAllowed);
+        let grid = scene.grid();
+        scene.fog_mut().set_revealed(grid, pos, true);
+        let visible = cursor_look(&scene, &pointer, Some(pos), false, None, None);
+        assert_eq!(visible.tag, "Указатель");
+        assert_eq!(visible.cells, vec![pos]);
+    }
+
+    #[test]
     fn the_terrain_fill_previews_the_room_it_paints() {
         let s = open_scene();
         let mut i = in_mode(Mode::TerrainFill);
