@@ -34,22 +34,10 @@ pub(super) fn key_of(code: KeyCode) -> Option<Key> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_control_chord_survives_a_press_and_release_in_one_frame() {
-        let mut keys = ButtonInput::default();
-        keys.press(KeyCode::ControlLeft);
-        keys.press(KeyCode::KeyZ);
-        keys.release(KeyCode::KeyZ);
-        keys.release(KeyCode::ControlLeft);
-
-        assert!(ctrl_active(&keys));
-        keys.clear();
-        assert!(!ctrl_active(&keys));
-    }
+/// Bevy can receive the press and release of a short chord in the same frame.
+pub(super) fn ctrl_active(keys: &ButtonInput<KeyCode>) -> bool {
+    let control = [KeyCode::ControlLeft, KeyCode::ControlRight];
+    keys.any_pressed(control) || keys.any_just_pressed(control)
 }
 
 /// The keys of the GM window, each turned into the same [`Command`] the menu gives.
@@ -71,7 +59,7 @@ pub(super) fn handle_keys(
     if dx != 0 || dy != 0 {
         commands.push(Command::Pan { dx, dy });
     }
-    let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    let ctrl = ctrl_active(&keys);
     commands.extend(
         keys.get_just_pressed()
             .filter_map(|&code| key_of(code))
@@ -288,5 +276,23 @@ pub(super) fn remove_props(
     let grid = table.session.scene.grid();
     if let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) {
         apply(&mut table, None, Command::RemovePropAt(cell));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_control_chord_survives_a_press_and_release_in_one_frame() {
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::ControlLeft);
+        keys.press(KeyCode::KeyZ);
+        keys.release(KeyCode::KeyZ);
+        keys.release(KeyCode::ControlLeft);
+
+        assert!(ctrl_active(&keys));
+        keys.clear();
+        assert!(!ctrl_active(&keys));
     }
 }

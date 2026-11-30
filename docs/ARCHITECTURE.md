@@ -32,6 +32,7 @@ Session and keys
   Opening a scene clears history, route and pointer. The note dialog keeps its own text history.
 - The Select tool also has Pointer and Route modes. `Session` stores their transient state.
   `table/aids.rs` draws the route on the GM window and the fog-filtered pointer on the table.
+  `cursor::mode_look` shows their targets and leaves the undergrowth preview to object ghosts.
   The Notes menu sends a GM-only view command to center the selected cell.
 - The Props tool's Undergrowth mode uses `placement::undergrowth` for both preview and placement.
   It draws from the pack's nature category and skips flowing ground materials.

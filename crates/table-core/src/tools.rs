@@ -196,6 +196,9 @@ pub enum ModeAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ModePreview {
     Default,
+    Pointer,
+    Route,
+    Scatter,
     TerrainRoom,
     FogRoom,
     HideCell,
@@ -228,7 +231,7 @@ impl Mode {
                 name: "Указатель",
                 hint: "Щёлкните открытую клетку, чтобы показать её на столе.",
                 icon: Icon::Stamp,
-                preview: ModePreview::Default,
+                preview: ModePreview::Pointer,
             },
             Self::Route => ModeSpec {
                 action: ModeAction::Route,
@@ -236,8 +239,8 @@ impl Mode {
                 uses_brush: false,
                 name: "Маршрут",
                 hint: "Щёлкайте клетки по порядку. Esc очищает маршрут.",
-                icon: Icon::Select,
-                preview: ModePreview::Default,
+                icon: Icon::Line,
+                preview: ModePreview::Route,
             },
             Self::TerrainBrush => ModeSpec {
                 action: ModeAction::Terrain(Tool::Brush),
@@ -345,7 +348,7 @@ impl Mode {
                 name: "Подлесок",
                 hint: "Кисть для деревьев, кустов и пней. Полупрозрачные предметы показывают следующую расстановку.",
                 icon: Icon::Stamp,
-                preview: ModePreview::Default,
+                preview: ModePreview::Scatter,
             },
             Self::PropRemove => ModeSpec {
                 action: ModeAction::RemoveProps,

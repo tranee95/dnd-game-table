@@ -885,7 +885,7 @@ mod tests {
         s.apply(None, Command::RemoveSpellAt(CellPos::new(1, 1)));
         assert_eq!(s.spells.len(), 1);
         s.apply(None, Command::ClearSpells);
-        assert!(s.spells.is_empty());
+        assert_eq!(s.spells, []);
     }
 
     #[test]

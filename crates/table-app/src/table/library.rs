@@ -765,7 +765,7 @@ pub(super) fn screen_input(
         poll_picker(&mut library);
     }
     // The table is borrowed only when used: borrowing it mutably marks it changed.
-    let ctrl = keyboard.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    let ctrl = super::input::ctrl_active(&keyboard);
     if let Some(yes) = type_keys(&mut library, &mut keys, &mut screen, ctrl) {
         answer_dialog(
             &mut library,
