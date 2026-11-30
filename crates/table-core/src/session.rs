@@ -119,6 +119,8 @@ pub struct Session {
     pub armed_spell: Option<Armed>,
     /// The black cover over the table; closed when the program starts.
     pub curtain: Curtain,
+    /// Whether the GM has opened the separate view for the scene image.
+    pub showing_image: bool,
     /// Cells where the last stroke could not put a wall, flashed red, and when.
     pub refused: (Vec<CellPos>, f64),
 }
@@ -160,6 +162,7 @@ impl Session {
             spells: Vec::new(),
             armed_spell: None,
             curtain: Curtain::default(),
+            showing_image: false,
             refused: (Vec::new(), 0.0),
         }
     }
@@ -175,6 +178,7 @@ impl Session {
         self.edit_growth = Growth::default();
         self.carrying = None;
         self.scene = scene;
+        self.showing_image = false;
         self.editing = true;
         self.placing = None;
         self.stroke_start = None;
@@ -541,6 +545,12 @@ impl Session {
             Command::ClearRoute => self.route.clear(),
 
             Command::ToggleCurtain => self.curtain.toggle(),
+            Command::ToggleImageBoard => {
+                self.showing_image = !self.showing_image;
+                self.curtain.close();
+                self.stroke_start = None;
+                self.brush_last = None;
+            }
             Command::TurnClockwise => self.viewport.turn_clockwise(grid),
             Command::TurnCounterclockwise => self.viewport.turn_counterclockwise(grid),
             Command::Pan { dx, dy } => self.viewport.pan_on_screen(dx, dy, grid),

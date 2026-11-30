@@ -14,9 +14,10 @@ use crate::scene::Scene;
 /// an enum variant is added or changed, and add a migration: a program that finds a newer
 /// format refuses the file, while an old program that finds a new field it does not know
 /// would drop it silently on its next save. Format 3 supports the larger grid and fog mask.
-pub const SCENE_FORMAT: u32 = 3;
+/// Format 4 adds an optional scene image and its markers.
+pub const SCENE_FORMAT: u32 = 4;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
-pub const CAMPAIGN_FORMAT: u32 = 3;
+pub const CAMPAIGN_FORMAT: u32 = 4;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -64,7 +65,7 @@ struct SceneFileOut<'a> {
 }
 
 #[derive(Deserialize)]
-struct SceneFileV1 {
+struct SceneFileIn {
     scene: Scene,
 }
 
@@ -75,7 +76,7 @@ struct CampaignFileOut<'a> {
 }
 
 #[derive(Deserialize)]
-struct CampaignFileV1 {
+struct CampaignFileIn {
     campaign: Campaign,
 }
 
@@ -135,9 +136,9 @@ pub fn scene_to_ron(scene: &Scene) -> Result<String, FileError> {
 /// # Errors
 /// See [`FileError`].
 pub fn scene_from_ron(text: &str) -> Result<Scene, FileError> {
-    // Each future format gets an arm that parses it and migrates to the current model.
+    // The scene serde defaults migrate fields absent in older formats.
     let scene = match read_format(text, SCENE_FORMAT)? {
-        1..=3 => parse::<SceneFileV1>(text)?.scene,
+        1..=4 => parse::<SceneFileIn>(text)?.scene,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     scene
@@ -163,7 +164,7 @@ pub fn campaign_to_ron(campaign: &Campaign) -> Result<String, FileError> {
 /// See [`FileError`].
 pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
     let campaign = match read_format(text, CAMPAIGN_FORMAT)? {
-        1..=3 => parse::<CampaignFileV1>(text)?.campaign,
+        1..=4 => parse::<CampaignFileIn>(text)?.campaign,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     campaign.validate().map_err(FileError::Invalid)?;
@@ -248,7 +249,7 @@ mod tests {
     fn scene_round_trips() {
         let scene = sample_scene();
         let text = scene_to_ron(&scene).unwrap();
-        assert!(text.contains("format: 3"), "{text}");
+        assert!(text.contains("format: 4"), "{text}");
         assert_eq!(scene_from_ron(&text).unwrap(), scene);
     }
 
@@ -289,7 +290,7 @@ mod tests {
     fn refuses_newer_format() {
         let text = scene_to_ron(&sample_scene())
             .unwrap()
-            .replace("format: 3", "format: 7");
+            .replace("format: 4", "format: 7");
         assert_eq!(
             scene_from_ron(&text),
             Err(FileError::Newer {
@@ -347,21 +348,21 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 3", "format: 4")),
-            Err(FileError::Newer { found: 4, .. })
+            campaign_from_ron(&text.replace("format: 4", "format: 5")),
+            Err(FileError::Newer { found: 5, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
 
-    /// A format 1 campaign still loads, and new ones are written as format 3: a program that
+    /// A format 1 campaign still loads, and new ones are written as format 4: a program that
     /// does not know a field refuses the file instead of dropping the field on its next save.
     #[test]
-    fn campaigns_are_written_as_format_3_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_4_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 3"), "{text}");
+        assert!(text.contains("format: 4"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 3", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 4", "format: 1")).unwrap(),
             c
         );
     }

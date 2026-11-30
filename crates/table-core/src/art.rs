@@ -1,11 +1,22 @@
-//! Pictures of particles, drawn in code: no outside art is needed, and each picture is made
-//! to stand out from painted floors (bright cores, dark rims, clear silhouettes).
+//! Code-drawn pictures of particles and image markers, with clear silhouettes that stand
+//! out from painted floors and imported images.
 
 // Drawing code reads like the formulas it follows: u, v, d, r, s.
 #![allow(clippy::many_single_char_names)]
 
 use crate::outline::Picture;
 use crate::particles::Look;
+
+/// A gold disc with a dark rim, so the numbered marker reads on light and dark images.
+#[must_use]
+pub fn image_marker() -> Picture {
+    draw(64, 64, |u, v| {
+        let radius = u.hypot(v);
+        let face = 1.0 - smoothstep(0.84, 0.88, radius);
+        let alpha = 1.0 - smoothstep(0.96, 1.0, radius);
+        [face, 0.76 * face, 0.30 * face, alpha]
+    })
+}
 
 /// The picture for a particle look, RGBA row by row.
 #[must_use]

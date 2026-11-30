@@ -110,6 +110,8 @@ pub enum Command {
     ClearSpells,
     /// Drops the black curtain over the table, or lifts it.
     ToggleCurtain,
+    /// Switches between the battle map and the scene's player-facing image.
+    ToggleImageBoard,
     /// Opens the menu of one thing in the cell, chosen from a few.
     MenuFor(CellPos, crate::cell_menu::Thing),
     /// Shows another of its theme's textures in this one cell.
@@ -308,6 +310,7 @@ impl Menu {
         in_campaign: bool,
     ) {
         self.title("Сцена");
+        self.item("Изображение для игроков", "", Command::ToggleImageBoard);
         if let Some((c, CellKind::Door { open, .. })) = here {
             let label = if open {
                 "Закрыть дверь"

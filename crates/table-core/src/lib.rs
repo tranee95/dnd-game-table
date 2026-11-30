@@ -13,6 +13,7 @@ pub mod effects;
 pub mod files;
 pub mod fog;
 pub mod grid;
+pub mod image_board;
 pub mod keys;
 pub mod layers;
 pub mod layout;

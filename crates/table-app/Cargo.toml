@@ -16,6 +16,7 @@ table-core.workspace = true
 bevy.workspace = true
 rfd.workspace = true
 resvg.workspace = true
+image.workspace = true
 
 [lints]
 workspace = true

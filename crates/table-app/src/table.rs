@@ -40,6 +40,7 @@ mod draw;
 mod editor;
 mod gm_bar;
 mod gm_menu;
+mod image_board;
 mod input;
 mod library;
 mod library_actions;
@@ -102,6 +103,7 @@ impl Plugin for TablePlugin {
             .init_resource::<living::LightCache>()
             .init_resource::<draw::MapRedraw>()
             .init_resource::<spells::SpellAim>()
+            .init_resource::<image_board::Presentation>()
             .init_resource::<Screen>()
             .add_systems(
                 Startup,
@@ -156,6 +158,7 @@ impl Plugin for TablePlugin {
                     editor::draw_scene.run_if(in_edit),
                     remove_props.run_if(in_edit),
                     (spells::expire_spells.run_if(in_edit), finish_edit).chain(),
+                    image_board::handle_input,
                 )
                     .chain()
                     .in_set(TableSet::Input),
@@ -180,6 +183,7 @@ impl Plugin for TablePlugin {
                     living::animate_effects,
                     (aids::draw_route, aids::draw_pointer),
                     (flow_water, spells::glow_spells),
+                    (library::show_curtain, image_board::draw),
                 )
                     .chain()
                     .in_set(TableSet::Redraw),
@@ -248,8 +252,11 @@ fn finish_edit(mouse: Res<ButtonInput<MouseButton>>, mut table: ResMut<Table>) {
 }
 
 /// The click that opens the scene belongs to the previous screen.
-fn in_edit(screen: Res<Screen>, library: Option<Res<library::Library>>) -> bool {
-    *screen == Screen::Edit && !screen.is_changed() && library.is_none_or(|l| l.dialog.is_none())
+fn in_edit(screen: Res<Screen>, table: Res<Table>, library: Option<Res<library::Library>>) -> bool {
+    *screen == Screen::Edit
+        && !screen.is_changed()
+        && !table.session.showing_image
+        && library.is_none_or(|l| l.dialog.is_none())
 }
 
 /// The GM window's camera: it sees the map and its tools, or the menus before them.
