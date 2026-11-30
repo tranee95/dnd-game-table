@@ -14,13 +14,26 @@ cargo run --release -p table-app
 
 The table opens fullscreen on the second monitor. If Windows shows only one monitor, press
 Win+P and choose "Extend". In the GM window, use `+` and `-` to calibrate the table's cell
-size, `,` and `.` to turn its map by a quarter turn, and `T` to switch the texture theme.
+size and `,` and `.` to turn its map by a quarter turn.
 The table has no zoom. Its curtain closes whenever you open a scene. Press Space to toggle it.
 
 The editor ribbon shows the modes for the selected tool and a size slider for brush modes.
 Hover over a button to see its action and keyboard shortcut. Use the palette to choose what
 to place on the map. The right mouse button opens actions for the clicked cell. If several
-items share the cell, choose which one to act on first.
+items share the cell, choose which one to act on first. Double-click an object to select
+it, rotate with R or the wheel, then click where it should go. The palette shows materials from
+all themes. Use Alt + wheel over the GM map to resize a brush and H to drag the camera
+with the left button.
+
+The Doors tool contains ordinary doors, secret doors, gates and windows. New gates occupy
+two wall cells. Use D over a door or gate to open or close it. The wall context menu can
+open a breach. Outdoor light enters enclosed rooms through openings, and the minimap's
+plus and minus buttons adjust the table's calibrated cell size. The Route mode under
+Select automatically avoids obstacles and counts alternating diagonal steps as 5 and 10 feet. The trash button or
+Esc clears the route.
+
+On Windows, the application records diagnostics in
+`%LOCALAPPDATA%/DnD Table/logs/latest.log` and keeps the previous launch in `previous.log`.
 
 Walls are drawn one cell at a time. The brush leaves no gaps however fast the mouse moves, a
 rectangle of wall is empty inside, and the Walls tool's Line mode joins points clicked one after

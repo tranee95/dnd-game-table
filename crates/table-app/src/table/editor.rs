@@ -6,8 +6,8 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use table_core::edit::{
-    Paint, Tool, brush_radius, drag_cells, paint_look, paint_room, place_door, remove_walls,
-    room_cells, stroke_cells,
+    Paint, Tool, brush_radius, drag_cells, paint_material, paint_room_materials, place_door,
+    place_gate, place_window, remove_walls, room_cells, stroke_cells,
 };
 use table_core::grid::{CellPos, GridSize};
 use table_core::menu::Command;
@@ -171,11 +171,21 @@ pub(super) fn draw_scene(
     if !table.session.editing || table.session.placing.is_some() || menu.blocks_mouse() {
         return;
     }
+    if mouse.just_pressed(MouseButton::Left)
+        && let Some(cell) = cell
+    {
+        info!(mode = ?table.session.tools.mode(), ?cell, "Map stroke started");
+    }
     // Walls never go through props that stand on the floor: a stroke is checked against
     // the scene as it was, and the cells it could not take flash red.
-    let before = (table.session.paint == Paint::Wall
-        && !table.session.scene.objects().is_empty()
-        && (held || mouse.just_released(MouseButton::Left)))
+    let checks_wall = matches!(
+        table.session.tools.mode().spec().action,
+        ModeAction::Wall(_) | ModeAction::Door { .. } | ModeAction::Gate | ModeAction::Window
+    );
+    let before = (checks_wall
+        && pack.is_some()
+        && (held || mouse.just_released(MouseButton::Left))
+        && !table.session.scene.objects().is_empty())
     .then(|| table.session.scene.clone());
     'draw: {
         if draw_by_mode(
@@ -220,6 +230,7 @@ fn draw_with_tool(
     let grid = table.session.scene.grid();
     let held = mouse.pressed(MouseButton::Left);
     let (tool, what, look) = (table.session.tool, table.session.paint, table.session.look);
+    let theme = table.session.stroke_theme();
     match tool {
         Tool::Brush => {
             if let (true, Some(cell)) = (held, cell) {
@@ -231,7 +242,7 @@ fn draw_with_tool(
                 // recomputed on every frame while the button is held.
                 let quiet = table.bypass_change_detection();
                 quiet.session.brush_last = Some(cell);
-                if paint_look(&mut quiet.session.scene, &cells, what, look) > 0 {
+                if paint_material(&mut quiet.session.scene, &cells, what, theme, look) > 0 {
                     table.set_changed();
                 }
             }
@@ -239,7 +250,7 @@ fn draw_with_tool(
         Tool::Fill => {
             if let (true, Some(cell)) = (mouse.just_pressed(MouseButton::Left), cell) {
                 let cells = room_cells(&table.session.scene, cell, false);
-                paint_look(&mut table.session.scene, &cells, what, look);
+                paint_material(&mut table.session.scene, &cells, what, theme, look);
             }
         }
         Tool::Line => {
@@ -247,7 +258,7 @@ fn draw_with_tool(
                 // The first point is painted too, so a single click leaves a mark.
                 let start = table.session.stroke_start.unwrap_or(cell);
                 let cells = stroke_cells(grid, Tool::Line, what, start, cell);
-                paint_look(&mut table.session.scene, &cells, what, look);
+                paint_material(&mut table.session.scene, &cells, what, theme, look);
                 table.session.stroke_start = Some(cell);
             }
         }
@@ -263,10 +274,21 @@ fn draw_with_tool(
                     .or_else(|| cursor.and_then(|c| view.cell_at_clamped(c.x, c.y, grid)))
                     .unwrap_or(start);
                 if tool == Tool::Room {
-                    paint_room(&mut table.session.scene, start, end);
+                    let floor = if table.session.terrain == Paint::Floor {
+                        (table.session.terrain_theme, table.session.terrain_look)
+                    } else {
+                        (None, 0)
+                    };
+                    paint_room_materials(
+                        &mut table.session.scene,
+                        start,
+                        end,
+                        (theme, look),
+                        floor,
+                    );
                 } else {
                     let cells = stroke_cells(grid, tool, what, start, end);
-                    paint_look(&mut table.session.scene, &cells, what, look);
+                    paint_material(&mut table.session.scene, &cells, what, theme, look);
                 }
             }
         }
@@ -287,6 +309,15 @@ fn draw_by_mode(
         (ModeAction::Door { secret }, Some(cell)) if pressed => {
             // Anything but a wall is left alone: a door only goes into a wall.
             place_door(&mut table.session.scene, cell, secret);
+            return true;
+        }
+        (ModeAction::Gate | ModeAction::Window, Some(cell)) if pressed => {
+            let place = if action == ModeAction::Gate {
+                place_gate
+            } else {
+                place_window
+            };
+            place(&mut table.session.scene, cell);
             return true;
         }
         (ModeAction::RemoveSpell, Some(cell)) if pressed => {
@@ -312,6 +343,8 @@ fn draw_by_mode(
         }
         (
             ModeAction::Door { .. }
+            | ModeAction::Gate
+            | ModeAction::Window
             | ModeAction::RemoveSpell
             | ModeAction::RemoveWalls
             | ModeAction::LightZone(_),

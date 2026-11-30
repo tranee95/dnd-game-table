@@ -110,7 +110,10 @@ fn items(table: &Table, pack: Option<&Pack>, tab: Tab, info: &MenuInfo) -> Vec<P
         palette(
             tab,
             &p.def,
-            scene_theme(table),
+            table
+                .session
+                .stroke_theme()
+                .unwrap_or_else(|| scene_theme(table)),
             info,
             table.session.prop,
             table.session.scene.ambient,
@@ -340,6 +343,11 @@ pub(super) fn handle_panel(
     }
     panel.typing = hover == Some(PanelHit::Search);
     match hover {
+        Some(hit @ (PanelHit::TableLarger | PanelHit::TableSmaller)) => {
+            if let Some(command) = hit.calibration_command() {
+                apply(&mut table, pack, command);
+            }
+        }
         Some(PanelHit::Minimap) => panel.drag = Some(MinimapDrag::Table),
         Some(PanelHit::Tab(tab)) => open_tab(&mut panel, tab),
         Some(PanelHit::Chip(i)) => {
@@ -426,6 +434,14 @@ pub(super) fn picture_sprite(
         Picture::Door => Some(Sprite::from_color(
             DOOR_COLOR,
             Vec2::new(room.y * 0.35, room.y * 0.9),
+        )),
+        Picture::Gate => Some(Sprite::from_color(
+            super::draw::GATE_COLOR,
+            Vec2::new(room.y * 0.45, room.y * 0.9),
+        )),
+        Picture::Window => Some(Sprite::from_color(
+            super::draw::WINDOW_COLOR,
+            Vec2::new(room.x * 0.85, room.y * 0.22),
         )),
         Picture::Ambient(level) => Some(Sprite::from_color(
             ambient_color(*level),
@@ -544,6 +560,19 @@ fn tooltip(
                 ..layout.minimap
             },
         )),
+        PanelHit::TableLarger | PanelHit::TableSmaller => {
+            let hit = panel.hover?;
+            let (_, rect) = layout
+                .table_scale_buttons()
+                .into_iter()
+                .find(|(button, _)| *button == hit)?;
+            let description = if hit == PanelHit::TableLarger {
+                "Увеличить клетку на столе"
+            } else {
+                "Уменьшить клетку на столе"
+            };
+            Some((description.to_owned(), rect))
+        }
         PanelHit::Tab(_) | PanelHit::Search | PanelHit::Chip(_) => None,
     }
 }
@@ -569,9 +598,11 @@ pub(super) fn redraw_panel(
     // The minimap's picture follows the scene.
     let mut new_picture = false;
     if table.is_changed() && panel.minimap_scene.as_ref() != Some(&table.session.scene) {
-        let image = images.add(make_preview(&table.session.scene, pack));
-        if let Some(old_image) = panel.minimap.replace(image) {
-            images.remove(&old_image);
+        let image = make_preview(&table.session.scene, pack);
+        if let Some(handle) = &panel.minimap {
+            let _ = images.insert(handle, image);
+        } else {
+            panel.minimap = Some(images.add(image));
         }
         panel.minimap_scene = Some(table.session.scene.clone());
         new_picture = true;
@@ -744,6 +775,22 @@ pub(super) fn redraw_panel(
         LABEL,
         Anchor::CENTER_LEFT,
     );
+
+    for (hit, button) in layout.table_scale_buttons() {
+        rect(&mut commands, button, LEGEND_BACK, Z_PANEL + 0.3);
+        text(
+            &mut commands,
+            if hit == PanelHit::TableLarger {
+                "+"
+            } else {
+                "−"
+            },
+            (button.x + button.w / 2.0, button.y + button.h / 2.0),
+            20.0,
+            if panel.hover == Some(hit) { LIT } else { LABEL },
+            Anchor::CENTER,
+        );
+    }
 
     // The tabs.
     for tab in Tab::ALL {

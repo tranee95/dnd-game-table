@@ -7,7 +7,7 @@ use crate::fog::FogAreaId;
 use crate::grid::CellPos;
 use crate::layers::{Layer, Layers};
 use crate::light::LightLevel;
-use crate::scene::{CellKind, Scene};
+use crate::scene::{CellKind, Scene, ThemeId};
 use crate::tools::{Mode, ToolKind, ToolState};
 
 /// One thing the GM can do to the table.
@@ -30,7 +30,6 @@ pub enum Command {
     BrushSmaller,
     ToggleDoor(CellPos),
     NextLight,
-    NextTheme,
     PlacePropAt(CellPos),
     RemovePropAt(CellPos),
     NextProp,
@@ -52,6 +51,7 @@ pub enum Command {
     ArmErase,
     /// The chosen tool's brush size in cells across, from 1 to 15.
     SetBrush(u32),
+    SetVegetationDensity(crate::placement::VegetationDensity),
     /// Takes a tool in hand with the mode it had last.
     SetToolKind(ToolKind),
     /// Chooses a mode, and with it its tool.
@@ -77,6 +77,7 @@ pub enum Command {
     SetPaint(Paint),
     /// Chooses which of the theme's textures the drawn cells show.
     SetLook(u8),
+    SetMaterial(ThemeId, u8),
     PlaceEffectAt(CellPos, EffectKind),
     /// Turns the prop already standing in the cell.
     TurnPropAt {
@@ -124,6 +125,7 @@ pub enum Command {
     SetZoneAt(CellPos, Option<LightLevel>),
     /// Wipes the cell back to emptiness.
     EraseCellAt(CellPos),
+    BreachWallAt(CellPos),
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -246,7 +248,7 @@ impl Menu {
         }
     }
 
-    fn table_section(&mut self, cell: Option<CellPos>, curtain: bool) {
+    pub(crate) fn table_section(&mut self, cell: Option<CellPos>, curtain: bool) {
         self.title("Карта на столе");
         let label = if curtain {
             "Открыть стол"
@@ -271,7 +273,7 @@ impl Menu {
         self.item("Клетка мельче", "−", Command::CellSmaller);
     }
 
-    fn fog_section(&mut self, scene: &Scene, cell: Option<CellPos>, brush: u32) {
+    pub(crate) fn fog_section(&mut self, scene: &Scene, cell: Option<CellPos>, brush: u32) {
         self.title("Туман войны");
         if let Some(c) = cell {
             self.item(
@@ -303,7 +305,7 @@ impl Menu {
         self.item("Кисть меньше", "[", Command::BrushSmaller);
     }
 
-    fn scene_section(
+    pub(crate) fn scene_section(
         &mut self,
         scene: &Scene,
         here: Option<(CellPos, CellKind)>,
@@ -325,11 +327,10 @@ impl Menu {
             LightLevel::Bright => "день",
         };
         self.item(
-            format!("Сменить общий свет (сейчас {light})"),
+            format!("Сменить уличный свет (сейчас {light})"),
             "N",
             Command::NextLight,
         );
-        self.item("Сменить тему текстур", "T", Command::NextTheme);
 
         self.item("Сохранить сцену", "Ctrl+S", Command::SaveScene);
         let back = if in_campaign {
@@ -623,7 +624,6 @@ mod tests {
                 Command::BrushBigger,
                 Command::BrushSmaller,
                 Command::NextLight,
-                Command::NextTheme,
                 Command::NextProp,
                 Command::PrevProp,
                 Command::TurnProp,

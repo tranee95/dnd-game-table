@@ -9,7 +9,7 @@ use crate::light::LightLevel;
 use crate::menu::{Command, Placing};
 use crate::pack::{Prop, TexturePack};
 use crate::placement::{self, breaks_rules};
-use crate::scene::{Cell, CellKind, Growth, ObjectId, Rotation, Scene, ThemeId};
+use crate::scene::{Cell, CellKind, Growth, MapObject, ObjectId, Rotation, Scene, ThemeId};
 use crate::screens::Curtain;
 use crate::spells::{Armed, PlacedSpell};
 use crate::tools::{Mode, ModeAction, ToolKind, ToolState};
@@ -69,6 +69,7 @@ pub struct Session {
     before_edit: Option<(Scene, Vec<PlacedSpell>)>,
     edit_growth: Growth,
     pub route: Vec<CellPos>,
+    pub route_unreachable: Option<CellPos>,
     pub pointer: Option<CellPos>,
     pub pointer_generation: u64,
     /// The chosen tool, its mode and every tool's brush. The fields below up to `placing`
@@ -77,8 +78,10 @@ pub struct Session {
     /// What the terrain tool paints: floor inside or ground outside, and which texture.
     pub terrain: Paint,
     pub terrain_look: u8,
+    pub terrain_theme: Option<ThemeId>,
     /// Which of the theme's wall textures the walls tool draws.
     pub wall_look: u8,
+    pub wall_theme: Option<ThemeId>,
     /// The effect the effects tool puts down, and the fire or lamp the light tool does.
     pub effect: EffectKind,
     pub light_effect: EffectKind,
@@ -111,6 +114,7 @@ pub struct Session {
     pub in_campaign: bool,
     /// What the select tool carries, waiting for the cell to put it in.
     pub carrying: Option<Carry>,
+    carried_rotation: Option<Rotation>,
     /// The GM window's view commands, done where the window is known.
     pub view_wants: Vec<Command>,
     /// Spells on the map. They are not part of the scene and never saved.
@@ -134,12 +138,15 @@ impl Session {
             before_edit: None,
             edit_growth: Growth::default(),
             route: Vec::new(),
+            route_unreachable: None,
             pointer: None,
             pointer_generation: 0,
             tools: ToolState::default(),
             terrain: Paint::Floor,
             terrain_look: 0,
+            terrain_theme: None,
             wall_look: 0,
+            wall_theme: None,
             effect: EffectKind::Smoke,
             light_effect: EffectKind::Campfire,
             spell: 0,
@@ -158,6 +165,7 @@ impl Session {
             save_note: None,
             in_campaign: false,
             carrying: None,
+            carried_rotation: None,
             view_wants: Vec::new(),
             spells: Vec::new(),
             armed_spell: None,
@@ -173,6 +181,7 @@ impl Session {
         self.viewport = viewport;
         self.history.clear();
         self.route.clear();
+        self.route_unreachable = None;
         self.pointer = None;
         self.before_edit = None;
         self.edit_growth = Growth::default();
@@ -214,13 +223,13 @@ impl Session {
     /// then it drops what the select tool carries, and only then does it go back to the
     /// select tool. Returns the command to do, if any.
     pub fn escape(&mut self) -> Option<Command> {
-        if !self.route.is_empty() {
+        if self.carrying.is_none() && (!self.route.is_empty() || self.route_unreachable.is_some()) {
             return Some(Command::ClearRoute);
         }
         if self.stroke_start.is_some() {
             self.stroke_start = None;
-        } else if self.carrying.is_some() {
-            self.carrying = None;
+        } else if self.carrying.take().is_some() {
+            self.carried_rotation = None;
         } else if self.tools.tool() != ToolKind::Select {
             return Some(Command::SetToolKind(ToolKind::Select));
         }
@@ -242,7 +251,9 @@ impl Session {
             ModeAction::EraseTerrain => (Some((Tool::Brush, (Paint::Void, 0))), None),
             ModeAction::Wall(tool) => (Some((tool, wall)), None),
             // Shown by the pointer as one door cell or a floor brush; done in `editor`.
-            ModeAction::Door { .. } => (Some((Tool::Brush, (Paint::Door, 0))), None),
+            ModeAction::Door { .. } | ModeAction::Gate | ModeAction::Window => {
+                (Some((Tool::Brush, (Paint::Door, 0))), None)
+            }
             ModeAction::RemoveWalls | ModeAction::LightZone(_) => {
                 (Some((Tool::Brush, (Paint::Floor, 0))), None)
             }
@@ -255,6 +266,7 @@ impl Session {
             }
             ModeAction::CastSpell => (None, Some(Placing::Spell(self.spell))),
             ModeAction::ScatterProps
+            | ModeAction::PanCamera
             | ModeAction::Pointer
             | ModeAction::Route
             | ModeAction::RemoveSpell
@@ -325,6 +337,7 @@ impl Session {
                 Paint::Floor | Paint::Void => {
                     if self.terrain != paint {
                         self.terrain_look = 0;
+                        self.terrain_theme = None;
                     }
                     self.terrain = paint;
                     if self.tools.mode_of(ToolKind::Terrain) == Mode::TerrainErase {
@@ -343,11 +356,17 @@ impl Session {
                 }
                 Paint::Door => self.tools.set_mode(Mode::Door),
             },
-            Command::SetLook(look) => {
+            Command::SetLook(look) | Command::SetMaterial(_, look) => {
+                let theme = match command {
+                    Command::SetMaterial(theme, _) => Some(theme),
+                    _ => None,
+                };
                 if self.tools.tool() == ToolKind::Walls {
                     self.wall_look = look;
+                    self.wall_theme = theme;
                 } else {
                     self.terrain_look = look;
+                    self.terrain_theme = theme;
                 }
             }
             _ => {}
@@ -420,6 +439,7 @@ impl Session {
         self.stroke_start = self.stroke_start.map(|p| growth.translate(p));
         self.brush_last = self.brush_last.map(|p| growth.translate(p));
         self.pointer = self.pointer.map(|p| growth.translate(p));
+        self.route_unreachable = self.route_unreachable.map(|p| growth.translate(p));
         for pos in self.route.iter_mut().chain(&mut self.refused.0) {
             *pos = growth.translate(*pos);
         }
@@ -447,9 +467,19 @@ impl Session {
         );
     }
 
-    pub fn finish_edit(&mut self) {
+    #[must_use]
+    pub fn stroke_theme(&self) -> Option<ThemeId> {
+        match self.tools.mode().spec().action {
+            ModeAction::Wall(_) => self.wall_theme,
+            ModeAction::Terrain(_) => self.terrain_theme,
+            _ => None,
+        }
+    }
+
+    /// Commits the current edit and reports whether it changed the scene or spells.
+    pub fn finish_edit(&mut self) -> bool {
         let Some((scene, spells)) = self.before_edit.take() else {
-            return;
+            return false;
         };
         let step = UndoStep {
             scene: (scene != self.scene)
@@ -462,7 +492,9 @@ impl Session {
                 self.history.pop_front();
             }
             self.history.push_back(step);
+            return true;
         }
+        false
     }
 
     /// Timed expiration is not an edit.
@@ -475,19 +507,28 @@ impl Session {
 
     pub fn scatter_props(&mut self, pack: &TexturePack, cell: CellPos) {
         let cells = crate::edit::drag_cells(self.scene.grid(), self.brush_last, cell, self.brush);
-        for object in placement::undergrowth(&self.scene, pack, &cells) {
+        for object in placement::undergrowth_at_density(
+            &self.scene,
+            pack,
+            &cells,
+            self.tools.vegetation_density,
+        ) {
             let _ = self.scene.add_object(object);
         }
         self.brush_last = Some(cell);
     }
 
-    /// Distance in cells, counting a diagonal as one cell on each leg.
+    /// Number of individual grid steps in the route.
     #[must_use]
     pub fn route_length(&self) -> u64 {
-        self.route
-            .windows(2)
-            .map(|leg| u64::from(leg[0].x.abs_diff(leg[1].x).max(leg[0].y.abs_diff(leg[1].y))))
-            .sum()
+        self.route.len().saturating_sub(1) as u64
+    }
+
+    /// Total distance, with every second diagonal costing ten feet.
+    #[must_use]
+    pub fn route_feet(&self) -> u64 {
+        (self.route_length() + crate::route::diagonal_count(&self.route) as u64 / 2)
+            * u64::from(crate::light::CELL_FT)
     }
 
     #[must_use]
@@ -518,6 +559,7 @@ impl Session {
                     }
                     let grid = self.scene.grid();
                     let restore = |pos| edit.growth.untranslate(pos).filter(|&p| grid.contains(p));
+                    let route_len = self.route.len();
                     self.route.retain_mut(|pos| {
                         if let Some(restored) = restore(*pos) {
                             *pos = restored;
@@ -528,6 +570,12 @@ impl Session {
                     });
                     self.pointer = self.pointer.and_then(restore);
                     self.refused.0.clear();
+                    if self.route.len() == route_len {
+                        self.route_unreachable = self.route_unreachable.and_then(restore);
+                    } else {
+                        self.route.clear();
+                        self.route_unreachable = None;
+                    }
                     self.carrying = None;
                     self.stroke_start = None;
                     self.brush_last = None;
@@ -538,11 +586,21 @@ impl Session {
                 self.pointer_generation = self.pointer_generation.wrapping_add(1);
             }
             Command::RoutePoint(cell) => {
-                if grid.contains(cell) && self.route.last() != Some(&cell) {
-                    self.route.push(cell);
+                let start = self.route.last().copied().unwrap_or(cell);
+                let expensive = !crate::route::diagonal_count(&self.route).is_multiple_of(2);
+                let leg = crate::route::find(&self.scene, pack, start, cell, expensive);
+                self.route_unreachable = leg.is_none().then_some(cell);
+                if let Some(leg) = leg {
+                    if self.route.is_empty() {
+                        self.route.push(start);
+                    }
+                    self.route.extend(leg);
                 }
             }
-            Command::ClearRoute => self.route.clear(),
+            Command::ClearRoute => {
+                self.route.clear();
+                self.route_unreachable = None;
+            }
 
             Command::ToggleCurtain => self.curtain.toggle(),
             Command::ToggleImageBoard => {
@@ -578,6 +636,7 @@ impl Session {
                 self.tools.set_brush(size);
                 self.sync_tools();
             }
+            Command::SetVegetationDensity(density) => self.tools.vegetation_density = density,
             Command::RevealAll | Command::HideAll => {
                 let reveal = matches!(command, Command::RevealAll);
                 self.scene.fog_mut().set_all(grid, reveal);
@@ -593,20 +652,17 @@ impl Session {
                     LightLevel::Bright => LightLevel::Dark,
                 };
             }
-            Command::NextTheme => {
-                if let Some(pack) = pack {
-                    let themes = u16::try_from(pack.themes.len()).unwrap_or(1).max(1);
-                    let current = self.scene.cell(CellPos::new(0, 0)).map_or(0, |c| c.theme.0);
-                    self.scene.paint_theme(ThemeId((current + 1) % themes));
-                }
-            }
             Command::ChooseProp(i) => {
                 self.prop = i.min(props - 1);
                 self.set_mode(Command::ArmProp);
             }
             Command::NextProp => self.prop = (self.prop + 1) % props,
             Command::PrevProp => self.prop = (self.prop + props - 1) % props,
-            Command::TurnProp => self.rotation = self.rotation.clockwise(),
+            Command::TurnProp => {
+                if !self.turn_carried(true) {
+                    self.rotation = self.rotation.clockwise();
+                }
+            }
             Command::PlacePropAt(cell) => {
                 if let Some(pack) = pack
                     && let Some(prop) = pack.props.get(self.prop)
@@ -643,6 +699,7 @@ impl Session {
             | Command::SetTool(_)
             | Command::SetPaint(_)
             | Command::SetLook(_)
+            | Command::SetMaterial(..)
             | Command::SetToolKind(_)
             | Command::SetMode(_) => self.set_mode(command),
             Command::PlaceEffectAt(cell, kind) => {
@@ -720,6 +777,9 @@ impl Session {
             Command::SetZoneAt(cell, level) => {
                 self.scene.set_light_zone(cell, level);
             }
+            Command::BreachWallAt(cell) => {
+                crate::edit::breach_wall(&mut self.scene, cell);
+            }
             Command::EraseCellAt(cell) => {
                 if let Some(old) = self.scene.cell(cell) {
                     let blank = Cell {
@@ -733,28 +793,84 @@ impl Session {
         }
     }
 
+    /// Picks an existing prop by id and switches to Select.
+    pub fn pick_object(&mut self, id: ObjectId) -> bool {
+        if self.carrying == Some(Carry::Object(id)) {
+            return self.carried_object().is_some();
+        }
+        let Some(rotation) = self
+            .scene
+            .objects()
+            .iter()
+            .find(|object| object.id == id)
+            .map(|object| object.rotation)
+        else {
+            return false;
+        };
+        self.set_mode(Command::SetMode(Mode::Select));
+        self.carrying = Some(Carry::Object(id));
+        self.carried_rotation = Some(rotation);
+        true
+    }
+
+    #[must_use]
+    pub fn carried_object(&self) -> Option<&MapObject> {
+        let Some(Carry::Object(id)) = self.carrying else {
+            return None;
+        };
+        self.scene.objects().iter().find(|object| object.id == id)
+    }
+
+    #[must_use]
+    pub fn carried_object_at(&self, pos: CellPos) -> Option<MapObject> {
+        let mut object = self.carried_object()?.clone();
+        object.pos = pos;
+        object.rotation = self.carried_rotation.unwrap_or(object.rotation);
+        Some(object)
+    }
+
+    /// Rotates the carried preview. The scene changes only when the object is placed.
+    pub fn turn_carried(&mut self, clockwise: bool) -> bool {
+        let Some(object) = self.carried_object() else {
+            return false;
+        };
+        let rotation = self.carried_rotation.unwrap_or(object.rotation);
+        self.carried_rotation = Some(if clockwise {
+            rotation.clockwise()
+        } else {
+            rotation.counterclockwise()
+        });
+        true
+    }
+
     /// The select tool's click: picks up what stands in the cell, or puts down what it carries.
     pub fn select_at(&mut self, props: &[Prop], cell: CellPos) {
-        match self.carrying.take() {
+        match self.carrying {
             Some(Carry::Object(id)) => {
-                // A prop that would stick out, or stand where its kind cannot, stays in hand.
-                let before = self.scene.clone();
-                if self.scene.move_object(id, cell).is_err() || breaks_rules(&self.scene, props, id)
-                {
-                    self.scene = before;
-                    self.carrying = Some(Carry::Object(id));
+                if let Some(preview) = self.carried_object_at(cell) {
+                    let (rule, _) = placement::rule(props, &preview.prop);
+                    if placement::fits(&self.scene, props, &preview, rule)
+                        && self
+                            .scene
+                            .move_object_rotated(id, cell, Some(preview.rotation))
+                            .is_ok()
+                    {
+                        self.carrying = None;
+                        self.carried_rotation = None;
+                    }
                 }
             }
             Some(Carry::Effect(id)) => {
                 // The cell came from the map, so it is inside the scene.
                 let _ = self.scene.move_effect(id, cell);
+                self.carrying = None;
             }
             None => {
-                self.carrying = self
-                    .scene
-                    .object_at(cell)
-                    .map(|o| Carry::Object(o.id))
-                    .or_else(|| self.scene.effect_at(cell).map(|e| Carry::Effect(e.id)));
+                if let Some(id) = self.scene.object_at(cell).map(|o| o.id) {
+                    self.pick_object(id);
+                } else {
+                    self.carrying = self.scene.effect_at(cell).map(|e| Carry::Effect(e.id));
+                }
             }
         }
     }
@@ -869,6 +985,37 @@ mod tests {
         assert_eq!(s.scene, before);
         assert_eq!(s.route, [mark]);
         assert_eq!(s.pointer, Some(mark));
+    }
+
+    #[test]
+    fn undoing_growth_clears_a_route_through_removed_cells() {
+        let mut s = session();
+        let grid = s.scene.grid();
+        for y in 0..grid.rows() {
+            s.scene
+                .set_cell(
+                    CellPos::new(1, y),
+                    Cell {
+                        kind: CellKind::Wall,
+                        ..Cell::default()
+                    },
+                )
+                .unwrap();
+        }
+        s.apply(None, Command::SetMode(Mode::TerrainBrush));
+        let growth = s.expand_for_edit((0, 0), None).unwrap();
+        s.finish_edit();
+        let start = growth.translate(CellPos::new(0, 0));
+        let end = growth.translate(CellPos::new(2, 0));
+        s.apply(None, Command::RoutePoint(start));
+        s.apply(None, Command::RoutePoint(end));
+        assert_eq!(s.route.last(), Some(&end));
+        assert!(s.route.iter().any(|pos| pos.y < growth.shift_y));
+
+        s.apply(None, Command::Undo);
+        assert_eq!(s.scene.grid(), grid);
+        assert_eq!(s.route, []);
+        assert_eq!(s.route_feet(), 0);
     }
 
     #[test]

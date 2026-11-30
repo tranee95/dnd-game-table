@@ -21,7 +21,7 @@ use table_core::toolbar::{
 use table_core::tools::ToolKind;
 
 use super::gm_menu::{GmMenu, menu_info, with_view};
-use super::{GM_MARGIN, GmView, Table, apply, scene_theme, ui_font};
+use super::{GM_MARGIN, GmView, Table, apply, ui_font};
 use crate::textures::{Pack, find_dir};
 
 const Z_BAR: f32 = 15.0;
@@ -271,16 +271,7 @@ pub(super) fn redraw_bar(
     let info = with_view(menu_info(&table, pack.as_deref()), &gm_view);
     let buttons = ribbon(&info);
     let grid = table.session.scene.grid();
-    let theme_name = pack
-        .as_ref()
-        .and_then(|p| p.def.themes.get(usize::from(scene_theme(&table).0)))
-        .map_or_else(String::new, |t| t.name.clone());
-    let line = scene_line(
-        &table.session.scene.name,
-        &theme_name,
-        grid.cols(),
-        grid.rows(),
-    );
+    let line = scene_line(&table.session.scene.name, grid.cols(), grid.rows());
     // Everything drawn goes into the key: the buttons, the swatches' textures, the hover.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let key = (
@@ -387,7 +378,7 @@ pub(super) fn redraw_bar(
             Anchor::CENTER,
         );
     }
-    // The scene, its theme and size at the menu bar's right end, if there is room.
+    // The scene and its size at the menu bar's right end, if there is room.
     let last = menus.rect(MENU_TITLES.len());
     if last.x + last.w + label_width(&line, 13.0) + 2.0 * GM_MARGIN < window.width()
         && menus.height() <= last.h + 0.5

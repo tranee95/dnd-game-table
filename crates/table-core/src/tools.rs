@@ -5,6 +5,7 @@
 
 use crate::edit::Tool;
 use crate::light::LightLevel;
+use crate::placement::VegetationDensity;
 use crate::ribbon::Icon;
 
 /// A tool on the ribbon.
@@ -15,7 +16,7 @@ pub enum ToolKind {
     /// Floors inside and ground outside.
     #[default]
     Terrain,
-    /// Walls and doors.
+    /// Walls.
     Walls,
     Props,
     /// Smoke, flies, birds and wind.
@@ -26,10 +27,11 @@ pub enum ToolKind {
     Fog,
     /// Spell areas laid over the map during a fight; never saved.
     Spells,
+    Doors,
 }
 
 impl ToolKind {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Select,
         Self::Terrain,
         Self::Walls,
@@ -38,6 +40,7 @@ impl ToolKind {
         Self::Light,
         Self::Fog,
         Self::Spells,
+        Self::Doors,
     ];
 
     #[must_use]
@@ -51,6 +54,7 @@ impl ToolKind {
             Self::Light => "Свет",
             Self::Fog => "Туман войны",
             Self::Spells => "Заклинания",
+            Self::Doors => "Двери",
         }
     }
 
@@ -66,6 +70,7 @@ impl ToolKind {
             Self::Light => "L",
             Self::Fog => "F",
             Self::Spells => "Z",
+            Self::Doors => "O",
         }
     }
 
@@ -77,7 +82,7 @@ impl ToolKind {
     #[must_use]
     pub const fn modes(self) -> &'static [Mode] {
         match self {
-            Self::Select => &[Mode::Select, Mode::Pointer, Mode::Route],
+            Self::Select => &[Mode::Select, Mode::Pointer, Mode::Hand, Mode::Route],
             Self::Terrain => &[
                 Mode::TerrainBrush,
                 Mode::TerrainRect,
@@ -88,8 +93,6 @@ impl ToolKind {
                 Mode::WallRect,
                 Mode::WallRoom,
                 Mode::WallLine,
-                Mode::Door,
-                Mode::SecretDoor,
                 Mode::WallRemove,
             ],
             Self::Props => &[Mode::PropPlace, Mode::PropScatter, Mode::PropRemove],
@@ -103,6 +106,7 @@ impl ToolKind {
             ],
             Self::Fog => &[Mode::FogBrush, Mode::FogRoom],
             Self::Spells => &[Mode::SpellCast, Mode::SpellRemove],
+            Self::Doors => &[Mode::Door, Mode::SecretDoor, Mode::Gate, Mode::Window],
         }
     }
 }
@@ -111,6 +115,7 @@ impl ToolKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Mode {
     Select,
+    Hand,
     Pointer,
     Route,
     /// Paints the chosen floor or ground under a round brush.
@@ -131,6 +136,8 @@ pub enum Mode {
     Door,
     /// A door the table shows as wall until it is opened.
     SecretDoor,
+    Gate,
+    Window,
     /// Walls and doors under the brush become floor.
     WallRemove,
     PropPlace,
@@ -172,12 +179,15 @@ pub struct ModeSpec {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModeAction {
     Select,
+    PanCamera,
     Pointer,
     Route,
     Terrain(Tool),
     EraseTerrain,
     Wall(Tool),
     Door { secret: bool },
+    Gate,
+    Window,
     RemoveWalls,
     PlaceProp,
     ScatterProps,
@@ -196,6 +206,7 @@ pub enum ModeAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ModePreview {
     Default,
+    Hand,
     Pointer,
     Route,
     Scatter,
@@ -223,6 +234,15 @@ impl Mode {
                 hint: "Щёлкните предмет, эффект или свет, затем клетку, куда его перенести.",
                 icon: Icon::Select,
                 preview: ModePreview::Default,
+            },
+            Self::Hand => ModeSpec {
+                action: ModeAction::PanCamera,
+                tool: ToolKind::Select,
+                uses_brush: false,
+                name: "Рука",
+                hint: "Зажмите левую кнопку и перетащите карту мастера.",
+                icon: Icon::Hand,
+                preview: ModePreview::Hand,
             },
             Self::Pointer => ModeSpec {
                 action: ModeAction::Pointer,
@@ -307,7 +327,7 @@ impl Mode {
             },
             Self::Door => ModeSpec {
                 action: ModeAction::Door { secret: false },
-                tool: ToolKind::Walls,
+                tool: ToolKind::Doors,
                 uses_brush: false,
                 name: "Дверь",
                 hint: "Дверь ставится только в стену.",
@@ -316,11 +336,29 @@ impl Mode {
             },
             Self::SecretDoor => ModeSpec {
                 action: ModeAction::Door { secret: true },
-                tool: ToolKind::Walls,
+                tool: ToolKind::Doors,
                 uses_brush: false,
                 name: "Тайная дверь",
                 hint: "Тайная дверь: мастер видит дверь, стол — стену, пока её не откроют.",
                 icon: Icon::SecretDoor,
+                preview: ModePreview::Door,
+            },
+            Self::Gate => ModeSpec {
+                action: ModeAction::Gate,
+                tool: ToolKind::Doors,
+                uses_brush: false,
+                name: "Ворота",
+                hint: "Поставить закрытые ворота в стену. ПКМ открывает меню ворот.",
+                icon: Icon::Gate,
+                preview: ModePreview::Door,
+            },
+            Self::Window => ModeSpec {
+                action: ModeAction::Window,
+                tool: ToolKind::Doors,
+                uses_brush: false,
+                name: "Окно",
+                hint: "Заменить клетку стены окном, которое пропускает свет.",
+                icon: Icon::Window,
                 preview: ModePreview::Door,
             },
             Self::WallRemove => ModeSpec {
@@ -499,8 +537,9 @@ pub const fn brush_radius(size: u32) -> u32 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolState {
     tool: ToolKind,
-    modes: [Mode; 8],
-    brushes: [u32; 8],
+    modes: [Mode; ToolKind::ALL.len()],
+    brushes: [u32; ToolKind::ALL.len()],
+    pub vegetation_density: VegetationDensity,
     /// The tool «Правка» goes back to after «Игра».
     last_edit: ToolKind,
 }
@@ -510,7 +549,8 @@ impl Default for ToolState {
         Self {
             tool: ToolKind::Fog,
             modes: ToolKind::ALL.map(|t| t.modes()[0]),
-            brushes: [3; 8],
+            brushes: [3; ToolKind::ALL.len()],
+            vegetation_density: VegetationDensity::default(),
             last_edit: ToolKind::Terrain,
         }
     }
@@ -621,13 +661,14 @@ mod tests {
                 "Эффекты",
                 "Свет",
                 "Туман войны",
-                "Заклинания"
+                "Заклинания",
+                "Двери",
             ]
         );
     }
 
     #[test]
-    fn walls_draw_rectangles_rooms_lines_doors_and_remove() {
+    fn walls_draw_rectangles_rooms_lines_and_remove() {
         let names: Vec<&str> = ToolKind::Walls.modes().iter().map(|m| m.name()).collect();
         assert_eq!(
             names,
@@ -635,8 +676,6 @@ mod tests {
                 "Прямоугольник",
                 "Комната",
                 "Линия по точкам",
-                "Дверь",
-                "Тайная дверь",
                 "Убрать стену"
             ]
         );

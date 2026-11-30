@@ -70,6 +70,7 @@ pub(super) fn cell_image(scene: &Scene) -> Image {
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::default(),
     );
+    image.texture_descriptor.label = Some("dnd_map_cells");
     image.sampler = ImageSampler::nearest();
     image
 }
@@ -77,6 +78,7 @@ pub(super) fn cell_image(scene: &Scene) -> Image {
 pub(super) fn smooth_cell_image(scene: &Scene) -> Image {
     // One texel per cell, stretched with linear sampling: light fades between cells.
     let mut image = cell_image(scene);
+    image.texture_descriptor.label = Some("dnd_table_light_shade");
     image.sampler = ImageSampler::linear();
     image
 }
@@ -320,25 +322,65 @@ pub(super) fn is_wall(scene: &Scene, x: i64, y: i64) -> bool {
     };
     scene
         .cell(CellPos::new(x, y))
-        .is_some_and(|c| c.kind == CellKind::Wall)
+        .is_some_and(|c| c.kind.is_partition())
 }
 
-/// Spawns one textured sprite per visible cell, plus door leaves. Only visible cells get a
-/// sprite, so even a 1000×1000 scene costs about a screenful of sprites.
-/// A door leaf with its dark outline: across the doorway when shut, along one side when open.
-pub(super) fn spawn_door(
-    commands: &mut Commands,
+pub(super) const GATE_COLOR: Color = Color::srgb(0.39, 0.41, 0.43);
+pub(super) const WINDOW_COLOR: Color = Color::srgba(0.45, 0.81, 0.92, 0.85);
+pub(super) fn rubble_sprite(pack: &Pack, size: Vec2) -> Sprite {
+    pack.props.get("rocks_stone").map_or_else(
+        || Sprite::from_color(Color::srgb(0.47, 0.40, 0.32), size),
+        |tile| Sprite {
+            image: tile.image.clone(),
+            custom_size: Some(size),
+            ..default()
+        },
+    )
+}
+
+/// Shared door, gate and window shape for both windows.
+pub(super) fn opening_sprite(
     scene: &Scene,
     pos: CellPos,
-    open: bool,
-    at: Vec2,
+    kind: CellKind,
     cell: f32,
-) {
-    let (x, y, cx, cy) = (pos.x, pos.y, at.x, at.y);
-    // A door in a wall running up and down is a vertical leaf, otherwise horizontal.
+) -> Option<(Vec2, Vec2, Color)> {
+    if let CellKind::GateLeaf { open, toward } = kind {
+        use table_core::scene::GateSide::{East, North, South, West};
+        let vertical = matches!(toward, North | South);
+        let thick = cell * 0.18;
+        if !open {
+            let size = if vertical {
+                Vec2::new(thick, cell)
+            } else {
+                Vec2::new(cell, thick)
+            };
+            return Some((size, Vec2::ZERO, GATE_COLOR));
+        }
+        // The two leaves pivot on opposite outer posts of the opening.
+        let hinge = match toward {
+            East => Vec2::NEG_X,
+            West => Vec2::X,
+            North => Vec2::NEG_Y,
+            South => Vec2::Y,
+        };
+        let size = if vertical {
+            Vec2::new(cell * 0.82, thick)
+        } else {
+            Vec2::new(thick, cell * 0.82)
+        };
+        return Some((size, hinge * (cell - thick) / 2.0, GATE_COLOR));
+    }
+    let (open, fraction, color) = match kind {
+        CellKind::Door { open, .. } => (open, 0.22, DOOR_COLOR),
+        CellKind::Gate { open } => (open, 0.34, GATE_COLOR),
+        CellKind::Window => (false, 0.11, WINDOW_COLOR),
+        _ => return None,
+    };
+    let (x, y) = (pos.x, pos.y);
     let vertical = is_wall(scene, i64::from(x), i64::from(y) - 1)
         || is_wall(scene, i64::from(x), i64::from(y) + 1);
-    let (long, thick) = (cell, cell * 0.22);
+    let (long, thick) = (cell, cell * fraction);
     let (size, offset) = match (vertical, open) {
         (true, false) => (Vec2::new(thick, long), Vec2::ZERO),
         (false, false) => (Vec2::new(long, thick), Vec2::ZERO),
@@ -352,6 +394,21 @@ pub(super) fn spawn_door(
             Vec2::new(-(cell - thick * 0.6) / 2.0, 0.0),
         ),
     };
+    Some((size, offset, color))
+}
+
+fn spawn_opening(
+    commands: &mut Commands,
+    scene: &Scene,
+    pos: CellPos,
+    kind: CellKind,
+    at: Vec2,
+    cell: f32,
+) {
+    let Some((size, offset, color)) = opening_sprite(scene, pos, kind, cell) else {
+        return;
+    };
+    let at = at + offset;
     // The leaf's outline, like the walls' and props' one.
     let [red, green, blue] = OUTLINE_RGB;
     commands.spawn((
@@ -360,13 +417,13 @@ pub(super) fn spawn_door(
             Color::srgba_u8(red, green, blue, OUTLINE_ALPHA),
             size + Vec2::splat(2.0 * WALL_LINE * cell),
         ),
-        Transform::from_xyz(cx + offset.x, cy + offset.y, Z_DOORS - 0.01),
+        Transform::from_translation(at.extend(Z_DOORS - 0.01)),
         RenderLayers::layer(TABLE_LAYER),
     ));
     commands.spawn((
         TileSprite,
-        Sprite::from_color(DOOR_COLOR, size),
-        Transform::from_xyz(cx + offset.x, cy + offset.y, Z_DOORS),
+        Sprite::from_color(color, size),
+        Transform::from_translation(at.extend(Z_DOORS)),
         RenderLayers::layer(TABLE_LAYER),
     ));
 }
@@ -426,7 +483,8 @@ pub(super) fn redraw_tiles(
             let Some(tile) = pack.tiles.get(&material.id) else {
                 continue;
             };
-            let (sx, sy) = tile_offset(pos, src, tile.width, tile.height);
+            let (sample, turned) = table_core::walls::wall_sample(scene, pos, c.kind);
+            let (sx, sy) = tile_offset(sample, src, tile.width, tile.height);
             #[allow(clippy::cast_precision_loss)]
             let (cx, cy) = (
                 left + (x as f32 + 0.5) * cell,
@@ -442,7 +500,7 @@ pub(super) fn redraw_tiles(
                     custom_size: Some(Vec2::splat(cell)),
                     ..default()
                 },
-                Transform::from_xyz(cx, cy, Z_TILES),
+                Transform::from_xyz(cx, cy, Z_TILES).with_rotation(wall_turn(turned)),
                 RenderLayers::layer(TABLE_LAYER),
             ));
             if material.flow {
@@ -451,8 +509,18 @@ pub(super) fn redraw_tiles(
                     tile: UVec2::new(tile.width, tile.height),
                 });
             }
-            if let CellKind::Door { open, .. } = c.kind {
-                spawn_door(&mut commands, scene, pos, open, Vec2::new(cx, cy), cell);
+            if c.kind == CellKind::Breach {
+                for piece in table_core::walls::breach_rubble(scene, pos) {
+                    commands.spawn((
+                        TileSprite,
+                        rubble_sprite(&pack, Vec2::new(piece.width, piece.height) * cell),
+                        Transform::from_xyz(cx + piece.left * cell, cy - piece.top * cell, Z_DOORS)
+                            .with_rotation(Quat::from_rotation_z(0.25)),
+                        RenderLayers::layer(TABLE_LAYER),
+                    ));
+                }
+            } else {
+                spawn_opening(&mut commands, scene, pos, c.kind, Vec2::new(cx, cy), cell);
             }
         }
     }
@@ -485,6 +553,14 @@ pub(super) fn redraw_tiles(
             Transform::from_xyz(x, y, Z_PROPS + prop_lift(i)).with_rotation(turn),
             RenderLayers::layer(TABLE_LAYER),
         ));
+    }
+}
+
+pub(super) fn wall_turn(turned: bool) -> Quat {
+    if turned {
+        Quat::from_rotation_z(-std::f32::consts::FRAC_PI_2)
+    } else {
+        Quat::IDENTITY
     }
 }
 

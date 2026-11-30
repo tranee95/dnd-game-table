@@ -209,7 +209,7 @@ pub(super) struct Library {
 }
 
 impl Library {
-    fn new(documents: PathBuf) -> Self {
+    pub(super) fn new(documents: PathBuf) -> Self {
         Self {
             dir: registry_dir(documents.clone()),
             campaigns_dir: campaigns_dir(documents),
@@ -769,6 +769,13 @@ pub(super) fn screen_input(
     }
     if library.picker.is_some() {
         poll_picker(&mut library);
+    }
+    // The editor and the image board own keyboard input while no library dialog is open.
+    // Passing a key through navigation would mark Screen changed and skip the editor systems.
+    if *screen == Screen::Edit && library.dialog.is_none() {
+        keys.clear();
+        wheel.clear();
+        return;
     }
     // The table is borrowed only when used: borrowing it mutably marks it changed.
     let ctrl = super::input::ctrl_active(&keyboard);

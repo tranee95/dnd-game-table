@@ -1,0 +1,21 @@
+(
+    format: 4,
+    scene: (
+        name: "Original gate and boat",
+        theme: (0),
+        grid: (cols: 4, rows: 2),
+        cells: [
+            (kind: Void, theme: (0), look: 2), (kind: Void, theme: (0), look: 2),
+            (kind: Floor, theme: (0)), (kind: Window, theme: (0)),
+            (kind: Void, theme: (0), look: 2), (kind: Void, theme: (0), look: 2),
+            (kind: Floor, theme: (0)), (kind: Gate(open: true), theme: (0)),
+        ],
+        objects: [(
+            id: (1), prop: "rowboat", pos: (x: 0, y: 0),
+            width: 1, height: 1, rotation: R0,
+            blocks: (movement: true, light: false, areas: false),
+        )],
+        notes: [],
+        next_id: 2,
+    ),
+)

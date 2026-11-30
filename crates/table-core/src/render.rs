@@ -189,10 +189,14 @@ pub fn cell_colors(scene: &Scene, light: &LightMap, palette: &Palette, view: Vie
 fn base_color(palette: &Palette, kind: CellKind) -> Rgba {
     match kind {
         CellKind::Void => palette.void,
-        CellKind::Floor => palette.floor,
-        CellKind::Wall => palette.wall,
-        CellKind::Door { open: false, .. } => palette.door,
-        CellKind::Door { open: true, .. } => palette.open_door,
+        CellKind::Floor | CellKind::Breach => palette.floor,
+        CellKind::Wall | CellKind::Window => palette.wall,
+        CellKind::Door { open: false, .. }
+        | CellKind::Gate { open: false }
+        | CellKind::GateLeaf { open: false, .. } => palette.door,
+        CellKind::Door { open: true, .. }
+        | CellKind::Gate { open: true }
+        | CellKind::GateLeaf { open: true, .. } => palette.open_door,
     }
 }
 
@@ -204,7 +208,11 @@ pub fn gm_overview(scene: &Scene, palette: &Palette, layers: Layers) -> Vec<Rgba
         .iter()
         .map(|cell| {
             let layer = match cell.kind {
-                CellKind::Wall | CellKind::Door { .. } => Layer::Walls,
+                CellKind::Wall
+                | CellKind::Window
+                | CellKind::Door { .. }
+                | CellKind::Gate { .. }
+                | CellKind::GateLeaf { .. } => Layer::Walls,
                 _ => Layer::Floor,
             };
             if layers.shows(layer) {

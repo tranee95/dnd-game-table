@@ -1,0 +1,23 @@
+(
+    format: 4,
+    campaign: (
+        name: "Original gate",
+        players: [],
+        scenes: [(
+            id: (1),
+            source: None,
+            scene: (
+                name: "Original gate",
+                theme: (0),
+                grid: (cols: 1, rows: 1),
+                cells: [(kind: Gate(open: false), theme: (0), look: 0)],
+                objects: [],
+                notes: [],
+                next_id: 1,
+            ),
+        )],
+        journal: [],
+        current: Some((1)),
+        next_id: 2,
+    ),
+)

@@ -55,7 +55,7 @@ pub struct Theme {
 }
 
 /// Largest prop side in cells.
-pub const MAX_PROP_CELLS: u32 = 8;
+pub const MAX_PROP_CELLS: u32 = 12;
 
 /// A prop the GM can place: a table, a barrel, a tree. Its picture covers `width × height`
 /// cells and is drawn over the floor.
@@ -251,27 +251,59 @@ impl TexturePack {
     /// Never for a pack that passed [`TexturePack::validate`].
     #[must_use]
     pub fn material_for(&self, cell: Cell) -> &Material {
-        let choices = self.choices(cell.theme, cell.kind);
-        choices
-            .get(usize::from(cell.look))
-            .or_else(|| choices.first())
-            .copied()
+        let ids = self.material_ids(cell.theme, cell.kind);
+        ids.get(usize::from(cell.look))
+            .and_then(|id| self.material(id))
+            .or_else(|| ids.iter().find_map(|id| self.material(id)))
             .unwrap_or(&self.materials[0])
     }
 
     /// The materials a cell of this kind can show in this theme, the default first.
     #[must_use]
     pub fn choices(&self, theme: ThemeId, kind: CellKind) -> Vec<&Material> {
+        self.material_ids(theme, kind)
+            .iter()
+            .filter_map(|id| self.material(id))
+            .collect()
+    }
+
+    fn material_ids(&self, theme: ThemeId, kind: CellKind) -> &[String] {
         let theme = self
             .themes
             .get(usize::from(theme.0))
             .unwrap_or(&self.themes[0]);
-        let ids = match kind {
+        match kind {
             CellKind::Void => &theme.outside,
             CellKind::Wall => &theme.wall,
-            CellKind::Floor | CellKind::Door { .. } => &theme.floor,
-        };
-        ids.iter().filter_map(|id| self.material(id)).collect()
+            CellKind::Floor
+            | CellKind::Door { .. }
+            | CellKind::Gate { .. }
+            | CellKind::GateLeaf { .. }
+            | CellKind::Window
+            | CellKind::Breach => &theme.floor,
+        }
+    }
+
+    /// Each distinct material of this kind, with its existing saved theme and look slot.
+    #[must_use]
+    pub fn catalog(&self, kind: CellKind) -> Vec<(ThemeId, u8, &Material)> {
+        let mut seen = HashSet::new();
+        let mut entries = Vec::new();
+        for i in 0..self.themes.len() {
+            let Ok(theme) = u16::try_from(i) else {
+                break;
+            };
+            let theme = ThemeId(theme);
+            for (i, material) in self.choices(theme, kind).into_iter().enumerate() {
+                let Ok(look) = u8::try_from(i) else {
+                    break;
+                };
+                if seen.insert(material.id.as_str()) {
+                    entries.push((theme, look, material));
+                }
+            }
+        }
+        entries
     }
 
     /// Checks a decoded tile's size.

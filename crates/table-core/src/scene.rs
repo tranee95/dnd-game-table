@@ -51,7 +51,41 @@ impl Blocks {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct ThemeId(pub u16);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum GateSide {
+    East,
+    West,
+    South,
+    North,
+}
+
+impl GateSide {
+    #[must_use]
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::East => Self::West,
+            Self::West => Self::East,
+            Self::North => Self::South,
+            Self::South => Self::North,
+        }
+    }
+
+    #[must_use]
+    pub fn neighbor(self, pos: CellPos) -> Option<CellPos> {
+        let (dx, dy) = match self {
+            Self::East => (1, 0),
+            Self::West => (-1, 0),
+            Self::South => (0, 1),
+            Self::North => (0, -1),
+        };
+        Some(CellPos::new(
+            pos.x.checked_add_signed(dx)?,
+            pos.y.checked_add_signed(dy)?,
+        ))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum CellKind {
     /// Nothing drawn yet: outside the map.
     #[default]
@@ -64,25 +98,55 @@ pub enum CellKind {
         #[serde(default)]
         secret: bool,
     },
+    Window,
+    Gate {
+        open: bool,
+    },
+    GateLeaf {
+        open: bool,
+        toward: GateSide,
+    },
+    Breach,
 }
 
 impl CellKind {
     #[must_use]
     pub fn blocks(self) -> Blocks {
         match self {
-            Self::Floor | Self::Door { open: true, .. } => Blocks::NONE,
-            // Outside the map: nobody walks there, but light from a campfire in a meadow
-            // spreads over the ground drawn around it.
-            Self::Void => Blocks {
+            Self::Floor
+            | Self::Breach
+            | Self::Door { open: true, .. }
+            | Self::Gate { open: true }
+            | Self::GateLeaf { open: true, .. } => Blocks::NONE,
+            // Both allow light through. Movement uses a separate terrain rule for outdoors.
+            Self::Void | Self::Window => Blocks {
                 light: false,
                 ..Blocks::ALL
             },
-            Self::Wall | Self::Door { open: false, .. } => Blocks::ALL,
+            Self::Wall
+            | Self::Door { open: false, .. }
+            | Self::Gate { open: false }
+            | Self::GateLeaf { open: false, .. } => Blocks::ALL,
         }
+    }
+
+    #[must_use]
+    pub const fn opening(self) -> Option<bool> {
+        match self {
+            Self::Door { open, .. } | Self::Gate { open } | Self::GateLeaf { open, .. } => {
+                Some(open)
+            }
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn is_partition(self) -> bool {
+        !matches!(self, Self::Floor | Self::Void)
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Cell {
     pub kind: CellKind,
     pub theme: ThemeId,
@@ -390,8 +454,21 @@ impl Scene {
     /// [`SceneError::OutOfBounds`] outside the grid.
     pub fn set_cell(&mut self, pos: CellPos, cell: Cell) -> Result<(), SceneError> {
         let i = self.index(pos).ok_or(SceneError::OutOfBounds(pos))?;
+        if let CellKind::GateLeaf { toward, .. } = self.cells[i].kind
+            && !matches!(cell.kind, CellKind::GateLeaf { toward: next, .. } if next == toward)
+            && let Some(partner) = self.gate_partner(pos, toward)
+            && let CellKind::GateLeaf { open, .. } = self.cells[partner].kind
+        {
+            self.cells[partner].kind = CellKind::Gate { open };
+        }
         self.cells[i] = cell;
         Ok(())
+    }
+
+    fn gate_partner(&self, pos: CellPos, toward: GateSide) -> Option<usize> {
+        let index = self.index(toward.neighbor(pos)?)?;
+        matches!(self.cells[index].kind, CellKind::GateLeaf { toward: back, .. } if back == toward.opposite())
+            .then_some(index)
     }
 
     /// Gives every cell the theme, so the whole scene changes look at once. Returns how many
@@ -413,11 +490,22 @@ impl Scene {
     /// [`SceneError::OutOfBounds`] or [`SceneError::NotADoor`].
     pub fn toggle_door(&mut self, pos: CellPos) -> Result<bool, SceneError> {
         let i = self.index(pos).ok_or(SceneError::OutOfBounds(pos))?;
-        let CellKind::Door { open, .. } = &mut self.cells[i].kind else {
-            return Err(SceneError::NotADoor(pos));
+        let kind = self.cells[i].kind;
+        let open = !kind.opening().ok_or(SceneError::NotADoor(pos))?;
+        self.cells[i].kind = match kind {
+            CellKind::Door { secret, .. } => CellKind::Door { open, secret },
+            CellKind::GateLeaf { toward, .. } => {
+                if let Some(partner) = self.gate_partner(pos, toward) {
+                    self.cells[partner].kind = CellKind::GateLeaf {
+                        open,
+                        toward: toward.opposite(),
+                    };
+                }
+                CellKind::GateLeaf { open, toward }
+            }
+            _ => CellKind::Gate { open },
         };
-        *open = !*open;
-        Ok(*open)
+        Ok(open)
     }
 
     /// # Errors
@@ -491,6 +579,15 @@ impl Scene {
     /// # Errors
     /// [`SceneError::BadObject`] when there is no such object or it does not fit at `to`.
     pub fn move_object(&mut self, id: ObjectId, to: CellPos) -> Result<(), SceneError> {
+        self.move_object_rotated(id, to, None)
+    }
+
+    pub(crate) fn move_object_rotated(
+        &mut self,
+        id: ObjectId,
+        to: CellPos,
+        rotation: Option<Rotation>,
+    ) -> Result<(), SceneError> {
         let grid = self.grid;
         let object = self
             .objects
@@ -499,6 +596,9 @@ impl Scene {
             .ok_or(SceneError::BadObject)?;
         let mut moved = object.clone();
         moved.pos = to;
+        if let Some(rotation) = rotation {
+            moved.rotation = rotation;
+        }
         if !moved.fits(grid) {
             return Err(SceneError::BadObject);
         }
@@ -515,6 +615,28 @@ impl Scene {
     #[must_use]
     pub fn objects(&self) -> &[MapObject] {
         &self.objects
+    }
+
+    pub(crate) fn upgrade_rowboats(&mut self) {
+        for i in 0..self.objects.len() {
+            let boat = &self.objects[i];
+            if boat.prop != "rowboat" || boat.footprint() != (1, 1) {
+                continue;
+            }
+            let free = |pos| {
+                self.cell(pos).is_some_and(|cell| !cell.kind.is_partition())
+                    && !self
+                        .objects
+                        .iter()
+                        .any(|other| other.id != boat.id && other.covers(pos))
+            };
+            if (boat.pos.y..=boat.pos.y + 1)
+                .all(|y| (boat.pos.x..=boat.pos.x + 1).all(|x| free(CellPos::new(x, y))))
+            {
+                self.objects[i].width = 2;
+                self.objects[i].height = 2;
+            }
+        }
     }
 
     /// Everything that stops movement, light or areas in this cell: the cell itself and

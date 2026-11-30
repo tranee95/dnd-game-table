@@ -2,7 +2,7 @@
 //! tools work in the editor and during a game.
 
 use crate::grid::{CellPos, GridSize};
-use crate::scene::{CellKind, Scene};
+use crate::scene::{Cell, CellKind, GateSide, Scene};
 
 /// What a tool paints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -222,17 +222,29 @@ pub fn paint(scene: &mut Scene, cells: &[CellPos], what: Paint) -> usize {
 
 /// Like [`paint`], also choosing which of the theme's textures the cells show.
 pub fn paint_look(scene: &mut Scene, cells: &[CellPos], what: Paint, look: u8) -> usize {
-    let kind = what.kind();
+    paint_material(scene, cells, what, None, look)
+}
+
+/// Paints a material by its pack slot, or keeps the old theme if no slot was selected.
+pub fn paint_material(
+    scene: &mut Scene,
+    cells: &[CellPos],
+    what: Paint,
+    theme: Option<crate::scene::ThemeId>,
+    look: u8,
+) -> usize {
     let mut changed = 0;
     for &pos in cells {
-        if let Some(mut cell) = scene.cell(pos)
-            && (cell.kind != kind || cell.look != look)
-        {
-            cell.kind = kind;
-            cell.look = look;
-            // Inside the grid: the cell was just read from it.
-            let _ = scene.set_cell(pos, cell);
-            changed += 1;
+        if let Some(old) = scene.cell(pos) {
+            let cell = Cell {
+                kind: what.kind(),
+                theme: theme.unwrap_or(old.theme),
+                look,
+            };
+            if old != cell {
+                let _ = scene.set_cell(pos, cell);
+                changed += 1;
+            }
         }
     }
     changed
@@ -240,12 +252,24 @@ pub fn paint_look(scene: &mut Scene, cells: &[CellPos], what: Paint, look: u8) -
 
 /// Paints a room: walls on the rectangle's edge, floor inside. Returns how many cells changed.
 pub fn paint_room(scene: &mut Scene, a: CellPos, b: CellPos) -> usize {
+    paint_room_materials(scene, a, b, (None, 0), (None, 0))
+}
+
+/// Paints the walls and the floor of a room using their independently selected materials.
+pub fn paint_room_materials(
+    scene: &mut Scene,
+    a: CellPos,
+    b: CellPos,
+    wall: (Option<crate::scene::ThemeId>, u8),
+    ground: (Option<crate::scene::ThemeId>, u8),
+) -> usize {
     let (x0, x1) = (a.x.min(b.x), a.x.max(b.x));
     let (y0, y1) = (a.y.min(b.y), a.y.max(b.y));
     let (walls, floor): (Vec<CellPos>, Vec<CellPos>) = rect_cells(scene.grid(), a, b)
         .into_iter()
         .partition(|c| c.x == x0 || c.x == x1 || c.y == y0 || c.y == y1);
-    paint(scene, &walls, Paint::Wall) + paint(scene, &floor, Paint::Floor)
+    paint_material(scene, &walls, Paint::Wall, wall.0, wall.1)
+        + paint_material(scene, &floor, Paint::Floor, ground.0, ground.1)
 }
 
 /// The room `start` lies in: connected floor and ground up to walls and doors. With
@@ -312,7 +336,7 @@ pub fn place_door(scene: &mut Scene, pos: CellPos, secret: bool) -> bool {
     let open = match cell.kind {
         CellKind::Wall => false,
         CellKind::Door { open, .. } => open,
-        CellKind::Floor | CellKind::Void => return false,
+        _ => return false,
     };
     if !matches!(cell.kind, CellKind::Door { .. }) {
         cell.look = 0;
@@ -322,16 +346,86 @@ pub fn place_door(scene: &mut Scene, pos: CellPos, secret: bool) -> bool {
     scene.set_cell(pos, cell).is_ok()
 }
 
-/// Walls and doors among `cells` become floor. Returns how many changed.
+/// Replaces a wall cell with a window that passes light and blocks movement.
+pub fn place_window(scene: &mut Scene, pos: CellPos) -> bool {
+    place_opening(scene, pos, CellKind::Window)
+}
+
+/// Replaces a wall cell with a closed gate that can be opened like a door.
+pub fn place_gate(scene: &mut Scene, pos: CellPos) -> bool {
+    if !scene
+        .cell(pos)
+        .is_some_and(|cell| cell.kind == CellKind::Wall)
+    {
+        return false;
+    }
+    let order = match crate::walls::wall_axis(scene, pos) {
+        crate::walls::WallAxis::Horizontal => [
+            GateSide::East,
+            GateSide::West,
+            GateSide::South,
+            GateSide::North,
+        ],
+        crate::walls::WallAxis::Vertical => [
+            GateSide::South,
+            GateSide::North,
+            GateSide::East,
+            GateSide::West,
+        ],
+    };
+    let Some((toward, partner)) = order.into_iter().find_map(|side| {
+        let next = side.neighbor(pos)?;
+        scene
+            .cell(next)
+            .is_some_and(|cell| cell.kind == CellKind::Wall)
+            .then_some((side, next))
+    }) else {
+        return false;
+    };
+    place_opening(
+        scene,
+        pos,
+        CellKind::GateLeaf {
+            open: false,
+            toward,
+        },
+    ) && place_opening(
+        scene,
+        partner,
+        CellKind::GateLeaf {
+            open: false,
+            toward: toward.opposite(),
+        },
+    )
+}
+
+/// Opens a jagged gap in a solid wall.
+pub fn breach_wall(scene: &mut Scene, pos: CellPos) -> bool {
+    place_opening(scene, pos, CellKind::Breach)
+}
+
+fn place_opening(scene: &mut Scene, pos: CellPos, kind: CellKind) -> bool {
+    let Some(cell) = scene.cell(pos).filter(|cell| cell.kind == CellKind::Wall) else {
+        return false;
+    };
+    scene
+        .set_cell(
+            pos,
+            Cell {
+                kind,
+                look: 0,
+                ..cell
+            },
+        )
+        .is_ok()
+}
+
+/// Walls and their openings among `cells` become floor. Returns how many changed.
 pub fn remove_walls(scene: &mut Scene, cells: &[CellPos]) -> usize {
     let walls: Vec<CellPos> = cells
         .iter()
         .copied()
-        .filter(|&c| {
-            scene
-                .cell(c)
-                .is_some_and(|cell| matches!(cell.kind, CellKind::Wall | CellKind::Door { .. }))
-        })
+        .filter(|&c| scene.cell(c).is_some_and(|cell| cell.kind.is_partition()))
         .collect();
     paint(scene, &walls, Paint::Floor)
 }

@@ -31,6 +31,8 @@ pub struct Tile {
 pub struct Pack {
     pub def: TexturePack,
     pub tiles: HashMap<String, Tile>,
+    /// Full-size RGBA tiles used by the shared terrain transitions.
+    pub terrain_pixels: HashMap<String, Vec<u8>>,
     /// Prop pictures by prop id. A prop whose picture fails to load is simply not drawn.
     pub props: HashMap<String, Tile>,
     /// Dark outlines of prop pictures by prop id, `OUTLINE_PX` larger on every side.
@@ -145,19 +147,24 @@ fn prop_outline(image: &Image) -> Option<Image> {
     Some(out)
 }
 
-/// Material tiles by id, and their shrunk copies for scene previews.
-type Tiles = (HashMap<String, Tile>, HashMap<String, Minis>);
+type Tiles = (
+    HashMap<String, Tile>,
+    HashMap<String, Minis>,
+    HashMap<String, Vec<u8>>,
+);
 
 /// Every material's tile; one that fails breaks the pack.
 fn load_tiles(dir: &Path, pack: &TexturePack, images: &mut Assets<Image>) -> Result<Tiles, String> {
     let mut tiles = HashMap::new();
     let mut minis = HashMap::new();
+    let mut terrain_pixels = HashMap::new();
     for material in &pack.materials {
         let image = load_tile(dir, pack, &material.file)?;
         let (width, height) = (image.width(), image.height());
         if let Some(data) = image.data.as_ref() {
             let side = pack.cell_px;
             minis.insert(material.id.clone(), Minis::of(data, width, height, side));
+            terrain_pixels.insert(material.id.clone(), data.clone());
         }
         tiles.insert(
             material.id.clone(),
@@ -168,7 +175,7 @@ fn load_tiles(dir: &Path, pack: &TexturePack, images: &mut Assets<Image>) -> Res
             },
         );
     }
-    Ok((tiles, minis))
+    Ok((tiles, minis, terrain_pixels))
 }
 
 /// Reads the pack once at start. Without it the table falls back to plain colours.
@@ -187,7 +194,7 @@ pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
             return;
         }
     };
-    let (tiles, minis) = match load_tiles(&dir, &pack, &mut images) {
+    let (tiles, minis, terrain_pixels) = match load_tiles(&dir, &pack, &mut images) {
         Ok(loaded) => loaded,
         Err(e) => {
             warn!("texture pack is broken, drawing plain colours: {e}");
@@ -253,6 +260,7 @@ pub fn load_pack(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     commands.insert_resource(Pack {
         def: pack,
         tiles,
+        terrain_pixels,
         props,
         outlines,
         effects,

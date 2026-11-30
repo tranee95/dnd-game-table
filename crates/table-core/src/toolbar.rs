@@ -2,25 +2,13 @@
 //! always in sight. What they hold and where each button lies is decided here; the app only
 //! draws them.
 
-use crate::effects::EffectKind;
 use crate::layers::Layer;
-use crate::menu::{Command, MenuEntry, MenuInfo, Placing, full_menu};
+use crate::menu::{Command, Menu, MenuEntry, MenuInfo, Placing};
 use crate::scene::Scene;
 use crate::spells::{SPELLS, describe};
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 10] = [
-    "Файл",
-    "Редактор",
-    "Карта",
-    "Туман войны",
-    "Сцена",
-    "Предметы",
-    "Эффекты",
-    "Заклинания",
-    "Заметки",
-    "Вид",
-];
+pub const MENU_TITLES: [&str; 6] = ["Файл", "Карта", "Сцена", "Заклинания", "Заметки", "Вид"];
 
 /// One menu of the menu bar: its title and what drops down under it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,8 +46,7 @@ fn entry(label: String, command: Command) -> MenuEntry {
     }
 }
 
-/// The menus of the menu bar, in order: the right-click menu's sections without the
-/// actions on a clicked cell, and the effects to place with the left button.
+/// The menus of the menu bar, in order. The map menu includes the fog room commands.
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
@@ -79,41 +66,21 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
             entry(format!("   {back}"), Command::ToRegistry),
         ],
     }];
-    for e in full_menu(scene, None, info) {
-        match (e.command, menus.last_mut()) {
-            (None, _) => menus.push(BarMenu {
-                title: match e.label.as_str() {
-                    "Карта на столе" => "Карта".to_owned(),
-                    other => other.to_owned(),
-                },
-                entries: Vec::new(),
-            }),
-            (Some(_), Some(menu)) => menu.entries.push(e),
-            (Some(_), None) => {}
-        }
-    }
-    if let (Some(name), Some(props)) = (
-        &info.prop_name,
-        menus.iter_mut().find(|m| m.title == "Предметы"),
-    ) {
-        let label = mark(
-            info.placing == Some(Placing::Prop),
-            &format!("Ставить «{name}» левой кнопкой"),
-        );
-        props.entries.insert(0, entry(label, Command::ArmProp));
-    }
+    let mut map = Menu(Vec::new());
+    map.table_section(None, info.curtain);
+    map.fog_section(scene, None, info.brush);
+    map.0.retain(|entry| entry.command.is_some());
     menus.push(BarMenu {
-        title: "Эффекты".to_owned(),
-        entries: EffectKind::ALL
-            .into_iter()
-            .map(|kind| {
-                let armed = info.placing == Some(Placing::Effect(kind));
-                let label = mark(armed, &format!("Ставить «{}» левой кнопкой", kind.name()));
-                entry(label, Command::ArmEffect(kind))
-            })
-            .collect(),
+        title: "Карта".to_owned(),
+        entries: map.0,
     });
-    let mut spells = crate::menu::Menu(
+    let mut scene_menu = Menu(Vec::new());
+    scene_menu.scene_section(scene, None, info.in_campaign);
+    menus.push(BarMenu {
+        title: "Сцена".to_owned(),
+        entries: scene_menu.0.into_iter().skip(1).collect(),
+    });
+    let mut spells = Menu(
         SPELLS
             .iter()
             .enumerate()
@@ -197,15 +164,10 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     menus
 }
 
-/// What the menu bar shows at its right end: the scene, its theme and size.
+/// What the menu bar shows at its right end: the scene and its size.
 #[must_use]
-pub fn scene_line(name: &str, theme: &str, cols: u32, rows: u32) -> String {
-    let theme = theme.split(':').next().unwrap_or(theme).trim();
-    if theme.is_empty() {
-        format!("Сцена: {name} · {cols}×{rows} клеток")
-    } else {
-        format!("Сцена: {name} · тема: {theme} · {cols}×{rows} клеток")
-    }
+pub fn scene_line(name: &str, cols: u32, rows: u32) -> String {
+    format!("Сцена: {name} · {cols}×{rows} клеток")
 }
 
 /// The way back from the map, in the top-left corner before the menus: it saves the scene
@@ -355,9 +317,7 @@ mod tests {
     use super::*;
     use crate::demo::demo_tavern;
     use crate::edit::{Paint, Tool};
-    use crate::effects::EffectKind;
     use crate::menu::{Command, MenuInfo};
-    use crate::tools::ToolKind;
 
     fn info() -> MenuInfo {
         MenuInfo {
@@ -414,10 +374,6 @@ mod tests {
             }
         }
         let got = all(&menus);
-        for kind in EffectKind::ALL {
-            assert!(got.contains(&Command::ArmEffect(kind)), "{kind:?}");
-        }
-        assert!(got.contains(&Command::ArmProp));
         assert!(got.contains(&Command::NextLight));
         assert!(got.contains(&Command::TurnClockwise));
         assert!(got.contains(&Command::SaveScene) && got.contains(&Command::ToRegistry));
@@ -435,29 +391,19 @@ mod tests {
     }
 
     #[test]
-    fn the_editor_menu_lists_the_tools_with_their_keys_and_no_old_keys() {
-        let menus = menu_bar(&demo_tavern(), &info());
-        let editor = menus.iter().find(|m| m.title == "Редактор").unwrap();
-        for tool in ToolKind::ALL {
-            let found = editor
-                .entries
-                .iter()
-                .find(|e| e.command == Some(Command::SetToolKind(tool)))
-                .unwrap_or_else(|| panic!("{tool:?} is not in the menu"));
-            assert_eq!(found.key, tool.key(), "{tool:?}");
+    fn the_map_menu_keeps_fog_room_controls() {
+        let scene = demo_tavern();
+        let menus = menu_bar(&scene, &info());
+        let map = menus.iter().find(|m| m.title == "Карта").unwrap();
+        let areas = scene.fog().areas();
+        assert_ne!(areas, []);
+        for area in areas {
+            assert!(
+                map.entries
+                    .iter()
+                    .any(|entry| { entry.command == Some(Command::ToggleArea(area.id)) })
+            );
         }
-        // The brush, rectangle, room and paint keys of the old editor do nothing now.
-        assert!(!editor.entries.iter().any(|e| matches!(
-            e.command,
-            Some(Command::SetTool(_) | Command::SetPaint(_) | Command::SetLook(_))
-        )));
-        assert!(
-            editor
-                .entries
-                .iter()
-                .any(|e| e.command == Some(Command::ToggleEditor)),
-            "the edit/play switch stays"
-        );
     }
 
     #[test]
@@ -496,12 +442,11 @@ mod tests {
     }
 
     #[test]
-    fn the_scene_line_names_the_scene_its_theme_and_size() {
+    fn the_scene_line_names_the_scene_and_its_size() {
         assert_eq!(
-            scene_line("Таверна", "Светлая: таверна и дом", 24, 14),
-            "Сцена: Таверна · тема: Светлая · 24×14 клеток"
+            scene_line("Таверна", 24, 14),
+            "Сцена: Таверна · 24×14 клеток"
         );
-        assert_eq!(scene_line("Пусто", "", 5, 5), "Сцена: Пусто · 5×5 клеток");
     }
 
     #[test]
@@ -515,21 +460,6 @@ mod tests {
             item.label.contains("Рычаг за алтарём")
                 && item.command == Some(Command::CenterGmOn(cell))
         }));
-    }
-
-    #[test]
-    fn the_armed_effect_is_marked_in_the_menu_bar() {
-        let armed = MenuInfo {
-            placing: Some(Placing::Effect(EffectKind::Fireplace)),
-            ..info()
-        };
-        let menus = menu_bar(&demo_tavern(), &armed);
-        let effects = menus.iter().find(|m| m.title == "Эффекты").unwrap();
-        for e in &effects.entries {
-            let marked = e.label.starts_with("• ");
-            let is_it = e.command == Some(Command::ArmEffect(EffectKind::Fireplace));
-            assert_eq!(marked, is_it, "{}", e.label);
-        }
     }
 
     #[test]

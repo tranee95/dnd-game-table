@@ -9,10 +9,10 @@ use crate::toolbar::{BarLayout, label_width};
 use crate::tools::{MAX_BRUSH, MIN_BRUSH, Mode, ToolKind};
 
 /// Side of a square ribbon button.
-pub const RIBBON_BUTTON: f32 = 40.0;
+pub const RIBBON_BUTTON: f32 = 36.0;
 /// Width of the brush slider and of a layer's eye.
-pub const SLIDER_WIDTH: f32 = 80.0;
-pub const EYE_WIDTH: f32 = 44.0;
+pub const SLIDER_WIDTH: f32 = 72.0;
+pub const EYE_WIDTH: f32 = 42.0;
 /// Width of a group's caption, written upwards before it.
 pub const CAPTION_WIDTH: f32 = 12.0;
 pub const TEXT_FONT: f32 = 14.0;
@@ -23,6 +23,7 @@ pub const ICON_PACK: &str = "assets/packs/game-icons";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Icon {
     Select,
+    Hand,
     Brush,
     Rect,
     Room,
@@ -43,6 +44,8 @@ pub enum Icon {
     Spells,
     Door,
     SecretDoor,
+    Gate,
+    Window,
     WallRemove,
     Stamp,
     Flame,
@@ -53,8 +56,9 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 31] = [
         Self::Select,
+        Self::Hand,
         Self::Brush,
         Self::Rect,
         Self::Room,
@@ -75,6 +79,8 @@ impl Icon {
         Self::Spells,
         Self::Door,
         Self::SecretDoor,
+        Self::Gate,
+        Self::Window,
         Self::WallRemove,
         Self::Stamp,
         Self::Flame,
@@ -157,6 +163,7 @@ pub const fn tool_icon(tool: ToolKind) -> Icon {
         ToolKind::Light => Icon::Lamp,
         ToolKind::Fog => Icon::Fog,
         ToolKind::Spells => Icon::Spells,
+        ToolKind::Doors => Icon::Door,
     }
 }
 
@@ -169,6 +176,26 @@ pub const fn mode_icon(mode: Mode) -> Icon {
 /// One-click actions of a tool after its modes: the whole map's fog, every spell at once.
 fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
     match tool {
+        ToolKind::Select if info.tools.mode() == Mode::Route => vec![button(
+            Face::Icon(Icon::Trash),
+            "",
+            "Очистить маршрут. Клавиша Esc.",
+            Command::ClearRoute,
+            false,
+        )],
+        ToolKind::Props if info.tools.mode() == Mode::PropScatter => {
+            let density = info.tools.vegetation_density;
+            vec![button(
+                Face::Text(format!("{}/4", density as u8 + 1)),
+                "",
+                &format!(
+                    "Плотность кисти: {}. Нажмите, чтобы изменить.",
+                    density.name()
+                ),
+                Command::SetVegetationDensity(density.next()),
+                false,
+            )]
+        }
         ToolKind::Fog => vec![
             button(
                 Face::Icon(Icon::Eye),
@@ -215,7 +242,7 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     for &mode in tools.tool().modes() {
         out.push(button(
             Face::Icon(mode_icon(mode)),
-            "",
+            if mode == Mode::Hand { "H" } else { "" },
             &format!("{}: {}", mode.name(), mode.hint()),
             Command::SetMode(mode),
             tools.mode() == mode,
@@ -228,7 +255,10 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
         out.push(button(
             Face::Slider(size),
             "",
-            &format!("Кисть в {size} клет{}. Клавиши [ и ].", cells_word(size)),
+            &format!(
+                "Кисть в {size} клет{}. Alt + колесо, [ и ].",
+                cells_word(size)
+            ),
             Command::SetBrush(size),
             false,
         ));
@@ -403,6 +433,9 @@ pub const fn icon_file(icon: Icon) -> &'static str {
         Icon::Spells => "spell-book.svg",
         Icon::Door => "wooden-door.svg",
         Icon::SecretDoor => "secret-door.svg",
+        Icon::Gate => "gate.svg",
+        Icon::Window => "window.svg",
+        Icon::Hand => "punch.svg",
         Icon::WallRemove => "broken-wall.svg",
         Icon::Stamp => "stamper.svg",
         Icon::Flame => "flame.svg",

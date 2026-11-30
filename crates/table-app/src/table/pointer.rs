@@ -79,6 +79,7 @@ fn tint(mark: Mark) -> Color {
 fn icon(pointer: Pointer) -> SystemCursorIcon {
     match pointer {
         Pointer::Arrow => SystemCursorIcon::Default,
+        Pointer::Hand => SystemCursorIcon::Grab,
         Pointer::Crosshair => SystemCursorIcon::Crosshair,
         Pointer::Cell => SystemCursorIcon::Cell,
         Pointer::Copy => SystemCursorIcon::Copy,
@@ -92,6 +93,7 @@ pub(super) fn show_pointer(
     gm_view: Res<GmView>,
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
+    mouse: Res<ButtonInput<MouseButton>>,
     table: Res<Table>,
     pack: Option<Res<Pack>>,
     menu: Res<GmMenu>,
@@ -156,7 +158,13 @@ pub(super) fn show_pointer(
         return;
     };
 
-    let wanted = CursorIcon::System(icon(look.pointer));
+    let wanted = CursorIcon::System(
+        if look.pointer == Pointer::Hand && mouse.pressed(MouseButton::Left) {
+            SystemCursorIcon::Grabbing
+        } else {
+            icon(look.pointer)
+        },
+    );
     if current != Some(&wanted) {
         commands.entity(window_entity).insert(wanted);
     }
@@ -196,17 +204,19 @@ pub(super) fn show_pointer(
 /// Splits off the cells that would refuse what the left button puts there: a prop where
 /// its kind cannot stand, a wall over a prop on the floor.
 fn mark_refusals(look: &mut CursorLook, table: &Table, props: &[Prop], cell: CellPos) {
-    if table.session.placing == Some(Placing::Prop) {
-        let Some(prop) = props.get(table.session.prop) else {
-            return;
-        };
-        let new = prop.place(cell, table.session.rotation);
-        let checked = placement::check(
-            &table.session.scene,
-            props,
-            &placement::ghost(&new),
-            prop.placement,
-        );
+    let preview = if table.session.placing == Some(Placing::Prop) {
+        props.get(table.session.prop).map(|prop| {
+            let new = prop.place(cell, table.session.rotation);
+            (placement::ghost(&new), prop.placement)
+        })
+    } else {
+        table.session.carried_object_at(cell).map(|object| {
+            let (rule, _) = placement::rule(props, &object.prop);
+            (object, rule)
+        })
+    };
+    if let Some((object, rule)) = preview {
+        let checked = placement::check(&table.session.scene, props, &object, rule);
         if checked
             .iter()
             .any(|&(c, _)| !table.session.scene.grid().contains(c))
@@ -224,7 +234,7 @@ fn mark_refusals(look: &mut CursorLook, table: &Table, props: &[Prop], cell: Cel
             .map(|&(c, _)| c)
             .collect();
         if !look.blocked.is_empty() {
-            look.tag = format!("Сюда нельзя: {}", where_it_goes(prop.placement));
+            look.tag = format!("Сюда нельзя: {}", where_it_goes(rule));
             look.pointer = Pointer::NotAllowed;
         }
     } else if table.session.editing
@@ -245,10 +255,12 @@ fn mark_refusals(look: &mut CursorLook, table: &Table, props: &[Prop], cell: Cel
 fn where_it_goes(placement: Placement) -> &'static str {
     match placement {
         Placement::Floor => "только на свободный пол",
+        Placement::Ground => "нужна свободная земля или пол",
         Placement::Rug => "только на пол, ковры не друг на друга",
         Placement::OnTop => "только на стол",
         Placement::AgainstWall => "только на пол у стены",
         Placement::InWall => "только в стену",
+        Placement::Crossing => "нужно свободное место над землёй или водой",
     }
 }
 

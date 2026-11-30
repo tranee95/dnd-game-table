@@ -3,16 +3,18 @@
 //! Three levels: bright light, dim light, darkness. A source gives bright light within one
 //! radius and dim light for an additional distance beyond it, like a torch: 20 ft bright and
 //! 20 ft more dim. Distances are measured between cell centers as a real circle, so a radius
-//! looks round on the table. Light goes in straight lines and stops at anything that blocks
-//! light (walls, closed doors, some objects); the blocking cell itself is lit, so walls show
-//! their lit face. A ray may not squeeze diagonally between two blocking cells.
+//! looks round on the table. Light can reach around barriers within its remaining radius.
+//! Walls, closed doors and other blockers receive light but do not pass it on.
 //!
 //! This is the only place that decides light. The app only paints what it gets here.
+
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
 
 use serde::{Deserialize, Serialize};
 
 use crate::grid::{CellPos, GridSize};
-use crate::scene::Scene;
+use crate::scene::{CellKind, GateSide, Scene};
 
 /// Feet in one cell.
 pub const CELL_FT: u32 = 5;
@@ -90,11 +92,15 @@ impl LightMap {
 /// The end cells themselves do not count.
 #[must_use]
 pub fn line_of_sight(scene: &Scene, from: CellPos, to: CellPos) -> bool {
-    let blocks = |x: i64, y: i64| {
+    ray_clear(from, to, |cell| scene.blocks_at(cell).light)
+}
+
+fn ray_clear(from: CellPos, to: CellPos, blocks_cell: impl Fn(CellPos) -> bool) -> bool {
+    let blocks = |x, y| {
         let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
             return true;
         };
-        scene.blocks_at(CellPos::new(x, y)).light
+        blocks_cell(CellPos::new(x, y))
     };
     let (fx, fy) = (i64::from(from.x), i64::from(from.y));
     let (tx, ty) = (i64::from(to.x), i64::from(to.y));
@@ -140,13 +146,135 @@ pub fn line_of_sight(scene: &Scene, from: CellPos, to: CellPos) -> bool {
 #[must_use]
 pub fn compute_lightmap(scene: &Scene, ambient: LightLevel, sources: &[LightSource]) -> LightMap {
     let grid = scene.grid();
+    illuminate(
+        scene,
+        vec![ambient; grid.cols() as usize * grid.rows() as usize],
+        sources,
+    )
+}
+
+/// Scene lighting with daylight outside and local light entering through exterior openings.
+#[must_use]
+pub fn compute_scene_lightmap(
+    scene: &Scene,
+    ambient: LightLevel,
+    sources: &[LightSource],
+) -> LightMap {
+    compute_scene_lightmap_with_barriers(scene, scene, ambient, sources)
+}
+
+pub(crate) fn compute_scene_lightmap_with_barriers(
+    layout: &Scene,
+    barriers: &Scene,
+    ambient: LightLevel,
+    sources: &[LightSource],
+) -> LightMap {
+    if ambient == LightLevel::Dark {
+        return compute_lightmap(barriers, ambient, sources);
+    }
+    let grid = layout.grid();
+    let index = |cell: CellPos| (cell.y * grid.cols() + cell.x) as usize;
+    let neighbors = |cell| {
+        [
+            GateSide::East,
+            GateSide::West,
+            GateSide::South,
+            GateSide::North,
+        ]
+        .into_iter()
+        .filter_map(move |direction| direction.neighbor(cell))
+        .filter(move |&next| grid.contains(next))
+    };
+    let mut outdoor = vec![false; grid.cols() as usize * grid.rows() as usize];
+    let mut pending = Vec::new();
+    let pass = |cell| {
+        layout
+            .cell(cell)
+            .is_some_and(|cell| !cell.kind.is_partition())
+    };
+    let mut visit = |cell| {
+        if pass(cell) && !outdoor[index(cell)] {
+            outdoor[index(cell)] = true;
+            pending.push(cell);
+        }
+    };
+    for x in 0..grid.cols() {
+        visit(CellPos::new(x, 0));
+        visit(CellPos::new(x, grid.rows() - 1));
+    }
+    for y in 0..grid.rows() {
+        visit(CellPos::new(0, y));
+        visit(CellPos::new(grid.cols() - 1, y));
+    }
+    while let Some(cell) = pending.pop() {
+        for next in neighbors(cell) {
+            if pass(next) && !outdoor[index(next)] {
+                outdoor[index(next)] = true;
+                pending.push(next);
+            }
+        }
+    }
+    let mut all_sources = sources.to_vec();
+    let mut levels = vec![LightLevel::Dark; outdoor.len()];
+    for y in 0..grid.rows() {
+        for x in 0..grid.cols() {
+            let pos = CellPos::new(x, y);
+            let kind = layout.cell(pos).map_or(CellKind::Void, |cell| cell.kind);
+            let faces_outside = x == 0
+                || y == 0
+                || x + 1 == grid.cols()
+                || y + 1 == grid.rows()
+                || neighbors(pos).any(|p| outdoor[index(p)]);
+            if outdoor[index(pos)] || kind.is_partition() && faces_outside {
+                levels[index(pos)] = ambient;
+            }
+            if kind.is_partition()
+                && faces_outside
+                && !kind.blocks().light
+                && neighbors(pos).any(|p| pass(p) && !outdoor[index(p)])
+                && !barriers.blocks_at(pos).light
+            {
+                all_sources.push(LightSource {
+                    pos,
+                    bright_ft: if ambient == LightLevel::Bright { 5 } else { 0 },
+                    dim_ft: if ambient == LightLevel::Bright {
+                        15
+                    } else {
+                        10
+                    },
+                });
+            }
+        }
+    }
+    illuminate(barriers, levels, &all_sources)
+}
+
+fn illuminate(scene: &Scene, mut levels: Vec<LightLevel>, sources: &[LightSource]) -> LightMap {
+    let grid = scene.grid();
     let cols = grid.cols() as usize;
-    let mut levels = vec![ambient; cols * grid.rows() as usize];
     for zone in scene.light_zones() {
         if grid.contains(zone.pos) {
             levels[zone.pos.y as usize * cols + zone.pos.x as usize] = zone.level;
         }
     }
+    if sources.is_empty() {
+        return LightMap { grid, levels };
+    }
+    // Index opaque cells once, even when many overlapping props are on the scene.
+    let mut blockers: Vec<_> = scene
+        .cells()
+        .iter()
+        .map(|cell| cell.kind.blocks().light)
+        .collect();
+    for object in scene.objects().iter().filter(|object| object.blocks.light) {
+        let (width, height) = object.footprint();
+        for y in object.pos.y..object.pos.y + height {
+            let start = y as usize * cols + object.pos.x as usize;
+            blockers[start..start + width as usize].fill(true);
+        }
+    }
+    let blocks =
+        |cell: CellPos| !grid.contains(cell) || blockers[cell.y as usize * cols + cell.x as usize];
     for source in sources.iter().filter(|s| grid.contains(s.pos)) {
         let bright = u64::from(source.bright_ft);
         let reach = bright + u64::from(source.dim_ft);
@@ -157,13 +285,14 @@ pub fn compute_lightmap(scene: &Scene, ambient: LightLevel, sources: &[LightSour
                 .x
                 .saturating_add(reach_cells)
                 .min(grid.cols() - 1);
-        for y in source.pos.y.saturating_sub(reach_cells)
+        let y_range = source.pos.y.saturating_sub(reach_cells)
             ..=source
                 .pos
                 .y
                 .saturating_add(reach_cells)
-                .min(grid.rows() - 1)
-        {
+                .min(grid.rows() - 1);
+        let mut shadow = false;
+        for y in y_range.clone() {
             for x in x_range.clone() {
                 let cell = CellPos::new(x, y);
                 let i = y as usize * cols + x as usize;
@@ -173,18 +302,75 @@ pub fn compute_lightmap(scene: &Scene, ambient: LightLevel, sources: &[LightSour
                     * u64::from(CELL_FT * CELL_FT);
                 let level = if bright > 0 && d2 <= bright * bright {
                     LightLevel::Bright
-                } else if reach > 0 && d2 <= reach * reach {
+                } else if reach > 0 && d2 <= reach.saturating_mul(reach) {
                     LightLevel::Dim
                 } else {
                     continue;
                 };
-                if level > levels[i] && line_of_sight(scene, source.pos, cell) {
-                    levels[i] = level;
+                if level > levels[i] {
+                    if ray_clear(source.pos, cell, blocks) {
+                        levels[i] = level;
+                    } else {
+                        shadow = true;
+                    }
+                }
+            }
+        }
+        if shadow {
+            spread_light(cols, blocks, *source, x_range, y_range, &mut levels);
+        }
+    }
+    LightMap { grid, levels }
+}
+
+fn spread_light(
+    cols: usize,
+    blocks: impl Fn(CellPos) -> bool,
+    source: LightSource,
+    x_range: std::ops::RangeInclusive<u32>,
+    y_range: std::ops::RangeInclusive<u32>,
+    levels: &mut [LightLevel],
+) {
+    let left = *x_range.start();
+    let top = *y_range.start();
+    let width = (x_range.end() - left + 1) as usize;
+    let index = |p: CellPos| (p.y - top) as usize * width + (p.x - left) as usize;
+    // Measure the extra travel around a corner in thousandths of a foot. Round diagonals up.
+    let bright = u64::from(source.bright_ft) * 1_000;
+    let reach = bright + u64::from(source.dim_ft) * 1_000;
+    let mut distance = vec![u64::MAX; width * (y_range.end() - top + 1) as usize];
+    let mut queue = BinaryHeap::from([Reverse((0, source.pos))]);
+    distance[index(source.pos)] = 0;
+    while let Some(Reverse((cost, cell))) = queue.pop() {
+        if cost != distance[index(cell)] {
+            continue;
+        }
+        let level = if bright > 0 && cost <= bright {
+            LightLevel::Bright
+        } else {
+            LightLevel::Dim
+        };
+        let level_at = &mut levels[cell.y as usize * cols + cell.x as usize];
+        *level_at = (*level_at).max(level);
+        if cell != source.pos && blocks(cell) {
+            continue;
+        }
+        for y in cell.y.saturating_sub(1).max(top)..=(cell.y + 1).min(*y_range.end()) {
+            for x in cell.x.saturating_sub(1).max(left)..=(cell.x + 1).min(*x_range.end()) {
+                let diagonal = x != cell.x && y != cell.y;
+                if diagonal && blocks(CellPos::new(x, cell.y)) && blocks(CellPos::new(cell.x, y)) {
+                    continue;
+                }
+                let next = CellPos::new(x, y);
+                let next_cost = cost + if diagonal { 7_072 } else { 5_000 };
+                let best = &mut distance[index(next)];
+                if next_cost <= reach && next_cost < *best {
+                    *best = next_cost;
+                    queue.push(Reverse((next_cost, next)));
                 }
             }
         }
     }
-    LightMap { grid, levels }
 }
 
 #[cfg(test)]
@@ -284,7 +470,11 @@ mod tests {
         ]);
         let m = compute_lightmap(&s, LightLevel::Dark, &[LightSource::torch(p(0, 1))]);
         assert_eq!(m.get(p(3, 1)), LightLevel::Bright, "wall face is lit");
-        assert_eq!(m.get(p(5, 1)), LightLevel::Dark, "behind the wall");
+        assert_eq!(
+            m.get(p(5, 1)),
+            LightLevel::Dim,
+            "light bends behind the wall"
+        );
         assert_eq!(m.get(p(5, 0)), LightLevel::Dim, "around the wall's edge");
     }
 
@@ -365,7 +555,11 @@ mod tests {
         })
         .unwrap();
         let m = compute_lightmap(&s, LightLevel::Dark, &[LightSource::torch(p(2, 4))]);
-        assert_eq!(m.get(p(6, 4)), LightLevel::Dark, "behind the pillar");
+        assert_eq!(
+            m.get(p(6, 4)),
+            LightLevel::Dim,
+            "light bends behind the pillar"
+        );
         let m = compute_lightmap(&s, LightLevel::Dark, &[LightSource::torch(p(2, 2))]);
         assert_eq!(
             m.get(p(6, 2)),
@@ -406,7 +600,7 @@ mod tests {
 
     proptest! {
         #[test]
-        fn lit_cells_are_within_reach_and_visible(
+        fn lit_cells_are_within_reach_and_sight_is_symmetric(
             walls in proptest::collection::vec((0u32..15, 0u32..15), 0..30),
             sx in 0u32..15, sy in 0u32..15,
             bright in 0u32..30, dim in 0u32..30,
@@ -423,7 +617,6 @@ mod tests {
                 for x in 0..15 {
                     let level = m.get(p(x, y));
                     if level > LightLevel::Dark {
-                        prop_assert!(line_of_sight(&s, src.pos, p(x, y)));
                         let d2 = f64::from(x.abs_diff(sx)).powi(2) + f64::from(y.abs_diff(sy)).powi(2);
                         let reach = f64::from(bright + dim) / f64::from(CELL_FT);
                         prop_assert!(d2.sqrt() <= reach + 1e-9);

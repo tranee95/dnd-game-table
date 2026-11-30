@@ -5,6 +5,85 @@
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+use std::time::Duration;
+use table_core::scene::ObjectId;
+use table_core::tools::Mode;
+
+#[derive(Default)]
+pub(super) struct ObjectClicks {
+    previous: Option<(ObjectId, Vec2, Duration, Mode)>,
+}
+
+/// Two nearby presses on the same live prop switch to Select and keep the prop in hand.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn pick_on_double_click(
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    clock: Res<Time<Real>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    gm_view: Res<GmView>,
+    mut menu: ResMut<gm_menu::GmMenu>,
+    mut table: ResMut<Table>,
+    mut clicks: Local<ObjectClicks>,
+) {
+    const INTERVAL: Duration = Duration::from_millis(450);
+    const DISTANCE_SQUARED: f32 = 36.0;
+    if clicks.previous.is_none() && !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    let mode = table.session.tools.mode();
+    let now = clock.elapsed();
+    let target = windows
+        .single()
+        .ok()
+        .filter(|window| window.focused)
+        .and_then(|window| {
+            let cursor = window.cursor_position()?;
+            let cell = gm_map_view(window, &gm_view).cell_at(
+                cursor.x,
+                cursor.y,
+                table.session.scene.grid(),
+            )?;
+            Some((table.session.scene.object_at(cell)?.id, cursor))
+        });
+    if mouse.just_pressed(MouseButton::Right)
+        || mouse.pressed(MouseButton::Middle)
+        || keys.any_pressed([
+            KeyCode::AltLeft,
+            KeyCode::AltRight,
+            KeyCode::ShiftLeft,
+            KeyCode::ShiftRight,
+        ])
+        || menu.blocks_mouse()
+    {
+        clicks.previous = None;
+        return;
+    }
+    let Some((id, cursor)) = target else {
+        clicks.previous = None;
+        return;
+    };
+    if clicks
+        .previous
+        .is_some_and(|(previous, location, time, tool)| {
+            previous != id
+                || tool != mode
+                || now.saturating_sub(time) > INTERVAL
+                || cursor.distance_squared(location) > DISTANCE_SQUARED
+        })
+    {
+        clicks.previous = None;
+    }
+    if !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    if clicks.previous.take().is_some() && table.session.pick_object(id) {
+        menu.swallow_click();
+    } else {
+        clicks.previous = Some((id, cursor, now, mode));
+    }
+}
+
 /// The editor's name for a key of the window, if it has a command (see `table_core::keys`).
 pub(super) fn key_of(code: KeyCode) -> Option<Key> {
     let letter = |c| Some(Key::Letter(c));
@@ -17,10 +96,11 @@ pub(super) fn key_of(code: KeyCode) -> Option<Key> {
         KeyCode::KeyL => letter('L'),
         KeyCode::KeyF => letter('F'),
         KeyCode::KeyZ => letter('Z'),
-        KeyCode::KeyT => letter('T'),
         KeyCode::KeyR => letter('R'),
         KeyCode::KeyN => letter('N'),
         KeyCode::KeyG => letter('G'),
+        KeyCode::KeyO => letter('O'),
+        KeyCode::KeyH => letter('H'),
         KeyCode::Period => Some(Key::Period),
         KeyCode::Comma => Some(Key::Comma),
         KeyCode::Equal | KeyCode::NumpadAdd => Some(Key::Plus),
@@ -46,6 +126,8 @@ pub(super) fn handle_keys(
     pack: Option<Res<Pack>>,
     menu: Res<gm_menu::GmMenu>,
     panel: Res<panel::GmPanel>,
+    gm_view: Res<GmView>,
+    windows: Query<&Window, With<PrimaryWindow>>,
     mut table: ResMut<Table>,
 ) {
     // Letters typed into the palette's search are not commands.
@@ -60,6 +142,21 @@ pub(super) fn handle_keys(
         commands.push(Command::Pan { dx, dy });
     }
     let ctrl = ctrl_active(&keys);
+    if !ctrl
+        && !menu.is_open()
+        && keys.just_pressed(KeyCode::KeyD)
+        && let Ok(window) = windows.single()
+        && let Some(cursor) = window.cursor_position()
+        && let Some(cell) =
+            gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, table.session.scene.grid())
+        && table
+            .session
+            .scene
+            .cell(cell)
+            .is_some_and(|cell| cell.kind.opening().is_some())
+    {
+        commands.push(Command::ToggleDoor(cell));
+    }
     commands.extend(
         keys.get_just_pressed()
             .filter_map(|&code| key_of(code))
@@ -96,6 +193,17 @@ pub(super) fn sync_tools(table: &mut Table) {
 
 /// Does one GM command to the table.
 pub(super) fn apply(table: &mut Table, pack: Option<&Pack>, command: Command) {
+    if matches!(
+        command,
+        Command::NextLight
+            | Command::SetAmbient(_)
+            | Command::SetZoneAt(..)
+            | Command::RemoveLightAt(_)
+            | Command::RemovePropAt(_)
+            | Command::RemoveEffectAt(_)
+    ) {
+        info!(?command, "Map edit command");
+    }
     table.session.apply(pack.map(|p| &p.def), command);
 }
 
@@ -191,7 +299,7 @@ pub(super) fn place_on_click(
             } else {
                 Command::RoutePoint(cell)
             };
-            apply(&mut table, None, command);
+            apply(&mut table, pack.as_deref(), command);
         }
         return;
     }
@@ -231,6 +339,9 @@ pub(super) fn place_on_click(
     else {
         return;
     };
+    if erasing && mouse.just_pressed(MouseButton::Left) {
+        info!(mode = ?table.session.tools.mode(), ?cell, "Map eraser stroke started");
+    }
     let command = match placing {
         Placing::Prop => Command::PlacePropAt(cell),
         Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),

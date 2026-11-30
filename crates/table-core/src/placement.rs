@@ -14,6 +14,8 @@ pub enum Placement {
     /// On free floor: a barrel, a bench, a tree.
     #[default]
     Floor,
+    /// A prop that can stand outdoors as well as on flooring.
+    Ground,
     /// On the floor under furniture: a rug.
     Rug,
     /// On top of a surface prop: a mug or a candle on a table.
@@ -22,6 +24,12 @@ pub enum Placement {
     AgainstWall,
     /// Inside a wall: a torch sconce, a window.
     InWall,
+    /// Spans non-wall ground, including water.
+    Crossing,
+}
+
+fn is_vegetation(prop: &Prop) -> bool {
+    prop.category == "nature"
 }
 
 /// Whether each cell under a prop lets it stand there, in the order of its footprint.
@@ -35,14 +43,27 @@ pub fn check(
     let cells = footprint(object);
     let nature = props
         .iter()
-        .any(|prop| prop.id == object.prop && prop.category == "nature");
-    let others: Vec<(&MapObject, Placement, bool)> = scene
+        .any(|prop| prop.id == object.prop && is_vegetation(prop));
+    let (width, height) = object.footprint();
+    let others: Vec<_> = scene
         .objects()
         .iter()
-        .filter(|o| o.id != object.id)
+        .filter(|o| {
+            let (other_width, other_height) = o.footprint();
+            o.id != object.id
+                && object.pos.x < o.pos.x.saturating_add(other_width)
+                && o.pos.x < object.pos.x.saturating_add(width)
+                && object.pos.y < o.pos.y.saturating_add(other_height)
+                && o.pos.y < object.pos.y.saturating_add(height)
+        })
         .map(|o| {
             let (placement, surface) = rule(props, &o.prop);
-            (o, placement, surface)
+            let overlaps = nature
+                && placement == Placement::Floor
+                && props
+                    .iter()
+                    .any(|prop| prop.id == o.prop && is_vegetation(prop));
+            (o, placement, surface, overlaps)
         })
         .collect();
     let under = |cell: CellPos| others.iter().filter(move |(o, ..)| o.covers(cell));
@@ -58,24 +79,31 @@ pub fn check(
         .map(|cell| {
             let kind = scene.cell(cell).map(|c| c.kind);
             let ok = match placement {
-                Placement::Floor | Placement::AgainstWall => {
+                Placement::Floor | Placement::Ground | Placement::AgainstWall => {
                     (kind == Some(CellKind::Floor)
-                        || nature && placement == Placement::Floor && kind == Some(CellKind::Void))
+                        || (placement == Placement::Ground
+                            || nature && placement == Placement::Floor)
+                            && kind == Some(CellKind::Void))
                         && against_wall
-                        && under(cell)
-                            .all(|(_, p, _)| *p == Placement::Rug || *p == Placement::InWall)
+                        && under(cell).all(|(_, p, _, overlap)| {
+                            *overlap || *p == Placement::Rug || *p == Placement::InWall
+                        })
                 }
                 Placement::Rug => {
                     kind == Some(CellKind::Floor)
-                        && under(cell).all(|(_, p, _)| *p != Placement::Rug)
+                        && under(cell).all(|(_, p, _, _)| *p != Placement::Rug)
                 }
                 Placement::OnTop => {
-                    under(cell).any(|(_, _, surface)| *surface)
-                        && under(cell).all(|(_, p, _)| *p != Placement::OnTop)
+                    under(cell).any(|(_, _, surface, _)| *surface)
+                        && under(cell).all(|(_, p, _, _)| *p != Placement::OnTop)
                 }
                 Placement::InWall => {
                     kind == Some(CellKind::Wall)
-                        && under(cell).all(|(_, p, _)| *p != Placement::InWall)
+                        && under(cell).all(|(_, p, _, _)| *p != Placement::InWall)
+                }
+                Placement::Crossing => {
+                    matches!(kind, Some(CellKind::Floor | CellKind::Void))
+                        && under(cell).all(|(_, p, ..)| *p == Placement::Rug)
                 }
             };
             (cell, ok)
@@ -83,27 +111,72 @@ pub fn check(
         .collect()
 }
 
-/// Plans a deterministic scatter over the supplied brush cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum VegetationDensity {
+    Sparse,
+    #[default]
+    Normal,
+    Dense,
+    VeryDense,
+}
+
+impl VegetationDensity {
+    pub const ALL: [Self; 4] = [Self::Sparse, Self::Normal, Self::Dense, Self::VeryDense];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Sparse => "Редко",
+            Self::Normal => "Средне",
+            Self::Dense => "Густо",
+            Self::VeryDense => "Очень густо",
+        }
+    }
+
+    #[must_use]
+    pub const fn next(self) -> Self {
+        Self::ALL[(self as usize + 1) % Self::ALL.len()]
+    }
+
+    const fn percent(self) -> u32 {
+        [8, 20, 42, 75][self as usize]
+    }
+}
+
+/// Plans a deterministic scatter at the default density.
 #[must_use]
 pub fn undergrowth(
     scene: &Scene,
     pack: &crate::pack::TexturePack,
     cells: &[CellPos],
 ) -> Vec<NewObject> {
+    undergrowth_at_density(scene, pack, cells, VegetationDensity::default())
+}
+
+/// Plans the same scatter used by both the on-map preview and the editor brush.
+#[must_use]
+pub fn undergrowth_at_density(
+    scene: &Scene,
+    pack: &crate::pack::TexturePack,
+    cells: &[CellPos],
+    density: VegetationDensity,
+) -> Vec<NewObject> {
     let props = &pack.props;
-    let palette: Vec<_> = props
-        .iter()
-        .filter(|prop| prop.category == "nature")
-        .collect();
+    let palette: Vec<_> = props.iter().filter(|prop| is_vegetation(prop)).collect();
     if palette.is_empty() {
         return Vec::new();
     }
-    let mut occupied = std::collections::HashSet::new();
+    let mut anchors: std::collections::HashSet<_> = scene
+        .objects()
+        .iter()
+        .filter(|object| pack.prop(&object.prop).is_some_and(is_vegetation))
+        .map(|object| object.pos)
+        .collect();
     let mut planned = Vec::new();
     for &cell in cells {
         let seed = cell.x.wrapping_mul(0x9E37_79B9) ^ cell.y.wrapping_mul(0x85EB_CA6B);
         let mixed = (seed ^ (seed >> 16)).wrapping_mul(0x045D_9F3B);
-        if mixed % 5 != 0 {
+        if mixed % 100 >= density.percent() || !anchors.insert(cell) {
             continue;
         }
         let prop = palette[((mixed >> 8) as usize) % palette.len()];
@@ -111,13 +184,11 @@ pub fn undergrowth(
         let object = ghost(&new);
         let footprint = footprint(&object);
         if footprint.iter().all(|pos| {
-            !occupied.contains(pos)
-                && scene
-                    .cell(*pos)
-                    .is_some_and(|cell| !pack.material_for(cell).flow)
+            scene
+                .cell(*pos)
+                .is_some_and(|cell| !pack.material_for(cell).flow)
         }) && fits(scene, props, &object, prop.placement)
         {
-            occupied.extend(footprint);
             planned.push(new);
         }
     }
@@ -180,7 +251,7 @@ pub fn breaks_rules(scene: &Scene, props: &[Prop], id: ObjectId) -> bool {
 /// Puts back every cell that became a wall or a door over a prop that cannot stand in a
 /// wall, and gives those cells, for the GM window to flash red.
 pub fn refuse_walls(before: &Scene, after: &mut Scene, props: &[Prop]) -> Vec<CellPos> {
-    let solid = |kind: CellKind| matches!(kind, CellKind::Wall | CellKind::Door { .. });
+    let solid = CellKind::is_partition;
     let grid = after.grid();
     let mut refused = Vec::new();
     for y in 0..grid.rows() {

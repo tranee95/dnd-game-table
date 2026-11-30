@@ -53,11 +53,14 @@ mod pointer;
 mod rulers;
 mod spells;
 mod status;
+mod terrain;
+#[cfg(test)]
+mod tests;
 mod window;
 
 use self::draw::{
-    Flowing, cell_image, flow_water, is_wall, map_corner, pixels, redraw_gm_props, redraw_grid,
-    redraw_map, redraw_tiles, smooth_cell_image,
+    Flowing, cell_image, flow_water, map_corner, pixels, redraw_gm_props, redraw_grid, redraw_map,
+    redraw_tiles, smooth_cell_image,
 };
 use self::editor::grow_map;
 use self::input::{apply, handle_keys, paint_fog, place_on_click, remove_props, sync_tools};
@@ -102,6 +105,7 @@ impl Plugin for TablePlugin {
             .init_resource::<pointer::GmPointer>()
             .init_resource::<living::LightCache>()
             .init_resource::<draw::MapRedraw>()
+            .init_resource::<terrain::TerrainTransitions>()
             .init_resource::<spells::SpellAim>()
             .init_resource::<image_board::Presentation>()
             .init_resource::<Screen>()
@@ -149,6 +153,7 @@ impl Plugin for TablePlugin {
                     gm_menu::handle_menu.run_if(in_edit),
                     gm_bar::handle_bar.run_if(in_edit),
                     panel::handle_panel.run_if(in_edit),
+                    input::pick_on_double_click.run_if(in_edit),
                     map_view::apply_view_wants,
                     map_view::zoom_and_drag.run_if(in_edit),
                     (grow_map, place_on_click, spells::aim_spell)
@@ -170,6 +175,7 @@ impl Plugin for TablePlugin {
                     redraw_map,
                     map_view::redraw_gm_map,
                     redraw_tiles,
+                    terrain::redraw_table,
                     (redraw_gm_props, spells::draw_spells),
                     redraw_grid,
                     update_gm_status,
@@ -247,7 +253,16 @@ fn begin_edit(
 
 fn finish_edit(mouse: Res<ButtonInput<MouseButton>>, mut table: ResMut<Table>) {
     if !mouse.pressed(MouseButton::Left) {
-        table.bypass_change_detection().session.finish_edit();
+        let session = &mut table.bypass_change_detection().session;
+        if session.finish_edit() {
+            info!(
+                mode = ?session.tools.mode(),
+                grid = ?session.scene.grid(),
+                objects = session.scene.objects().len(),
+                lights = session.scene.lights().len(),
+                "Map edit completed"
+            );
+        }
     }
 }
 

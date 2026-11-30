@@ -30,16 +30,26 @@ Session and keys
 - `Session` records up to 30 completed scene edits for Ctrl+Z. Sparse terrain edits retain
   previous values of changed cells. The input schedule groups held-button edits until release.
   Opening a scene clears history, route and pointer. The note dialog keeps its own text history.
+- The Select tool has Pointer, Hand and Route modes. `Session` stores their transient state.
+  Double-clicking an object enters Select. R or the wheel rotates the carried preview,
+  and the destination click commits the move and rotation together.
+  Routing finds a path around blocked cells using alternating 5 and 10 ft diagonals.
+  The Route ribbon has a clear button alongside the Esc shortcut.
+- The Doors tool has its own palette tab with doors, gates and windows. D toggles the
+  door or gate under the cursor. New gates occupy two adjoining wall cells and both leaves
+  toggle together. Windows transmit light and block movement. A wall's context menu can
+  create a walkable breach. Hand mode drags the GM camera with the left button and uses H.
+- The palette lists materials from all pack themes. Painting uses the selected material's
+  existing theme and look slot on each cell. Those slots still identify textures in saved maps.
+  `table/aids.rs` draws the route on the GM window and the fog-filtered pointer on the table.
+  The Notes menu sends a GM-only view command to center the selected cell.
+- The Props tool's Undergrowth mode uses `placement::undergrowth` for both preview and placement.
+  It offers four densities and permits all vegetation to overlap. A repeated brush
+  stroke skips existing vegetation anchors.
 - Building tools grow the grid when the cursor or the tool's footprint reaches an edge.
   `Session::expand_for_edit` caps each side at 1000 cells, remaps the active stroke and other
   cell coordinates, and records the growth with the edit for Ctrl+Z. New cells start hidden
   on the table. The GM view follows the stroke, and redraw resizes cell textures from the grid.
-- The Select tool also has Pointer and Route modes. `Session` stores their transient state.
-  `table/aids.rs` draws the route on the GM window and the fog-filtered pointer on the table.
-  `cursor::mode_look` shows their targets and leaves the undergrowth preview to object ghosts.
-  The Notes menu sends a GM-only view command to center the selected cell.
-- The Props tool's Undergrowth mode uses `placement::undergrowth` for both preview and placement.
-  It draws from the pack's nature category and skips flowing ground materials.
 - `session` (the GM's session: the open scene plus everything the editor remembers, and the
   rules that change it: `apply` for every `Command`, `set_mode`, `sync_tools`, `select_at`,
   `erase_at`, `escape`, `open_scene`), `keys` (the one key table: key to `Command`, checked
@@ -48,9 +58,11 @@ Session and keys
 Scene and rules
 - `scene` (Scene, Cell, objects, notes, lights, light zones, fog, effects, ids, growth,
   validation), `grid` (GridSize, CellPos), `walls`, `placement` (where a prop may stand),
-  `image_board` (embedded images, marker placement, zoom and pan),
+  `image_board` (an embedded image, player markers in source pixels, fit, zoom and pan),
   `edit` (strokes: brush, rect, room, line, fill; room flood fill), `fog`, `light`
-  (per-cell 5e light, three levels), `effects` (fires, smoke, flies, birds, wind),
+  (three per-cell levels, with light reaching around corners within its radius. Outdoor
+  ambient light reaches rooms through windows, open doors, gates and breaches),
+  `effects` (fires, smoke, flies, birds, wind),
   `spells` (areas, flood fill around corners, the spell list), `particles` and `art`
   (pure functions of time and code-drawn pictures for effects and image markers), `layers`
   (what the GM hides in the GM window).
@@ -77,6 +89,11 @@ Screens, files, library
 
 `main.rs` builds the `App`: default plugins, the primary window (GM, 1280x720,
 `close_when_requested: false`, exit when the primary window closes), then `table::TablePlugin`.
+`diagnostics.rs` adds a file layer for engine and editor events and captures Rust panic
+backtraces. On Windows the current and previous launch logs live under
+`%LOCALAPPDATA%/DnD Table/logs/`.
+The log records the selected GPU adapter and backend, along with render errors and any
+details reported by the backend.
 
 `table.rs` holds the `TablePlugin` (systems in three ordered sets, `TableSet::Screens`,
 `Input`, `Redraw`: put a new system in the set that says what it does), the `Table` resource, the draw-order
@@ -87,14 +104,15 @@ constants and a few shared helpers. Submodules in `table/` (the last four were c
 |---|---|
 | `library.rs`, `library_actions.rs`, `library_draw.rs` | the screens before the map (start, registry, campaigns), their input, actions on files, drawing; `Library` resource; autosave and the window close button |
 | `editor.rs` | drawing the scene with the left button (strokes) |
-| `gm_bar.rs`, `gm_menu.rs`, `panel.rs`, `rulers.rs`, `pointer.rs` | menu bar and ribbon, right-click menu, palette and minimap, rulers and status bar, pointer shapes and tints |
-| `map_view.rs` | GM map: textures, light, fog, zoom/pan, ghost of what would be placed, red refusals |
-| `image_board.rs` | image picker, GM controls, image crop and numbered markers on both windows |
+| `gm_bar.rs`, `gm_menu.rs`, `panel.rs`, `rulers.rs`, `pointer.rs` | menu bar (fog room controls under Map), ribbon, right-click menu, palette and minimap, rulers and status bar, pointer shapes and tints |
+| `map_view.rs` | GM map: textures, light, fog, zoom/pan, Alt + wheel brush resizing, placement previews, red refusals |
+| `image_board.rs` | scene image picker and decoding, GM controls, shared image crop and numbered markers on both windows |
 | `spells.rs`, `living.rs` | spell aiming and drawing; effect and spell particles |
 | `logo.rs` | logo on the start menu and on the closed curtain |
 | `window.rs` | GM window camera and size; opening the table window on the chosen monitor; following window sizes |
 | `input.rs` | keys (`key_of` maps the window's key codes to core's `Key`), left button fog brush, placing, right-button remove, the thin wrappers `apply`/`sync_tools`/`select_at` over `Session` |
 | `draw.rs` | the table's map, tiles, doors, wall lines, props, grid, GM props, note marks, water flow |
+| `terrain.rs` | terrain edges with sand along animated water and rotated walls. Each window reuses up to 16 atlas textures. Slots used by the current redraw stay pinned. The table uses only revealed cells |
 | `status.rs` | the GM window's status line |
 | `textures.rs` (in `src/`) | loads `assets/packs/dndavid` into `Pack` (GPU images) |
 
@@ -117,19 +135,24 @@ cells relies on the fog layer covering everything**, except where core filters f
 (`Scene::shown_effects`, `spells::shown_cells`). Anything new drawn on the table must be
 filtered by the fog in core, not only covered by z order.
 The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
+The plus and minus buttons next to the minimap change that same calibration.
 The curtain (`Curtain`, Space) is a black cover sprite over the table; it starts closed and
 closes again whenever a scene is opened.
-The scene menu's **Изображение для игроков** opens the image presentation over the battle map.
-The GM zooms with the wheel and pans with the middle mouse button. The left mouse button
-places round numbered markers and the right button removes them. Both windows use the same
-image focus and relative zoom. Markers use source pixels. The curtain controls what
-players see and closes when entering the presentation, replacing its image or returning
-to the battle map.
+The scene menu's **Изображение для игроков** opens a separate presentation over the battle map.
+The GM chooses a PNG or JPEG, zooms with the wheel, pans with the middle button, adds
+round numbered markers with the left button and removes them with the right button. The
+GM's footer lists these controls. Both windows show the same image focus and relative
+zoom. Image markers use source pixels,
+independent of the scene grid and fog. Only the current image crop and its visible
+markers are drawn for players, and only with the curtain open. Entering the presentation,
+replacing its image or returning to the battle map closes the curtain.
 
 ## Data flow
 
 1. Input (keys, mouse, ribbon and menu clicks) is read by systems in `table.rs` and
-   `table/*`. Menus and keys both produce a `menu::Command`.
+   `table/*`. Menus and keys both produce a `menu::Command`. While a scene is open,
+   editor and presentation shortcuts are handled by their own systems. The library
+   handles scene input only while its dialog is open.
 2. `Session::apply` (core) changes the session (scene edits, tool changes, view commands),
    called through `input::apply`. Saving, leaving and the note dialog are passed to
    `library::autosave` through `session.wants`. Keys: `table_core::keys::command_for_key`.
@@ -154,12 +177,15 @@ At distant GM zoom levels one overview texture replaces the individual terrain s
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT`, `CAMPAIGN_FORMAT`, now 4). Format 3 introduced grids of up to 1000 cells
-per side and larger fog masks. Format 4 adds an optional base64-encoded PNG or JPEG,
-its dimensions and marker positions. Older scenes load with no image. The import limits
-are 12 MiB, 8192 pixels per side and 32 million pixels total. Zoom, pan and the active
-presentation are session state. Output that exceeds the 64 MB read limit in pretty RON
-is retried in compact RON.
+(`SCENE_FORMAT`, `CAMPAIGN_FORMAT`, now 5). Format 3 introduced grids of up to 1000 cells
+per side and larger fog masks. Format 5 adds windows, paired gates and wall breaches and
+expands legacy rowboats where the extra cells are free. Adding or changing a saved field
+bumps the format with a migration and a fixture (see `AGENTS.md`). Writes that exceed the
+64 MB read limit in pretty RON are retried in compact RON.
+The optional scene image is stored in the scene or the campaign's scene copy as base64
+encoded PNG or JPEG, together with its dimensions and marker positions. Formats 1 through 3
+load with no scene image. The import limits are 12 MiB, 8192 pixels per side and 32 million
+pixels total. Zoom, pan and the active presentation are session state.
 
 On disk, under the user's Documents folder (Windows profile or OneDrive, else
 `XDG_DOCUMENTS_DIR`, else `~/Documents`):
@@ -213,6 +239,15 @@ Dependencies are updated by Renovate. A failing regression test is committed fir
 
 - Crossing: short wooden bridge, modular decking, flat stepping stones.
 - Ruins: intact and broken columns, rubble, stairs down.
+- Camp: tent, bedroll, fallen log, fire pit.
+- Prototype a ruined crossing using the bridge, stones and both columns. Check that
+  players can identify both routes from opposite sides of the calibrated table.
+
+## Backlog: map props
+
+- Crossing: modular decking and flat stepping stones. Wooden and stone bridges and
+  the sailing ship let routes cross water. Roads and trails are ground materials.
+- Ruins: broken columns and stairs down.
 - Camp: tent, bedroll, fallen log, fire pit.
 - Prototype a ruined crossing using the bridge, stones and both columns. Check that
   players can identify both routes from opposite sides of the calibrated table.
