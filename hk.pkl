@@ -12,7 +12,10 @@ local fast = new Mapping<String, Step> {
         check = "typos --force-exclude"
         fix = "typos --force-exclude --write-changes"
     }
-    ["betterleaks"] = Builtins.betterleaks
+    ["betterleaks"] = (Builtins.betterleaks) {
+        // Keep the asset paths within the Windows command-line limit.
+        batch = true
+    }
 }
 
 local all = (fast) {
