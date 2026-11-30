@@ -111,7 +111,7 @@ pub(super) fn show_pointer(
     // Over the bars or an open menu the pointer is a plain arrow.
     let cell = cursor
         .filter(|_| !menu.blocks_mouse())
-        .and_then(|c| view.cell_at(c.x, c.y, grid));
+        .and_then(|c| gm_view.edit_cell.or_else(|| view.cell_at(c.x, c.y, grid)));
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let size = (window.width() as u32, window.height() as u32);

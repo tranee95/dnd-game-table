@@ -47,8 +47,8 @@ fn undergrowth_preview_matches_what_can_be_placed() {
     for prop in preview {
         scene.add_object(prop).unwrap();
     }
-    assert!(misplaced(&scene, &pack.props).is_empty());
-    assert!(undergrowth(&scene, &pack, &cells).is_empty());
+    assert_eq!(misplaced(&scene, &pack.props), []);
+    assert_eq!(undergrowth(&scene, &pack, &cells), []);
 }
 
 #[test]

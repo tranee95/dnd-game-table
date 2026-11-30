@@ -15,8 +15,8 @@ use crate::scene::Scene;
 /// format refuses the file, while an old program that finds a new field it does not know
 /// would drop it silently on its next save. Format 2 only marks files written after the
 /// fields `look`, `secret`, `ambient`, `lights`, `fog`, `effects` and `tags` arrived.
-/// Format 3 adds an optional scene image and its markers.
-/// Format 4 adds windows and gates. Formats 1 through 3 only contain the original cell kinds.
+/// Format 3 supports the larger grid and fog mask.
+/// Format 4 adds an optional scene image and its markers.
 /// Format 5 adds paired gate leaves and wall breaches and upgrades legacy rowboats.
 pub const SCENE_FORMAT: u32 = 5;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
@@ -84,8 +84,14 @@ struct CampaignFileIn {
 }
 
 fn to_ron<T: Serialize>(value: &T) -> Result<String, FileError> {
-    let text = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
-        .map_err(|e| FileError::Parse(e.to_string()))?;
+    let write_error = |e: ron::Error| FileError::Parse(e.to_string());
+    let mut text = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
+        .map_err(write_error)?;
+    // Preserve readable RON for smaller scenes and keep large grids within the read limit.
+    if text.len() > MAX_FILE_BYTES {
+        drop(text);
+        text = ron::to_string(value).map_err(write_error)?;
+    }
     guard_size(text, MAX_FILE_BYTES)
 }
 
@@ -268,6 +274,32 @@ mod tests {
     fn loads_scene_format_1_fixture() {
         let scene = scene_from_ron(include_str!("../tests/fixtures/scene_v1.ron")).unwrap();
         assert_eq!(scene, sample_scene());
+    }
+
+    #[test]
+    fn loads_format_2_fixtures() {
+        let scene = scene_from_ron(include_str!("../tests/fixtures/scene_v2.ron")).unwrap();
+        assert_eq!(scene.grid(), GridSize::new(1, 1).unwrap());
+        assert!(scene.fog().is_revealed(scene.grid(), CellPos::new(0, 0)));
+        assert_eq!(scene.cell(CellPos::new(0, 0)).unwrap().look, 2);
+        let campaign =
+            campaign_from_ron(include_str!("../tests/fixtures/campaign_v2.ron")).unwrap();
+        assert_eq!(campaign.scenes()[0].scene, scene);
+    }
+
+    #[test]
+    fn largest_scene_round_trips_through_files() {
+        let grid = GridSize::new(1000, 1000).unwrap();
+        let mut scene = Scene::new("Large map", grid, ThemeId(0));
+        scene.fog_mut().set_all(grid, true);
+        let text = scene_to_ron(&scene).unwrap();
+        assert_eq!(scene_from_ron(&text).unwrap(), scene);
+        let mut campaign = Campaign::new("Large campaign");
+        campaign.add_scene_copy(&scene, None);
+        let text = campaign_to_ron(&campaign).unwrap();
+        assert_eq!(campaign_from_ron(&text).unwrap(), campaign);
+        assert!(GridSize::new(1001, 1000).is_err());
+        assert!(GridSize::new(1000, 1001).is_err());
     }
 
     #[test]

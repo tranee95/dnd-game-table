@@ -4,6 +4,26 @@ on:
   pull_request:
   push:
     branches: [main]
+    # Keep in sync with tools/ci-changes.ps1.
+    paths:
+      - 'crates/**'
+      - 'assets/**'
+      - 'tools/**'
+      - '.cargo/**'
+      - '.github/workflows/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain'
+      - 'rust-toolchain.toml'
+      - 'rustfmt.toml'
+      - '.rustfmt.toml'
+      - 'clippy.toml'
+      - '.clippy.toml'
+      - 'deny.toml'
+      - '_typos.toml'
+      - 'hk.pkl'
+      - 'mise.toml'
+      - '!**/*.md'
 
 permissions:
   contents: read
@@ -15,42 +35,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: '0'
 
 jobs:
-  # Every check, the same set as `mise run check` locally.
-  checks:
-    name: Checks (Linux)
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Install Bevy system libraries
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev libfontconfig1-dev
-
-      - name: Setup mise
-        uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Cache cargo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: linux-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: linux-
-
-      - name: Run checks
-        run: mise run check
-
-  # The GM plays on Windows: build and test there too.
   windows:
     name: Build and test (Windows)
     runs-on: windows-latest
@@ -60,19 +47,41 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'pull_request' && 2 || 1 }}
 
-      - name: Cache cargo
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # The required Windows status must report even for documentation-only PRs.
+      - name: Detect CI inputs
+        id: changes
+        if: github.event_name == 'pull_request'
+        run: |
+          $paths = @(git -c core.quotePath=false diff --name-only --no-renames 'HEAD^1' HEAD)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $runChecks = & ./tools/ci-changes.ps1 -Paths $paths
+          "run_checks=$($runChecks.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      - name: Setup mise
+        if: github.event_name == 'push' || steps.changes.outputs.run_checks == 'true'
+        uses: jdx/mise-action@90f833d396d0cc3674b631d2d225e306476c303a # v5.2.10
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Cache Cargo dependencies
+        if: github.event_name == 'push' || steps.changes.outputs.run_checks == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            target
-          key: windows-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
-          restore-keys: windows-
+          cache-bin: false
 
-      - name: Test
-        run: cargo test --workspace --locked
+      - name: Test the CI filter and local check runner
+        if: github.event_name == 'push' || steps.changes.outputs.run_checks == 'true'
+        run: |
+          ./tools/test-ci-changes.ps1
+          ./tools/test-agent-check.ps1
 
-      - name: Build release
-        run: cargo build --release --locked -p table-app
+      - name: Run checks
+        if: github.event_name == 'push' || steps.changes.outputs.run_checks == 'true'
+        run: mise run check
+
+      - name: Build Windows executable
+        if: github.event_name == 'push' || steps.changes.outputs.run_checks == 'true'
+        # Exercise the Windows GUI subsystem while reusing the test dependencies.
+        run: cargo build --workspace --all-targets --locked --config 'profile.dev.package.table-app.debug-assertions=false'

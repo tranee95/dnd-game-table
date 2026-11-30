@@ -155,10 +155,22 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
     let mode = info.tools.mode();
     Some(match mode.spec().preview {
         ModePreview::Hand => look(Pointer::Hand, Mark::Place, Vec::new(), String::new()),
-        ModePreview::Point => look(
+        ModePreview::Pointer if !scene.fog().is_revealed(grid, cell) => look(
+            Pointer::NotAllowed,
+            Mark::Blocked,
+            vec![cell],
+            "Клетка скрыта туманом".to_owned(),
+        ),
+        ModePreview::Pointer | ModePreview::Route => look(
             Pointer::Crosshair,
             Mark::Place,
             vec![cell],
+            mode.name().to_owned(),
+        ),
+        ModePreview::Scatter => look(
+            Pointer::Copy,
+            Mark::Place,
+            Vec::new(),
             mode.name().to_owned(),
         ),
         ModePreview::TerrainRoom => {
@@ -619,6 +631,31 @@ mod tests {
         let mut i = info();
         i.tools.set_mode(mode);
         i
+    }
+
+    #[test]
+    fn new_tools_show_their_own_preview_instead_of_fog() {
+        let mut scene = open_scene();
+        let pos = CellPos::new(1, 1);
+        let route = in_mode(Mode::Route);
+        let preview = cursor_look(&scene, &route, Some(pos), false, None, None);
+        assert_eq!(preview.mark, Mark::Place);
+        assert_eq!(preview.cells, vec![pos]);
+        assert_eq!(preview.tag, "Маршрут");
+
+        let scatter = in_mode(Mode::PropScatter);
+        let preview = cursor_look(&scene, &scatter, Some(pos), false, None, None);
+        assert_eq!(preview.tag, "Подлесок");
+        assert_eq!(preview.cells, [], "the object ghosts are the preview");
+
+        let pointer = in_mode(Mode::Pointer);
+        let hidden = cursor_look(&scene, &pointer, Some(pos), false, None, None);
+        assert_eq!(hidden.pointer, Pointer::NotAllowed);
+        let grid = scene.grid();
+        scene.fog_mut().set_revealed(grid, pos, true);
+        let visible = cursor_look(&scene, &pointer, Some(pos), false, None, None);
+        assert_eq!(visible.tag, "Указатель");
+        assert_eq!(visible.cells, vec![pos]);
     }
 
     #[test]

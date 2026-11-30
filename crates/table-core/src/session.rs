@@ -4,12 +4,12 @@
 
 use crate::edit::{Paint, Tool};
 use crate::effects::{EffectId, EffectKind};
-use crate::grid::CellPos;
+use crate::grid::{CellPos, GridSize, MAX_SIDE};
 use crate::light::LightLevel;
 use crate::menu::{Command, Placing};
 use crate::pack::{Prop, TexturePack};
 use crate::placement::{self, breaks_rules};
-use crate::scene::{Cell, CellKind, MapObject, ObjectId, Rotation, Scene, ThemeId};
+use crate::scene::{Cell, CellKind, Growth, MapObject, ObjectId, Rotation, Scene, ThemeId};
 use crate::screens::Curtain;
 use crate::spells::{Armed, PlacedSpell};
 use crate::tools::{Mode, ModeAction, ToolKind, ToolState};
@@ -27,10 +27,39 @@ type Stroke = (Tool, (Paint, u8));
 
 const UNDO_LIMIT: usize = 30;
 
+/// Adds a strip when the cursor or tool footprint reaches either end of an axis.
+fn extend_axis(size: u32, pos: i64, before: u32, after: u32) -> (u32, u32) {
+    const STRIP: u32 = 4;
+    let room = MAX_SIDE - size;
+    let end = pos.saturating_add(i64::from(after));
+    let overlap = u32::try_from(
+        end.saturating_sub(i64::from(size - 1))
+            .clamp(0, i64::from(room)),
+    )
+    .unwrap_or_default();
+    let trailing = if end >= i64::from(size.saturating_sub(2)) {
+        STRIP + overlap
+    } else {
+        0
+    };
+    // First make room for a footprint crossing the right or bottom edge.
+    let leading = if pos <= i64::from(before.max(1)) {
+        let available = room - overlap;
+        let extra = i64::from(before)
+            .saturating_sub(pos)
+            .clamp(0, i64::from(available));
+        (STRIP + u32::try_from(extra).unwrap_or_default()).min(available)
+    } else {
+        0
+    };
+    (size + leading + trailing.min(room - leading), leading)
+}
+
 #[derive(Debug)]
 struct UndoStep {
     scene: Option<crate::scene::UndoEdit>,
     spells: Option<Vec<PlacedSpell>>,
+    growth: Growth,
 }
 
 #[derive(Debug)]
@@ -38,6 +67,7 @@ pub struct Session {
     pub scene: Scene,
     history: std::collections::VecDeque<UndoStep>,
     before_edit: Option<(Scene, Vec<PlacedSpell>)>,
+    edit_growth: Growth,
     pub route: Vec<CellPos>,
     pub route_unreachable: Option<CellPos>,
     pub pointer: Option<CellPos>,
@@ -93,7 +123,7 @@ pub struct Session {
     pub armed_spell: Option<Armed>,
     /// The black cover over the table; closed when the program starts.
     pub curtain: Curtain,
-    /// The image and its markers are shown in a separate, uncalibrated view.
+    /// Whether the GM has opened the separate view for the scene image.
     pub showing_image: bool,
     /// Cells where the last stroke could not put a wall, flashed red, and when.
     pub refused: (Vec<CellPos>, f64),
@@ -106,6 +136,7 @@ impl Session {
             scene,
             history: std::collections::VecDeque::new(),
             before_edit: None,
+            edit_growth: Growth::default(),
             route: Vec::new(),
             route_unreachable: None,
             pointer: None,
@@ -153,6 +184,7 @@ impl Session {
         self.route_unreachable = None;
         self.pointer = None;
         self.before_edit = None;
+        self.edit_growth = Growth::default();
         self.carrying = None;
         self.scene = scene;
         self.showing_image = false;
@@ -351,6 +383,90 @@ impl Session {
         }
     }
 
+    /// Makes room at the edge for a building tool and returns the old origin's new offset.
+    /// The caller uses this offset to keep drawing in the same cell.
+    pub fn expand_for_edit(
+        &mut self,
+        (x, y): (i64, i64),
+        pack: Option<&TexturePack>,
+    ) -> Option<Growth> {
+        let grid = self.scene.grid();
+        if self.tools.in_game() {
+            return None;
+        }
+        let action = self.tools.mode().spec().action;
+        let (before, after) = match action {
+            ModeAction::Terrain(Tool::Brush) => {
+                let radius = crate::edit::brush_radius(self.paint, self.brush);
+                ([radius; 2], [radius; 2])
+            }
+            ModeAction::ScatterProps | ModeAction::LightZone(_) => {
+                ([self.brush; 2], [self.brush; 2])
+            }
+            ModeAction::PlaceProp => {
+                let prop = pack?.props.get(self.prop)?;
+                let (w, h) = match self.rotation {
+                    Rotation::R0 | Rotation::R180 => (prop.width, prop.height),
+                    Rotation::R90 | Rotation::R270 => (prop.height, prop.width),
+                };
+                ([0; 2], [w.saturating_sub(1), h.saturating_sub(1)])
+            }
+            ModeAction::Terrain(_)
+            | ModeAction::Wall(_)
+            | ModeAction::PlaceEffect
+            | ModeAction::PlaceLight => ([0; 2], [0; 2]),
+            ModeAction::Door { .. }
+                if self
+                    .scene
+                    .cell(grid.clamp_cell((x, y)))
+                    .is_some_and(|c| c.kind == CellKind::Wall) =>
+            {
+                ([0; 2], [0; 2])
+            }
+            _ => return None,
+        };
+        let (cols, shift_x) = extend_axis(grid.cols(), x, before[0], after[0]);
+        let (rows, shift_y) = extend_axis(grid.rows(), y, before[1], after[1]);
+        if (cols, rows) == (grid.cols(), grid.rows()) {
+            return None;
+        }
+        let grid = GridSize::new(cols, rows).ok()?;
+        let growth = Growth { shift_x, shift_y };
+        self.begin_edit();
+        self.scene.expand(grid, growth);
+        self.edit_growth.shift_x += shift_x;
+        self.edit_growth.shift_y += shift_y;
+        self.stroke_start = self.stroke_start.map(|p| growth.translate(p));
+        self.brush_last = self.brush_last.map(|p| growth.translate(p));
+        self.pointer = self.pointer.map(|p| growth.translate(p));
+        self.route_unreachable = self.route_unreachable.map(|p| growth.translate(p));
+        for pos in self.route.iter_mut().chain(&mut self.refused.0) {
+            *pos = growth.translate(*pos);
+        }
+        for spell in &mut self.spells {
+            #[allow(clippy::cast_precision_loss)]
+            {
+                spell.from.x += shift_x as f32;
+                spell.from.y += shift_y as f32;
+            }
+            for pos in &mut spell.cells {
+                *pos = growth.translate(*pos);
+            }
+        }
+        self.pan_after_growth(growth, 1);
+        Some(growth)
+    }
+
+    fn pan_after_growth(&mut self, growth: Growth, direction: i32) {
+        // A shift fits within the scene's maximum side.
+        #[allow(clippy::cast_possible_wrap)]
+        self.viewport.pan_by(
+            direction * growth.shift_x as i32,
+            direction * growth.shift_y as i32,
+            self.scene.grid(),
+        );
+    }
+
     #[must_use]
     pub fn stroke_theme(&self) -> Option<ThemeId> {
         match self.tools.mode().spec().action {
@@ -369,6 +485,7 @@ impl Session {
             scene: (scene != self.scene)
                 .then(|| crate::scene::UndoEdit::between(scene, &self.scene)),
             spells: (spells != self.spells).then_some(spells),
+            growth: std::mem::take(&mut self.edit_growth),
         };
         if step.scene.is_some() || step.spells.is_some() {
             if self.history.len() == UNDO_LIMIT {
@@ -435,19 +552,24 @@ impl Session {
                 if let Some(edit) = self.history.pop_back() {
                     if let Some(scene) = edit.scene {
                         scene.restore(&mut self.scene);
-                        self.viewport.pan_by(0, 0, self.scene.grid());
+                        self.pan_after_growth(edit.growth, -1);
                     }
                     if let Some(spells) = edit.spells {
                         self.spells = spells;
                     }
-                    if self
-                        .route
-                        .iter()
-                        .any(|&pos| !self.scene.grid().contains(pos))
-                    {
-                        self.route.clear();
-                        self.route_unreachable = None;
-                    }
+                    let grid = self.scene.grid();
+                    let restore = |pos| edit.growth.untranslate(pos).filter(|&p| grid.contains(p));
+                    self.route.retain_mut(|pos| {
+                        if let Some(restored) = restore(*pos) {
+                            *pos = restored;
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                    self.pointer = self.pointer.and_then(restore);
+                    self.refused.0.clear();
+                    self.route_unreachable = self.route_unreachable.and_then(restore);
                     self.carrying = None;
                     self.stroke_start = None;
                     self.brush_last = None;
@@ -826,6 +948,71 @@ mod tests {
     use crate::viewport::ScreenSize;
 
     #[test]
+    fn a_brush_makes_room_at_the_edge_and_undo_restores_the_map() {
+        let mut s = session();
+        s.apply(None, Command::SetMode(Mode::TerrainBrush));
+        let old = s.scene.grid();
+        let edge = CellPos::new(0, 0);
+        let mark = CellPos::new(2, 2);
+        s.scene.add_note(mark, "Keep me").unwrap();
+        s.scene.fog_mut().set_revealed(old, mark, true);
+        s.stroke_start = Some(mark);
+        s.brush_last = Some(mark);
+        s.route = vec![mark];
+        s.pointer = Some(mark);
+        let before = s.scene.clone();
+        assert!(s.expand_for_edit((5, 4), None).is_none());
+
+        let growth = s.expand_for_edit((0, 0), None).unwrap();
+        let shifted_mark = growth.translate(mark);
+        assert!(growth.shift_x > 0 && growth.shift_y > 0);
+        assert_eq!(s.scene.note_at(shifted_mark).unwrap().text, "Keep me");
+        let grid = s.scene.grid();
+        assert!(s.scene.fog().is_revealed(grid, shifted_mark));
+        assert!(!s.scene.fog().is_revealed(grid, edge));
+        assert_eq!(s.stroke_start, Some(shifted_mark));
+        assert_eq!(s.brush_last, Some(shifted_mark));
+        let edited = growth.translate(edge);
+        crate::edit::paint_look(&mut s.scene, &[edited], Paint::Wall, 0);
+        s.finish_edit();
+        s.apply(None, Command::Undo);
+        assert_eq!(s.scene, before);
+        assert_eq!(s.route, [mark]);
+        assert_eq!(s.pointer, Some(mark));
+    }
+
+    #[test]
+    fn a_stroke_can_cross_an_edge_and_then_continue_along_it() {
+        let mut s = session();
+        s.apply(None, Command::SetMode(Mode::TerrainRect));
+        let start = CellPos::new(4, 3);
+        s.stroke_start = Some(start);
+        let growth = s.expand_for_edit((5, -3), None).unwrap();
+        assert!(growth.shift_y >= 3);
+        assert_eq!(s.stroke_start, Some(growth.translate(start)));
+        assert!(
+            s.expand_for_edit((6, i64::from(growth.shift_y) - 3), None)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn growth_respects_each_side_limit_and_requires_a_building_tool() {
+        let mut s = session();
+        let grid = GridSize::new(1000, 998).unwrap();
+        s.scene = Scene::new("Large map", grid, ThemeId(0));
+        let edge = (999, 997);
+        s.apply(None, Command::SetMode(Mode::TerrainErase));
+        assert!(s.expand_for_edit(edge, None).is_none());
+        s.apply(None, Command::SetMode(Mode::WallLine));
+        assert_eq!(s.expand_for_edit(edge, None), Some(Growth::default()));
+        assert_eq!(s.scene.grid(), GridSize::new(1000, 1000).unwrap());
+        assert!(s.expand_for_edit((999, 999), None).is_none());
+        s.apply(None, Command::Undo);
+        assert_eq!(s.scene.grid(), grid);
+    }
+
+    #[test]
     fn undo_keeps_thirty_completed_edits_and_skips_no_ops() {
         let mut s = session();
         for i in 0..32 {
@@ -1010,7 +1197,7 @@ mod tests {
         s.apply(None, Command::RemoveSpellAt(CellPos::new(1, 1)));
         assert_eq!(s.spells.len(), 1);
         s.apply(None, Command::ClearSpells);
-        assert!(s.spells.is_empty());
+        assert_eq!(s.spells, []);
     }
 
     #[test]

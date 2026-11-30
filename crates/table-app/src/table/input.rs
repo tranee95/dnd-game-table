@@ -114,6 +114,12 @@ pub(super) fn key_of(code: KeyCode) -> Option<Key> {
     }
 }
 
+/// Bevy can receive the press and release of a short chord in the same frame.
+pub(super) fn ctrl_active(keys: &ButtonInput<KeyCode>) -> bool {
+    let control = [KeyCode::ControlLeft, KeyCode::ControlRight];
+    keys.any_pressed(control) || keys.any_just_pressed(control)
+}
+
 /// The keys of the GM window, each turned into the same [`Command`] the menu gives.
 pub(super) fn handle_keys(
     keys: Res<ButtonInput<KeyCode>>,
@@ -135,7 +141,7 @@ pub(super) fn handle_keys(
     if dx != 0 || dy != 0 {
         commands.push(Command::Pan { dx, dy });
     }
-    let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    let ctrl = ctrl_active(&keys);
     if !ctrl
         && !menu.is_open()
         && keys.just_pressed(KeyCode::KeyD)
@@ -302,8 +308,10 @@ pub(super) fn place_on_click(
             && !menu.blocks_mouse()
             && let Some(pack) = pack
             && let Ok(window) = gm_windows.single()
-            && let Some(cell) = window.cursor_position().and_then(|c| {
-                gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.session.scene.grid())
+            && let Some(cell) = gm_view.edit_cell.or_else(|| {
+                window.cursor_position().and_then(|c| {
+                    gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.session.scene.grid())
+                })
             })
             && table.session.brush_last != Some(cell)
         {
@@ -325,7 +333,10 @@ pub(super) fn place_on_click(
         return;
     };
     let grid = table.session.scene.grid();
-    let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) else {
+    let Some(cell) = gm_view
+        .edit_cell
+        .or_else(|| gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid))
+    else {
         return;
     };
     if erasing && mouse.just_pressed(MouseButton::Left) {
@@ -381,5 +392,23 @@ pub(super) fn remove_props(
     let grid = table.session.scene.grid();
     if let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) {
         apply(&mut table, None, Command::RemovePropAt(cell));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_control_chord_survives_a_press_and_release_in_one_frame() {
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::ControlLeft);
+        keys.press(KeyCode::KeyZ);
+        keys.release(KeyCode::KeyZ);
+        keys.release(KeyCode::ControlLeft);
+
+        assert!(ctrl_active(&keys));
+        keys.clear();
+        assert!(!ctrl_active(&keys));
     }
 }

@@ -313,6 +313,20 @@ pub struct Growth {
     pub shift_y: u32,
 }
 
+impl Growth {
+    #[must_use]
+    pub const fn translate(self, cell: CellPos) -> CellPos {
+        CellPos::new(cell.x + self.shift_x, cell.y + self.shift_y)
+    }
+
+    pub(crate) fn untranslate(self, cell: CellPos) -> Option<CellPos> {
+        Some(CellPos::new(
+            cell.x.checked_sub(self.shift_x)?,
+            cell.y.checked_sub(self.shift_y)?,
+        ))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scene {
     pub name: String,
@@ -875,20 +889,29 @@ impl Scene {
         let (shift_x, cols) = grow_axis(x, self.grid.cols())?;
         let (shift_y, rows) = grow_axis(y, self.grid.rows())?;
         let growth = Growth { shift_x, shift_y };
-        if cols == self.grid.cols() && rows == self.grid.rows() {
-            return Ok(growth);
-        }
         let grid = GridSize::new(cols, rows).map_err(SceneError::Grid)?;
+        self.expand(grid, growth);
+        Ok(growth)
+    }
+
+    /// Extends both axes in one pass. The old grid must fit at the given offset.
+    pub(crate) fn expand(&mut self, grid: GridSize, growth: Growth) {
+        if grid == self.grid {
+            return;
+        }
+        let Growth { shift_x, shift_y } = growth;
+        debug_assert!(self.grid.cols() + shift_x <= grid.cols());
+        debug_assert!(self.grid.rows() + shift_y <= grid.rows());
         self.fog.regrow(self.grid, grid, shift_x, shift_y);
         let mut cells = vec![Cell::default(); cell_count(grid)];
-        let new_cols = cols as usize;
+        let new_cols = grid.cols() as usize;
         for (row, line) in self.cells.chunks(self.grid.cols() as usize).enumerate() {
             let start = (row + shift_y as usize) * new_cols + shift_x as usize;
             cells[start..start + line.len()].copy_from_slice(line);
         }
         self.grid = grid;
         self.cells = cells;
-        let shift = |p: &mut CellPos| *p = CellPos::new(p.x + shift_x, p.y + shift_y);
+        let shift = |p: &mut CellPos| *p = growth.translate(*p);
         self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
         self.notes.iter_mut().for_each(|n| shift(&mut n.pos));
         self.effects.iter_mut().for_each(|e| shift(&mut e.pos));
@@ -896,7 +919,6 @@ impl Scene {
             .iter_mut()
             .for_each(|l| shift(&mut l.source.pos));
         self.light_zones.iter_mut().for_each(|z| shift(&mut z.pos));
-        Ok(growth)
     }
 
     /// Checks a scene that came from a file.

@@ -9,15 +9,131 @@ use table_core::edit::{
     Paint, Tool, brush_radius, drag_cells, paint_material, paint_room_materials, place_door,
     place_gate, place_window, remove_walls, room_cells, stroke_cells,
 };
-use table_core::grid::CellPos;
+use table_core::grid::{CellPos, GridSize};
 use table_core::menu::Command;
+use table_core::scene::Growth;
 use table_core::tools::ModeAction;
+use table_core::viewport::{GmMapView, GmZoom};
 
 use table_core::placement::refuse_walls;
 
 use super::gm_menu::GmMenu;
 use super::{GmView, Table, gm_map_view};
 use crate::textures::Pack;
+
+/// Keeps a held stroke in its original view coordinates as the enlarged map refits.
+#[derive(Debug)]
+pub(super) struct StrokeAnchor {
+    view: GmMapView,
+    original_grid: GridSize,
+    current_grid: GridSize,
+    offset: Growth,
+    action: ModeAction,
+}
+
+impl StrokeAnchor {
+    fn grew_from_fit(&self) -> bool {
+        self.current_grid != self.original_grid && self.view.zoom.zoom <= GmZoom::FIT.zoom
+    }
+}
+
+/// Expands the scene before the active drawing or placement system reads the cursor.
+pub(super) fn grow_map(
+    mut gm_view: ResMut<GmView>,
+    mouse: Res<ButtonInput<MouseButton>>,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    menu: Res<GmMenu>,
+    pack: Option<Res<Pack>>,
+    mut table: ResMut<Table>,
+    mut previous: Local<Option<StrokeAnchor>>,
+) {
+    gm_view.bypass_change_detection().edit_cell = None;
+    let pressed = mouse.just_pressed(MouseButton::Left);
+    let held = mouse.pressed(MouseButton::Left);
+    let released = mouse.just_released(MouseButton::Left);
+    let last = previous.take();
+    if !held && last.as_ref().is_some_and(StrokeAnchor::grew_from_fit) {
+        gm_view.zoom = GmZoom::FIT;
+    }
+    if menu.blocks_mouse() || table.session.tools.in_game() {
+        *previous = if held { last } else { None };
+        return;
+    }
+    let action = table.session.tools.mode().spec().action;
+    let (active, drags) = match action {
+        ModeAction::Terrain(Tool::Rect) | ModeAction::Wall(Tool::Rect | Tool::Room) => (
+            pressed || ((held || released) && table.session.stroke_start.is_some()),
+            true,
+        ),
+        ModeAction::Terrain(Tool::Brush) | ModeAction::ScatterProps | ModeAction::LightZone(_) => {
+            (held, true)
+        }
+        ModeAction::Terrain(_)
+        | ModeAction::Wall(_)
+        | ModeAction::Door { .. }
+        | ModeAction::PlaceProp
+        | ModeAction::PlaceEffect
+        | ModeAction::PlaceLight => (pressed, false),
+        _ => (false, false),
+    };
+    if !active {
+        return;
+    }
+    let tracking = held && drags;
+    let Ok(window) = windows.single() else { return };
+    let Some(cursor) = window.cursor_position() else {
+        *previous = if tracking { last } else { None };
+        return;
+    };
+    let view = gm_map_view(window, &gm_view);
+    let old = table.session.scene.grid();
+    let prior =
+        last.filter(|anchor| !pressed && anchor.action == action && anchor.current_grid == old);
+    if prior.is_none() && view.cell_at(cursor.x, cursor.y, old).is_none() {
+        return;
+    }
+    let mut anchor = prior.unwrap_or(StrokeAnchor {
+        view,
+        original_grid: old,
+        current_grid: old,
+        offset: Growth::default(),
+        action,
+    });
+    let Some((x, y)) = anchor
+        .view
+        .cell_coordinate(cursor.x, cursor.y, anchor.original_grid)
+    else {
+        *previous = tracking.then_some(anchor);
+        return;
+    };
+    let x = x.saturating_add(i64::from(anchor.offset.shift_x));
+    let y = y.saturating_add(i64::from(anchor.offset.shift_y));
+    let growth = table
+        .bypass_change_detection()
+        .session
+        .expand_for_edit((x, y), pack.as_deref().map(|p| &p.def));
+    let grid = table.session.scene.grid();
+    let growth = if let Some(growth) = growth {
+        table.set_changed();
+        anchor.offset.shift_x += growth.shift_x;
+        anchor.offset.shift_y += growth.shift_y;
+        anchor.current_grid = grid;
+        gm_view.zoom = if !tracking && anchor.grew_from_fit() {
+            GmZoom::FIT
+        } else {
+            view.zoom_after_growth(old, grid, growth, (cursor.x, cursor.y))
+        };
+        growth
+    } else {
+        Growth::default()
+    };
+    let mapped = (
+        x.saturating_add(i64::from(growth.shift_x)),
+        y.saturating_add(i64::from(growth.shift_y)),
+    );
+    gm_view.bypass_change_detection().edit_cell = Some(grid.clamp_cell(mapped));
+    *previous = tracking.then_some(anchor);
+}
 
 /// Draws with the chosen tool and material while the editor is on.
 pub(super) fn draw_scene(
@@ -35,7 +151,9 @@ pub(super) fn draw_scene(
     let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let cursor = window.cursor_position();
-    let cell = cursor.and_then(|c| view.cell_at(c.x, c.y, grid));
+    let cell = gm_view
+        .edit_cell
+        .or_else(|| cursor.and_then(|c| view.cell_at(c.x, c.y, grid)));
     let held = mouse.pressed(MouseButton::Left);
     // A brush stroke that leaves the map starts afresh when it comes back, so no stray line
     // joins where it left and where it came in.
@@ -152,8 +270,8 @@ fn draw_with_tool(
                 && let Some(start) = table.session.stroke_start.take()
             {
                 // Released past the edge: the stroke ends on the nearest cell of the map.
-                let end = cursor
-                    .and_then(|c| view.cell_at_clamped(c.x, c.y, grid))
+                let end = cell
+                    .or_else(|| cursor.and_then(|c| view.cell_at_clamped(c.x, c.y, grid)))
                     .unwrap_or(start);
                 if tool == Tool::Room {
                     let floor = if table.session.terrain == Paint::Floor {

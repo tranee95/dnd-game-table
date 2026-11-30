@@ -5,7 +5,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 /// Largest side of a scene, in cells. Keeps memory and lighting work bounded on weak PCs.
-pub const MAX_SIDE: u32 = 512;
+pub const MAX_SIDE: u32 = 1000;
 
 /// A cell on the grid, counted from the top-left corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -79,6 +79,14 @@ impl GridSize {
     #[must_use]
     pub fn contains(self, cell: CellPos) -> bool {
         cell.x < self.cols && cell.y < self.rows
+    }
+
+    /// The nearest cell inside the grid to a coordinate that may lie beyond it.
+    #[must_use]
+    pub fn clamp_cell(self, (x, y): (i64, i64)) -> CellPos {
+        let axis =
+            |pos: i64, side| u32::try_from(pos.clamp(0, i64::from(side) - 1)).unwrap_or_default();
+        CellPos::new(axis(x, self.cols), axis(y, self.rows))
     }
 
     #[must_use]

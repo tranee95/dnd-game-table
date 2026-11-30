@@ -101,6 +101,7 @@ pub(super) fn navigate<R>(
 /// A question that waits for an answer: yes or no, or a line of text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Dialog {
+    NewScene { text: String, invalid: bool },
     DeleteScene { file: String, name: String },
     RenameScene { file: String, text: String },
     Tags { file: String, text: String },
@@ -118,6 +119,7 @@ impl Dialog {
     pub fn text(&self) -> Option<&String> {
         match self {
             Self::RenameScene { text, .. }
+            | Self::NewScene { text, .. }
             | Self::Tags { text, .. }
             | Self::NewCampaign { text }
             | Self::RenameCampaign { text, .. }
@@ -132,6 +134,10 @@ impl Dialog {
 
     fn text_mut(&mut self) -> Option<&mut String> {
         match self {
+            Self::NewScene { text, invalid } => {
+                *invalid = false;
+                Some(text)
+            }
             Self::RenameScene { text, .. }
             | Self::Tags { text, .. }
             | Self::NewCampaign { text }
@@ -738,7 +744,6 @@ pub(super) fn screen_input(
     mut screen: ResMut<Screen>,
     mut library: ResMut<Library>,
     mut table: Option<ResMut<Table>>,
-    mut images: ResMut<Assets<Image>>,
     pack: Option<Res<Pack>>,
     gm_windows: Query<(Entity, &Window, Option<&CursorIcon>), With<PrimaryWindow>>,
 ) {
@@ -773,14 +778,15 @@ pub(super) fn screen_input(
         return;
     }
     // The table is borrowed only when used: borrowing it mutably marks it changed.
-    let ctrl = keyboard.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
+    let ctrl = super::input::ctrl_active(&keyboard);
     if let Some(yes) = type_keys(&mut library, &mut keys, &mut screen, ctrl) {
         answer_dialog(
-            &mut library,
+            &mut Ctx {
+                library: &mut library,
+                table: table.as_deref_mut(),
+                screen: &mut screen,
+            },
             yes,
-            table.as_deref_mut(),
-            &mut images,
-            &mut screen,
         );
     }
     // Over the map only a dialog takes the mouse.
@@ -830,7 +836,6 @@ pub(super) fn screen_input(
         let mut ctx = Ctx {
             library: &mut library,
             table: table.as_deref_mut(),
-            images: &mut images,
             screen: &mut screen,
         };
         click(&mut ctx, hover, &keys_of, &actions);
@@ -841,20 +846,13 @@ pub(super) fn screen_input(
 pub(super) struct Ctx<'a, 'w> {
     pub library: &'a mut ResMut<'w, Library>,
     pub table: Option<&'a mut Table>,
-    pub images: &'a mut Assets<Image>,
     pub screen: &'a mut Screen,
 }
 
 /// A left click on a screen.
 fn click(ctx: &mut Ctx, hover: Option<Hover>, keys: &[String], actions: &[TileAction]) {
     match hover {
-        Some(Hover::Answer(yes)) => answer_dialog(
-            ctx.library,
-            yes,
-            ctx.table.as_deref_mut(),
-            ctx.images,
-            ctx.screen,
-        ),
+        Some(Hover::Answer(yes)) => answer_dialog(ctx, yes),
         Some(Hover::MenuItem(i)) => {
             if let (Some(action), Some((key, _))) = (actions.get(i), ctx.library.menu.clone()) {
                 ctx.library.menu = None;

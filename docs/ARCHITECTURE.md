@@ -1,9 +1,9 @@
 # Architecture map
 
-Read this before touching the code, and update it in the same pull request whenever you
+Start with the section relevant to the task. Update it in the same pull request whenever you
 change modules, plugins, resources, screens, data flows, saved formats or where something
-is added. It is the map; `AGENTS.md` holds the rules; module docs (`//!` at the top of each
-file) say what one file does. Last checked against `main` on 2026-11-29.
+is added. Module docs (`//!` at the top of each file) describe individual files.
+Last checked against `main` on 2026-11-29.
 
 ## What the program is
 
@@ -46,6 +46,10 @@ Session and keys
 - The Props tool's Undergrowth mode uses `placement::undergrowth` for both preview and placement.
   It offers four densities and permits all vegetation to overlap. A repeated brush
   stroke skips existing vegetation anchors.
+- Building tools grow the grid when the cursor or the tool's footprint reaches an edge.
+  `Session::expand_for_edit` caps each side at 1000 cells, remaps the active stroke and other
+  cell coordinates, and records the growth with the edit for Ctrl+Z. New cells start hidden
+  on the table. The GM view follows the stroke, and redraw resizes cell textures from the grid.
 - `session` (the GM's session: the open scene plus everything the editor remembers, and the
   rules that change it: `apply` for every `Command`, `set_mode`, `sync_tools`, `select_at`,
   `erase_at`, `escape`, `open_scene`), `keys` (the one key table: key to `Command`, checked
@@ -167,6 +171,8 @@ Screens: `Screen` decides which systems run. `Start` and library screens draw wi
 `library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
 Opening a scene: `library_actions::show_on_map` sets `Library.open`, calls `open_scene`,
 closes the curtain, switches to `Screen::Edit`.
+Creating a scene asks for width and height from 1 to 1000 cells. Empty input uses 30 × 20.
+At distant GM zoom levels one overview texture replaces the individual terrain sprites.
 
 ## Saved data
 
@@ -176,7 +182,7 @@ breaches and expands legacy rowboats where the extra cells are free. Adding or c
 format with a migration and a fixture (see `AGENTS.md`). Files are refused above 64 MB on
 read and on write.
 The optional scene image is stored in the scene or the campaign's scene copy as base64
-encoded PNG or JPEG, together with its dimensions and marker positions. Formats 1 and 2
+encoded PNG or JPEG, together with its dimensions and marker positions. Formats 1 through 3
 load with no scene image. The import limits are 12 MiB, 8192 pixels per side and 32 million
 pixels total. Zoom, pan and the active presentation are session state.
 
@@ -192,6 +198,9 @@ a campaign are saved into the campaign's copy.
 Assets: `assets/packs/dndavid` (textures, props, effects; credits in `CREDITS.md`),
 `assets/packs/game-icons` (ribbon icons, CC BY 3.0), `assets/branding` (logo, fonts).
 The program looks for `assets/` next to the executable and in parent folders.
+Use art offered for free use by its author under CC0, CC BY or explicit public terms.
+Each pack's `CREDITS.md` records the author, source link and original terms. Exclude art
+from other franchises.
 
 ## Where to add things
 
@@ -217,10 +226,21 @@ The program looks for `assets/` next to the executable and in parent folders.
 
 ## Checks
 
-`mise run check` (hk): rustfmt, Clippy (pedantic, `-D warnings`), tests, `cargo-deny`,
-typos, Betterleaks and the Bevy-free-core guard. CI: GitHub Actions on Linux and Windows
-(`.github/workflows/ci.yml`). Dependencies by Renovate. Strict TDD: a failing test is
-committed first.
+`mise run check` (hk) runs rustfmt, Clippy (pedantic, `-D warnings`), tests, `cargo-deny`,
+typos, Betterleaks and the Bevy-free-core guard. GitHub Actions runs this suite and builds
+the Windows executable when code, app assets or build and CI configuration changes.
+Documentation and contributor rules alone skip these checks. See
+[`ci.yml`](../.github/workflows/ci.yml) for the push filters and
+[`ci-changes.ps1`](../tools/ci-changes.ps1) for pull requests.
+Dependencies are updated by Renovate. A failing regression test is committed first.
+
+## Backlog: map props
+
+- Crossing: short wooden bridge, modular decking, flat stepping stones.
+- Ruins: intact and broken columns, rubble, stairs down.
+- Camp: tent, bedroll, fallen log, fire pit.
+- Prototype a ruined crossing using the bridge, stones and both columns. Check that
+  players can identify both routes from opposite sides of the calibrated table.
 
 ## Backlog: map props
 

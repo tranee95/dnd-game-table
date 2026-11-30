@@ -10,14 +10,14 @@ use table_core::session::Session;
 use table_core::viewport::{ScreenSize, Viewport};
 
 #[test]
-fn format_two_loads_with_no_image() {
+fn format_three_loads_with_no_image() {
     assert!(old_scene().image_board.is_none());
-    let campaign = campaign_from_ron(include_str!("fixtures/campaign_v2.ron")).unwrap();
+    let campaign = campaign_from_ron(include_str!("fixtures/campaign_v3.ron")).unwrap();
     assert!(campaign.scenes()[0].scene.image_board.is_none());
 }
 
 fn old_scene() -> Scene {
-    scene_from_ron(include_str!("fixtures/scene_v2.ron")).unwrap()
+    scene_from_ron(include_str!("fixtures/scene_v3.ron")).unwrap()
 }
 
 #[test]
