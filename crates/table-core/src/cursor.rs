@@ -19,6 +19,7 @@ pub const FILL_PREVIEW_MAX: usize = 4096;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pointer {
     Arrow,
+    Hand,
     /// Drawing and fog: aim at a cell.
     Crosshair,
     /// Fill: a whole region.
@@ -153,6 +154,13 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
     let grid = scene.grid();
     let mode = info.tools.mode();
     Some(match mode.spec().preview {
+        ModePreview::Hand => look(Pointer::Hand, Mark::Place, Vec::new(), String::new()),
+        ModePreview::Point => look(
+            Pointer::Crosshair,
+            Mark::Place,
+            vec![cell],
+            mode.name().to_owned(),
+        ),
         ModePreview::TerrainRoom => {
             let region = room_cells(scene, cell, false);
             if region.len() > FILL_PREVIEW_MAX {

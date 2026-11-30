@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use table_core::grid::{CellPos, GridSize};
 use table_core::light::{LightLevel, LightSource, compute_lightmap, line_of_sight};
 use table_core::scene::{Cell, CellKind, Scene, ThemeId};

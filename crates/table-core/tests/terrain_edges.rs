@@ -33,3 +33,16 @@ fn shores_extend_from_land_into_water_and_curve_through_diagonal_corners() {
     assert_eq!(overlay(cell, [0.5, 0.5], true, west)[3], 0);
     assert_eq!(overlay(cell, [1.0, 0.5], false, |_| Some(WATER))[3], 0);
 }
+
+#[test]
+fn the_sand_tint_is_a_narrow_band_inside_the_shore() {
+    let cell = CellPos::new(4, 4);
+    let land = |delta| (delta == [-1, 0]).then_some(DIRT);
+    let dry_edge = overlay(cell, [0.0, 0.5], true, land);
+    assert_eq!(dry_edge[0], DIRT.rgb[0]);
+    assert!((1_u8..25).any(|x| {
+        let pixel = overlay(cell, [f32::from(x) / 100.0, 0.5], true, land);
+        pixel[0] > DIRT.rgb[0] + 20 && pixel[3] > 80
+    }));
+    assert_eq!(overlay(cell, [0.5, 0.5], true, land), [0; 4]);
+}

@@ -7,7 +7,7 @@ use crate::fog::FogAreaId;
 use crate::grid::CellPos;
 use crate::layers::{Layer, Layers};
 use crate::light::LightLevel;
-use crate::scene::{CellKind, Scene};
+use crate::scene::{CellKind, Scene, ThemeId};
 use crate::tools::{Mode, ToolKind, ToolState};
 
 /// One thing the GM can do to the table.
@@ -30,7 +30,6 @@ pub enum Command {
     BrushSmaller,
     ToggleDoor(CellPos),
     NextLight,
-    NextTheme,
     PlacePropAt(CellPos),
     RemovePropAt(CellPos),
     NextProp,
@@ -52,6 +51,7 @@ pub enum Command {
     ArmErase,
     /// The chosen tool's brush size in cells across, from 1 to 15.
     SetBrush(u32),
+    SetVegetationDensity(crate::placement::VegetationDensity),
     /// Takes a tool in hand with the mode it had last.
     SetToolKind(ToolKind),
     /// Chooses a mode, and with it its tool.
@@ -77,6 +77,7 @@ pub enum Command {
     SetPaint(Paint),
     /// Chooses which of the theme's textures the drawn cells show.
     SetLook(u8),
+    SetMaterial(ThemeId, u8),
     PlaceEffectAt(CellPos, EffectKind),
     /// Turns the prop already standing in the cell.
     TurnPropAt {
@@ -91,6 +92,11 @@ pub enum Command {
     RemoveEffectAt(CellPos),
     /// Writes the scene to its file now.
     SaveScene,
+    Undo,
+    PointAt(CellPos),
+    RoutePoint(CellPos),
+    ClearRoute,
+    CenterGmOn(CellPos),
     /// Saves the scene and goes back to the registry of scenes, or to the campaign in play.
     ToRegistry,
     /// Asks for the text of a new GM note in the cell.
@@ -105,6 +111,8 @@ pub enum Command {
     ClearSpells,
     /// Drops the black curtain over the table, or lifts it.
     ToggleCurtain,
+    /// Switches between the battle map and the scene's player-facing image.
+    ToggleImageBoard,
     /// Opens the menu of one thing in the cell, chosen from a few.
     MenuFor(CellPos, crate::cell_menu::Thing),
     /// Shows another of its theme's textures in this one cell.
@@ -117,6 +125,7 @@ pub enum Command {
     SetZoneAt(CellPos, Option<LightLevel>),
     /// Wipes the cell back to emptiness.
     EraseCellAt(CellPos),
+    BreachWallAt(CellPos),
 }
 
 /// A line of the menu: a section title (no command) or an action with its key.
@@ -222,6 +231,7 @@ impl Menu {
 
     fn editor_section(&mut self, info: &MenuInfo) {
         self.title("Редактор");
+        self.item("Отменить", "Ctrl+Z", Command::Undo);
         let toggle = if info.editing {
             "Выключить рисование (ЛКМ снова открывает туман)"
         } else {
@@ -238,7 +248,7 @@ impl Menu {
         }
     }
 
-    fn table_section(&mut self, cell: Option<CellPos>, curtain: bool) {
+    pub(crate) fn table_section(&mut self, cell: Option<CellPos>, curtain: bool) {
         self.title("Карта на столе");
         let label = if curtain {
             "Открыть стол"
@@ -263,7 +273,7 @@ impl Menu {
         self.item("Клетка мельче", "−", Command::CellSmaller);
     }
 
-    fn fog_section(&mut self, scene: &Scene, cell: Option<CellPos>, brush: u32) {
+    pub(crate) fn fog_section(&mut self, scene: &Scene, cell: Option<CellPos>, brush: u32) {
         self.title("Туман войны");
         if let Some(c) = cell {
             self.item(
@@ -295,13 +305,14 @@ impl Menu {
         self.item("Кисть меньше", "[", Command::BrushSmaller);
     }
 
-    fn scene_section(
+    pub(crate) fn scene_section(
         &mut self,
         scene: &Scene,
         here: Option<(CellPos, CellKind)>,
         in_campaign: bool,
     ) {
         self.title("Сцена");
+        self.item("Изображение для игроков", "", Command::ToggleImageBoard);
         if let Some((c, CellKind::Door { open, .. })) = here {
             let label = if open {
                 "Закрыть дверь"
@@ -316,11 +327,11 @@ impl Menu {
             LightLevel::Bright => "день",
         };
         self.item(
-            format!("Сменить общий свет (сейчас {light})"),
+            format!("Сменить уличный свет (сейчас {light})"),
             "N",
             Command::NextLight,
         );
-        self.item("Сменить тему текстур", "T", Command::NextTheme);
+
         self.item("Сохранить сцену", "Ctrl+S", Command::SaveScene);
         let back = if in_campaign {
             "← К кампании"
@@ -613,7 +624,6 @@ mod tests {
                 Command::BrushBigger,
                 Command::BrushSmaller,
                 Command::NextLight,
-                Command::NextTheme,
                 Command::NextProp,
                 Command::PrevProp,
                 Command::TurnProp,

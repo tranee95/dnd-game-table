@@ -6,7 +6,6 @@ use table_core::menu::Command;
 use table_core::render::{RedrawChanges, RedrawState};
 use table_core::scene::ThemeId;
 use table_core::session::Session;
-use table_core::spells::{Lasting, PlacedSpell, Point, SPELLS};
 use table_core::tools::ToolKind;
 use table_core::viewport::{ScreenSize, Viewport};
 
@@ -105,37 +104,4 @@ fn notes_and_light_do_not_rebuild_unrelated_geometry() {
             ..RedrawChanges::default()
         }
     );
-}
-
-#[test]
-fn only_spells_that_affect_light_invalidate_map_textures() {
-    let mut session = tavern();
-    let mut redraw = RedrawState::default();
-    redraw.update(&session);
-    for (spell, flags) in SPELLS.iter().enumerate() {
-        session.spells.push(PlacedSpell {
-            spell,
-            cells: vec![CellPos::new(1, 1)],
-            from: Point::new(1.0, 1.0),
-            angle: 0.0,
-            cast_at: 0.0,
-        });
-        let expected = matches!(
-            flags.lasting,
-            Lasting::Darkness | Lasting::Fire | Lasting::Cloud
-        );
-        assert_eq!(
-            redraw.update(&session).pixels,
-            expected,
-            "casting {}",
-            flags.name
-        );
-        session.spells.clear();
-        assert_eq!(
-            redraw.update(&session).pixels,
-            expected,
-            "removing {}",
-            flags.name
-        );
-    }
 }

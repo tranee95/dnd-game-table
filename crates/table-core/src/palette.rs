@@ -47,8 +47,9 @@ pub enum Tab {
     /// Floors inside and grounds outside.
     #[default]
     Terrain,
-    /// Walls and doors.
+    /// Walls.
     Walls,
+    Doors,
     Props,
     /// Smoke, flies, birds and wind.
     Effects,
@@ -58,9 +59,10 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Terrain,
         Self::Walls,
+        Self::Doors,
         Self::Props,
         Self::Effects,
         Self::Light,
@@ -72,6 +74,7 @@ impl Tab {
         match self {
             Self::Terrain => "Местность",
             Self::Walls => "Стены",
+            Self::Doors => "Двери",
             Self::Props => "Предметы",
             Self::Effects => "Эффекты",
             Self::Light => "Свет",
@@ -91,6 +94,8 @@ pub enum Picture {
     Effect(Look),
     /// A closed door.
     Door,
+    Gate,
+    Window,
     /// The light of the whole scene, or of a lit or dark area.
     Ambient(LightLevel),
     /// A spell, by its colour.
@@ -138,10 +143,12 @@ pub fn group_name(group: &str) -> String {
         "furniture" => "Мебель",
         "container" => "Склад",
         "nature" => "Природа",
+        "crossing" => "Переправы",
+        "ruins" => "Руины",
         "decor" => "Декор",
         "obstacle" => "Препятствия",
         "source" => "Огни",
-        "ambient" => "На всю карту",
+        "ambient" => "Уличный",
         "zone" => "Зоны",
         "spell" => "Заклинания",
         "living" => "Живое",
@@ -154,8 +161,7 @@ fn gives_light(kind: EffectKind) -> bool {
     kind.light(CellPos::new(0, 0)).is_some()
 }
 
-/// The tiles of a tab for a scene of this theme. `prop` is the index of the chosen prop,
-/// `ambient` the scene's light.
+/// The tiles of a tab across the pack. The current theme and look identify the active tile.
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn palette(
@@ -179,20 +185,20 @@ pub fn palette(
         Paint::Door => false,
     };
     let materials = |kind: CellKind, paint: Paint, group: &str| -> Vec<PaletteItem> {
-        pack.choices(theme, kind)
+        let active = pack
+            .choices(theme, kind)
+            .get(usize::from(info.look))
+            .copied();
+        pack.catalog(kind)
             .into_iter()
-            .enumerate()
-            .filter_map(|(i, m)| {
-                let look = u8::try_from(i).ok()?;
-                Some(PaletteItem {
-                    key: format!("{group}:{}", m.id),
-                    name: m.name.clone(),
-                    group: group.to_owned(),
-                    picture: Picture::Material(m.id.clone()),
-                    cells: None,
-                    commands: vec![Command::SetPaint(paint), Command::SetLook(look)],
-                    active: drawing(paint) && info.look == look,
-                })
+            .map(|(slot, look, m)| PaletteItem {
+                key: format!("{group}:{}", m.id),
+                name: m.name.clone(),
+                group: group.to_owned(),
+                picture: Picture::Material(m.id.clone()),
+                cells: None,
+                commands: vec![Command::SetPaint(paint), Command::SetMaterial(slot, look)],
+                active: drawing(paint) && active == Some(m),
             })
             .collect()
     };
@@ -221,17 +227,24 @@ pub fn palette(
             items.extend(materials(CellKind::Void, Paint::Void, "outside"));
             items
         }
-        Tab::Walls => {
-            let mut items = materials(CellKind::Wall, Paint::Wall, "wall");
+        Tab::Walls => materials(CellKind::Wall, Paint::Wall, "wall"),
+        Tab::Doors => {
+            let mut items = Vec::new();
             for (door, key, name) in [
                 (Mode::Door, "door", "Дверь"),
                 (Mode::SecretDoor, "door:secret", "Тайная дверь"),
+                (Mode::Gate, "door:gate", "Ворота"),
+                (Mode::Window, "door:window", "Окно"),
             ] {
                 items.push(PaletteItem {
                     key: key.to_owned(),
                     name: name.to_owned(),
                     group: "door".to_owned(),
-                    picture: Picture::Door,
+                    picture: match door {
+                        Mode::Gate => Picture::Gate,
+                        Mode::Window => Picture::Window,
+                        _ => Picture::Door,
+                    },
                     cells: None,
                     commands: vec![Command::SetMode(door)],
                     active: mode == door,
@@ -319,6 +332,7 @@ pub const fn tab_of(info: &MenuInfo) -> Option<Tab> {
     match info.tools.tool() {
         ToolKind::Terrain => Some(Tab::Terrain),
         ToolKind::Walls => Some(Tab::Walls),
+        ToolKind::Doors => Some(Tab::Doors),
         ToolKind::Props => Some(Tab::Props),
         ToolKind::Effects => Some(Tab::Effects),
         ToolKind::Light => Some(Tab::Light),
@@ -437,12 +451,25 @@ pub fn favorites_from_text(text: &str) -> Vec<String> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelHit {
     Minimap,
+    TableLarger,
+    TableSmaller,
     Tab(Tab),
     Search,
     Chip(usize),
     Recent(usize),
     /// The shown tile at this place among the shown ones.
     Item(usize),
+}
+
+impl PanelHit {
+    #[must_use]
+    pub const fn calibration_command(self) -> Option<Command> {
+        match self {
+            Self::TableLarger => Some(Command::CellBigger),
+            Self::TableSmaller => Some(Command::CellSmaller),
+            _ => None,
+        }
+    }
 }
 
 /// Where everything lies in the panel, top to bottom: minimap, tabs, search, chips, recent
@@ -479,14 +506,17 @@ impl PaletteLayout {
         let mut y = minimap.y + minimap.h + GAP;
         let per_row = Tab::ALL.len().div_ceil(TAB_ROWS);
         #[allow(clippy::cast_precision_loss)]
-        let tab_w = inner / per_row as f32;
-        #[allow(clippy::cast_precision_loss)]
         let tabs = (0..Tab::ALL.len())
-            .map(|i| Rect {
-                x: panel.x + PAD + (i % per_row) as f32 * tab_w,
-                y: y + (i / per_row) as f32 * TAB_HEIGHT,
-                w: tab_w,
-                h: TAB_HEIGHT,
+            .map(|i| {
+                let row = i / per_row;
+                let count = (Tab::ALL.len() - row * per_row).min(per_row);
+                let width = inner / count as f32;
+                Rect {
+                    x: panel.x + PAD + (i % per_row) as f32 * width,
+                    y: y + row as f32 * TAB_HEIGHT,
+                    w: width,
+                    h: TAB_HEIGHT,
+                }
             })
             .collect();
         #[allow(clippy::cast_precision_loss)]
@@ -620,6 +650,13 @@ impl PaletteLayout {
 
     #[must_use]
     pub fn at(&self, x: f32, y: f32) -> Option<PanelHit> {
+        if let Some((hit, _)) = self
+            .table_scale_buttons()
+            .into_iter()
+            .find(|(_, rect)| rect.contains(x, y))
+        {
+            return Some(hit);
+        }
         if self.minimap.contains(x, y) {
             return Some(PanelHit::Minimap);
         }
@@ -639,6 +676,26 @@ impl PaletteLayout {
             .iter()
             .position(|r| r.is_some_and(|r| r.contains(x, y)))
             .map(PanelHit::Item)
+    }
+
+    #[must_use]
+    pub fn table_scale_buttons(&self) -> [(PanelHit, Rect); 2] {
+        let button = Rect {
+            x: self.minimap.x + 6.0,
+            y: self.minimap.y + 6.0,
+            w: 26.0,
+            h: 26.0,
+        };
+        [
+            (PanelHit::TableLarger, button),
+            (
+                PanelHit::TableSmaller,
+                Rect {
+                    y: button.y + 30.0,
+                    ..button
+                },
+            ),
+        ]
     }
 }
 
@@ -713,49 +770,42 @@ mod tests {
     }
 
     #[test]
-    fn terrain_holds_the_themes_floors_then_its_grounds() {
+    fn terrain_holds_all_floors_then_all_grounds() {
         let p = pack();
         let items = items(Tab::Terrain, &info());
-        let floors = p.choices(ThemeId(0), CellKind::Floor);
-        let grounds = p.choices(ThemeId(0), CellKind::Void);
+        let floors = p.catalog(CellKind::Floor);
+        let grounds = p.catalog(CellKind::Void);
         assert_eq!(items.len(), floors.len() + grounds.len());
-        assert_eq!(items[0].picture, Picture::Material(floors[0].id.clone()));
+        assert_eq!(items[0].picture, Picture::Material(floors[0].2.id.clone()));
         assert_eq!(
             items[1].commands,
-            [Command::SetPaint(Paint::Floor), Command::SetLook(1)]
+            [
+                Command::SetPaint(Paint::Floor),
+                Command::SetMaterial(ThemeId(0), 1)
+            ]
         );
         let first_ground = &items[floors.len()];
-        assert_eq!(first_ground.name, grounds[0].name);
+        assert_eq!(first_ground.name, grounds[0].2.name);
         assert_eq!(first_ground.group, "outside");
         assert_eq!(
             first_ground.commands,
-            [Command::SetPaint(Paint::Void), Command::SetLook(0)]
+            [
+                Command::SetPaint(Paint::Void),
+                Command::SetMaterial(ThemeId(0), 0)
+            ]
         );
         let lit: Vec<usize> = (0..items.len()).filter(|&i| items[i].active).collect();
         assert_eq!(lit, [0], "the default floor is drawn now");
     }
 
     #[test]
-    fn another_theme_shows_its_own_textures() {
-        let p = pack();
-        let light = palette(Tab::Terrain, &p, ThemeId(0), &info(), 0, LightLevel::Dark);
-        let grim = palette(Tab::Terrain, &p, ThemeId(2), &info(), 0, LightLevel::Dark);
-        assert_ne!(light[0].picture, grim[0].picture);
-    }
-
-    #[test]
-    fn walls_hold_the_walls_a_door_and_a_secret_door() {
+    fn walls_and_doors_have_their_own_palette_tabs() {
         let doors = with_mode(Mode::SecretDoor);
-        let items = items(Tab::Walls, &doors);
-        let n = items.len();
-        assert_eq!(items[n - 2].commands, [Command::SetMode(Mode::Door)]);
-        assert_eq!(items[n - 1].commands, [Command::SetMode(Mode::SecretDoor)]);
-        assert!(items[n - 1].active);
-        assert_eq!(
-            items[0].commands,
-            [Command::SetPaint(Paint::Wall), Command::SetLook(0)]
-        );
-        assert_eq!(items.iter().filter(|i| i.active).count(), 1);
+        let tiles = items(Tab::Doors, &doors);
+        assert_eq!(tiles[0].commands, [Command::SetMode(Mode::Door)]);
+        assert_eq!(tiles[1].commands, [Command::SetMode(Mode::SecretDoor)]);
+        assert!(!tiles[0].active);
+        assert!(tiles[1].active);
         let walls = MenuInfo {
             paint: Paint::Wall,
             ..with_mode(Mode::WallRoom)
@@ -876,7 +926,7 @@ mod tests {
     #[test]
     fn the_panel_opens_on_the_tab_of_the_chosen_tool() {
         assert_eq!(tab_of(&info()), Some(Tab::Terrain));
-        assert_eq!(tab_of(&with_mode(Mode::Door)), Some(Tab::Walls));
+        assert_eq!(tab_of(&with_mode(Mode::Door)), Some(Tab::Doors));
         assert_eq!(tab_of(&with_mode(Mode::PropRemove)), Some(Tab::Props));
         assert_eq!(tab_of(&with_mode(Mode::EffectPlace)), Some(Tab::Effects));
         assert_eq!(tab_of(&with_mode(Mode::LightSource)), Some(Tab::Light));

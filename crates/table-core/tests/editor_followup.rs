@@ -1,12 +1,14 @@
+#![allow(clippy::unwrap_used)]
+
 use table_core::edit::place_gate;
 use table_core::grid::{CellPos, GridSize};
-use table_core::light::{LightLevel, compute_scene_lightmap};
+use table_core::light::{LightLevel, LightSource, compute_scene_lightmap};
 use table_core::menu::Command;
 use table_core::pack::pack_from_ron;
 use table_core::placement::{fits, ghost};
 use table_core::scene::{Cell, CellKind, Rotation, Scene, ThemeId};
 use table_core::tools::{Mode, ToolKind};
-use table_core::walls::{WallAxis, wall_axis};
+use table_core::walls::{WallAxis, wall_axis, wall_sample};
 
 fn cell(scene: &mut Scene, x: u32, y: u32, kind: CellKind) {
     scene
@@ -78,7 +80,32 @@ fn a_vertical_wall_has_one_orientation_over_its_whole_run() {
     }
     for y in 1..7 {
         assert_eq!(wall_axis(&scene, CellPos::new(4, y)), WallAxis::Vertical);
+        assert_eq!(
+            wall_sample(&scene, CellPos::new(4, y), CellKind::Wall),
+            (CellPos::new(y, 3), true)
+        );
     }
+}
+
+#[test]
+fn a_wall_breach_is_a_walkable_and_serializable_context_action() {
+    let mut scene = Scene::new("break", GridSize::new(3, 3).unwrap(), ThemeId(0));
+    let pos = CellPos::new(1, 1);
+    cell(&mut scene, 1, 1, CellKind::Wall);
+    let menu = table_core::cell_menu::context_menu(
+        &scene,
+        Some(pos),
+        &table_core::cell_menu::Here::default(),
+    );
+    assert!(
+        menu.iter()
+            .any(|entry| entry.command == Some(Command::BreachWallAt(pos)))
+    );
+    assert!(table_core::edit::breach_wall(&mut scene, pos));
+    assert!(!scene.blocks_at(pos).movement);
+    assert!(!scene.blocks_at(pos).light);
+    let text = table_core::files::scene_to_ron(&scene).unwrap();
+    assert_eq!(table_core::files::scene_from_ron(&text).unwrap(), scene);
 }
 
 #[test]
@@ -113,4 +140,26 @@ fn all_nature_props_can_overlap_and_watercraft_have_playable_footprints() {
     assert_eq!((boat.width, boat.height), (2, 2));
     let ship = pack.prop("sailing_ship").unwrap();
     assert!(ship.width >= 10 && ship.height >= 4);
+}
+
+#[test]
+fn lighting_recomputes_after_landscape_edits_with_hundreds_of_props() {
+    let pack = pack_from_ron(include_str!("../../../assets/packs/dndavid/pack.ron")).unwrap();
+    let mut scene = Scene::new("landscape", GridSize::new(100, 100).unwrap(), ThemeId(0));
+    let tree = pack.prop("tree_green").unwrap();
+    for i in 0..403 {
+        let pos = CellPos::new(30 + i % 53, 30 + i / 53);
+        scene.add_object(tree.place(pos, Rotation::R0)).unwrap();
+    }
+    let source = CellPos::new(15, 15);
+    let lights = [
+        LightSource::torch(source),
+        LightSource::torch(CellPos::new(28, 29)),
+    ];
+    for x in 14..25 {
+        cell(&mut scene, x, 20, CellKind::Wall);
+        let map = compute_scene_lightmap(&scene, LightLevel::Dim, &lights);
+        assert_eq!(map.get(source), LightLevel::Bright);
+        assert_eq!(map.levels().len(), 10_000);
+    }
 }

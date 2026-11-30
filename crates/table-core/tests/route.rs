@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use table_core::calibration::Calibration;
 use table_core::grid::{CellPos, GridSize};
 use table_core::menu::Command;

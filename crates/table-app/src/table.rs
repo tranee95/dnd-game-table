@@ -35,10 +35,12 @@ use table_core::tools::ModeAction;
 
 use crate::textures::{Pack, Tile, load_pack};
 
+mod aids;
 mod draw;
 mod editor;
 mod gm_bar;
 mod gm_menu;
+mod image_board;
 mod input;
 mod library;
 mod library_actions;
@@ -51,11 +53,14 @@ mod pointer;
 mod rulers;
 mod spells;
 mod status;
+mod terrain;
+#[cfg(test)]
+mod tests;
 mod window;
 
 use self::draw::{
-    Flowing, cell_image, flow_water, is_wall, map_corner, pixels, redraw_gm_props, redraw_grid,
-    redraw_map, redraw_tiles, smooth_cell_image,
+    Flowing, cell_image, flow_water, map_corner, pixels, redraw_gm_props, redraw_grid, redraw_map,
+    redraw_tiles, smooth_cell_image,
 };
 use self::input::{apply, handle_keys, paint_fog, place_on_click, remove_props, sync_tools};
 use self::status::{GmStatus, update_gm_status};
@@ -87,6 +92,7 @@ const Z_FOG: f32 = -0.4;
 pub struct TablePlugin;
 
 impl Plugin for TablePlugin {
+    #[allow(clippy::too_many_lines)]
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .init_resource::<gm_menu::GmMenu>()
@@ -98,7 +104,9 @@ impl Plugin for TablePlugin {
             .init_resource::<pointer::GmPointer>()
             .init_resource::<living::LightCache>()
             .init_resource::<draw::MapRedraw>()
+            .init_resource::<terrain::TerrainTransitions>()
             .init_resource::<spells::SpellAim>()
+            .init_resource::<image_board::Presentation>()
             .init_resource::<Screen>()
             .add_systems(
                 Startup,
@@ -139,17 +147,20 @@ impl Plugin for TablePlugin {
                 (
                     follow_table_size,
                     follow_gm_size,
+                    begin_edit.run_if(in_edit),
                     handle_keys.run_if(in_edit),
                     gm_menu::handle_menu.run_if(in_edit),
                     gm_bar::handle_bar.run_if(in_edit),
                     panel::handle_panel.run_if(in_edit),
+                    input::pick_on_double_click.run_if(in_edit),
                     map_view::apply_view_wants,
                     map_view::zoom_and_drag.run_if(in_edit),
                     (place_on_click, spells::aim_spell).run_if(in_edit),
                     paint_fog.run_if(in_edit),
                     editor::draw_scene.run_if(in_edit),
                     remove_props.run_if(in_edit),
-                    spells::expire_spells.run_if(in_edit),
+                    (spells::expire_spells.run_if(in_edit), finish_edit).chain(),
+                    image_board::handle_input,
                 )
                     .chain()
                     .in_set(TableSet::Input),
@@ -161,6 +172,7 @@ impl Plugin for TablePlugin {
                     redraw_map,
                     map_view::redraw_gm_map,
                     redraw_tiles,
+                    terrain::redraw_table,
                     (redraw_gm_props, spells::draw_spells),
                     redraw_grid,
                     update_gm_status,
@@ -172,7 +184,9 @@ impl Plugin for TablePlugin {
                     map_view::show_ghost.run_if(in_edit),
                     map_view::show_refusals,
                     living::animate_effects,
+                    (aids::draw_route, aids::draw_pointer),
                     (flow_water, spells::glow_spells),
+                    (library::show_curtain, image_board::draw),
                 )
                     .chain()
                     .in_set(TableSet::Redraw),
@@ -224,10 +238,37 @@ struct Table {
     monitor_name: String,
 }
 
-/// The map and its tools take the mouse and keys only while a scene is open, and not in
-/// the frame it opened: the click that opened it must not also draw on it.
-fn in_edit(screen: Res<Screen>, library: Option<Res<library::Library>>) -> bool {
-    *screen == Screen::Edit && !screen.is_changed() && library.is_none_or(|l| l.dialog.is_none())
+fn begin_edit(
+    mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut table: ResMut<Table>,
+) {
+    if mouse.get_just_pressed().next().is_some() || keys.get_just_pressed().next().is_some() {
+        table.bypass_change_detection().session.begin_edit();
+    }
+}
+
+fn finish_edit(mouse: Res<ButtonInput<MouseButton>>, mut table: ResMut<Table>) {
+    if !mouse.pressed(MouseButton::Left) {
+        let session = &mut table.bypass_change_detection().session;
+        if session.finish_edit() {
+            info!(
+                mode = ?session.tools.mode(),
+                grid = ?session.scene.grid(),
+                objects = session.scene.objects().len(),
+                lights = session.scene.lights().len(),
+                "Map edit completed"
+            );
+        }
+    }
+}
+
+/// The click that opens the scene belongs to the previous screen.
+fn in_edit(screen: Res<Screen>, table: Res<Table>, library: Option<Res<library::Library>>) -> bool {
+    *screen == Screen::Edit
+        && !screen.is_changed()
+        && !table.session.showing_image
+        && library.is_none_or(|l| l.dialog.is_none())
 }
 
 /// The GM window's camera: it sees the map and its tools, or the menus before them.

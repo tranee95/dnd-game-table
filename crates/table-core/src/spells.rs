@@ -22,7 +22,7 @@ use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use crate::grid::CellPos;
-use crate::light::{CELL_FT, LightMap, LightSource, compute_lightmap};
+use crate::light::{CELL_FT, LightMap, LightSource, compute_scene_lightmap_with_barriers};
 use crate::scene::{Blocks, CellKind, NewObject, Rotation, Scene};
 
 /// A point on the map in cells: (0, 0) is the top-left corner of the map, (x + 0.5, y + 0.5)
@@ -654,7 +654,7 @@ pub fn light_with_casts(scene: &Scene, casts: &[Cast]) -> LightMap {
     for cast in casts {
         sources.extend(cast.cells.iter().filter_map(|&c| cast.lasting.light(c)));
     }
-    let mut light = compute_lightmap(&blocked, scene.ambient, &sources);
+    let mut light = compute_scene_lightmap_with_barriers(scene, &blocked, scene.ambient, &sources);
     for cast in casts.iter().filter(|c| c.lasting == Lasting::Darkness) {
         for &pos in cast.cells {
             light.darken(pos);
@@ -806,7 +806,7 @@ pub const SPELLS: [Spell; 14] = [
 ];
 
 /// A spell on the map.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlacedSpell {
     pub spell: usize,
     pub cells: Vec<CellPos>,
@@ -1228,8 +1228,8 @@ mod tests {
         );
         assert_eq!(
             light.get(CellPos::new(9, 5)),
-            LightLevel::Dark,
-            "nothing is seen through it, not even the torch's light"
+            LightLevel::Dim,
+            "light travels the longer way around the darkness"
         );
     }
 

@@ -33,6 +33,25 @@ fn shipped_pack_is_valid_with_credits_and_whole_cell_tiles() {
 }
 
 #[test]
+fn undergrowth_preview_matches_what_can_be_placed() {
+    use table_core::grid::{CellPos, GridSize};
+    use table_core::placement::{misplaced, undergrowth};
+    use table_core::scene::{Scene, ThemeId};
+
+    let pack = pack_from_ron(&fs::read_to_string(pack_dir().join("pack.ron")).unwrap()).unwrap();
+    let grid = GridSize::new(17, 17).unwrap();
+    let mut scene = Scene::new("wood", grid, ThemeId(0));
+    let cells = table_core::edit::brush_cells(grid, CellPos::new(8, 8), 7);
+    let preview = undergrowth(&scene, &pack, &cells);
+    assert!(preview.len() > 2);
+    for prop in preview {
+        scene.add_object(prop).unwrap();
+    }
+    assert!(misplaced(&scene, &pack.props).is_empty());
+    assert!(undergrowth(&scene, &pack, &cells).is_empty());
+}
+
+#[test]
 fn shipped_props_exist_with_credits() {
     let dir = pack_dir();
     let pack = pack_from_ron(&fs::read_to_string(dir.join("pack.ron")).unwrap()).unwrap();

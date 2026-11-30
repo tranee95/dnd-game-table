@@ -3,8 +3,72 @@
 //! meets something that is not a wall.
 
 use crate::grid::CellPos;
+use crate::scene::GateSide;
 use crate::scene::{CellKind, Scene};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallAxis {
+    Horizontal,
+    Vertical,
+}
+
+/// Chooses the direction of the adjoining run. Junctions use the stronger axis.
+#[must_use]
+pub fn wall_axis(scene: &Scene, pos: CellPos) -> WallAxis {
+    let connected = |side: GateSide| {
+        side.neighbor(pos)
+            .and_then(|next| scene.cell(next))
+            .is_some_and(|cell| cell.kind.is_partition())
+    };
+    let count = |sides: [GateSide; 2]| sides.into_iter().filter(|&side| connected(side)).count();
+    if count([GateSide::North, GateSide::South]) > count([GateSide::East, GateSide::West]) {
+        WallAxis::Vertical
+    } else {
+        WallAxis::Horizontal
+    }
+}
+
+/// Position in the repeated wall tile after turning its grain for a vertical run.
+#[must_use]
+pub fn wall_sample(scene: &Scene, pos: CellPos, kind: CellKind) -> (CellPos, bool) {
+    if kind == CellKind::Wall && wall_axis(scene, pos) == WallAxis::Vertical {
+        (
+            CellPos::new(pos.y, scene.grid().cols().saturating_sub(pos.x + 1)),
+            true,
+        )
+    } else {
+        (pos, false)
+    }
+}
+
+/// Small masonry fragments at the edges of the walkable breach.
+#[must_use]
+pub fn breach_rubble(scene: &Scene, pos: CellPos) -> [Strip; 4] {
+    let vertical = wall_axis(scene, pos) == WallAxis::Vertical;
+    [
+        (-0.39, -0.02, 0.21, 0.37),
+        (-0.26, 0.21, 0.19, 0.19),
+        (0.25, -0.14, 0.23, 0.21),
+        (0.38, 0.02, 0.23, 0.34),
+    ]
+    .map(|(x, y, w, h)| {
+        if vertical {
+            Strip {
+                left: y,
+                top: x,
+                width: h,
+                height: w,
+            }
+        } else {
+            Strip {
+                left: x,
+                top: y,
+                width: w,
+                height: h,
+            }
+        }
+    })
+}
 /// Thickness of the wall line, in cells (4 px of a 64 px cell, like the prop outline).
 pub const WALL_LINE: f32 = 4.0 / 64.0;
 

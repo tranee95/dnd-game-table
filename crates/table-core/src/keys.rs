@@ -2,7 +2,7 @@
 //! menus show keys from the same names, and a test keeps them equal.
 
 use crate::menu::Command;
-use crate::tools::ToolKind;
+use crate::tools::{Mode, ToolKind};
 
 /// A key the editor listens to, without the windowing library's names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,12 +20,29 @@ pub enum Key {
     Home,
 }
 
+/// A step of Alt + wheel over the GM map changes the active brush size.
+#[must_use]
+pub const fn brush_wheel_command(mode: Mode, step: i32) -> Option<Command> {
+    if !mode.uses_brush() || step == 0 {
+        return None;
+    }
+    if step > 0 {
+        Some(Command::BrushBigger)
+    } else {
+        Some(Command::BrushSmaller)
+    }
+}
+
 /// The command a key gives; `ctrl` is held. Arrows, Esc, the digits and the keys the palette
 /// takes are not here: they depend on what is open.
 #[must_use]
 pub fn command_for_key(key: Key, ctrl: bool) -> Option<Command> {
     if ctrl {
-        return (key == Key::Letter('S')).then_some(Command::SaveScene);
+        return match key {
+            Key::Letter('S') => Some(Command::SaveScene),
+            Key::Letter('Z') => Some(Command::Undo),
+            _ => None,
+        };
     }
     let command = match key {
         Key::Period => Command::TurnClockwise,
@@ -37,10 +54,10 @@ pub fn command_for_key(key: Key, ctrl: bool) -> Option<Command> {
         Key::Tab => Command::ToggleEditor,
         Key::Space => Command::ToggleCurtain,
         Key::Home => Command::ZoomFit,
-        Key::Letter('T') => Command::NextTheme,
         Key::Letter('R') => Command::TurnProp,
         Key::Letter('N') => Command::NextLight,
         Key::Letter('G') => Command::ToggleGrid,
+        Key::Letter('H') => Command::SetMode(Mode::Hand),
         Key::Letter(letter) => {
             let tool = ToolKind::ALL
                 .into_iter()
@@ -77,10 +94,7 @@ mod tests {
 
     #[test]
     fn undo_and_save_have_distinct_control_shortcuts() {
-        assert_eq!(
-            command_for_key(Key::Letter('Z'), true),
-            Some(Command::Undo)
-        );
+        assert_eq!(command_for_key(Key::Letter('Z'), true), Some(Command::Undo));
         assert_eq!(
             command_for_key(Key::Letter('S'), true),
             Some(Command::SaveScene)
@@ -103,7 +117,6 @@ mod tests {
             (Key::Minus, Command::CellSmaller),
             (Key::BracketLeft, Command::BrushSmaller),
             (Key::BracketRight, Command::BrushBigger),
-            (Key::Letter('T'), Command::NextTheme),
             (Key::Letter('R'), Command::TurnProp),
             (Key::Letter('N'), Command::NextLight),
             (Key::Letter('G'), Command::ToggleGrid),
@@ -115,7 +128,7 @@ mod tests {
 
     #[test]
     fn keys_of_the_old_editor_do_nothing() {
-        for letter in ['B', 'U', 'K', 'X', 'C', 'V', 'Q', 'D', 'A', 'H'] {
+        for letter in ['B', 'U', 'K', 'X', 'C', 'V', 'Q', 'D', 'A', 'T'] {
             assert_eq!(
                 command_for_key(Key::Letter(letter), false),
                 None,

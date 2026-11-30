@@ -1,0 +1,361 @@
+#![allow(clippy::unwrap_used)]
+
+use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key as LogicalKey, KeyboardInput};
+use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
+use bevy::input::touch::TouchPhase;
+use bevy::prelude::*;
+use bevy::window::{FileDragAndDrop, PrimaryWindow};
+use table_core::calibration::Calibration;
+use table_core::demo::demo_tavern;
+use table_core::display::TableMonitor;
+use table_core::grid::{CellPos, GridSize};
+use table_core::menu::Command;
+use table_core::scene::{Blocks, Cell, CellKind, NewObject, Rotation, Scene, ThemeId};
+use table_core::session::{Carry, Session};
+use table_core::tools::{Mode, ToolKind};
+use table_core::viewport::{ScreenSize, Viewport};
+
+use super::{GmView, Screen, Table, gm_menu, in_edit, input, library, map_view, panel, terrain};
+use crate::textures::{Pack, load_pack};
+
+fn editor() -> (App, Entity) {
+    let mut app = App::new();
+    let screen = ScreenSize {
+        width_px: 1280,
+        height_px: 720,
+    };
+    let mut window = Window {
+        resolution: (screen.width_px, screen.height_px).into(),
+        ..default()
+    };
+    window.set_cursor_position(Some(Vec2::new(420.0, 360.0)));
+    let window = app.world_mut().spawn((window, PrimaryWindow)).id();
+    app.init_resource::<Assets<Image>>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<Time<Real>>()
+        .init_resource::<GmView>()
+        .init_resource::<gm_menu::GmMenu>()
+        .init_resource::<panel::GmPanel>()
+        .init_resource::<map_view::GmMapState>()
+        .add_message::<KeyboardInput>()
+        .add_message::<MouseWheel>()
+        .add_message::<FileDragAndDrop>()
+        .insert_resource(Screen::Edit)
+        .insert_resource(library::Library::new(std::env::temp_dir()))
+        .insert_resource(Table {
+            session: Session::new(demo_tavern(), Viewport::new(screen, Calibration::default())),
+            window,
+            camera: Entity::PLACEHOLDER,
+            map: Entity::PLACEHOLDER,
+            gm_map: Entity::PLACEHOLDER,
+            shade: Entity::PLACEHOLDER,
+            fog: Entity::PLACEHOLDER,
+            map_image: Handle::default(),
+            gm_image: Handle::default(),
+            shade_image: Handle::default(),
+            fog_image: Handle::default(),
+            monitor: TableMonitor::NotFound,
+            monitor_name: String::new(),
+        })
+        .add_systems(
+            Update,
+            (
+                library::screen_input,
+                input::handle_keys.run_if(in_edit),
+                gm_menu::handle_menu.run_if(in_edit),
+                panel::handle_panel.run_if(in_edit),
+                input::pick_on_double_click.run_if(in_edit),
+                map_view::zoom_and_drag.run_if(in_edit),
+                input::place_on_click.run_if(in_edit),
+            )
+                .chain(),
+        );
+    app.update();
+    (app, window)
+}
+
+fn click_map(app: &mut App) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+    mouse.clear_just_pressed(MouseButton::Left);
+    mouse.release(MouseButton::Left);
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(std::time::Duration::from_millis(100));
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .clear_just_released(MouseButton::Left);
+}
+
+#[test]
+fn double_click_selects_the_top_object_without_moving_it_and_ignores_bare_cells() {
+    let (mut app, window) = editor();
+    let world = app.world_mut();
+    let view = super::gm_map_view(
+        world.get::<Window>(window).unwrap(),
+        world.resource::<GmView>(),
+    );
+    let mut table = world.resource_mut::<Table>();
+    let cell = view
+        .cell_at(420.0, 360.0, table.session.scene.grid())
+        .unwrap();
+    table
+        .session
+        .apply(None, Command::SetMode(Mode::TerrainBrush));
+    assert!(table.session.scene.object_at(cell).is_none());
+    click_map(&mut app);
+    click_map(&mut app);
+    let mut table = app.world_mut().resource_mut::<Table>();
+    assert_eq!(table.session.tools.mode(), Mode::TerrainBrush);
+    assert!(table.session.carrying.is_none());
+    let pos = CellPos::new(cell.x - 1, cell.y);
+    let object = || NewObject {
+        prop: "tree_small".to_owned(),
+        pos,
+        width: 2,
+        height: 2,
+        rotation: Rotation::R0,
+        blocks: Blocks::NONE,
+    };
+    table.session.scene.add_object(object()).unwrap();
+    let top = table.session.scene.add_object(object()).unwrap();
+    click_map(&mut app);
+    click_map(&mut app);
+    let session = &app.world().resource::<Table>().session;
+    assert_eq!(session.tools.mode(), Mode::Select);
+    assert_eq!(session.carrying, Some(Carry::Object(top)));
+    assert_eq!(session.carried_object().unwrap().pos, pos);
+    wheel(&mut app, window, -1.0);
+    let session = &app.world().resource::<Table>().session;
+    assert_eq!(
+        session.carried_object_at(cell).unwrap().rotation,
+        Rotation::R270
+    );
+    press(&mut app, window, KeyCode::Escape, "");
+    assert!(app.world().resource::<Table>().session.carrying.is_none());
+    // In Select, a regular click picks up the object. The second press must keep it held.
+    click_map(&mut app);
+    click_map(&mut app);
+    let session = &app.world().resource::<Table>().session;
+    assert_eq!(session.carrying, Some(Carry::Object(top)));
+    assert_eq!(session.carried_object().unwrap().pos, pos);
+}
+
+fn press(app: &mut App, window: Entity, code: KeyCode, text: &str) {
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(code);
+    app.world_mut().write_message(KeyboardInput {
+        key_code: code,
+        logical_key: LogicalKey::Character(text.into()),
+        state: ButtonState::Pressed,
+        text: Some(text.into()),
+        repeat: false,
+        window,
+    });
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset(code);
+}
+
+#[test]
+fn keyboard_messages_reach_editor_in_the_frame_they_are_pressed() {
+    let (mut app, window) = editor();
+    assert!(app.world().resource::<Table>().session.curtain.is_closed());
+    press(&mut app, window, KeyCode::Space, " ");
+    assert!(!app.world().resource::<Table>().session.curtain.is_closed());
+    press(&mut app, window, KeyCode::Space, " ");
+    assert!(app.world().resource::<Table>().session.curtain.is_closed());
+    press(&mut app, window, KeyCode::KeyH, "р");
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.mode(),
+        Mode::Hand
+    );
+    press(&mut app, window, KeyCode::KeyO, "щ");
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.tool(),
+        ToolKind::Doors
+    );
+}
+
+#[test]
+fn d_toggles_the_gate_under_the_cursor() {
+    let (mut app, window) = editor();
+    let world = app.world_mut();
+    let view = super::gm_map_view(
+        world.get::<Window>(window).unwrap(),
+        world.resource::<GmView>(),
+    );
+    let mut table = world.resource_mut::<Table>();
+    let cell = view
+        .cell_at(420.0, 360.0, table.session.scene.grid())
+        .unwrap();
+    table
+        .session
+        .scene
+        .set_cell(
+            cell,
+            Cell {
+                kind: CellKind::Gate { open: false },
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    press(&mut app, window, KeyCode::KeyD, "в");
+    let gate = app
+        .world()
+        .resource::<Table>()
+        .session
+        .scene
+        .cell(cell)
+        .unwrap();
+    assert_eq!(gate.kind, CellKind::Gate { open: true });
+}
+
+fn wheel(app: &mut App, window: Entity, y: f32) {
+    app.world_mut().write_message(MouseWheel {
+        unit: MouseScrollUnit::Line,
+        x: 0.0,
+        y,
+        window,
+        phase: TouchPhase::Moved,
+    });
+    app.update();
+}
+
+#[test]
+fn alt_wheel_changes_brush_and_unmodified_wheel_zooms() {
+    let (mut app, window) = editor();
+    let mut table = app.world_mut().resource_mut::<Table>();
+    table
+        .session
+        .apply(None, Command::SetMode(Mode::TerrainBrush));
+    let original = table.session.tools.brush();
+    let before = app.world().resource::<GmView>().zoom;
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::AltLeft);
+    wheel(&mut app, window, 2.0);
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.brush(),
+        original + 4
+    );
+    assert_eq!(app.world().resource::<GmView>().zoom, before);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset(KeyCode::AltLeft);
+    wheel(&mut app, window, 2.0);
+    assert_ne!(app.world().resource::<GmView>().zoom, before);
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.brush(),
+        original + 4
+    );
+}
+
+#[test]
+fn the_hand_drags_only_the_gm_camera() {
+    let (mut app, window) = editor();
+    press(&mut app, window, KeyCode::KeyH, "h");
+    wheel(&mut app, window, 8.0);
+    let zoom = app.world().resource::<GmView>().zoom;
+    let viewport = app.world().resource::<Table>().session.viewport;
+    let scene = app.world().resource::<Table>().session.scene.clone();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(515.0, 390.0)));
+    app.update();
+    assert_ne!(app.world().resource::<GmView>().zoom, zoom);
+    assert_eq!(app.world().resource::<Table>().session.viewport, viewport);
+    assert_eq!(app.world().resource::<Table>().session.scene, scene);
+}
+
+#[test]
+fn minimap_plus_changes_table_calibration_by_one_step() {
+    use table_core::palette::PaletteLayout;
+
+    let (mut app, window) = editor();
+    let world = app.world_mut();
+    let window_ref = world.get::<Window>(window).unwrap();
+    let side = super::editor_layout(window_ref).side.unwrap();
+    let layout = PaletteLayout::place(side, &[], 0, 0);
+    let (_, button) = layout.table_scale_buttons()[0];
+    let old = world.resource::<Table>().session.viewport.calibration();
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(
+            button.x + button.w / 2.0,
+            button.y + button.h / 2.0,
+        )));
+    world
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    assert_eq!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .viewport
+            .calibration(),
+        old.bigger()
+    );
+    assert_eq!(
+        app.world().resource::<GmView>().zoom,
+        table_core::viewport::GmZoom::FIT
+    );
+}
+
+#[test]
+fn a_table_shore_uses_only_revealed_land_and_water() {
+    let mut app = App::new();
+    app.init_resource::<Assets<Image>>()
+        .add_systems(Startup, load_pack);
+    app.update();
+    let world = app.world_mut();
+    let grid = GridSize::new(2, 1).unwrap();
+    let mut scene = Scene::new("shore", grid, ThemeId(0));
+    let shore = CellPos::new(0, 0);
+    let water = CellPos::new(1, 0);
+    scene
+        .set_cell(
+            water,
+            Cell {
+                look: 2,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    scene.fog_mut().set_revealed(grid, water, true);
+    let mut edges = terrain::TerrainTransitions::default();
+    world.resource_scope(|world, mut images: Mut<Assets<Image>>| {
+        let pack = world.resource::<Pack>();
+        assert!(
+            edges
+                .texture(&mut images, pack, &scene, water, true)
+                .is_none()
+        );
+        assert!(
+            edges
+                .texture(&mut images, pack, &scene, water, false)
+                .is_some()
+        );
+        scene.fog_mut().set_revealed(grid, shore, true);
+        let texture = edges
+            .texture(&mut images, pack, &scene, water, true)
+            .unwrap();
+        let pixels = images.get(&texture.image).unwrap().data.as_ref().unwrap();
+        assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 200));
+    });
+}

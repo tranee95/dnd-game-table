@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use table_core::edit::brush_cells;
 use table_core::grid::{CellPos, GridSize};
 use table_core::pack::pack_from_ron;
@@ -5,7 +7,7 @@ use table_core::placement::{VegetationDensity, fits, ghost, undergrowth_at_densi
 use table_core::scene::{Rotation, Scene, ThemeId};
 
 #[test]
-fn canopies_overlap_but_the_same_anchor_cannot_be_stacked() {
+fn vegetation_can_overlap_even_at_the_same_anchor() {
     let pack = pack_from_ron(include_str!("../../../assets/packs/dndavid/pack.ron")).unwrap();
     let mut scene = Scene::new("forest", GridSize::new(16, 16).unwrap(), ThemeId(0));
     let tree = pack.prop("tree_green").unwrap();
@@ -22,7 +24,7 @@ fn canopies_overlap_but_the_same_anchor_cannot_be_stacked() {
         )
     };
     assert!(place(CellPos::new(3, 3)));
-    assert!(!place(CellPos::new(2, 2)));
+    assert!(place(CellPos::new(2, 2)));
 }
 
 #[test]

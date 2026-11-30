@@ -25,6 +25,7 @@ other franchises are not used.
 | Button | Icon | Author |
 | --- | --- | --- |
 | Выбор | arrow-cursor.svg | Delapouite |
+| Рука | punch.svg | [Lorc](https://game-icons.net/1x1/lorc/punch.html) |
 | Кисть | paint-brush.svg | Delapouite |
 | Прямоугольник | stone-wall.svg | Delapouite |
 | Комната | castle.svg | Lorc |
@@ -45,6 +46,8 @@ other franchises are not used.
 | Заклинания | spell-book.svg | Delapouite |
 | Дверь | wooden-door.svg | Lorc |
 | Тайная дверь | secret-door.svg | Delapouite |
+| Ворота | gate.svg | [Delapouite](https://game-icons.net/1x1/delapouite/gate.html) |
+| Окно | window.svg | [Delapouite](https://game-icons.net/1x1/delapouite/window.html) |
 | Убрать стены | broken-wall.svg | Delapouite |
 | Поставить предмет или эффект | stamper.svg | Delapouite |
 | Источник света | flame.svg | Carl Olsen |

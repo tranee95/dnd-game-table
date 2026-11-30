@@ -68,19 +68,24 @@ pub(super) fn update_gm_status(
         LightLevel::Dim => "сумерки",
         LightLevel::Bright => "день",
     };
-    let theme = pack.as_ref().map_or_else(
-        || "без текстур".to_owned(),
-        |p| {
-            p.def
-                .themes
-                .get(usize::from(scene_theme(&table).0))
-                .map_or_else(String::new, |t| t.name.clone())
-        },
-    );
-    let left_button = table.session.save_note.as_ref().map_or_else(
-        || format!("Левая кнопка — {}", left_button(&table, pack.as_deref())),
-        |note| format!("Не удалось сохранить: {note}"),
-    );
+    let left_button = if let Some(target) = table.session.route_unreachable {
+        format!(
+            "Нет пути к {} · {} фт · Esc — очистить",
+            cell_name(target),
+            table.session.route_feet()
+        )
+    } else if table.session.route.is_empty() {
+        table.session.save_note.as_ref().map_or_else(
+            || format!("Левая кнопка — {}", left_button(&table, pack.as_deref())),
+            |note| format!("Не удалось сохранить: {note}"),
+        )
+    } else {
+        let cells = table.session.route_length();
+        format!(
+            "Маршрут: {cells} кл. · {} фт · Esc — очистить",
+            table.session.route_feet()
+        )
+    };
     // A narrow window drops the less needed parts instead of running past its edge.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let fits = ((bar.w - 24.0) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
@@ -89,7 +94,6 @@ pub(super) fn update_gm_status(
         cell.map_or_else(|| "—".to_owned(), |c| format!("клетка {}", cell_name(c))),
         left_button,
         table.session.scene.name.clone(),
-        theme,
         format!("свет: {ambient}"),
         format!(
             "стол {}×{} из {}×{}",
@@ -113,7 +117,7 @@ pub(super) fn update_gm_status(
     let lead: usize = notes.iter().map(|n| n.chars().count() + 3).sum();
     notes.push(fit_parts(
         &parts,
-        &[7, 6, 3, 5, 4, 8, 2],
+        &[6, 5, 4, 3, 7, 2],
         fits.saturating_sub(lead),
     ));
     text.0 = notes.join(" · ");
@@ -132,11 +136,18 @@ pub(super) fn left_button(table: &Table, pack: Option<&Pack>) -> String {
         String::new()
     };
     let what = match mode.spec().action {
+        ModeAction::ScatterProps => format!(
+            "растительность · плотность {}",
+            table.session.tools.vegetation_density.name().to_lowercase()
+        ),
         ModeAction::PlaceProp => format!("ставит «{}»", prop_name()),
         ModeAction::PlaceEffect | ModeAction::PlaceLight => match table.session.placing {
             Some(Placing::Effect(kind)) => format!("ставит «{}»", kind.name()),
             _ => mode.name().to_lowercase(),
         },
+        ModeAction::Select if table.session.carried_object().is_some() => {
+            "ставит объект · R/колесо — поворот · Esc — отмена".to_owned()
+        }
         ModeAction::Select if table.session.carrying.is_some() => {
             "ставит взятое в клетку (Esc — оставить)".to_owned()
         }

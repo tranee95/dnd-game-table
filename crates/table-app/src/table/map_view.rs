@@ -1,30 +1,30 @@
 //! The map in the GM window: drawn with the pack's textures as on the table, with the light
 //! and fog laid over it, the grid, the table's frame and a ghost of what the left button
-//! puts down. The wheel zooms about the mouse, and Alt with the left button or the middle
-//! button drags the map. What the GM window shows is kept in [`GmView`].
+//! puts down. The wheel zooms about the mouse and Alt + wheel resizes the brush. Alt with
+//! the left button or the middle button drags the map. The GM's view is kept in [`GmView`].
 
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::grid::CellPos;
+use table_core::keys::brush_wheel_command;
 use table_core::layers::Layer;
 use table_core::menu::{Command, Placing};
 use table_core::pack::tile_offset;
 use table_core::palette::effect_look;
 use table_core::placement;
 use table_core::render::gm_shade;
-use table_core::scene::{CellKind, Rotation};
+use table_core::scene::CellKind;
 use table_core::toolbar::Rect as UiRect;
+use table_core::tools::Mode;
 use table_core::viewport::{GmMapView, GmZoom};
 
-use super::draw::MapRedraw;
+use super::draw::{MapRedraw, opening_sprite, rubble_sprite, wall_turn};
 use super::gm_menu::GmMenu;
 use super::living::{Art, LightCache};
 use super::panel::{TABLE_FRAME, dashed};
-use super::{
-    DOOR_COLOR, Flowing, GmView, Table, apply, cell_image, gm_map_view, is_wall, pixels, ui_font,
-};
+use super::{Flowing, GmView, Table, apply, cell_image, gm_map_view, pixels, ui_font};
 use crate::textures::Pack;
 
 const SECRET_DOOR_COLOR: Color = Color::srgb(0.55, 0.3, 0.65);
@@ -53,6 +53,7 @@ pub(super) struct GmMapState {
     shade: Option<(Entity, Handle<Image>)>,
     /// Where the mouse was last frame while dragging the map.
     drag_from: Option<Vec2>,
+    brush_wheel_rest: f32,
     ghost_for: Option<String>,
     refusals_for: Option<String>,
 }
@@ -101,13 +102,28 @@ pub(super) fn apply_view_wants(
             Command::ZoomIn => gm_view.zoom = zoom_by(MENU_ZOOM, gm_view.zoom),
             Command::ZoomOut => gm_view.zoom = zoom_by(1.0 / MENU_ZOOM, gm_view.zoom),
             Command::ZoomFit => gm_view.zoom = GmZoom::FIT,
+            #[allow(clippy::cast_precision_loss)]
+            Command::CenterGmOn(cell) => {
+                if let Some(view) = view {
+                    let zoom = GmZoom {
+                        zoom: gm_view.zoom.zoom.max(2.0),
+                        ..gm_view.zoom
+                    };
+                    gm_view.zoom = zoom.centered(
+                        view,
+                        grid,
+                        (cell.x as f32 + 0.5) / grid.cols() as f32,
+                        (cell.y as f32 + 0.5) / grid.rows() as f32,
+                    );
+                }
+            }
             _ => {}
         }
     }
 }
 
-/// The wheel over the map zooms about the mouse, or turns the prop being placed; Alt with
-/// the left button, or the middle button, drags the map.
+/// The wheel over the map zooms or turns a prop. With Alt it resizes the active brush.
+/// Alt with the left button, or the middle button, drags the map.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn zoom_and_drag(
     mouse: Res<ButtonInput<MouseButton>>,
@@ -132,6 +148,7 @@ pub(super) fn zoom_and_drag(
     };
     let Some(cursor) = window.cursor_position() else {
         state.drag_from = None;
+        state.brush_wheel_rest = 0.0;
         return;
     };
     let grid = table.session.scene.grid();
@@ -143,7 +160,13 @@ pub(super) fn zoom_and_drag(
     // Dragging the map.
     // Space closes the table's curtain, so Alt goes with the left button.
     let alt = keys.any_pressed([KeyCode::AltLeft, KeyCode::AltRight]);
-    let holding = mouse.pressed(MouseButton::Middle) || alt && mouse.pressed(MouseButton::Left);
+    let mode = table.session.tools.mode();
+    if !alt || !over_map || menu.is_open() || !mode.uses_brush() {
+        state.brush_wheel_rest = 0.0;
+    }
+    let pan_with_left = alt || mode == Mode::Hand;
+    let holding =
+        mouse.pressed(MouseButton::Middle) || pan_with_left && mouse.pressed(MouseButton::Left);
     if let Some(from) = state.drag_from {
         if holding {
             let d = cursor - from;
@@ -157,7 +180,8 @@ pub(super) fn zoom_and_drag(
         }
     } else if over_map
         && !menu.is_open()
-        && (mouse.just_pressed(MouseButton::Middle) || alt && mouse.just_pressed(MouseButton::Left))
+        && (mouse.just_pressed(MouseButton::Middle)
+            || pan_with_left && mouse.just_pressed(MouseButton::Left))
     {
         state.drag_from = Some(cursor);
         menu.swallow_click();
@@ -165,8 +189,26 @@ pub(super) fn zoom_and_drag(
     if notches == 0.0 || !over_map || menu.is_open() {
         return;
     }
+    if alt {
+        if mode.uses_brush() {
+            let total = state.brush_wheel_rest + notches;
+            state.brush_wheel_rest = total.fract();
+            // Seven steps span the full range of supported brush sizes.
+            #[allow(clippy::cast_possible_truncation)]
+            let steps = total.clamp(-7.0, 7.0) as i32;
+            if let Some(command) = brush_wheel_command(mode, steps) {
+                for _ in 0..steps.unsigned_abs() {
+                    apply(&mut table, pack.as_deref(), command);
+                }
+            }
+        }
+        return;
+    }
     if table.session.placing == Some(Placing::Prop) {
         apply(&mut table, pack.as_deref(), Command::TurnProp);
+        return;
+    }
+    if table.session.carried_object().is_some() && table.session.turn_carried(notches > 0.0) {
         return;
     }
     let zoom = gm_view
@@ -174,26 +216,6 @@ pub(super) fn zoom_and_drag(
         .zoomed_at(view, grid, cursor.x, cursor.y, ZOOM_STEP.powf(notches));
     if zoom != gm_view.zoom {
         gm_view.zoom = zoom;
-    }
-}
-
-/// A door leaf on the GM map: across the doorway when shut, along one side when open.
-fn door_leaf(table: &Table, pos: CellPos, open: bool, cell: f32) -> (Vec2, Vec2) {
-    let scene = &table.session.scene;
-    let vertical = is_wall(scene, i64::from(pos.x), i64::from(pos.y) - 1)
-        || is_wall(scene, i64::from(pos.x), i64::from(pos.y) + 1);
-    let (long, thick) = (cell, cell * 0.22);
-    match (vertical, open) {
-        (true, false) => (Vec2::new(thick, long), Vec2::ZERO),
-        (false, false) => (Vec2::new(long, thick), Vec2::ZERO),
-        (true, true) => (
-            Vec2::new(long, thick * 0.6),
-            Vec2::new(0.0, (cell - thick * 0.6) / 2.0),
-        ),
-        (false, true) => (
-            Vec2::new(thick * 0.6, long),
-            Vec2::new(-(cell - thick * 0.6) / 2.0, 0.0),
-        ),
     }
 }
 
@@ -208,6 +230,7 @@ pub(super) fn redraw_gm_map(
     pack: Option<Res<Pack>>,
     light: Res<LightCache>,
     mut images: ResMut<Assets<Image>>,
+    mut transitions: ResMut<super::terrain::TerrainTransitions>,
     mut state: ResMut<GmMapState>,
     mut sprites: Query<(&mut Sprite, &mut Transform, &mut Visibility), Without<GmTile>>,
     old: Query<Entity, With<GmTile>>,
@@ -233,9 +256,14 @@ pub(super) fn redraw_gm_map(
     if !(redraw.0.gm_map || frame_changed || pack_changed || layout_changed) {
         return;
     }
+    let rebuild_geometry = redraw.0.tiles || frame_changed || pack_changed || layout_changed;
+    let started = std::time::Instant::now();
     state.drawn_for = Some(key);
-    for entity in &old {
-        commands.entity(entity).despawn();
+    if rebuild_geometry {
+        transitions.begin_redraw(false);
+        for entity in &old {
+            commands.entity(entity).despawn();
+        }
     }
     let scene = &table.session.scene;
     let grid = scene.grid();
@@ -269,7 +297,7 @@ pub(super) fn redraw_gm_map(
         let floor = gm_view.layers.shows(Layer::Floor);
         let walls = gm_view.layers.shows(Layer::Walls);
         let src = pack.def.cell_px;
-        for y in cy0..cy1 {
+        for y in (cy0..cy1).filter(|_| rebuild_geometry) {
             for x in cx0..cx1 {
                 let pos = CellPos::new(x, y);
                 let Some(c) = scene.cell(pos) else { continue };
@@ -282,7 +310,8 @@ pub(super) fn redraw_gm_map(
                 if (wall && walls) || (!wall && floor) {
                     let material = pack.def.material_for(c);
                     if let Some(tile) = pack.tiles.get(&material.id) {
-                        let (sx, sy) = tile_offset(pos, src, tile.width, tile.height);
+                        let (sample, turned) = table_core::walls::wall_sample(scene, pos, c.kind);
+                        let (sx, sy) = tile_offset(sample, src, tile.width, tile.height);
                         #[allow(clippy::cast_precision_loss)]
                         let rect =
                             Rect::new(sx as f32, sy as f32, (sx + src) as f32, (sy + src) as f32);
@@ -295,7 +324,8 @@ pub(super) fn redraw_gm_map(
                                 custom_size: Some(Vec2::splat(cell + 0.5)),
                                 ..default()
                             },
-                            Transform::from_xyz(at.x, at.y, Z_TILES),
+                            Transform::from_xyz(at.x, at.y, Z_TILES)
+                                .with_rotation(wall_turn(turned)),
                         ));
                         if material.flow {
                             sprite.insert(Flowing {
@@ -304,19 +334,49 @@ pub(super) fn redraw_gm_map(
                             });
                         }
                     }
+                    if cell >= GRID_MIN_CELL
+                        && let Some(region) =
+                            transitions.texture(&mut images, pack, scene, pos, false)
+                    {
+                        commands.spawn((
+                            GmTile,
+                            Sprite {
+                                image: region.image,
+                                rect: Some(region.rect),
+                                custom_size: Some(Vec2::splat(cell)),
+                                ..default()
+                            },
+                            Transform::from_xyz(at.x, at.y, Z_TILES + 0.005),
+                        ));
+                    }
                 }
-                if let (CellKind::Door { open, secret }, true) = (c.kind, walls) {
-                    let (size, offset) = door_leaf(&table, pos, open, cell);
+                if walls && c.kind == CellKind::Breach {
+                    for piece in table_core::walls::breach_rubble(scene, pos) {
+                        commands.spawn((
+                            GmTile,
+                            rubble_sprite(pack, Vec2::new(piece.width, piece.height) * cell),
+                            Transform::from_xyz(
+                                at.x + piece.left * cell,
+                                at.y - piece.top * cell,
+                                Z_DOORS,
+                            )
+                            .with_rotation(Quat::from_rotation_z(0.25)),
+                        ));
+                    }
+                }
+                if walls
+                    && let Some((size, offset, color)) = opening_sprite(scene, pos, c.kind, cell)
+                {
                     commands.spawn((
                         GmTile,
                         Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.6), size + 2.0),
                         Transform::from_xyz(at.x + offset.x, at.y + offset.y, Z_DOORS - 0.01),
                     ));
                     // The GM sees a secret door in its own colour.
-                    let color = if secret {
+                    let color = if matches!(c.kind, CellKind::Door { secret: true, .. }) {
                         SECRET_DOOR_COLOR
                     } else {
-                        DOOR_COLOR
+                        color
                     };
                     commands.spawn((
                         GmTile,
@@ -360,6 +420,9 @@ pub(super) fn redraw_gm_map(
         }
     } else if let Some((entity, _)) = state.shade {
         commands.entity(entity).insert(Visibility::Hidden);
+    }
+    if !rebuild_geometry {
+        return;
     }
     // The grid.
     if gm_view.grid && cell >= GRID_MIN_CELL {
@@ -421,6 +484,15 @@ pub(super) fn redraw_gm_map(
             Transform::from_xyz(at.x, at.y, Z_FRAME + 0.02),
         ));
     }
+    let elapsed = started.elapsed();
+    if elapsed > std::time::Duration::from_millis(75) {
+        info!(
+            ?elapsed,
+            columns = cx1 - cx0,
+            rows = cy1 - cy0,
+            "Slow GM map rebuild"
+        );
+    }
 }
 
 /// A see-through picture of the prop or effect the left button puts down, on the cell under
@@ -446,8 +518,11 @@ pub(super) fn show_ghost(
         .cursor_position()
         .filter(|_| !menu.blocks_mouse())
         .and_then(|c| view.cell_at(c.x, c.y, grid));
+    let carried = cell.and_then(|pos| table.session.carried_object_at(pos));
+    let scatter = table.session.tools.mode() == Mode::PropScatter;
+    let brush = scatter.then_some(table.session.brush);
     let key = format!(
-        "{cell:?} {:?} {} {:?} {:?} {}x{}",
+        "{cell:?} {:?} {} {:?} {carried:?} {brush:?} {:?} {}x{}",
         table.session.placing,
         table.session.prop,
         table.session.rotation,
@@ -455,7 +530,7 @@ pub(super) fn show_ghost(
         window.width(),
         window.height()
     );
-    if state.ghost_for.as_ref() == Some(&key) {
+    if state.ghost_for.as_ref() == Some(&key) && !(scatter && table.is_changed()) {
         return;
     }
     state.ghost_for = Some(key);
@@ -468,66 +543,69 @@ pub(super) fn show_ghost(
     let (side, left, top) = view.fit(grid);
     let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
     let faint = Color::srgba(1.0, 1.0, 1.0, GHOST_ALPHA);
-    match table.session.placing {
-        Some(Placing::Prop) => {
-            let Some((def, tile)) = pack.as_deref().and_then(|p| {
-                let def = p.def.props.get(table.session.prop)?;
-                Some((def, p.props.get(&def.id)?))
-            }) else {
-                return;
+    if let Some(pack) = pack.as_deref() {
+        let objects = if scatter {
+            let cells = table_core::edit::brush_cells(grid, pos, table.session.brush);
+            table_core::placement::undergrowth_at_density(
+                &table.session.scene,
+                &pack.def,
+                &cells,
+                table.session.tools.vegetation_density,
+            )
+        } else if table.session.placing == Some(Placing::Prop) {
+            pack.def
+                .props
+                .get(table.session.prop)
+                .map(|prop| prop.place(pos, table.session.rotation))
+                .into_iter()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        for object in objects
+            .iter()
+            .map(table_core::placement::ghost)
+            .chain(carried)
+        {
+            let Some(tile) = pack.props.get(&object.prop) else {
+                continue;
             };
-            #[allow(clippy::cast_precision_loss)]
-            let (cells_w, cells_h) = (def.width as f32 * side, def.height as f32 * side);
-            #[allow(clippy::cast_precision_loss)]
-            let (img_w, img_h) = (tile.width.max(1) as f32, tile.height.max(1) as f32);
-            let scale = (cells_w / img_w).min(cells_h / img_h);
-            let (turn, (fw, fh)) = match table.session.rotation {
-                Rotation::R0 => (0.0, (def.width, def.height)),
-                Rotation::R90 => (-std::f32::consts::FRAC_PI_2, (def.height, def.width)),
-                Rotation::R180 => (std::f32::consts::PI, (def.width, def.height)),
-                Rotation::R270 => (std::f32::consts::FRAC_PI_2, (def.height, def.width)),
-            };
-            #[allow(clippy::cast_precision_loss)]
-            let at = to_world(
-                left + (pos.x as f32 + fw as f32 / 2.0) * side,
-                top + (pos.y as f32 + fh as f32 / 2.0) * side,
-            );
+            let (dimensions, rotation, center) = super::draw::prop_sprite(&object, tile, side);
+            let at = to_world(left + center.x, top + center.y);
             commands.spawn((
                 GmGhost,
                 Sprite {
                     image: tile.image.clone(),
-                    custom_size: Some(Vec2::new(img_w * scale, img_h * scale)),
+                    custom_size: Some(dimensions),
                     color: faint,
                     ..default()
                 },
-                Transform::from_xyz(at.x, at.y, Z_GHOST).with_rotation(Quat::from_rotation_z(turn)),
+                Transform::from_xyz(at.x, at.y, Z_GHOST).with_rotation(rotation),
             ));
         }
-        Some(Placing::Effect(kind)) => {
-            let Some((image, aspect)) = art.as_deref().and_then(|a| a.0.get(&effect_look(kind)))
-            else {
-                return;
-            };
-            #[allow(clippy::cast_precision_loss)]
-            let at = to_world(
-                left + (pos.x as f32 + 0.5) * side,
-                top + (pos.y as f32 + 0.5) * side,
-            );
-            // The aspect is height over width.
-            let scale = side.min(side / aspect.max(0.01));
-            let fit = Vec2::new(scale, aspect * scale);
-            commands.spawn((
-                GmGhost,
-                Sprite {
-                    image: image.clone(),
-                    custom_size: Some(fit),
-                    color: faint,
-                    ..default()
-                },
-                Transform::from_xyz(at.x, at.y, Z_GHOST),
-            ));
-        }
-        Some(Placing::Select | Placing::Erase | Placing::Spell(_)) | None => {}
+    }
+    if let Some(Placing::Effect(kind)) = table.session.placing {
+        let Some((image, aspect)) = art.as_deref().and_then(|a| a.0.get(&effect_look(kind))) else {
+            return;
+        };
+        #[allow(clippy::cast_precision_loss)]
+        let at = to_world(
+            left + (pos.x as f32 + 0.5) * side,
+            top + (pos.y as f32 + 0.5) * side,
+        );
+        // The aspect is height over width.
+        let scale = side.min(side / aspect.max(0.01));
+        let fit = Vec2::new(scale, aspect * scale);
+        commands.spawn((
+            GmGhost,
+            Sprite {
+                image: image.clone(),
+                custom_size: Some(fit),
+                color: faint,
+                ..default()
+            },
+            Transform::from_xyz(at.x, at.y, Z_GHOST),
+        ));
     }
 }
 

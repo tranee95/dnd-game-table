@@ -15,9 +15,12 @@ use crate::scene::Scene;
 /// format refuses the file, while an old program that finds a new field it does not know
 /// would drop it silently on its next save. Format 2 only marks files written after the
 /// fields `look`, `secret`, `ambient`, `lights`, `fog`, `effects` and `tags` arrived.
-pub const SCENE_FORMAT: u32 = 2;
+/// Format 3 adds an optional scene image and its markers.
+/// Format 4 adds windows and gates. Formats 1 through 3 only contain the original cell kinds.
+/// Format 5 adds paired gate leaves and wall breaches and upgrades legacy rowboats.
+pub const SCENE_FORMAT: u32 = 5;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
-pub const CAMPAIGN_FORMAT: u32 = 2;
+pub const CAMPAIGN_FORMAT: u32 = 5;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -65,7 +68,7 @@ struct SceneFileOut<'a> {
 }
 
 #[derive(Deserialize)]
-struct SceneFileV1 {
+struct SceneFileIn {
     scene: Scene,
 }
 
@@ -76,7 +79,7 @@ struct CampaignFileOut<'a> {
 }
 
 #[derive(Deserialize)]
-struct CampaignFileV1 {
+struct CampaignFileIn {
     campaign: Campaign,
 }
 
@@ -130,14 +133,18 @@ pub fn scene_to_ron(scene: &Scene) -> Result<String, FileError> {
 /// # Errors
 /// See [`FileError`].
 pub fn scene_from_ron(text: &str) -> Result<Scene, FileError> {
-    // Each future format gets an arm that parses it and migrates to the current model.
-    let scene = match read_format(text, SCENE_FORMAT)? {
-        1 | 2 => parse::<SceneFileV1>(text)?.scene,
+    // The scene's serde defaults migrate the absent fields in formats 1 and 2.
+    let format = read_format(text, SCENE_FORMAT)?;
+    let mut scene = match format {
+        1..=5 => parse::<SceneFileIn>(text)?.scene,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     scene
         .validate()
         .map_err(|e| FileError::Invalid(e.to_string()))?;
+    if format < 5 {
+        scene.upgrade_rowboats();
+    }
     Ok(scene)
 }
 
@@ -157,11 +164,20 @@ pub fn campaign_to_ron(campaign: &Campaign) -> Result<String, FileError> {
 /// # Errors
 /// See [`FileError`].
 pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
-    let campaign = match read_format(text, CAMPAIGN_FORMAT)? {
-        1 | 2 => parse::<CampaignFileV1>(text)?.campaign,
+    let format = read_format(text, CAMPAIGN_FORMAT)?;
+    let mut campaign = match format {
+        1..=5 => parse::<CampaignFileIn>(text)?.campaign,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     campaign.validate().map_err(FileError::Invalid)?;
+    if format < 5 {
+        let ids: Vec<_> = campaign.scenes().iter().map(|copy| copy.id).collect();
+        for id in ids {
+            if let Some(scene) = campaign.scene_mut(id) {
+                scene.upgrade_rowboats();
+            }
+        }
+    }
     Ok(campaign)
 }
 
@@ -243,7 +259,7 @@ mod tests {
     fn scene_round_trips() {
         let scene = sample_scene();
         let text = scene_to_ron(&scene).unwrap();
-        assert!(text.contains("format: 2"), "{text}");
+        assert!(text.contains("format: 5"), "{text}");
         assert_eq!(scene_from_ron(&text).unwrap(), scene);
     }
 
@@ -258,7 +274,7 @@ mod tests {
     fn refuses_newer_format() {
         let text = scene_to_ron(&sample_scene())
             .unwrap()
-            .replace("format: 2", "format: 7");
+            .replace("format: 5", "format: 7");
         assert_eq!(
             scene_from_ron(&text),
             Err(FileError::Newer {
@@ -316,21 +332,21 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 2", "format: 3")),
-            Err(FileError::Newer { found: 3, .. })
+            campaign_from_ron(&text.replace("format: 5", "format: 6")),
+            Err(FileError::Newer { found: 6, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
 
-    /// A format 1 campaign still loads, and new ones are written as format 2: a program that
+    /// A format 1 campaign still loads, and new ones are written as format 5: a program that
     /// does not know a field refuses the file instead of dropping the field on its next save.
     #[test]
-    fn campaigns_are_written_as_format_2_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_5_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 2"), "{text}");
+        assert!(text.contains("format: 5"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 2", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 5", "format: 1")).unwrap(),
             c
         );
     }

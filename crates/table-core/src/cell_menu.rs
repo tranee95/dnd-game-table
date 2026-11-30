@@ -61,7 +61,7 @@ pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
     if scene.light_zone(cell).is_some() {
         things.push(Thing::Zone);
     }
-    things.push(if matches!(kind, CellKind::Door { .. }) {
+    things.push(if kind.opening().is_some() {
         Thing::Door
     } else {
         Thing::Ground
@@ -136,22 +136,28 @@ pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Ve
             menu.push(item("Убрать зону света", Command::SetZoneAt(cell, None)));
         }
         Thing::Door => {
-            let (open, secret) = match scene.cell(cell).map(|c| c.kind) {
-                Some(CellKind::Door { open, secret }) => (open, secret),
-                _ => (false, false),
+            let kind = scene.cell(cell).map_or(CellKind::default(), |c| c.kind);
+            let toggle = match kind {
+                CellKind::Gate { open: true } | CellKind::GateLeaf { open: true, .. } => {
+                    "Закрыть ворота"
+                }
+                CellKind::Gate { open: false } | CellKind::GateLeaf { open: false, .. } => {
+                    "Открыть ворота"
+                }
+                CellKind::Door { open: true, .. } => "Закрыть дверь",
+                _ => "Открыть дверь",
             };
-            let toggle = if open {
-                "Закрыть дверь"
-            } else {
-                "Открыть дверь"
-            };
-            menu.push(item(toggle, Command::ToggleDoor(cell)));
-            let secret = if secret {
-                "Сделать обычной"
-            } else {
-                "Сделать тайной (стол видит стену)"
-            };
-            menu.push(item(secret, Command::ToggleSecretDoor(cell)));
+            let mut toggle = item(toggle, Command::ToggleDoor(cell));
+            toggle.key = "D";
+            menu.push(toggle);
+            if let CellKind::Door { secret, .. } = kind {
+                let secret = if secret {
+                    "Сделать обычной"
+                } else {
+                    "Сделать тайной (стол видит стену)"
+                };
+                menu.push(item(secret, Command::ToggleSecretDoor(cell)));
+            }
             ground_actions(&mut menu, scene, cell, here);
         }
         Thing::Ground => ground_actions(&mut menu, scene, cell, here),
@@ -164,6 +170,9 @@ fn ground_actions(menu: &mut Vec<MenuEntry>, scene: &Scene, cell: CellPos, here:
     let Some(at) = scene.cell(cell) else {
         return;
     };
+    if at.kind == CellKind::Wall {
+        menu.push(item("Сделать пролом", Command::BreachWallAt(cell)));
+    }
     if here.looks.len() > 1 {
         for (i, look) in (0..=u8::MAX).zip(&here.looks) {
             let mark = if i == at.look { "•" } else { " " };
@@ -219,11 +228,14 @@ fn name(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> String {
         ),
         Thing::Door => match scene.cell(cell).map(|c| c.kind) {
             Some(CellKind::Door { secret: true, .. }) => "Тайная дверь".to_owned(),
+            Some(CellKind::Gate { .. } | CellKind::GateLeaf { .. }) => "Ворота".to_owned(),
             _ => "Дверь".to_owned(),
         },
         Thing::Ground => match scene.cell(cell).map(|c| c.kind) {
             Some(CellKind::Floor) => "Пол".to_owned(),
             Some(CellKind::Wall) => "Стена".to_owned(),
+            Some(CellKind::Window) => "Окно".to_owned(),
+            Some(CellKind::Breach) => "Пролом".to_owned(),
             _ => "Пустота".to_owned(),
         },
     }
@@ -301,7 +313,6 @@ mod tests {
             Command::ToggleCurtain,
             Command::CellBigger,
             Command::CellSmaller,
-            Command::NextTheme,
             Command::SaveScene,
             Command::TurnClockwise,
             Command::PlaceEffectAt(EMPTY, EffectKind::Smoke),

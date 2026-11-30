@@ -138,6 +138,7 @@ pub(super) fn make_preview(scene: &Scene, pack: Option<&Pack>) -> Image {
         TextureFormat::Rgba8UnormSrgb,
         RenderAssetUsages::default(),
     );
+    image.texture_descriptor.label = Some("dnd_scene_preview");
     image.sampler = ImageSampler::linear();
     image
 }

@@ -13,11 +13,11 @@ fn doors_and_secret_doors_have_their_own_tool_and_palette_tab() {
 
 #[test]
 fn hand_has_a_dedicated_non_painting_mode() {
-    assert_eq!(ToolKind::Hand.modes(), &[Mode::Hand]);
+    assert!(ToolKind::Select.modes().contains(&Mode::Hand));
     assert_eq!(Mode::Hand.spec().action, ModeAction::PanCamera);
     assert!(!Mode::Hand.uses_brush());
     assert_eq!(
         command_for_key(Key::Letter('H'), false),
-        Some(Command::SetToolKind(ToolKind::Hand))
+        Some(Command::SetMode(Mode::Hand))
     );
 }

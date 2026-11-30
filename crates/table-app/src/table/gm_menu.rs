@@ -92,11 +92,13 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
         tool: table.session.tool,
         paint: table.session.paint,
         looks: pack.map_or_else(Vec::new, |p| {
-            let theme = table
-                .session
-                .scene
-                .cell(CellPos::new(0, 0))
-                .map_or(ThemeId(0), |c| c.theme);
+            let theme = table.session.stroke_theme().unwrap_or_else(|| {
+                table
+                    .session
+                    .scene
+                    .cell(CellPos::new(0, 0))
+                    .map_or(ThemeId(0), |c| c.theme)
+            });
             p.def
                 .choices(theme, table.session.paint.kind())
                 .iter()

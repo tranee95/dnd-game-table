@@ -1,0 +1,362 @@
+//! Composites and caches edge textures for the GM and the calibrated table.
+
+use std::collections::HashMap;
+
+use bevy::asset::RenderAssetUsages;
+use bevy::camera::visibility::RenderLayers;
+use bevy::image::ImageSampler;
+use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use table_core::grid::CellPos;
+use table_core::pack::tile_offset;
+use table_core::scene::{Cell, CellKind, Scene};
+use table_core::terrain_edges::{Sample, overlay};
+
+use super::draw::MapRedraw;
+use super::{TABLE_LAYER, Table, Z_TILES, map_corner};
+use crate::textures::Pack;
+
+const EDGE_PIXELS: u32 = 32;
+const SLOT_SIDE: u32 = EDGE_PIXELS + 2;
+const SLOTS_PER_ROW: u32 = 16;
+const PAGE_SIDE: u32 = SLOT_SIDE * SLOTS_PER_ROW;
+const SLOTS_PER_PAGE: usize = (SLOTS_PER_ROW * SLOTS_PER_ROW) as usize;
+const MAX_PAGES: usize = 16;
+const ATLAS_CAPACITY: usize = MAX_PAGES * SLOTS_PER_PAGE;
+const NEIGHBORS: [[i8; 2]; 8] = [
+    [-1, -1],
+    [0, -1],
+    [1, -1],
+    [-1, 0],
+    [1, 0],
+    [-1, 1],
+    [0, 1],
+    [1, 1],
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct EdgeKey {
+    pos: CellPos,
+    center: Cell,
+    neighbors: [Option<Cell>; 8],
+    sample: (CellPos, bool),
+}
+
+#[derive(Resource, Default)]
+pub(super) struct TerrainTransitions {
+    gm: EdgeAtlas,
+    table: EdgeAtlas,
+}
+
+pub(super) struct EdgeRegion {
+    pub(super) image: Handle<Image>,
+    pub(super) rect: Rect,
+}
+
+#[derive(Default)]
+struct EdgeAtlas {
+    pages: Vec<Handle<Image>>,
+    cache: HashMap<EdgeKey, usize>,
+    slots: Vec<(EdgeKey, u64)>,
+    generation: u64,
+    pinned: usize,
+    cursor: usize,
+}
+
+impl EdgeAtlas {
+    fn begin_redraw(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.pinned = 0;
+    }
+
+    fn get(&mut self, key: &EdgeKey, side: u32) -> Option<EdgeRegion> {
+        let slot = *self.cache.get(key)?;
+        let age = &mut self.slots[slot].1;
+        if *age != self.generation {
+            *age = self.generation;
+            self.pinned += 1;
+        }
+        Some(self.region(slot, side))
+    }
+
+    fn insert(
+        &mut self,
+        images: &mut Assets<Image>,
+        key: EdgeKey,
+        side: u32,
+        pixels: &[u8],
+    ) -> Option<EdgeRegion> {
+        if self.pinned == ATLAS_CAPACITY {
+            return None;
+        }
+        let slot = if self.slots.len() < ATLAS_CAPACITY {
+            let slot = self.slots.len();
+            if slot.is_multiple_of(SLOTS_PER_PAGE) {
+                let mut image = Image::new_fill(
+                    Extent3d {
+                        width: PAGE_SIDE,
+                        height: PAGE_SIDE,
+                        depth_or_array_layers: 1,
+                    },
+                    TextureDimension::D2,
+                    &[0; 4],
+                    TextureFormat::Rgba8UnormSrgb,
+                    RenderAssetUsages::default(),
+                );
+                image.texture_descriptor.label = Some("terrain_edge_atlas");
+                image.sampler = ImageSampler::linear();
+                self.pages.push(images.add(image));
+            }
+            self.slots.push((key, self.generation));
+            slot
+        } else {
+            while self.slots[self.cursor].1 == self.generation {
+                self.cursor = (self.cursor + 1) % ATLAS_CAPACITY;
+            }
+            let slot = self.cursor;
+            self.cache.remove(&self.slots[slot].0);
+            self.slots[slot] = (key, self.generation);
+            self.cursor = (slot + 1) % ATLAS_CAPACITY;
+            slot
+        };
+        let region = self.region(slot, side);
+        let (left, top) = slot_origin(slot);
+        let mut image = images.get_mut(&region.image)?;
+        let data = image.data.as_mut()?;
+        // Copy a one-pixel border to keep linear sampling inside this slot.
+        for y in 0..side + 2 {
+            let sy = y.saturating_sub(1).min(side - 1);
+            for x in 0..side + 2 {
+                let sx = x.saturating_sub(1).min(side - 1);
+                let from = ((sy * side + sx) * 4) as usize;
+                let to = (((top + y) * PAGE_SIDE + left + x) * 4) as usize;
+                data[to..to + 4].copy_from_slice(&pixels[from..from + 4]);
+            }
+        }
+        self.cache.insert(key, slot);
+        self.pinned += 1;
+        Some(region)
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn region(&self, slot: usize, side: u32) -> EdgeRegion {
+        let (x, y) = slot_origin(slot);
+        EdgeRegion {
+            image: self.pages[slot / SLOTS_PER_PAGE].clone(),
+            rect: Rect::new(
+                (x + 1) as f32,
+                (y + 1) as f32,
+                (x + 1 + side) as f32,
+                (y + 1 + side) as f32,
+            ),
+        }
+    }
+}
+
+fn slot_origin(slot: usize) -> (u32, u32) {
+    let index = u32::try_from(slot % SLOTS_PER_PAGE).unwrap_or_default();
+    (
+        (index % SLOTS_PER_ROW) * SLOT_SIDE,
+        (index / SLOTS_PER_ROW) * SLOT_SIDE,
+    )
+}
+
+#[derive(Component)]
+pub(super) struct TableTransition;
+
+struct TerrainPixels<'a> {
+    pixels: &'a [u8],
+    width: u32,
+    x: u32,
+    y: u32,
+    flowing: bool,
+}
+
+impl TerrainPixels<'_> {
+    fn at(&self, x: u32, y: u32) -> Option<Sample> {
+        let start = ((self.y + y) * self.width + self.x + x) as usize * 4;
+        Some(Sample {
+            rgb: self.pixels.get(start..start + 3)?.try_into().ok()?,
+            flowing: self.flowing,
+        })
+    }
+}
+
+impl TerrainTransitions {
+    fn atlas(&mut self, table: bool) -> &mut EdgeAtlas {
+        if table { &mut self.table } else { &mut self.gm }
+    }
+
+    pub(super) fn begin_redraw(&mut self, table: bool) {
+        self.atlas(table).begin_redraw();
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    pub(super) fn texture(
+        &mut self,
+        images: &mut Assets<Image>,
+        pack: &Pack,
+        scene: &Scene,
+        pos: CellPos,
+        revealed_only: bool,
+    ) -> Option<EdgeRegion> {
+        let grid = scene.grid();
+        let revealed = |cell| !revealed_only || scene.fog().is_revealed(grid, cell);
+        if !revealed(pos) {
+            return None;
+        }
+        let center = scene.cell(pos)?;
+        let (sample, turned) = table_core::walls::wall_sample(scene, pos, center.kind);
+        let key = EdgeKey {
+            pos,
+            center,
+            sample: (sample, turned),
+            neighbors: NEIGHBORS.map(|[dx, dy]| {
+                let cell = CellPos::new(
+                    pos.x.checked_add_signed(i32::from(dx))?,
+                    pos.y.checked_add_signed(i32::from(dy))?,
+                );
+                let neighbor = scene.cell(cell)?;
+                (revealed(cell)
+                    && (center.kind == CellKind::Wall) == (neighbor.kind == CellKind::Wall))
+                    .then_some(neighbor)
+            }),
+        };
+        let src = pack.def.cell_px;
+        let side = EDGE_PIXELS.min(src);
+        let atlas = self.atlas(revealed_only);
+        if let Some(region) = atlas.get(&key, side) {
+            return Some(region);
+        }
+        if atlas.pinned == ATLAS_CAPACITY {
+            return None;
+        }
+        let base = pack.def.material_for(center);
+        let neighbors = key.neighbors.map(|neighbor| {
+            let material = pack.def.material_for(neighbor?);
+            if material.id == base.id || !base.flow && material.flow {
+                return None;
+            }
+            let tile = pack.tiles.get(&material.id)?;
+            let (x, y) = tile_offset(sample, src, tile.width, tile.height);
+            Some(TerrainPixels {
+                pixels: pack.terrain_pixels.get(&material.id)?,
+                width: tile.width,
+                x,
+                y,
+                flowing: material.flow,
+            })
+        });
+        if neighbors.iter().all(Option::is_none) {
+            return None;
+        }
+        let mut pixels = Vec::with_capacity((side * side * 4) as usize);
+        for y in 0..side {
+            for x in 0..side {
+                let uv = [
+                    (x as f32 + 0.5) / side as f32,
+                    (y as f32 + 0.5) / side as f32,
+                ];
+                pixels.extend_from_slice(&overlay(pos, uv, base.flow, |delta| {
+                    let index = NEIGHBORS.iter().position(|&offset| offset == delta)?;
+                    let (x, y) = (x * src / side, y * src / side);
+                    let (x, y) = if turned { (y, src - 1 - x) } else { (x, y) };
+                    neighbors[index].as_ref()?.at(x, y)
+                }));
+            }
+        }
+        atlas.insert(images, key, side, &pixels)
+    }
+}
+
+#[allow(clippy::cast_precision_loss)]
+pub(super) fn redraw_table(
+    mut commands: Commands,
+    table: Res<Table>,
+    pack: Option<Res<Pack>>,
+    old: Query<Entity, With<TableTransition>>,
+    redraw: Res<MapRedraw>,
+    mut textures: ResMut<TerrainTransitions>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    if !redraw.0.tiles && !redraw.0.fog && !pack.as_ref().is_some_and(Res::is_changed) {
+        return;
+    }
+    for entity in &old {
+        commands.entity(entity).despawn();
+    }
+    let Some(pack) = pack else { return };
+    textures.begin_redraw(true);
+    let scene = table.session.scene.table_view();
+    let grid = scene.grid();
+    let (left, top, side) = map_corner(&table);
+    let shown = table.session.viewport.shown(grid);
+    for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
+        for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
+            let pos = CellPos::new(x, y);
+            let Some(region) = textures.texture(&mut images, &pack, &scene, pos, true) else {
+                continue;
+            };
+            commands.spawn((
+                TableTransition,
+                Sprite {
+                    image: region.image,
+                    rect: Some(region.rect),
+                    custom_size: Some(Vec2::splat(side)),
+                    ..default()
+                },
+                Transform::from_xyz(
+                    left + (x as f32 + 0.5) * side,
+                    -(top + (y as f32 + 0.5) * side),
+                    Z_TILES + 0.005,
+                ),
+                RenderLayers::layer(TABLE_LAYER),
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn atlas_keeps_the_same_gpu_images_across_repeated_refreshes() {
+        let mut images = Assets::<Image>::default();
+        let mut atlas = EdgeAtlas::default();
+        let pixels = vec![255; (EDGE_PIXELS * EDGE_PIXELS * 4) as usize];
+        let key = |n| EdgeKey {
+            pos: CellPos::new(n, 0),
+            center: Cell::default(),
+            neighbors: [None; 8],
+            sample: (CellPos::new(n, 0), false),
+        };
+        let mut initial = Vec::new();
+        for frame in 0..3 {
+            atlas.begin_redraw();
+            let mut used = Vec::new();
+            for slot in 0..ATLAS_CAPACITY {
+                let edge = key(u32::try_from(frame * ATLAS_CAPACITY + slot).unwrap());
+                let region = atlas
+                    .insert(&mut images, edge, EDGE_PIXELS, &pixels)
+                    .unwrap();
+                if !used.contains(&region.image.id()) {
+                    used.push(region.image.id());
+                }
+            }
+            assert!(
+                atlas
+                    .insert(&mut images, key(u32::MAX), EDGE_PIXELS, &pixels)
+                    .is_none()
+            );
+            if frame == 0 {
+                initial = used;
+            } else {
+                assert_eq!(initial, used);
+            }
+            assert_eq!(images.len(), MAX_PAGES);
+        }
+    }
+}

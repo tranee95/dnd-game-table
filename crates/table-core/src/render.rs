@@ -170,10 +170,14 @@ pub fn cell_colors(scene: &Scene, light: &LightMap, palette: &Palette, view: Vie
                     out.push(palette.void);
                     continue;
                 }
-                CellKind::Floor => palette.floor,
-                CellKind::Wall => palette.wall,
-                CellKind::Door { open: false, .. } => palette.door,
-                CellKind::Door { open: true, .. } => palette.open_door,
+                CellKind::Floor | CellKind::Breach => palette.floor,
+                CellKind::Wall | CellKind::Window => palette.wall,
+                CellKind::Door { open: false, .. }
+                | CellKind::Gate { open: false }
+                | CellKind::GateLeaf { open: false, .. } => palette.door,
+                CellKind::Door { open: true, .. }
+                | CellKind::Gate { open: true }
+                | CellKind::GateLeaf { open: true, .. } => palette.open_door,
             };
             let mut factor = light_factor(light.get(pos));
             if view == View::Gm {
