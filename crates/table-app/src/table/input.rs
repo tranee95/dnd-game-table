@@ -200,8 +200,10 @@ pub(super) fn place_on_click(
             && !menu.blocks_mouse()
             && let Some(pack) = pack
             && let Ok(window) = gm_windows.single()
-            && let Some(cell) = window.cursor_position().and_then(|c| {
-                gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.session.scene.grid())
+            && let Some(cell) = gm_view.edit_cell.or_else(|| {
+                window.cursor_position().and_then(|c| {
+                    gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.session.scene.grid())
+                })
             })
             && table.session.brush_last != Some(cell)
         {
@@ -223,7 +225,10 @@ pub(super) fn place_on_click(
         return;
     };
     let grid = table.session.scene.grid();
-    let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) else {
+    let Some(cell) = gm_view
+        .edit_cell
+        .or_else(|| gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid))
+    else {
         return;
     };
     let command = match placing {

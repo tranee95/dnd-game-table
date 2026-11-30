@@ -438,6 +438,7 @@ fn draw_menu(pen: &mut Pen, library: &Library, page: &Page) {
 /// The question a dialog asks, what it says under it, and its "yes" button.
 fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
     match dialog {
+        Dialog::NewScene { .. } => ("Ширина × высота в клетках".to_owned(), "", "Создать"),
         Dialog::DeleteScene { name, .. } => (
             format!("Удалить «{}»?", clip(name, 28)),
             "Сцена уйдёт в корзину, вернуть её можно оттуда.",
@@ -509,14 +510,17 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
             TEXT,
             Anchor::CENTER_LEFT,
         );
-        pen.text(
-            "Enter: готово, Esc: отмена",
-            x,
-            r.y + 112.0,
-            12.0,
-            DIM,
-            Anchor::CENTER_LEFT,
-        );
+        let mut hint = "Enter: готово, Esc: отмена".to_owned();
+        if let Dialog::NewScene { invalid, .. } = dialog {
+            let max = table_core::grid::MAX_SIDE;
+            let (cols, rows) = table_core::screens::DEFAULT_SCENE_SIZE;
+            hint = if *invalid {
+                format!("Введите ширину × высоту от 1 до {max} клеток")
+            } else {
+                format!("От 1 до {max} клеток. По умолчанию {cols} × {rows}")
+            };
+        }
+        pen.text(&hint, x, r.y + 112.0, 12.0, DIM, Anchor::CENTER_LEFT);
     }
     for (is_yes, b) in answers {
         let lit = library.hover == Some(Hover::Answer(is_yes));

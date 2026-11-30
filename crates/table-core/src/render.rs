@@ -5,6 +5,7 @@
 //! darkness is dark; the GM sees through fog (dimmed) and never loses the map in darkness.
 
 use crate::grid::CellPos;
+use crate::layers::{Layer, Layers};
 use crate::light::{LightLevel, LightMap};
 use crate::scene::{CellKind, Scene};
 use crate::session::Session;
@@ -165,16 +166,12 @@ pub fn cell_colors(scene: &Scene, light: &LightMap, palette: &Palette, view: Vie
                 out.push(palette.fog);
                 continue;
             }
-            let base = match scene.cell(pos).map_or(CellKind::Void, |c| c.kind) {
-                CellKind::Void => {
-                    out.push(palette.void);
-                    continue;
-                }
-                CellKind::Floor => palette.floor,
-                CellKind::Wall => palette.wall,
-                CellKind::Door { open: false, .. } => palette.door,
-                CellKind::Door { open: true, .. } => palette.open_door,
-            };
+            let kind = scene.cell(pos).map_or(CellKind::Void, |c| c.kind);
+            let base = base_color(palette, kind);
+            if kind == CellKind::Void {
+                out.push(base);
+                continue;
+            }
             let mut factor = light_factor(light.get(pos));
             if view == View::Gm {
                 factor = factor.max(GM_MIN_FACTOR);
@@ -187,6 +184,36 @@ pub fn cell_colors(scene: &Scene, light: &LightMap, palette: &Palette, view: Vie
         }
     }
     out
+}
+
+fn base_color(palette: &Palette, kind: CellKind) -> Rgba {
+    match kind {
+        CellKind::Void => palette.void,
+        CellKind::Floor => palette.floor,
+        CellKind::Wall => palette.wall,
+        CellKind::Door { open: false, .. } => palette.door,
+        CellKind::Door { open: true, .. } => palette.open_door,
+    }
+}
+
+/// One texel per cell for the GM overview, before the separate light and fog overlays.
+#[must_use]
+pub fn gm_overview(scene: &Scene, palette: &Palette, layers: Layers) -> Vec<Rgba> {
+    scene
+        .cells()
+        .iter()
+        .map(|cell| {
+            let layer = match cell.kind {
+                CellKind::Wall | CellKind::Door { .. } => Layer::Walls,
+                _ => Layer::Floor,
+            };
+            if layers.shows(layer) {
+                base_color(palette, cell.kind)
+            } else {
+                [0; 4]
+            }
+        })
+        .collect()
 }
 
 /// Colour of the shadow laid over textures: a cool dark blue, so lit areas look warm.

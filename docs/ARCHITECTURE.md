@@ -30,6 +30,10 @@ Session and keys
 - `Session` records up to 30 completed scene edits for Ctrl+Z. Sparse terrain edits retain
   previous values of changed cells. The input schedule groups held-button edits until release.
   Opening a scene clears history, route and pointer. The note dialog keeps its own text history.
+- Building tools grow the grid when the cursor or the tool's footprint reaches an edge.
+  `Session::expand_for_edit` caps each side at 1000 cells, remaps the active stroke and other
+  cell coordinates, and records the growth with the edit for Ctrl+Z. New cells start hidden
+  on the table. The GM view follows the stroke, and redraw resizes cell textures from the grid.
 - The Select tool also has Pointer and Route modes. `Session` stores their transient state.
   `table/aids.rs` draws the route on the GM window and the fog-filtered pointer on the table.
   `cursor::mode_look` shows their targets and leaves the undergrowth preview to object ghosts.
@@ -136,13 +140,15 @@ Screens: `Screen` decides which systems run. `Start` and library screens draw wi
 `library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
 Opening a scene: `library_actions::show_on_map` sets `Library.open`, calls `open_scene`,
 closes the curtain, switches to `Screen::Edit`.
+Creating a scene asks for width and height from 1 to 1000 cells. Empty input uses 30 × 20.
+At distant GM zoom levels one overview texture replaces the individual terrain sprites.
 
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT`, `CAMPAIGN_FORMAT`, now 2). Adding or changing a saved field bumps the
-format with a migration and a fixture (see `AGENTS.md`). Files are refused above 64 MB on
-read and on write.
+(`SCENE_FORMAT`, `CAMPAIGN_FORMAT`, now 3). Format 3 accepts 1000 cells per side and larger
+fog masks. The reader loads formats 1 and 2 with their existing defaults. Output that exceeds
+the 64 MB read limit in pretty RON is retried in compact RON.
 
 On disk, under the user's Documents folder (Windows profile or OneDrive, else
 `XDG_DOCUMENTS_DIR`, else `~/Documents`):
