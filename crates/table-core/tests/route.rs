@@ -38,7 +38,7 @@ fn diagonals_alternate_across_waypoints_and_route_can_be_cleared() {
     }
     assert_eq!(session.route_feet(), 15);
     session.apply(None, Command::ClearRoute);
-    assert!(session.route.is_empty());
+    assert_eq!(session.route, []);
 }
 
 #[test]

@@ -1014,7 +1014,7 @@ mod tests {
 
         s.apply(None, Command::Undo);
         assert_eq!(s.scene.grid(), grid);
-        assert!(s.route.is_empty());
+        assert_eq!(s.route, []);
         assert_eq!(s.route_feet(), 0);
     }
 

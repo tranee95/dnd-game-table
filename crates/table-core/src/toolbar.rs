@@ -396,7 +396,7 @@ mod tests {
         let menus = menu_bar(&scene, &info());
         let map = menus.iter().find(|m| m.title == "Карта").unwrap();
         let areas = scene.fog().areas();
-        assert!(!areas.is_empty());
+        assert_ne!(areas, []);
         for area in areas {
             assert!(
                 map.entries
