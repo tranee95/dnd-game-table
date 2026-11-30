@@ -559,6 +559,7 @@ impl Session {
                     }
                     let grid = self.scene.grid();
                     let restore = |pos| edit.growth.untranslate(pos).filter(|&p| grid.contains(p));
+                    let route_len = self.route.len();
                     self.route.retain_mut(|pos| {
                         if let Some(restored) = restore(*pos) {
                             *pos = restored;
@@ -569,7 +570,12 @@ impl Session {
                     });
                     self.pointer = self.pointer.and_then(restore);
                     self.refused.0.clear();
-                    self.route_unreachable = self.route_unreachable.and_then(restore);
+                    if self.route.len() == route_len {
+                        self.route_unreachable = self.route_unreachable.and_then(restore);
+                    } else {
+                        self.route.clear();
+                        self.route_unreachable = None;
+                    }
                     self.carrying = None;
                     self.stroke_start = None;
                     self.brush_last = None;
