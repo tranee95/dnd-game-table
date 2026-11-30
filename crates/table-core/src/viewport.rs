@@ -370,8 +370,7 @@ impl GmMapView {
         Self { zoom, ..self }
     }
 
-    /// Keeps the full map visible in fit mode. When zoomed in, keeps the old scale and
-    /// the point under the cursor as close as the new bounds allow.
+    /// Keeps the old scale and the point under the cursor as close as the new bounds allow.
     #[must_use]
     #[allow(clippy::cast_precision_loss)]
     pub fn zoom_after_growth(
@@ -381,9 +380,6 @@ impl GmMapView {
         growth: crate::scene::Growth,
         (x, y): (f32, f32),
     ) -> GmZoom {
-        if self.zoom.zoom <= GmZoom::FIT.zoom {
-            return GmZoom::FIT;
-        }
         let (cell, left, top) = self.fit(old);
         let (fit, _, _) = self.with(GmZoom::FIT).fit(new);
         if fit <= 0.0 || cell <= 0.0 {
@@ -459,7 +455,7 @@ impl GmMapView {
             return None;
         }
         #[allow(clippy::cast_possible_truncation)]
-        let axis = |point: f32, start| ((point - start) / cell).floor() as i64;
+        let axis = |point: f32, start: f32| ((point - start) / cell).floor() as i64;
         Some((axis(x, left), axis(y, top)))
     }
 
@@ -814,15 +810,7 @@ mod tests {
             shift_x: 4,
             shift_y: 4,
         };
-        let fit = gm_view();
-        assert_eq!(
-            fit.zoom_after_growth(old, new, growth, (20.0, 110.0)),
-            GmZoom::FIT
-        );
-        let view = fit.with(GmZoom {
-            zoom: 2.0,
-            focus: (0.25, 0.25),
-        });
+        let view = gm_view();
         let (size, left, top) = view.fit(old);
         let cursor = (left + size * 0.5, top + size * 0.5);
         let zoom = view.zoom_after_growth(old, new, growth, cursor);

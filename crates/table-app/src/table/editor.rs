@@ -13,7 +13,7 @@ use table_core::grid::{CellPos, GridSize};
 use table_core::menu::Command;
 use table_core::scene::Growth;
 use table_core::tools::ModeAction;
-use table_core::viewport::GmMapView;
+use table_core::viewport::{GmMapView, GmZoom};
 
 use table_core::placement::refuse_walls;
 
@@ -22,12 +22,19 @@ use super::{GmView, Table, gm_map_view};
 use crate::textures::Pack;
 
 /// Keeps a held stroke in its original view coordinates as the enlarged map refits.
+#[derive(Debug)]
 pub(super) struct StrokeAnchor {
     view: GmMapView,
     original_grid: GridSize,
     current_grid: GridSize,
     offset: Growth,
     action: ModeAction,
+}
+
+impl StrokeAnchor {
+    fn grew_from_fit(&self) -> bool {
+        self.current_grid != self.original_grid && self.view.zoom.zoom <= GmZoom::FIT.zoom
+    }
 }
 
 /// Expands the scene before the active drawing or placement system reads the cursor.
@@ -45,30 +52,37 @@ pub(super) fn grow_map(
     let held = mouse.pressed(MouseButton::Left);
     let released = mouse.just_released(MouseButton::Left);
     let last = previous.take();
+    if !held && last.as_ref().is_some_and(StrokeAnchor::grew_from_fit) {
+        gm_view.zoom = GmZoom::FIT;
+    }
     if menu.blocks_mouse() || table.session.tools.in_game() {
+        *previous = if held { last } else { None };
         return;
     }
     let action = table.session.tools.mode().spec().action;
-    let active = match action {
-        ModeAction::Terrain(Tool::Rect) | ModeAction::Wall(Tool::Rect | Tool::Room) => {
-            pressed || ((held || released) && table.session.stroke_start.is_some())
-        }
+    let (active, drags) = match action {
+        ModeAction::Terrain(Tool::Rect) | ModeAction::Wall(Tool::Rect | Tool::Room) => (
+            pressed || ((held || released) && table.session.stroke_start.is_some()),
+            true,
+        ),
         ModeAction::Terrain(Tool::Brush) | ModeAction::ScatterProps | ModeAction::LightZone(_) => {
-            held
+            (held, true)
         }
         ModeAction::Terrain(_)
         | ModeAction::Wall(_)
         | ModeAction::Door { .. }
         | ModeAction::PlaceProp
         | ModeAction::PlaceEffect
-        | ModeAction::PlaceLight => pressed,
-        _ => false,
+        | ModeAction::PlaceLight => (pressed, false),
+        _ => (false, false),
     };
     if !active {
         return;
     }
+    let tracking = held && drags;
     let Ok(window) = windows.single() else { return };
     let Some(cursor) = window.cursor_position() else {
+        *previous = if tracking { last } else { None };
         return;
     };
     let view = gm_map_view(window, &gm_view);
@@ -89,6 +103,7 @@ pub(super) fn grow_map(
         .view
         .cell_coordinate(cursor.x, cursor.y, anchor.original_grid)
     else {
+        *previous = tracking.then_some(anchor);
         return;
     };
     let x = x.saturating_add(i64::from(anchor.offset.shift_x));
@@ -100,10 +115,14 @@ pub(super) fn grow_map(
     let grid = table.session.scene.grid();
     let growth = if let Some(growth) = growth {
         table.set_changed();
-        gm_view.zoom = view.zoom_after_growth(old, grid, growth, (cursor.x, cursor.y));
         anchor.offset.shift_x += growth.shift_x;
         anchor.offset.shift_y += growth.shift_y;
         anchor.current_grid = grid;
+        gm_view.zoom = if !tracking && anchor.grew_from_fit() {
+            GmZoom::FIT
+        } else {
+            view.zoom_after_growth(old, grid, growth, (cursor.x, cursor.y))
+        };
         growth
     } else {
         Growth::default()
@@ -113,7 +132,7 @@ pub(super) fn grow_map(
         y.saturating_add(i64::from(growth.shift_y)),
     );
     gm_view.bypass_change_detection().edit_cell = Some(grid.clamp_cell(mapped));
-    *previous = held.then_some(anchor);
+    *previous = tracking.then_some(anchor);
 }
 
 /// Draws with the chosen tool and material while the editor is on.
