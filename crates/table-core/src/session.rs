@@ -28,22 +28,27 @@ type Stroke = (Tool, (Paint, u8));
 const UNDO_LIMIT: usize = 30;
 
 /// Adds a strip when the cursor or tool footprint reaches either end of an axis.
-fn extend_axis(size: u32, pos: u32, before: u32, after: u32) -> (u32, u32) {
+fn extend_axis(size: u32, pos: i64, before: u32, after: u32) -> (u32, u32) {
     const STRIP: u32 = 4;
     let room = MAX_SIDE - size;
-    let end = pos.saturating_add(after);
-    let overlap = end.saturating_sub(size - 1);
-    let trailing = if end >= size.saturating_sub(2) {
-        STRIP.saturating_add(overlap)
+    let end = pos.saturating_add(i64::from(after));
+    let overlap = u32::try_from(
+        end.saturating_sub(i64::from(size - 1))
+            .clamp(0, i64::from(room)),
+    )
+    .unwrap_or_default();
+    let trailing = if end >= i64::from(size.saturating_sub(2)) {
+        STRIP + overlap
     } else {
         0
     };
     // First make room for a footprint crossing the right or bottom edge.
-    let needed = overlap.min(room);
-    let leading = if pos <= before.max(1) {
-        STRIP
-            .saturating_add(before.saturating_sub(pos))
-            .min(room - needed)
+    let leading = if pos <= i64::from(before.max(1)) {
+        let available = room - overlap;
+        let extra = i64::from(before)
+            .saturating_sub(pos)
+            .clamp(0, i64::from(available));
+        (STRIP + u32::try_from(extra).unwrap_or_default()).min(available)
     } else {
         0
     };
@@ -357,18 +362,23 @@ impl Session {
 
     /// Makes room at the edge for a building tool and returns the old origin's new offset.
     /// The caller uses this offset to keep drawing in the same cell.
-    pub fn expand_for_edit(&mut self, cell: CellPos, pack: Option<&TexturePack>) -> Option<Growth> {
+    pub fn expand_for_edit(
+        &mut self,
+        (x, y): (i64, i64),
+        pack: Option<&TexturePack>,
+    ) -> Option<Growth> {
         let grid = self.scene.grid();
-        if self.tools.in_game() || !grid.contains(cell) {
+        if self.tools.in_game() {
             return None;
         }
         let action = self.tools.mode().spec().action;
         let (before, after) = match action {
-            ModeAction::Terrain(Tool::Brush)
-            | ModeAction::ScatterProps
-            | ModeAction::LightZone(_) => {
+            ModeAction::Terrain(Tool::Brush) => {
                 let radius = crate::edit::brush_radius(self.paint, self.brush);
                 ([radius; 2], [radius; 2])
+            }
+            ModeAction::ScatterProps | ModeAction::LightZone(_) => {
+                ([self.brush; 2], [self.brush; 2])
             }
             ModeAction::PlaceProp => {
                 let prop = pack?.props.get(self.prop)?;
@@ -385,15 +395,15 @@ impl Session {
             ModeAction::Door { .. }
                 if self
                     .scene
-                    .cell(cell)
+                    .cell(grid.clamp_cell((x, y)))
                     .is_some_and(|c| c.kind == CellKind::Wall) =>
             {
                 ([0; 2], [0; 2])
             }
             _ => return None,
         };
-        let (cols, shift_x) = extend_axis(grid.cols(), cell.x, before[0], after[0]);
-        let (rows, shift_y) = extend_axis(grid.rows(), cell.y, before[1], after[1]);
+        let (cols, shift_x) = extend_axis(grid.cols(), x, before[0], after[0]);
+        let (rows, shift_y) = extend_axis(grid.rows(), y, before[1], after[1]);
         if (cols, rows) == (grid.cols(), grid.rows()) {
             return None;
         }
@@ -831,9 +841,9 @@ mod tests {
         s.route = vec![mark];
         s.pointer = Some(mark);
         let before = s.scene.clone();
-        assert!(s.expand_for_edit(CellPos::new(5, 4), None).is_none());
+        assert!(s.expand_for_edit((5, 4), None).is_none());
 
-        let growth = s.expand_for_edit(edge, None).unwrap();
+        let growth = s.expand_for_edit((0, 0), None).unwrap();
         let shifted_mark = growth.translate(mark);
         assert!(growth.shift_x > 0 && growth.shift_y > 0);
         assert_eq!(s.scene.note_at(shifted_mark).unwrap().text, "Keep me");
@@ -852,17 +862,32 @@ mod tests {
     }
 
     #[test]
+    fn a_stroke_can_cross_an_edge_and_then_continue_along_it() {
+        let mut s = session();
+        s.apply(None, Command::SetMode(Mode::TerrainRect));
+        let start = CellPos::new(4, 3);
+        s.stroke_start = Some(start);
+        let growth = s.expand_for_edit((5, -3), None).unwrap();
+        assert!(growth.shift_y >= 3);
+        assert_eq!(s.stroke_start, Some(growth.translate(start)));
+        assert!(
+            s.expand_for_edit((6, i64::from(growth.shift_y) - 3), None)
+                .is_none()
+        );
+    }
+
+    #[test]
     fn growth_respects_each_side_limit_and_requires_a_building_tool() {
         let mut s = session();
         let grid = GridSize::new(1000, 998).unwrap();
         s.scene = Scene::new("Large map", grid, ThemeId(0));
-        let edge = CellPos::new(999, 997);
+        let edge = (999, 997);
         s.apply(None, Command::SetMode(Mode::TerrainErase));
         assert!(s.expand_for_edit(edge, None).is_none());
         s.apply(None, Command::SetMode(Mode::WallLine));
         assert_eq!(s.expand_for_edit(edge, None), Some(Growth::default()));
         assert_eq!(s.scene.grid(), GridSize::new(1000, 1000).unwrap());
-        assert!(s.expand_for_edit(CellPos::new(999, 999), None).is_none());
+        assert!(s.expand_for_edit((999, 999), None).is_none());
         s.apply(None, Command::Undo);
         assert_eq!(s.scene.grid(), grid);
     }

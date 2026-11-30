@@ -489,9 +489,9 @@ pub(super) fn show_ghost(
     let cell = window
         .cursor_position()
         .filter(|_| !menu.blocks_mouse())
-        .and_then(|c| view.cell_at(c.x, c.y, grid));
+        .and_then(|c| gm_view.edit_cell.or_else(|| view.cell_at(c.x, c.y, grid)));
     let key = format!(
-        "{cell:?} {:?} {} {:?} {:?} {}x{}",
+        "{cell:?} {grid:?} {:?} {} {:?} {:?} {}x{}",
         table.session.placing,
         table.session.prop,
         table.session.rotation,

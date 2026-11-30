@@ -9,15 +9,26 @@ use table_core::edit::{
     Paint, Tool, brush_radius, drag_cells, paint_look, paint_room, place_door, remove_walls,
     room_cells, stroke_cells,
 };
-use table_core::grid::CellPos;
+use table_core::grid::{CellPos, GridSize};
 use table_core::menu::Command;
+use table_core::scene::Growth;
 use table_core::tools::ModeAction;
+use table_core::viewport::GmMapView;
 
 use table_core::placement::refuse_walls;
 
 use super::gm_menu::GmMenu;
 use super::{GmView, Table, gm_map_view};
 use crate::textures::Pack;
+
+/// Keeps a held stroke in its original view coordinates as the enlarged map refits.
+pub(super) struct StrokeAnchor {
+    view: GmMapView,
+    original_grid: GridSize,
+    current_grid: GridSize,
+    offset: Growth,
+    action: ModeAction,
+}
 
 /// Expands the scene before the active drawing or placement system reads the cursor.
 pub(super) fn grow_map(
@@ -27,13 +38,13 @@ pub(super) fn grow_map(
     menu: Res<GmMenu>,
     pack: Option<Res<Pack>>,
     mut table: ResMut<Table>,
-    mut previous: Local<Option<(Vec2, Option<CellPos>)>>,
+    mut previous: Local<Option<StrokeAnchor>>,
 ) {
     gm_view.bypass_change_detection().edit_cell = None;
     let pressed = mouse.just_pressed(MouseButton::Left);
     let held = mouse.pressed(MouseButton::Left);
     let released = mouse.just_released(MouseButton::Left);
-    let last = previous.take().filter(|_| !pressed);
+    let last = previous.take();
     if menu.blocks_mouse() || table.session.tools.in_game() {
         return;
     }
@@ -60,32 +71,49 @@ pub(super) fn grow_map(
     let Some(cursor) = window.cursor_position() else {
         return;
     };
-    // A stationary held button keeps editing the same cell, even if fitting the larger
-    // scene moved that cell away from the cursor. It must not grow the map every frame.
-    if let Some((_, mapped)) = last.filter(|(at, _)| *at == cursor) {
-        gm_view.bypass_change_detection().edit_cell = mapped;
-        *previous = held.then_some((cursor, mapped));
-        return;
-    }
-    *previous = held.then_some((cursor, None));
     let view = gm_map_view(window, &gm_view);
     let old = table.session.scene.grid();
-    let Some(cell) = view.cell_at(cursor.x, cursor.y, old) else {
+    let prior =
+        last.filter(|anchor| !pressed && anchor.action == action && anchor.current_grid == old);
+    if prior.is_none() && view.cell_at(cursor.x, cursor.y, old).is_none() {
         return;
-    };
-    let Some(growth) = table
-        .bypass_change_detection()
-        .session
-        .expand_for_edit(cell, pack.as_deref().map(|p| &p.def))
+    }
+    let mut anchor = prior.unwrap_or(StrokeAnchor {
+        view,
+        original_grid: old,
+        current_grid: old,
+        offset: Growth::default(),
+        action,
+    });
+    let Some((x, y)) = anchor
+        .view
+        .cell_coordinate(cursor.x, cursor.y, anchor.original_grid)
     else {
         return;
     };
-    table.set_changed();
+    let x = x.saturating_add(i64::from(anchor.offset.shift_x));
+    let y = y.saturating_add(i64::from(anchor.offset.shift_y));
+    let growth = table
+        .bypass_change_detection()
+        .session
+        .expand_for_edit((x, y), pack.as_deref().map(|p| &p.def));
     let grid = table.session.scene.grid();
-    gm_view.zoom = view.zoom_after_growth(old, grid, growth, (cursor.x, cursor.y));
-    let mapped = Some(growth.translate(cell));
-    gm_view.bypass_change_detection().edit_cell = mapped;
-    *previous = held.then_some((cursor, mapped));
+    let growth = if let Some(growth) = growth {
+        table.set_changed();
+        gm_view.zoom = view.zoom_after_growth(old, grid, growth, (cursor.x, cursor.y));
+        anchor.offset.shift_x += growth.shift_x;
+        anchor.offset.shift_y += growth.shift_y;
+        anchor.current_grid = grid;
+        growth
+    } else {
+        Growth::default()
+    };
+    let mapped = (
+        x.saturating_add(i64::from(growth.shift_x)),
+        y.saturating_add(i64::from(growth.shift_y)),
+    );
+    gm_view.bypass_change_detection().edit_cell = Some(grid.clamp_cell(mapped));
+    *previous = held.then_some(anchor);
 }
 
 /// Draws with the chosen tool and material while the editor is on.

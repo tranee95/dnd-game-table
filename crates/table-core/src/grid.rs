@@ -81,6 +81,14 @@ impl GridSize {
         cell.x < self.cols && cell.y < self.rows
     }
 
+    /// The nearest cell inside the grid to a coordinate that may lie beyond it.
+    #[must_use]
+    pub fn clamp_cell(self, (x, y): (i64, i64)) -> CellPos {
+        let axis =
+            |pos: i64, side| u32::try_from(pos.clamp(0, i64::from(side) - 1)).unwrap_or_default();
+        CellPos::new(axis(x, self.cols), axis(y, self.rows))
+    }
+
     #[must_use]
     pub fn cell_count(self) -> u64 {
         u64::from(self.cols) * u64::from(self.rows)

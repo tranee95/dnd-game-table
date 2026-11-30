@@ -451,6 +451,18 @@ impl GmMapView {
         x >= self.left && y >= self.top && x < self.left + self.width && y < self.top + self.height
     }
 
+    /// Maps a point inside the editor's viewport, including space beyond the scene.
+    #[must_use]
+    pub fn cell_coordinate(&self, x: f32, y: f32, grid: GridSize) -> Option<(i64, i64)> {
+        let (cell, left, top) = self.fit(grid);
+        if cell <= 0.0 || !self.holds(x, y) {
+            return None;
+        }
+        #[allow(clippy::cast_possible_truncation)]
+        let axis = |point: f32, start| ((point - start) / cell).floor() as i64;
+        Some((axis(x, left), axis(y, top)))
+    }
+
     /// The scene cell nearest a point of the GM window: a stroke dragged past the map's edge
     /// ends on its last row or column.
     #[must_use]

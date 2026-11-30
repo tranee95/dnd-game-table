@@ -513,11 +513,11 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
         let mut hint = "Enter: готово, Esc: отмена".to_owned();
         if let Dialog::NewScene { invalid, .. } = dialog {
             let max = table_core::grid::MAX_SIDE;
-            let (w, h) = table_core::screens::DEFAULT_SCENE_SIZE;
+            let (cols, rows) = table_core::screens::DEFAULT_SCENE_SIZE;
             hint = if *invalid {
                 format!("Введите ширину × высоту от 1 до {max} клеток")
             } else {
-                format!("От 1 до {max} клеток. По умолчанию {w} × {h}")
+                format!("От 1 до {max} клеток. По умолчанию {cols} × {rows}")
             };
         }
         pen.text(&hint, x, r.y + 112.0, 12.0, DIM, Anchor::CENTER_LEFT);

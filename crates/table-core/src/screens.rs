@@ -15,6 +15,22 @@ pub const AUTOSAVE_DELAY: f64 = 2.0;
 /// Longest scene name or tag line the GM can type.
 pub const MAX_TYPED: usize = 80;
 
+/// The starting size of an empty scene when no dimensions are entered.
+pub const DEFAULT_SCENE_SIZE: (u32, u32) = (30, 20);
+
+/// Parses the new scene's width and height in cells.
+#[must_use]
+pub fn new_scene_size(text: &str) -> Option<crate::grid::GridSize> {
+    let text = text.trim();
+    let (cols, rows) = if text.is_empty() {
+        DEFAULT_SCENE_SIZE
+    } else {
+        let (cols, rows) = text.split_once(['×', 'x', 'X', 'х', 'Х', '*'])?;
+        (cols.trim().parse().ok()?, rows.trim().parse().ok()?)
+    };
+    crate::grid::GridSize::new(cols, rows).ok()
+}
+
 const START_BUTTON: (f32, f32) = (380.0, 70.0);
 const START_GAP: f32 = 20.0;
 const BUTTON_HEIGHT: f32 = 40.0;
@@ -817,19 +833,4 @@ mod tests {
         curtain.toggle();
         assert_eq!(curtain.note(), None);
     }
-}
-/// The starting size of an empty scene when no dimensions are entered.
-pub const DEFAULT_SCENE_SIZE: (u32, u32) = (30, 20);
-
-/// Parses the new scene's width and height in cells.
-#[must_use]
-pub fn new_scene_size(text: &str) -> Option<crate::grid::GridSize> {
-    let text = text.trim();
-    let (cols, rows) = if text.is_empty() {
-        DEFAULT_SCENE_SIZE
-    } else {
-        let (cols, rows) = text.split_once(['×', 'x', 'X', 'х', 'Х', '*'])?;
-        (cols.trim().parse().ok()?, rows.trim().parse().ok()?)
-    };
-    crate::grid::GridSize::new(cols, rows).ok()
 }

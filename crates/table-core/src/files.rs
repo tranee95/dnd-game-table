@@ -276,11 +276,11 @@ mod tests {
         let mut scene = Scene::new("Large map", grid, ThemeId(0));
         scene.fog_mut().set_all(grid, true);
         let text = scene_to_ron(&scene).unwrap();
-        assert!(scene_from_ron(&text).unwrap() == scene);
+        assert_eq!(scene_from_ron(&text).unwrap(), scene);
         let mut campaign = Campaign::new("Large campaign");
         campaign.add_scene_copy(&scene, None);
         let text = campaign_to_ron(&campaign).unwrap();
-        assert!(campaign_from_ron(&text).unwrap() == campaign);
+        assert_eq!(campaign_from_ron(&text).unwrap(), campaign);
         assert!(GridSize::new(1001, 1000).is_err());
         assert!(GridSize::new(1000, 1001).is_err());
     }
