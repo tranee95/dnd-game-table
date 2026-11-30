@@ -17,7 +17,7 @@ use crate::scene::Scene;
 /// fields `look`, `secret`, `ambient`, `lights`, `fog`, `effects` and `tags` arrived.
 /// Format 3 supports the larger grid and fog mask.
 /// Format 4 adds an optional scene image and its markers.
-/// Format 5 adds paired gate leaves and wall breaches and upgrades legacy rowboats.
+/// Format 5 adds windows, paired gates and wall breaches and upgrades legacy rowboats.
 pub const SCENE_FORMAT: u32 = 5;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
 pub const CAMPAIGN_FORMAT: u32 = 5;
@@ -139,7 +139,7 @@ pub fn scene_to_ron(scene: &Scene) -> Result<String, FileError> {
 /// # Errors
 /// See [`FileError`].
 pub fn scene_from_ron(text: &str) -> Result<Scene, FileError> {
-    // The scene's serde defaults migrate the absent fields in formats 1 and 2.
+    // The scene's serde defaults migrate fields absent in older formats.
     let format = read_format(text, SCENE_FORMAT)?;
     let mut scene = match format {
         1..=5 => parse::<SceneFileIn>(text)?.scene,

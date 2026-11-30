@@ -10,9 +10,9 @@ use table_core::scene::{Cell, CellKind, Scene, ThemeId};
 
 #[test]
 fn older_files_keep_player_images_and_new_structures_survive_saving() {
-    let scene = scene_from_ron(include_str!("fixtures/scene_v3.ron")).unwrap();
+    let scene = scene_from_ron(include_str!("fixtures/scene_with_image_v4.ron")).unwrap();
     assert_eq!(scene.image_board.as_ref().unwrap().markers(), &[[0, 0]]);
-    let campaign = campaign_from_ron(include_str!("fixtures/campaign_v3.ron")).unwrap();
+    let campaign = campaign_from_ron(include_str!("fixtures/campaign_with_image_v4.ron")).unwrap();
     assert_eq!(campaign.scenes()[0].scene.image_board, scene.image_board);
     assert_eq!((SCENE_FORMAT, CAMPAIGN_FORMAT), (5, 5));
 

@@ -177,10 +177,11 @@ At distant GM zoom levels one overview texture replaces the individual terrain s
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT`, `CAMPAIGN_FORMAT`, now 5). Version 5 adds paired gate leaves and wall
-breaches and expands legacy rowboats where the extra cells are free. Adding or changing a saved field bumps the
-format with a migration and a fixture (see `AGENTS.md`). Files are refused above 64 MB on
-read and on write.
+(`SCENE_FORMAT`, `CAMPAIGN_FORMAT`, now 5). Format 3 introduced grids of up to 1000 cells
+per side and larger fog masks. Format 5 adds windows, paired gates and wall breaches and
+expands legacy rowboats where the extra cells are free. Adding or changing a saved field
+bumps the format with a migration and a fixture (see `AGENTS.md`). Writes that exceed the
+64 MB read limit in pretty RON are retried in compact RON.
 The optional scene image is stored in the scene or the campaign's scene copy as base64
 encoded PNG or JPEG, together with its dimensions and marker positions. Formats 1 through 3
 load with no scene image. The import limits are 12 MiB, 8192 pixels per side and 32 million
