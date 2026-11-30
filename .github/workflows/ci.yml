@@ -83,4 +83,5 @@ jobs:
 
       - name: Build Windows executable
         if: github.event_name == 'push' || steps.changes.outputs.run_checks == 'true'
-        run: cargo build --locked -p table-app
+        # Exercise the Windows GUI subsystem while reusing the test dependencies.
+        run: cargo build --workspace --all-targets --locked --config 'profile.dev.package.table-app.debug-assertions=false'
