@@ -1,0 +1,28 @@
+(
+    format: 2,
+    campaign: (
+        name: "Archive",
+        players: [],
+        scenes: [(
+            id: (1),
+            source: None,
+            scene: (
+                name: "Archive",
+                theme: (0),
+                grid: (cols: 1, rows: 1),
+                cells: [(kind: Floor, theme: (0), look: 0)],
+                objects: [],
+                notes: [],
+                next_id: 1,
+                ambient: Dark,
+                lights: [],
+                light_zones: [],
+                effects: [],
+                tags: ["archive"],
+            ),
+        )],
+        journal: [],
+        current: Some((1)),
+        next_id: 2,
+    ),
+)

@@ -1,0 +1,17 @@
+(
+    format: 2,
+    scene: (
+        name: "Archive",
+        theme: (0),
+        grid: (cols: 1, rows: 1),
+        cells: [(kind: Floor, theme: (0), look: 0)],
+        objects: [],
+        notes: [],
+        next_id: 1,
+        ambient: Dark,
+        lights: [],
+        light_zones: [],
+        effects: [],
+        tags: ["archive"],
+    ),
+)
