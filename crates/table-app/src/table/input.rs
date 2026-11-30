@@ -34,6 +34,24 @@ pub(super) fn key_of(code: KeyCode) -> Option<Key> {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_control_chord_survives_a_press_and_release_in_one_frame() {
+        let mut keys = ButtonInput::default();
+        keys.press(KeyCode::ControlLeft);
+        keys.press(KeyCode::KeyZ);
+        keys.release(KeyCode::KeyZ);
+        keys.release(KeyCode::ControlLeft);
+
+        assert!(ctrl_active(&keys));
+        keys.clear();
+        assert!(!ctrl_active(&keys));
+    }
+}
+
 /// The keys of the GM window, each turned into the same [`Command`] the menu gives.
 pub(super) fn handle_keys(
     keys: Res<ButtonInput<KeyCode>>,
