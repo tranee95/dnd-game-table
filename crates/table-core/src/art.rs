@@ -360,6 +360,19 @@ fn draw(w: u32, h: u32, f: impl Fn(f32, f32) -> [f32; 4]) -> Picture {
 mod tests {
     use super::*;
 
+    #[test]
+    fn image_marker_has_a_round_gold_face_with_a_dark_rim() {
+        let marker = image_marker();
+        assert_eq!(marker.width, marker.height);
+        let side = marker.width as usize;
+        let pixel = |x, y| &marker.pixels[(y * side + x) * 4..][..4];
+        let middle = side / 2;
+        assert_eq!(pixel(0, 0)[3], 0);
+        assert_eq!(pixel(2, middle), &[0, 0, 0, 255]);
+        assert_eq!(pixel(middle, 2), pixel(2, middle));
+        assert_eq!(pixel(middle, middle), &[255, 194, 77, 255]);
+    }
+
     const LOOKS: [Look; 15] = [
         Look::Glow,
         Look::Flame,
