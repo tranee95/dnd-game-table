@@ -74,5 +74,8 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked
 
+      - name: Test the local check runner
+        run: ./tools/test-agent-check.ps1
+
       - name: Build release
         run: cargo build --release --locked -p table-app

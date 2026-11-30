@@ -1,9 +1,9 @@
 # Architecture map
 
-Read this before touching the code, and update it in the same pull request whenever you
+Start with the section relevant to the task. Update it in the same pull request whenever you
 change modules, plugins, resources, screens, data flows, saved formats or where something
-is added. It is the map; `AGENTS.md` holds the rules; module docs (`//!` at the top of each
-file) say what one file does. Last checked against `main` on 2026-11-29.
+is added. Module docs (`//!` at the top of each file) describe individual files.
+Last checked against `main` on 2026-11-29.
 
 ## What the program is
 
@@ -156,6 +156,9 @@ a campaign are saved into the campaign's copy.
 Assets: `assets/packs/dndavid` (textures, props, effects; credits in `CREDITS.md`),
 `assets/packs/game-icons` (ribbon icons, CC BY 3.0), `assets/branding` (logo, fonts).
 The program looks for `assets/` next to the executable and in parent folders.
+Use art offered for free use by its author under CC0, CC BY or explicit public terms.
+Each pack's `CREDITS.md` records the author, source link and original terms. Exclude art
+from other franchises.
 
 ## Where to add things
 

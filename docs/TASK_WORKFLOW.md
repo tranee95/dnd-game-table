@@ -1,0 +1,33 @@
+# Task workflow
+
+## Intake and plan
+
+1. Read the request and any linked issue. Ask one batch of questions about unresolved behavior, scope or acceptance criteria. Use the answers in the plan. If the request already settles those decisions, start with the plan.
+2. Share the intended outcome, the implementation steps and how to verify the result. Keep the plan in the chat or issue. Use a separate `codex/` branch from current `origin/main`, with a worktree when the current checkout contains other work.
+
+## Implement
+
+- Read the relevant code and tests. For a behavior change, write a regression test, use the check runner to verify the expected failure, then commit `test: ...`. Implement the smallest fix or feature and verify that the same test passes.
+- Read a skill when its trigger matches the task. Keep project skills for recurring specialist work, with short descriptions and references loaded as needed. Store deterministic commands in `tools/` and project conventions in `AGENTS.md` or the relevant guide.
+
+## Review and check in parallel
+
+After implementation, start one read-only reviewer subagent and the check runner in parallel against the same committed revision and a clean worktree. Give the reviewer the base and head SHAs, acceptance criteria and any relevant constraints. Ask for actionable findings with file and line references, or an explicit pass. Use a fresh context when supported. Repeat affected checks and review any follow-up diff before publishing. Record the manual visual checks and their results for UI changes.
+
+Use PowerShell 7 (`pwsh`) to run the checks as a background tool process. `mise install` installs the project's check tools.
+
+```powershell
+# Test-first iteration: replace the filter with the regression test name.
+pwsh -NoProfile -File tools/agent-check.ps1 cargo test --locked -p table-core regression_test_name
+
+# Before pushing: use the same suite as the Linux CI job.
+pwsh -NoProfile -File tools/agent-check.ps1 mise run check
+```
+
+Read the summary and exit status. Open the log under `target/agent-checks/` when the failure summary needs more context. When a pre-push hook is installed, let it run as configured.
+
+## Publish, merge and close
+
+1. After local checks and review pass, push the task branch and open a PR targeting `main`. Include the outcome, checks and any visual checklist. Link a supplied issue. Use `Closes #N` when `main` is the GitHub default branch. Otherwise use `Refs #N` and close it after merge.
+2. Wait for **Checks (Linux)**, **Build and test (Windows)** and any other required GitHub gates on the current PR head. Resolve blocking findings and repeat verification when the head changes. Merge the verified head using the repository's allowed strategy. With GitHub CLI, pass `--match-head-commit <sha>` and the appropriate merge strategy to `gh pr merge`.
+3. Confirm the PR is merged into `main`. Verify that the linked issue is closed and close it if it still needs manual closure. For a chat task without an issue, report completion in the chat. If a required gate blocks delivery, report the blocker and leave the task open.
