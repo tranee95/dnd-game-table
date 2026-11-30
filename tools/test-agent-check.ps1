@@ -25,5 +25,6 @@ function Assert-Check($ChildCommand, $ExpectedExit, $ExpectedStatus) {
 
 $markers = '[Console]::WriteLine("stdout-marker"); [Console]::Error.WriteLine("stderr-marker");'
 Assert-Check "$markers exit 0" 0 PASS
-Assert-Check "$markers 1..100 | ForEach-Object { ''line-'' + `$_ }; 'last-line'; exit 7" 7 FAIL
+Assert-Check "$markers 1..100 | ForEach-Object { 'line-' + `$_ }; 'last-line'; exit 7" 7 FAIL
 Write-Output 'Agent check runner tests passed.'
+exit 0
