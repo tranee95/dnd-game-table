@@ -112,12 +112,15 @@ closes again whenever a scene is opened.
 2. `Session::apply` (core) changes the session (scene edits, tool changes, view commands),
    called through `input::apply`. Saving, leaving and the note dialog are passed to
    `library::autosave` through `session.wants`. Keys: `table_core::keys::command_for_key`.
-3. Changing `Table` (any field) marks it changed; the redraw systems (`redraw_map`,
+3. At the end of `TableSet::Input`, `spells::expire_spells` removes instantaneous spells
+   when their casting flash ends (1.6 seconds). The GM removes ongoing spell areas using
+   the existing spell tools.
+4. Changing `Table` (any field) marks it changed; the redraw systems (`redraw_map`,
    `redraw_tiles`, `map_view::redraw_gm_map`, ...) rebuild pictures and sprites from the
    scene using core's `render`, `light`, `fog`, `walls` functions.
-4. Light is recomputed from the scene plus spells (`spells::light_with_casts`), cached in
+5. Light is recomputed from the scene plus spells (`spells::light_with_casts`), cached in
    `LightCache`.
-5. Particles are pure functions of time (`particles`), asked every frame in `living.rs`.
+6. Particles are pure functions of time (`particles`), asked every frame in `living.rs`.
 
 Screens: `Screen` decides which systems run. `Start` and library screens draw with
 `library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
@@ -137,7 +140,7 @@ On disk, under the user's Documents folder (Windows profile or OneDrive, else
   `palette-favorites.txt`;
 - `DnD Table/Кампании/` one `.ron` per campaign (holds copies of its scenes and the session
   journal).
-Spells are never saved: they live in `Table.spells` only. Edits made to a scene during play in
+Spells are never saved: they live in `Session::spells` only. Edits made to a scene during play in
 a campaign are saved into the campaign's copy.
 
 Assets: `assets/packs/dndavid` (textures, props, effects; credits in `CREDITS.md`),

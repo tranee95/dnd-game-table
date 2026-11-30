@@ -559,6 +559,8 @@ impl Burst {
 pub enum Lasting {
     /// Over at once: the area only shows who is hit.
     Instant,
+    /// An ongoing area marker without light or blocking rules.
+    Area,
     /// Magical darkness: no light in it, not even a torch inside, and nothing seen through.
     Darkness,
     /// A wall of fire: opaque, burns bright, can be walked through.
@@ -574,7 +576,7 @@ impl Lasting {
     #[must_use]
     pub const fn blocks(self) -> Blocks {
         match self {
-            Self::Instant => Blocks::NONE,
+            Self::Instant | Self::Area => Blocks::NONE,
             Self::Darkness | Self::Fire | Self::Cloud => Blocks {
                 light: true,
                 ..Blocks::NONE
@@ -713,7 +715,7 @@ pub const SPELLS: [Spell; 14] = [
         name: "Духовные стражи",
         shape: Shape::Sphere { radius_ft: 15 },
         reach: Reach::Through,
-        lasting: Lasting::Instant,
+        lasting: Lasting::Area,
         burst: Burst::Radiant,
         color: [240, 220, 120],
     },
@@ -759,7 +761,7 @@ pub const SPELLS: [Spell; 14] = [
             width_ft: 10,
         },
         reach: Reach::Sight,
-        lasting: Lasting::Instant,
+        lasting: Lasting::Area,
         burst: Burst::Wind,
         color: [200, 230, 220],
     },
@@ -797,7 +799,7 @@ pub const SPELLS: [Spell; 14] = [
         name: "Паутина",
         shape: Shape::Cube { side_ft: 20 },
         reach: Reach::Sight,
-        lasting: Lasting::Instant,
+        lasting: Lasting::Area,
         burst: Burst::None,
         color: [225, 225, 215],
     },
@@ -813,6 +815,17 @@ pub struct PlacedSpell {
     pub angle: f32,
     /// When it was cast, in seconds of the app's clock.
     pub cast_at: f64,
+}
+
+impl PlacedSpell {
+    /// An instantaneous spell stays visible only for its casting flash.
+    #[must_use]
+    pub fn expired(&self, now: f64) -> bool {
+        now >= self.cast_at + f64::from(crate::particles::BURST_SECS)
+            && SPELLS
+                .get(self.spell)
+                .is_some_and(|spell| spell.lasting == Lasting::Instant)
+    }
 }
 
 /// The spell the left button places, as the GM resized it and chose how walls stop it.
@@ -1368,6 +1381,39 @@ mod tests {
     fn wall_of_force_is_a_hundred_feet_long() {
         let wall = SPELLS.iter().find(|s| s.name == "Стена силы").unwrap();
         assert!(matches!(wall.shape, Shape::Line { length_ft: 100, .. }));
+    }
+
+    #[test]
+    fn only_instantaneous_spells_expire_after_the_cast_flash() {
+        let instantaneous = [
+            "Огненный шар",
+            "Ледяная буря",
+            "Огненные ладони",
+            "Конус холода",
+            "Молния",
+            "Волна грома",
+        ];
+        let cast_at = 100.0;
+        let flash_ends = cast_at + f64::from(crate::particles::BURST_SECS);
+        for (spell, definition) in SPELLS.iter().enumerate() {
+            let placed = PlacedSpell {
+                spell,
+                cells: vec![CellPos::new(1, 1)],
+                from: Point::new(1.0, 1.0),
+                angle: 0.0,
+                cast_at,
+            };
+            assert!(!placed.expired(cast_at), "{}", definition.name);
+            assert!(!placed.expired(flash_ends - 0.01), "{}", definition.name);
+            for now in [flash_ends, flash_ends + 60.0] {
+                assert_eq!(
+                    placed.expired(now),
+                    instantaneous.contains(&definition.name),
+                    "{}",
+                    definition.name
+                );
+            }
+        }
     }
 
     #[test]
