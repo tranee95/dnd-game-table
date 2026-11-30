@@ -3,7 +3,7 @@
 ## Intake and plan
 
 1. Read the request and any linked issue. Ask one batch of questions about unresolved behavior, scope or acceptance criteria. Use the answers in the plan. If the request already settles those decisions, start with the plan.
-2. Share the intended outcome, the implementation steps and how to verify the result. Keep the plan in the chat or issue. Use a separate `codex/` branch from current `origin/main`, with a worktree when the current checkout contains other work.
+2. Share the intended outcome, the implementation steps and how to verify the result. Keep the plan in the chat or issue. Use a separate `codex/` branch from current `origin/main`, with a worktree when the current checkout contains other work. Record the absolute path of the worktree you create and keep task-generated logs and build artifacts inside it.
 
 ## Implement
 
@@ -30,4 +30,10 @@ Read the summary and exit status. Open the log under `target/agent-checks/` when
 
 1. After local checks and review pass, push the task branch and open a PR targeting `main`. Include the outcome, checks and any visual checklist. Link a supplied issue. Use `Closes #N` when `main` is the GitHub default branch. Otherwise use `Refs #N` and close it after merge.
 2. Wait for **Checks (Linux)**, **Build and test (Windows)** and any other required GitHub gates on the current PR head. Resolve blocking findings and repeat verification when the head changes. Merge the verified head using the repository's allowed strategy. With GitHub CLI, pass `--match-head-commit <sha>` and the appropriate merge strategy to `gh pr merge`.
-3. Confirm the PR is merged into `main`. Verify that the linked issue is closed and close it if it still needs manual closure. For a chat task without an issue, report completion in the chat. If a required gate blocks delivery, report the blocker and leave the task open.
+3. Confirm the PR is merged into `main`. Verify that the linked issue is closed and close it if it still needs manual closure. If a required gate blocks delivery, report the blocker and keep the task and worktree open.
+
+## Clean up before reporting completion
+
+If you created a worktree, clean it up after confirming the merge and closing any linked issue. Wait for all task processes to exit. From the original checkout, match the recorded absolute task worktree path against `git worktree list --porcelain`. Inspect `git -C <task-worktree> status --porcelain=v1 --untracked-files=all --ignored=traditional` so the list includes individual ignored files. Summarize long lists locally. Proceed only if the worktree belongs to this task, has no tracked changes or untracked files, and contains only disposable task outputs among its ignored files.
+
+Run `git worktree remove <task-worktree>` without `--force`, then verify that the directory and its registration are gone. This removes local outputs such as the worktree's `target/` directory. If the worktree is locked, contains unexpected files, or Git refuses removal, keep it and report the path and reason. Leave the original checkout and any other worktrees untouched.
