@@ -199,8 +199,12 @@ pub fn full_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Vec<M
     if let Some((c, _)) = here {
         menu.effects_section(scene, c);
         if info.spells > 0 {
-            menu.title("Заклинания");
-            menu.item("Убрать заклинание отсюда", "", Command::RemoveSpellAt(c));
+            menu.title(crate::tr!("Заклинания", "Spells"));
+            menu.item(
+                crate::tr!("Убрать заклинание отсюда", "Remove spell from this cell"),
+                "",
+                Command::RemoveSpellAt(c),
+            );
             menu.spells_off(info.spells);
         }
     }
@@ -230,12 +234,18 @@ impl Menu {
     }
 
     fn editor_section(&mut self, info: &MenuInfo) {
-        self.title("Редактор");
-        self.item("Отменить", "Ctrl+Z", Command::Undo);
+        self.title(crate::tr!("Редактор", "Editor"));
+        self.item(crate::tr!("Отменить", "Undo"), "Ctrl+Z", Command::Undo);
         let toggle = if info.editing {
-            "Выключить рисование (ЛКМ снова открывает туман)"
+            crate::tr!(
+                "Выключить рисование (ЛКМ снова открывает туман)",
+                "Stop drawing (left click reveals fog)"
+            )
         } else {
-            "Включить рисование левой кнопкой"
+            crate::tr!(
+                "Включить рисование левой кнопкой",
+                "Draw with the left button"
+            )
         };
         self.item(toggle, "Tab", Command::ToggleEditor);
         // The tools and their keys come from the tool list, so the menu cannot drift from it.
@@ -249,41 +259,59 @@ impl Menu {
     }
 
     pub(crate) fn table_section(&mut self, cell: Option<CellPos>, curtain: bool) {
-        self.title("Карта на столе");
+        self.title(crate::tr!("Карта на столе", "Table map"));
         let label = if curtain {
-            "Открыть стол"
+            crate::tr!("Открыть стол", "Show the table")
         } else {
-            "Закрыть стол шторкой"
+            crate::tr!("Закрыть стол шторкой", "Close the curtain")
         };
-        self.item(label, "Пробел", Command::ToggleCurtain);
-        self.item("Повернуть по часовой", ">", Command::TurnClockwise);
+        self.item(label, crate::tr!("Пробел", "Space"), Command::ToggleCurtain);
         self.item(
-            "Повернуть против часовой",
+            crate::tr!("Повернуть по часовой", "Rotate clockwise"),
+            ">",
+            Command::TurnClockwise,
+        );
+        self.item(
+            crate::tr!("Повернуть против часовой", "Rotate counterclockwise"),
             "<",
             Command::TurnCounterclockwise,
         );
         if let Some(c) = cell {
             self.item(
-                "Показать эту клетку в центре стола",
+                crate::tr!(
+                    "Показать эту клетку в центре стола",
+                    "Center the table on this cell"
+                ),
                 "",
                 Command::CenterOn(c),
             );
         }
-        self.item("Клетка крупнее", "+", Command::CellBigger);
-        self.item("Клетка мельче", "−", Command::CellSmaller);
+        self.item(
+            crate::tr!("Клетка крупнее", "Larger cells"),
+            "+",
+            Command::CellBigger,
+        );
+        self.item(
+            crate::tr!("Клетка мельче", "Smaller cells"),
+            "−",
+            Command::CellSmaller,
+        );
     }
 
     pub(crate) fn fog_section(&mut self, scene: &Scene, cell: Option<CellPos>, brush: u32) {
-        self.title("Туман войны");
+        self.title(crate::tr!("Туман войны", "Fog of war"));
         if let Some(c) = cell {
             self.item(
-                format!("Открыть здесь (кисть {brush})"),
-                "ЛКМ",
+                crate::tr_format!(
+                    "Открыть здесь (кисть {brush})",
+                    "Reveal here (brush {brush})"
+                ),
+                crate::tr!("ЛКМ", "LMB"),
                 Command::RevealAt(c),
             );
             self.item(
-                format!("Скрыть здесь (кисть {brush})"),
-                "Shift+ЛКМ",
+                crate::tr_format!("Скрыть здесь (кисть {brush})", "Hide here (brush {brush})"),
+                crate::tr!("Shift+ЛКМ", "Shift+LMB"),
                 Command::HideAt(c),
             );
         }
@@ -291,18 +319,26 @@ impl Menu {
         for (i, area) in scene.fog().areas().iter().enumerate() {
             let open = scene.fog().area_revealed(grid, area.id) == Some(true);
             let verb = if open {
-                "Закрыть"
+                crate::tr!("Закрыть", "Hide")
             } else {
-                "Открыть"
+                crate::tr!("Открыть", "Reveal")
             };
             self.item(
-                format!("{verb} комнату «{}»", area.name),
+                crate::tr_format!("{verb} комнату «{}»", "{verb} room “{}”", area.name),
                 AREA_KEYS.get(i).copied().unwrap_or(""),
                 Command::ToggleArea(area.id),
             );
         }
-        self.item("Кисть больше", "]", Command::BrushBigger);
-        self.item("Кисть меньше", "[", Command::BrushSmaller);
+        self.item(
+            crate::tr!("Кисть больше", "Larger brush"),
+            "]",
+            Command::BrushBigger,
+        );
+        self.item(
+            crate::tr!("Кисть меньше", "Smaller brush"),
+            "[",
+            Command::BrushSmaller,
+        );
     }
 
     pub(crate) fn scene_section(
@@ -311,32 +347,43 @@ impl Menu {
         here: Option<(CellPos, CellKind)>,
         in_campaign: bool,
     ) {
-        self.title("Сцена");
-        self.item("Изображение для игроков", "", Command::ToggleImageBoard);
+        self.title(crate::tr!("Сцена", "Scene"));
+        self.item(
+            crate::tr!("Изображение для игроков", "Image for players"),
+            "",
+            Command::ToggleImageBoard,
+        );
         if let Some((c, CellKind::Door { open, .. })) = here {
             let label = if open {
-                "Закрыть дверь"
+                crate::tr!("Закрыть дверь", "Close door")
             } else {
-                "Открыть дверь"
+                crate::tr!("Открыть дверь", "Open door")
             };
             self.item(label, "D", Command::ToggleDoor(c));
         }
         let light = match scene.ambient {
-            LightLevel::Dark => "темнота",
-            LightLevel::Dim => "сумерки",
-            LightLevel::Bright => "день",
+            LightLevel::Dark => crate::tr!("темнота", "dark"),
+            LightLevel::Dim => crate::tr!("сумерки", "twilight"),
+            LightLevel::Bright => crate::tr!("день", "daylight"),
         };
         self.item(
-            format!("Сменить уличный свет (сейчас {light})"),
+            crate::tr_format!(
+                "Сменить уличный свет (сейчас {light})",
+                "Change outdoor light (now {light})"
+            ),
             "N",
             Command::NextLight,
         );
 
-        self.item("Сохранить сцену", "Ctrl+S", Command::SaveScene);
+        self.item(
+            crate::tr!("Сохранить сцену", "Save scene"),
+            "Ctrl+S",
+            Command::SaveScene,
+        );
         let back = if in_campaign {
-            "← К кампании"
+            crate::tr!("← К кампании", "← Back to campaign")
         } else {
-            "← К реестру сцен"
+            crate::tr!("← К реестру сцен", "← Back to scene library")
         };
         self.item(back, "", Command::ToRegistry);
         if let Some((c, _)) = here {
@@ -344,13 +391,21 @@ impl Menu {
                 Some(note) => {
                     let text: String = note.text.chars().take(30).collect();
                     self.item(
-                        format!("Изменить заметку «{text}»…"),
+                        crate::tr_format!("Изменить заметку «{text}»…", "Edit note “{text}”…"),
                         "",
                         Command::EditNoteAt(c),
                     );
-                    self.item("Удалить заметку", "", Command::RemoveNoteAt(c));
+                    self.item(
+                        crate::tr!("Удалить заметку", "Delete note"),
+                        "",
+                        Command::RemoveNoteAt(c),
+                    );
                 }
-                None => self.item("Заметка мастера сюда…", "", Command::AddNoteAt(c)),
+                None => self.item(
+                    crate::tr!("Заметка мастера сюда…", "Add a GM note here…"),
+                    "",
+                    Command::AddNoteAt(c),
+                ),
             }
         }
     }
@@ -358,65 +413,88 @@ impl Menu {
     /// Takes every spell off the map at once.
     pub(crate) fn spells_off(&mut self, count: usize) {
         self.item(
-            format!("Убрать все заклинания ({count})"),
+            crate::tr_format!(
+                "Убрать все заклинания ({count})",
+                "Remove all spells ({count})"
+            ),
             "",
             Command::ClearSpells,
         );
     }
 
     fn effects_section(&mut self, scene: &Scene, cell: CellPos) {
-        self.title("Эффекты");
+        self.title(crate::tr!("Эффекты", "Effects"));
         for kind in EffectKind::ALL {
             self.item(
-                format!("Поставить «{}» сюда", kind.name()),
+                crate::tr_format!("Поставить «{}» сюда", "Place “{}” here", kind.name()),
                 "",
                 Command::PlaceEffectAt(cell, kind),
             );
         }
         if let Some(effect) = scene.effect_at(cell) {
             let name = effect.kind.name();
-            for (clockwise, way) in [(true, "по часовой"), (false, "против часовой")]
-            {
+            for (clockwise, way) in [
+                (true, crate::tr!("по часовой", "clockwise")),
+                (false, crate::tr!("против часовой", "counterclockwise")),
+            ] {
                 self.item(
-                    format!("Повернуть «{name}» {way}"),
+                    crate::tr_format!("Повернуть «{name}» {way}", "Rotate “{name}” {way}"),
                     "",
                     Command::TurnEffectAt { cell, clockwise },
                 );
             }
-            self.item("Убрать эффект отсюда", "", Command::RemoveEffectAt(cell));
+            self.item(
+                crate::tr!("Убрать эффект отсюда", "Remove effect from this cell"),
+                "",
+                Command::RemoveEffectAt(cell),
+            );
         }
     }
 
     fn props_section(&mut self, scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) {
-        self.title("Предметы");
+        self.title(crate::tr!("Предметы", "Props"));
         if let Some(c) = cell {
             if let Some(name) = &info.prop_name {
                 self.item(
-                    format!("Поставить «{name}» сюда"),
+                    crate::tr_format!("Поставить «{name}» сюда", "Place “{name}” here"),
                     "",
                     Command::PlacePropAt(c),
                 );
             }
             if scene.object_at(c).is_some() {
-                for (clockwise, way) in [(true, "по часовой"), (false, "против часовой")]
-                {
+                for (clockwise, way) in [
+                    (true, crate::tr!("по часовой", "clockwise")),
+                    (false, crate::tr!("против часовой", "counterclockwise")),
+                ] {
                     self.item(
-                        format!("Повернуть этот предмет {way}"),
+                        crate::tr_format!("Повернуть этот предмет {way}", "Rotate this prop {way}"),
                         "",
                         Command::TurnPropAt { cell: c, clockwise },
                     );
                 }
                 self.item(
-                    "Убрать предмет отсюда",
-                    "Shift+ПКМ",
+                    crate::tr!("Убрать предмет отсюда", "Remove prop from this cell"),
+                    crate::tr!("Shift+ПКМ", "Shift+RMB"),
                     Command::RemovePropAt(c),
                 );
             }
         }
-        self.item("Следующий предмет", "E", Command::NextProp);
-        self.item("Предыдущий предмет", "Q", Command::PrevProp);
         self.item(
-            format!("Повернуть предмет (сейчас {}°)", info.prop_turn),
+            crate::tr!("Следующий предмет", "Next prop"),
+            "E",
+            Command::NextProp,
+        );
+        self.item(
+            crate::tr!("Предыдущий предмет", "Previous prop"),
+            "Q",
+            Command::PrevProp,
+        );
+        self.item(
+            crate::tr_format!(
+                "Повернуть предмет (сейчас {}°)",
+                "Rotate prop (now {}°)",
+                info.prop_turn
+            ),
             "R",
             Command::TurnProp,
         );

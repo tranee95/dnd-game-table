@@ -124,12 +124,12 @@ impl VegetationDensity {
     pub const ALL: [Self; 4] = [Self::Sparse, Self::Normal, Self::Dense, Self::VeryDense];
 
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Sparse => "Редко",
-            Self::Normal => "Средне",
-            Self::Dense => "Густо",
-            Self::VeryDense => "Очень густо",
+            Self::Sparse => crate::tr!("Редко", "Sparse"),
+            Self::Normal => crate::tr!("Средне", "Medium"),
+            Self::Dense => crate::tr!("Густо", "Dense"),
+            Self::VeryDense => crate::tr!("Очень густо", "Very dense"),
         }
     }
 
@@ -337,6 +337,7 @@ mod tests {
         Prop {
             id: id.into(),
             name: id.into(),
+            name_en: None,
             category: "test".into(),
             file: format!("{id}.png"),
             width,

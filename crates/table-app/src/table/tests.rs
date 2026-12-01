@@ -43,7 +43,7 @@ fn editor() -> (App, Entity) {
         .add_message::<MouseWheel>()
         .add_message::<FileDragAndDrop>()
         .insert_resource(Screen::Edit)
-        .insert_resource(library::Library::new(std::env::temp_dir()))
+        .insert_resource(library::Library::new(&std::env::temp_dir()))
         .insert_resource(Table {
             session: Session::new(demo_tavern(), Viewport::new(screen, Calibration::default())),
             window,

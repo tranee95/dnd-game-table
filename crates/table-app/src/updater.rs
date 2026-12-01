@@ -44,7 +44,11 @@ fn install(
     let mut sha = Sha256::new();
     io::copy(archive, &mut sha)?;
     if format!("sha256:{:x}", sha.finalize()) != digest {
-        return Err("SHA-256 архива не совпадает с GitHub".into());
+        return Err(crate::tr!(
+            "SHA-256 архива не совпадает с GitHub",
+            "Archive SHA-256 does not match GitHub"
+        )
+        .into());
     }
     archive.rewind()?;
     let mut zip = zip::ZipArchive::new(archive)?;
@@ -53,7 +57,9 @@ fn install(
     let mut total = 0_u64;
     for i in 0..zip.len() {
         let mut item = zip.by_index(i)?;
-        let path = item.enclosed_name().ok_or("Недопустимый путь в ZIP")?;
+        let path = item
+            .enclosed_name()
+            .ok_or(crate::tr!("Недопустимый путь в ZIP", "Invalid path in ZIP"))?;
         let relative = if path == Path::new("dnd-table.exe") {
             Path::new("dnd-table.exe")
         } else if let Ok(asset) = path.strip_prefix(&prefix) {
@@ -71,28 +77,39 @@ fn install(
             .components()
             .all(|c| matches!(c, std::path::Component::Normal(_)))
         {
-            return Err("Недопустимый путь внутри пакета".into());
+            return Err(crate::tr!(
+                "Недопустимый путь внутри пакета",
+                "Invalid path inside package"
+            )
+            .into());
         }
         total = total
             .checked_add(item.size())
-            .ok_or("Некорректный размер ZIP")?;
+            .ok_or(crate::tr!("Некорректный размер ZIP", "Invalid ZIP size"))?;
         if total > 2 * 1024 * 1024 * 1024 || item.is_symlink() {
-            return Err("Недопустимое содержимое ZIP".into());
+            return Err(crate::tr!("Недопустимое содержимое ZIP", "Invalid ZIP contents").into());
         }
         let dest = stage.path().join(relative);
-        fs::create_dir_all(dest.parent().ok_or("Нет родительской папки")?)?;
+        fs::create_dir_all(dest.parent().ok_or(crate::tr!(
+            "Нет родительской папки",
+            "Missing parent folder"
+        ))?)?;
         let size = item.size();
         if io::copy(
             &mut item.by_ref().take(size + 1),
             &mut File::create_new(dest)?,
         )? != size
         {
-            return Err("Некорректный размер файла".into());
+            return Err(crate::tr!("Некорректный размер файла", "Invalid file size").into());
         }
     }
     let binary = stage.path().join("dnd-table.exe");
     if !binary.is_file() || !has_assets(stage.path()) {
-        return Err("В архиве отсутствует игра или ресурсы".into());
+        return Err(crate::tr!(
+            "В архиве отсутствует игра или ресурсы",
+            "The game or its assets are missing from the archive"
+        )
+        .into());
     }
     // Publish immutable resources first. Until the executable switches, the running
     // version continues to read its own directory, even if replacement fails.
@@ -146,9 +163,16 @@ struct GithubAsset {
 fn parse_latest(bytes: &[u8]) -> Result<(Version, GithubRelease)> {
     let release: GithubRelease = serde_json::from_slice(bytes)?;
     if release.draft || release.prerelease {
-        return Err("GitHub вернул предварительный релиз".into());
+        return Err(crate::tr!(
+            "GitHub вернул предварительный релиз",
+            "GitHub returned a prerelease"
+        )
+        .into());
     }
-    let version = stable(&release.tag_name).ok_or("Некорректная версия релиза")?;
+    let version = stable(&release.tag_name).ok_or(crate::tr!(
+        "Некорректная версия релиза",
+        "Invalid release version"
+    ))?;
     Ok((version, release))
 }
 
@@ -212,8 +236,9 @@ fn update(resources: &Path, current: &Version) -> Result<bool> {
     let prompt = || {
         MessageDialog::new()
             .set_title("D&D Game Table")
-            .set_description(format!(
+            .set_description(crate::tr_format!(
                 "Установлена версия {}. Обновиться до версии {}?",
+                "Version {} is installed. Update to version {}?",
                 release_tag(current),
                 release_tag(&version)
             ))
@@ -226,11 +251,11 @@ fn update(resources: &Path, current: &Version) -> Result<bool> {
             .assets
             .iter()
             .find(|a| a.name == ARCHIVE && a.state == "uploaded" && (1..=LIMIT).contains(&a.size))
-            .ok_or("Нет архива Windows")?;
-        let digest = asset
-            .digest
-            .as_deref()
-            .ok_or("Нет контрольной суммы релиза")?;
+            .ok_or(crate::tr!("Нет архива Windows", "Missing Windows archive"))?;
+        let digest = asset.digest.as_deref().ok_or(crate::tr!(
+            "Нет контрольной суммы релиза",
+            "Missing release checksum"
+        ))?;
         let mut file = tempfile::tempfile_in(resources)?;
         self_update::Download::from_url(format!(
             "https://github.com/tranee95/dnd-game-table/releases/download/{}/{ARCHIVE}",
@@ -244,7 +269,11 @@ fn update(resources: &Path, current: &Version) -> Result<bool> {
         .timeout(Duration::from_secs(90))
         .download_to(&mut file)?;
         if file.metadata()?.len() != asset.size {
-            return Err("Размер загрузки не совпадает с GitHub".into());
+            return Err(crate::tr!(
+                "Размер загрузки не совпадает с GitHub",
+                "Download size does not match GitHub"
+            )
+            .into());
         }
         install(resources, &version, &mut file, digest, |exe| {
             replace_with_backup(&std::env::current_exe()?, || {
@@ -259,11 +288,17 @@ fn update(resources: &Path, current: &Version) -> Result<bool> {
     match &result {
         Ok(()) => notify(
             MessageLevel::Info,
-            &format!("Установлена версия {version}. Нажмите OK для запуска."),
+            &crate::tr_format!(
+                "Установлена версия {version}. Нажмите OK для запуска.",
+                "Version {version} is installed. Click OK to launch."
+            ),
         ),
         Err(e) => notify(
             MessageLevel::Warning,
-            &format!("Не удалось установить {version}. Будет запущена установленная игра.\n{e}"),
+            &crate::tr_format!(
+                "Не удалось установить {version}. Будет запущена установленная игра.\n{e}",
+                "Could not install {version}. The installed game will launch.\n{e}"
+            ),
         ),
     }
     result.map(|()| true)
@@ -295,7 +330,10 @@ fn log(error: &dyn Error) {
 pub(super) fn before_start() -> bool {
     let result = (|| -> Result<bool> {
         let exe = std::env::current_exe()?;
-        let root = exe.parent().ok_or("Нет папки установки")?;
+        let root = exe.parent().ok_or(crate::tr!(
+            "Нет папки установки",
+            "Missing installation folder"
+        ))?;
         let resources = root.join("resources");
         let tag = env!("DND_RELEASE_TAG");
         if !has_assets(&resources.join(tag))
@@ -303,7 +341,10 @@ pub(super) fn before_start() -> bool {
         {
             return Ok(false);
         }
-        let version = stable(tag).ok_or("Некорректная версия игры")?;
+        let version = stable(tag).ok_or(crate::tr!(
+            "Некорректная версия игры",
+            "Invalid game version"
+        ))?;
         if !update(&resources, &version)? {
             return Ok(false);
         }

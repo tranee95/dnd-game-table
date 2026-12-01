@@ -24,27 +24,30 @@ impl Layer {
 
     /// The short name under its eye on the ribbon.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Floor => "Пол",
-            Self::Walls => "Стены",
-            Self::Props => "Предм.",
-            Self::Effects => "Эффекты",
-            Self::Light => "Свет",
-            Self::Fog => "Туман",
+            Self::Floor => crate::tr!("Пол", "Floor"),
+            Self::Walls => crate::tr!("Стены", "Walls"),
+            Self::Props => crate::tr!("Предм.", "Props"),
+            Self::Effects => crate::tr!("Эффекты", "Effects"),
+            Self::Light => crate::tr!("Свет", "Light"),
+            Self::Fog => crate::tr!("Туман", "Fog"),
         }
     }
 
     /// What it hides, for the hint.
     #[must_use]
-    pub const fn hint(self) -> &'static str {
+    pub fn hint(self) -> &'static str {
         match self {
-            Self::Floor => "пол и землю",
-            Self::Walls => "стены и двери",
-            Self::Props => "предметы",
-            Self::Effects => "огонь, дым и прочие эффекты",
-            Self::Light => "тени от освещения",
-            Self::Fog => "туман войны",
+            Self::Floor => crate::tr!("пол и землю", "floor and ground"),
+            Self::Walls => crate::tr!("стены и двери", "walls and doors"),
+            Self::Props => crate::tr!("предметы", "props"),
+            Self::Effects => crate::tr!(
+                "огонь, дым и прочие эффекты",
+                "fire, smoke and other effects"
+            ),
+            Self::Light => crate::tr!("тени от освещения", "lighting shadows"),
+            Self::Fog => crate::tr!("туман войны", "fog of war"),
         }
     }
 

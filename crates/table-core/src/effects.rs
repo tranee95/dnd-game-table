@@ -35,15 +35,15 @@ impl EffectKind {
 
     /// The name the GM sees.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Campfire => "Костёр",
-            Self::Fireplace => "Камин",
-            Self::Lamp => "Лампа",
-            Self::Smoke => "Дым",
-            Self::Flies => "Мухи",
-            Self::Birds => "Птицы",
-            Self::Wind => "Ветер",
+            Self::Campfire => crate::tr!("Костёр", "Campfire"),
+            Self::Fireplace => crate::tr!("Камин", "Fireplace"),
+            Self::Lamp => crate::tr!("Лампа", "Lamp"),
+            Self::Smoke => crate::tr!("Дым", "Smoke"),
+            Self::Flies => crate::tr!("Мухи", "Flies"),
+            Self::Birds => crate::tr!("Птицы", "Birds"),
+            Self::Wind => crate::tr!("Ветер", "Wind"),
         }
     }
 

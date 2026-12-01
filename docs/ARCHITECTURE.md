@@ -84,6 +84,8 @@ Screens, files, library
   (a campaign keeps its own copies of scenes), `store` (registry folder on disk, trash,
   import), `files` (RON formats with a version, atomic write), `pack` (texture packs:
   `pack.ron`, themes, props), `logo`, `demo` (built-in tavern).
+- `preferences` (application settings RON, settings page layout, display assignment and
+  Russian/English interface strings). UI labels use the active language when drawn.
 
 ## Windows release startup
 
@@ -103,6 +105,7 @@ bilingual guide when a numeric version tag or `7.0.0a` (Cargo `7.0.0-alpha.1`) p
 `build.rs` links the Windows icon resource. `window_icon.rs` applies it to both native
 windows when they open. The release scripts link the same icon into the game and setup.
 The start menu displays the running binary's Cargo package version at the lower left.
+The gear at the upper right opens the language, data folder and display settings.
 `diagnostics.rs` adds a file layer for engine and editor events and captures Rust panic
 backtraces. On Windows the current and previous launch logs live under
 `%LOCALAPPDATA%/DnD Table/logs/`.
@@ -124,6 +127,7 @@ constants and a few shared helpers. Submodules in `table/` (the last four were c
 | `spells.rs`, `living.rs` | spell aiming and drawing; effect and spell particles |
 | `logo.rs` | logo on the start menu and on the closed curtain |
 | `window.rs` | GM window camera and size; opening the table window on the chosen monitor; following window sizes |
+| `settings.rs` | settings page input, native data-folder picker, and connected display inventory |
 | `input.rs` | keys (`key_of` maps the window's key codes to core's `Key`), left button fog brush, placing, right-button remove, the thin wrappers `apply`/`sync_tools`/`select_at` over `Session` |
 | `draw.rs` | the table's map, tiles, doors, wall lines, props, grid, GM props, note marks, water flow |
 | `terrain.rs` | terrain edges with sand along animated water and rotated walls. Each window reuses up to 16 atlas textures. Slots used by the current redraw stay pinned. The table uses only revealed cells |
@@ -201,17 +205,21 @@ encoded PNG or JPEG, together with its dimensions and marker positions. Formats 
 load with no scene image. The import limits are 12 MiB, 8192 pixels per side and 32 million
 pixels total. Zoom, pan and the active presentation are session state.
 
-On disk, under the user's Documents folder (Windows profile or OneDrive, else
-`XDG_DOCUMENTS_DIR`, else `~/Documents`):
-- `DnD Table/Сцены/` one `.ron` per scene, `trash/` for deleted ones, and
+The default data folder is `DnD Table` under the user's Documents folder (Windows profile or
+OneDrive, else `XDG_DOCUMENTS_DIR`, else `~/Documents`). Changing it opens another library
+and leaves existing files in place. The path, language and display assignments persist in
+`settings.ron` under `%LOCALAPPDATA%/DnD Table` on Windows and the user's config directory
+on other platforms. Each data folder contains the following:
+- `Сцены/` one `.ron` per scene, `trash/` for deleted ones, and
   `palette-favorites.txt`;
-- `DnD Table/Кампании/` one `.ron` per campaign (holds copies of its scenes and the session
+- `Кампании/` one `.ron` per campaign (holds copies of its scenes and the session
   journal).
 Spells are never saved: they live in `Session::spells` only. Edits made to a scene during play in
 a campaign are saved into the campaign's copy.
 
 Assets: `assets/packs/dndavid` (textures, props, effects; credits in `CREDITS.md`),
 `assets/packs/game-icons` (ribbon icons, CC BY 3.0), `assets/branding` (logo, fonts).
+Packs may provide `name_en` alongside the original names for materials, props and themes.
 The program looks for `assets/` next to the executable and in parent folders.
 Use art offered for free use by its author under CC0, CC BY or explicit public terms.
 Each pack's `CREDITS.md` records the author, source link and original terms. Exclude art

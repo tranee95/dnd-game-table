@@ -9,13 +9,10 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::text::FontSource;
-use bevy::window::{
-    Monitor, MonitorSelection, PrimaryMonitor, PrimaryWindow, WindowMode, WindowRef,
-    WindowResolution,
-};
+use bevy::window::{MonitorSelection, PrimaryWindow, WindowMode, WindowRef, WindowResolution};
 use table_core::calibration::Calibration;
 use table_core::demo::demo_tavern;
-use table_core::display::{MonitorInfo, TableMonitor, choose_table_monitor};
+use table_core::display::TableMonitor;
 use table_core::grid::CellPos;
 use table_core::keys::{Key, command_for_key};
 use table_core::layers::Layers;
@@ -51,6 +48,7 @@ mod map_view;
 mod panel;
 mod pointer;
 mod rulers;
+mod settings;
 mod spells;
 mod status;
 mod terrain;
@@ -67,12 +65,13 @@ use self::input::{apply, handle_keys, paint_fog, place_on_click, remove_props, s
 use self::status::{GmStatus, update_gm_status};
 use self::window::{follow_gm_size, follow_table_size, open_table_window, setup_gm_window};
 pub(crate) use library::Screen;
+pub(crate) use settings::Settings;
 
 /// Everything drawn for the table lives on this layer, so the GM camera does not see it twice.
 const TABLE_LAYER: usize = 1;
 const TABLE_BACKGROUND: Color = Color::srgb(0.03, 0.03, 0.04);
 const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
-const UI_FONTS: &str = "Segoe UI, Arial, DejaVu Sans, sans-serif";
+const UI_FONTS: &str = "Segoe UI, Segoe UI Symbol, Arial, DejaVu Sans, sans-serif";
 const GM_STATUS_FONT: f32 = 14.0;
 const GM_MARGIN: f32 = 16.0;
 const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
@@ -108,6 +107,8 @@ impl Plugin for TablePlugin {
             .init_resource::<terrain::TerrainTransitions>()
             .init_resource::<spells::SpellAim>()
             .init_resource::<image_board::Presentation>()
+            .init_resource::<settings::Settings>()
+            .init_resource::<settings::Displays>()
             .init_resource::<Screen>()
             .add_systems(
                 Startup,
@@ -131,7 +132,9 @@ impl Plugin for TablePlugin {
             .add_systems(
                 Update,
                 (
+                    settings::refresh_displays,
                     library::show_screen,
+                    settings::settings_input.run_if(resource_equals(Screen::Start)),
                     library::start_input.run_if(resource_equals(Screen::Start)),
                     library::screen_input.run_if(not(resource_equals(Screen::Start))),
                     library::autosave
@@ -197,7 +200,13 @@ impl Plugin for TablePlugin {
             .add_systems(
                 Update,
                 (
-                    open_table_window.run_if(not(resource_exists::<Table>)),
+                    open_table_window
+                        .run_if(not(resource_exists::<Table>))
+                        .after(TableSet::Screens),
+                    window::apply_display_settings
+                        .after(TableSet::Screens)
+                        .before(TableSet::Input)
+                        .run_if(resource_exists::<Table>),
                     logo::place_curtain_logo
                         .after(follow_table_size)
                         .run_if(resource_exists::<Table>),

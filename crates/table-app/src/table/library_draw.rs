@@ -10,6 +10,7 @@ use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::light::{LightLevel, compute_lightmap};
 use table_core::logo::start_logo;
+use table_core::preferences::{Language, SettingButton, settings_gear, settings_layout};
 use table_core::preview::preview;
 use table_core::registry::TileRect;
 use table_core::render::{Palette, View, cell_colors};
@@ -21,6 +22,7 @@ use table_core::screens::{
 
 use super::library::{Dialog, Hover, Library, Page, SCREEN_LAYER, Screen, page, theme_names};
 use super::logo::Logo;
+use super::settings::{Displays, Settings};
 use super::ui_font;
 use crate::textures::Pack;
 
@@ -153,6 +155,8 @@ pub(super) fn draw_screens(
     pack: Option<Res<Pack>>,
     logo: Option<Res<Logo>>,
     mut images: ResMut<Assets<Image>>,
+    settings: Res<Settings>,
+    displays: Res<Displays>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     old: Query<Entity, With<ScreenPart>>,
     mut drawn_for: Local<Option<(u32, u32)>>,
@@ -164,6 +168,8 @@ pub(super) fn draw_screens(
     let size = (window.width() as u32, window.height() as u32);
     let fresh = library.is_changed()
         || screen.is_changed()
+        || (*screen == Screen::Start && settings.is_changed())
+        || (settings.open && displays.is_changed())
         || pack.as_ref().is_some_and(Res::is_changed)
         || logo.as_ref().is_some_and(Res::is_changed)
         || *drawn_for != Some(size);
@@ -181,6 +187,7 @@ pub(super) fn draw_screens(
         z: 12.0,
     };
     match *screen {
+        Screen::Start if settings.open => draw_settings(&mut pen, &settings, &displays, &library),
         Screen::Start => draw_start(&mut pen, &library, logo.as_deref()),
         // Over the map only a dialog is drawn.
         Screen::Edit => draw_dialog(&mut pen, &library),
@@ -216,7 +223,7 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
         );
     }
     pen.text(
-        "С чего начнём?",
+        crate::tr!("С чего начнём?", "Where shall we start?"),
         middle,
         top - 24.0,
         16.0,
@@ -256,13 +263,26 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
             pen.rect(mark, ACCENT, 11.5);
         }
     }
+    let gear = settings_gear(pen.width);
+    pen.rect(gear, BUTTON, 11.0);
+    pen.text(
+        "⚙",
+        gear.x + gear.w / 2.0,
+        gear.y + gear.h / 2.0,
+        29.0,
+        TEXT,
+        Anchor::CENTER,
+    );
     let bottom = if library.notice.is_some() {
         NOTICE_HEIGHT
     } else {
         MARGIN
     };
     pen.text(
-        concat!("Версия ", env!("DND_RELEASE_TAG")),
+        crate::tr!(
+            concat!("Версия ", env!("DND_RELEASE_TAG")),
+            concat!("Version ", env!("DND_RELEASE_TAG"))
+        ),
         MARGIN,
         pen.height - bottom,
         14.0,
@@ -270,6 +290,187 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
         Anchor::BOTTOM_LEFT,
     );
     draw_notice(pen, library);
+}
+
+#[allow(
+    clippy::too_many_lines,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
+fn draw_settings(pen: &mut Pen, settings: &Settings, displays: &Displays, library: &Library) {
+    let layout = settings_layout(pen.width, pen.height, displays.ids.len(), settings.page);
+    let left = layout.left;
+    let right = pen.width - left;
+    let preferences = &settings.preferences;
+    let assignment = displays.assignment(preferences);
+    let mut text =
+        |label: &str, x, y, size, color, anchor| pen.text(label, x, y, size, color, anchor);
+    text(
+        crate::tr!("Настройки", "Settings"),
+        left,
+        38.0,
+        28.0,
+        TEXT,
+        Anchor::CENTER_LEFT,
+    );
+    text(
+        crate::tr!("Язык интерфейса", "Interface language"),
+        left,
+        80.0,
+        16.0,
+        DIM,
+        Anchor::CENTER_LEFT,
+    );
+    text(
+        crate::tr!("Папка данных", "Data folder"),
+        left,
+        146.0,
+        16.0,
+        DIM,
+        Anchor::CENTER_LEFT,
+    );
+    let path = settings.data_dir().to_string_lossy();
+    let limit = ((right - left) / 8.0) as usize;
+    let path_text = if path.chars().count() > limit {
+        let left: String = path.chars().take(limit / 2).collect();
+        let right: String = path
+            .chars()
+            .skip(path.chars().count() - limit / 2 + 1)
+            .collect();
+        format!("{left}…{right}")
+    } else {
+        path.into_owned()
+    };
+    text(&path_text, left, 170.0, 14.0, TEXT, Anchor::CENTER_LEFT);
+    text(
+        crate::tr!(
+            "Смена папки открывает другую библиотеку. Файлы остаются на месте.",
+            "Switching folders opens another library. Existing files stay where they are."
+        ),
+        left,
+        236.0,
+        12.0,
+        DIM,
+        Anchor::CENTER_LEFT,
+    );
+    text(
+        crate::tr!("Экраны", "Displays"),
+        left,
+        264.0,
+        17.0,
+        TEXT,
+        Anchor::CENTER_LEFT,
+    );
+    text(
+        crate::tr!("Мастер", "GM"),
+        right - 158.0,
+        264.0,
+        14.0,
+        DIM,
+        Anchor::CENTER,
+    );
+    text(
+        crate::tr!("Игроки", "Players"),
+        right - 50.0,
+        264.0,
+        14.0,
+        DIM,
+        Anchor::CENTER,
+    );
+
+    for (row, (index, display)) in displays
+        .ids
+        .iter()
+        .enumerate()
+        .skip(layout.first)
+        .take(layout.rows)
+        .enumerate()
+    {
+        let name = if display.name.is_empty() {
+            crate::tr!("Монитор", "Display")
+        } else {
+            &display.name
+        };
+        let number = index + 1;
+        let [width, height] = display.size;
+        let [x, y] = display.position;
+        let letters = ((right - left - 220.0) / 7.0) as usize;
+        let center = 332.0 + row as f32 * 38.0;
+        text(
+            &clip(&format!("{number}. {name}"), letters),
+            left,
+            center - 7.0,
+            13.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+        text(
+            &format!("{width}×{height} · {x}, {y}"),
+            left,
+            center + 8.0,
+            11.0,
+            DIM,
+            Anchor::CENTER_LEFT,
+        );
+    }
+
+    let selected = crate::tr!("Выбран", "Selected");
+    let select = crate::tr!("Выбрать", "Select");
+    let auto = crate::tr!("Авто", "Auto");
+    for (action, rect) in layout.buttons {
+        let (label, active) = match action {
+            SettingButton::Back => (crate::tr!("Назад", "Back"), false),
+            SettingButton::Language(Language::Russian) => {
+                ("Русский", preferences.language == Language::Russian)
+            }
+            SettingButton::Language(Language::English) => {
+                ("English", preferences.language == Language::English)
+            }
+            SettingButton::Folder if settings.choosing_folder() => {
+                (crate::tr!("Выбор папки…", "Choosing folder…"), false)
+            }
+            SettingButton::Folder => (crate::tr!("Изменить папку", "Change folder"), false),
+            SettingButton::DefaultFolder => {
+                (crate::tr!("Папка по умолчанию", "Default folder"), false)
+            }
+            SettingButton::Gm(None) => (auto, preferences.gm_display.is_none()),
+            SettingButton::Table(None) => (auto, preferences.table_display.is_none()),
+            SettingButton::Gm(Some(i)) => {
+                let active = assignment.is_some_and(|(gm, _)| gm == i);
+                (if active { selected } else { select }, active)
+            }
+            SettingButton::Table(Some(i)) => {
+                let active = assignment.is_some_and(|(_, table)| table == i);
+                (if active { selected } else { select }, active)
+            }
+            SettingButton::Previous => (crate::tr!("← Назад", "← Previous"), false),
+            SettingButton::Next => (crate::tr!("Дальше →", "Next →"), false),
+        };
+        pen.button(rect, label, active || settings.hover == Some(action));
+    }
+    let status = settings
+        .message
+        .as_deref()
+        .or(library.notice.as_deref())
+        .or_else(|| match displays.ids.len() {
+            0 => Some(crate::tr!("Экраны не найдены", "No displays found")),
+            1 => Some(crate::tr!(
+                "Один экран: окно игроков откроется в оконном режиме",
+                "One display: the player view opens in a window"
+            )),
+            _ => None,
+        });
+    if let Some(status) = status {
+        pen.text(
+            &clip(status, limit + 12),
+            left,
+            pen.height - 17.0,
+            13.0,
+            DIM,
+            Anchor::CENTER_LEFT,
+        );
+    }
 }
 
 /// A screen of tiles: the tiles, the header over them, then the menu, a dialog and the
@@ -336,7 +537,10 @@ fn draw_search(pen: &mut Pen, library: &Library) {
     let y = r.y + r.h / 2.0;
     if library.search.is_empty() {
         pen.text(
-            "Поиск: название, #тег или тема. Просто начните печатать",
+            crate::tr!(
+                "Поиск: название, #тег или тема. Просто начните печатать",
+                "Search by name, #tag or theme. Just start typing"
+            ),
             r.x + 12.0,
             y,
             14.0,
@@ -453,32 +657,71 @@ fn draw_menu(pen: &mut Pen, library: &Library, page: &Page) {
 /// The question a dialog asks, what it says under it, and its "yes" button.
 fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
     match dialog {
-        Dialog::NewScene { .. } => ("Ширина × высота в клетках".to_owned(), "", "Создать"),
+        Dialog::NewScene { .. } => (
+            crate::tr!("Ширина × высота в клетках", "Width × height in cells").to_owned(),
+            "",
+            crate::tr!("Создать", "Create"),
+        ),
         Dialog::DeleteScene { name, .. } => (
-            format!("Удалить «{}»?", clip(name, 28)),
-            "Сцена уйдёт в корзину, вернуть её можно оттуда.",
-            "Удалить",
+            crate::tr_format!("Удалить «{}»?", "Delete “{}”?", clip(name, 28)),
+            crate::tr!(
+                "Сцена уйдёт в корзину, вернуть её можно оттуда.",
+                "The scene will move to the trash and can be restored."
+            ),
+            crate::tr!("Удалить", "Delete"),
         ),
         Dialog::DeleteCampaign { name, .. } => (
-            format!("Удалить кампанию «{}»?", clip(name, 24)),
-            "Файл уйдёт в папку «Кампании\\trash».",
-            "Удалить",
+            crate::tr_format!(
+                "Удалить кампанию «{}»?",
+                "Delete the “{}” campaign?",
+                clip(name, 24)
+            ),
+            crate::tr!(
+                "Файл уйдёт в папку «Кампании\\trash».",
+                "The campaign file will move to the trash."
+            ),
+            crate::tr!("Удалить", "Delete"),
         ),
         Dialog::RemoveCopy { name, .. } => (
-            format!("Убрать «{}» из кампании?", clip(name, 24)),
-            "Её изменения в этой кампании пропадут; в реестре сцена останется.",
-            "Убрать",
+            crate::tr_format!(
+                "Убрать «{}» из кампании?",
+                "Remove “{}” from the campaign?",
+                clip(name, 24)
+            ),
+            crate::tr!(
+                "Её изменения в этой кампании пропадут; в реестре сцена останется.",
+                "Campaign changes will be lost. The library scene will remain."
+            ),
+            crate::tr!("Убрать", "Remove"),
         ),
-        Dialog::RenameScene { .. } | Dialog::RenameCopy { .. } | Dialog::RenameCampaign { .. } => {
-            ("Новое название".to_owned(), "", "Готово")
-        }
-        Dialog::Tags { .. } => ("Теги через запятую".to_owned(), "", "Готово"),
-        Dialog::NewCampaign { .. } => ("Название кампании".to_owned(), "", "Создать"),
-        Dialog::Players { .. } => ("Игроки через запятую".to_owned(), "", "Готово"),
-        Dialog::Note { .. } => (
-            "Заметка мастера (видна только вам)".to_owned(),
+        Dialog::RenameScene { .. } | Dialog::RenameCopy { .. } | Dialog::RenameCampaign { .. } => (
+            crate::tr!("Новое название", "New name").to_owned(),
             "",
-            "Готово",
+            crate::tr!("Готово", "Done"),
+        ),
+        Dialog::Tags { .. } => (
+            crate::tr!("Теги через запятую", "Separate tags with commas").to_owned(),
+            "",
+            crate::tr!("Готово", "Done"),
+        ),
+        Dialog::NewCampaign { .. } => (
+            crate::tr!("Название кампании", "Campaign name").to_owned(),
+            "",
+            crate::tr!("Создать", "Create"),
+        ),
+        Dialog::Players { .. } => (
+            crate::tr!("Игроки через запятую", "Separate player names with commas").to_owned(),
+            "",
+            crate::tr!("Готово", "Done"),
+        ),
+        Dialog::Note { .. } => (
+            crate::tr!(
+                "Заметка мастера (видна только вам)",
+                "GM note (visible only to you)"
+            )
+            .to_owned(),
+            "",
+            crate::tr!("Готово", "Done"),
         ),
     }
 }
@@ -525,23 +768,38 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
             TEXT,
             Anchor::CENTER_LEFT,
         );
-        let mut hint = "Enter: готово, Esc: отмена".to_owned();
-        if let Dialog::NewScene { invalid, .. } = dialog {
+        let hint = if let Dialog::NewScene { invalid, .. } = dialog {
             let max = table_core::grid::MAX_SIDE;
             let (cols, rows) = table_core::screens::DEFAULT_SCENE_SIZE;
-            hint = if *invalid {
-                format!("Введите ширину × высоту от 1 до {max} клеток")
+            if *invalid {
+                crate::tr_format!(
+                    "Введите ширину × высоту от 1 до {max} клеток",
+                    "Enter a width and height from 1 to {max} cells"
+                )
             } else {
-                format!("От 1 до {max} клеток. По умолчанию {cols} × {rows}")
-            };
-        }
+                crate::tr_format!(
+                    "От 1 до {max} клеток. По умолчанию {cols} × {rows}",
+                    "1 to {max} cells. Default {cols} × {rows}"
+                )
+            }
+        } else {
+            crate::tr!(
+                "Enter: готово, Esc: отмена",
+                "Enter to confirm, Esc to cancel"
+            )
+            .to_owned()
+        };
         pen.text(&hint, x, r.y + 112.0, 12.0, DIM, Anchor::CENTER_LEFT);
     }
     for (is_yes, b) in answers {
         let lit = library.hover == Some(Hover::Answer(is_yes));
         let back = if is_yes { ACCENT } else { BUTTON };
         pen.rect(b, if lit { HOVER } else { back }, 32.0);
-        let label = if is_yes { yes } else { "Отмена" };
+        let label = if is_yes {
+            yes
+        } else {
+            crate::tr!("Отмена", "Cancel")
+        };
         pen.text(
             label,
             b.x + b.w / 2.0,

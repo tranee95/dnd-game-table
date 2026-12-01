@@ -1295,6 +1295,7 @@ mod tests {
         let props = [Prop {
             id: "barrel".into(),
             name: "Бочка".into(),
+            name_en: None,
             category: "test".into(),
             file: "barrel.png".into(),
             width: 1,

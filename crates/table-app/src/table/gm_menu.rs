@@ -80,7 +80,7 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
     MenuInfo {
         prop_name: pack
             .and_then(|p| p.def.props.get(table.session.prop))
-            .map(|p| p.name.clone()),
+            .map(|p| p.display_name().to_owned()),
         brush: table.session.brush,
         prop_turn: match table.session.rotation {
             Rotation::R0 => 0,
@@ -102,7 +102,7 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
             p.def
                 .choices(theme, table.session.paint.kind())
                 .iter()
-                .map(|m| m.name.clone())
+                .map(|m| m.display_name().to_owned())
                 .collect()
         }),
         look: table.session.look,
@@ -114,7 +114,7 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
                 let object = table.session.scene.objects().iter().find(|o| o.id == id)?;
                 Some(
                     pack.and_then(|p| p.def.prop(&object.prop))
-                        .map_or_else(|| object.prop.clone(), |p| p.name.clone()),
+                        .map_or_else(|| object.prop.clone(), |p| p.display_name().to_owned()),
                 )
             }
             Carry::Effect(id) => {
@@ -134,7 +134,7 @@ fn here_at(table: &Table, pack: Option<&Pack>, cell: CellPos) -> Here {
     Here {
         prop_name: scene.object_at(cell).map(|object| {
             pack.and_then(|p| p.def.prop(&object.prop))
-                .map_or_else(|| object.prop.clone(), |p| p.name.clone())
+                .map_or_else(|| object.prop.clone(), |p| p.display_name().to_owned())
         }),
         spell: table
             .session
@@ -143,14 +143,14 @@ fn here_at(table: &Table, pack: Option<&Pack>, cell: CellPos) -> Here {
             .rev()
             .find(|s| s.cells.contains(&cell))
             .and_then(|s| SPELLS.get(s.spell))
-            .map(|s| s.name.to_owned()),
+            .map(|s| s.display_name().to_owned()),
         spells: table.session.spells.len(),
         looks: match (pack, scene.cell(cell)) {
             (Some(p), Some(at)) => p
                 .def
                 .choices(at.theme, at.kind)
                 .iter()
-                .map(|m| m.name.clone())
+                .map(|m| m.display_name().to_owned())
                 .collect(),
             _ => Vec::new(),
         },

@@ -67,12 +67,12 @@ pub enum Shape {
 impl Shape {
     /// The name the GM sees.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Sphere { .. } => "Сфера",
-            Self::Cube { .. } => "Куб",
-            Self::Cone { .. } => "Конус",
-            Self::Line { .. } => "Линия",
+            Self::Sphere { .. } => crate::tr!("Сфера", "Sphere"),
+            Self::Cube { .. } => crate::tr!("Куб", "Cube"),
+            Self::Cone { .. } => crate::tr!("Конус", "Cone"),
+            Self::Line { .. } => crate::tr!("Линия", "Line"),
         }
     }
 
@@ -114,8 +114,8 @@ impl Shape {
             Self::Line {
                 length_ft,
                 width_ft,
-            } => format!("{length_ft}×{width_ft} фт"),
-            other => format!("{} фт", other.size_ft()),
+            } => crate::tr_format!("{length_ft}×{width_ft} фт", "{length_ft}×{width_ft} ft"),
+            other => crate::tr_format!("{} фт", "{} ft", other.size_ft()),
         }
     }
 }
@@ -136,11 +136,11 @@ impl Reach {
 
     /// The name the GM sees.
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Spread => "огибает углы",
-            Self::Sight => "по прямой от центра",
-            Self::Through => "сквозь стены",
+            Self::Spread => crate::tr!("огибает углы", "around corners"),
+            Self::Sight => crate::tr!("по прямой от центра", "line of sight"),
+            Self::Through => crate::tr!("сквозь стены", "through walls"),
         }
     }
 
@@ -667,6 +667,7 @@ pub fn light_with_casts(scene: &Scene, casts: &[Cast]) -> LightMap {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Spell {
     pub name: &'static str,
+    english_name: &'static str,
     pub shape: Shape,
     pub reach: Reach,
     /// What it leaves on the map while it lasts.
@@ -677,10 +678,18 @@ pub struct Spell {
     pub color: [u8; 3],
 }
 
+impl Spell {
+    #[must_use]
+    pub fn display_name(&self) -> &'static str {
+        crate::tr!(self.name, self.english_name)
+    }
+}
+
 /// Spells the GM places most often, with their areas from the 5e rules.
 pub const SPELLS: [Spell; 14] = [
     Spell {
         name: "Огненный шар",
+        english_name: "Fireball",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
         lasting: Lasting::Instant,
@@ -689,6 +698,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Тьма",
+        english_name: "Darkness",
         shape: Shape::Sphere { radius_ft: 15 },
         reach: Reach::Spread,
         lasting: Lasting::Darkness,
@@ -697,6 +707,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Туманное облако",
+        english_name: "Fog Cloud",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
         lasting: Lasting::Cloud,
@@ -705,6 +716,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Зловонное облако",
+        english_name: "Stinking Cloud",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Spread,
         lasting: Lasting::Cloud,
@@ -713,6 +725,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Духовные стражи",
+        english_name: "Spirit Guardians",
         shape: Shape::Sphere { radius_ft: 15 },
         reach: Reach::Through,
         lasting: Lasting::Area,
@@ -721,6 +734,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Ледяная буря",
+        english_name: "Ice Storm",
         shape: Shape::Sphere { radius_ft: 20 },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
@@ -729,6 +743,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Огненные ладони",
+        english_name: "Burning Hands",
         shape: Shape::Cone { length_ft: 15 },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
@@ -737,6 +752,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Конус холода",
+        english_name: "Cone of Cold",
         shape: Shape::Cone { length_ft: 60 },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
@@ -745,6 +761,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Молния",
+        english_name: "Lightning Bolt",
         shape: Shape::Line {
             length_ft: 100,
             width_ft: 5,
@@ -756,6 +773,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Порыв ветра",
+        english_name: "Gust of Wind",
         shape: Shape::Line {
             length_ft: 60,
             width_ft: 10,
@@ -767,6 +785,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Стена огня",
+        english_name: "Wall of Fire",
         shape: Shape::Line {
             length_ft: 60,
             width_ft: 5,
@@ -778,6 +797,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Стена силы",
+        english_name: "Wall of Force",
         shape: Shape::Line {
             length_ft: 100,
             width_ft: 5,
@@ -789,6 +809,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Волна грома",
+        english_name: "Thunderwave",
         shape: Shape::Cube { side_ft: 15 },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
@@ -797,6 +818,7 @@ pub const SPELLS: [Spell; 14] = [
     },
     Spell {
         name: "Паутина",
+        english_name: "Web",
         shape: Shape::Cube { side_ft: 20 },
         reach: Reach::Sight,
         lasting: Lasting::Area,
@@ -860,14 +882,20 @@ impl Armed {
     /// What the left button does, for the status line.
     #[must_use]
     pub fn status(&self) -> String {
-        let name = SPELLS.get(self.spell).map_or("", |s| s.name);
+        let name = SPELLS.get(self.spell).map_or("", Spell::display_name);
         let how = describe(self.shape, self.reach);
         let next = if self.shape.aimed() {
-            "щёлкните, откуда, потом куда"
+            crate::tr!(
+                "щёлкните, откуда, потом куда",
+                "click the origin, then the direction"
+            )
         } else {
-            "щёлкните, где центр"
+            crate::tr!("щёлкните, где центр", "click the center")
         };
-        format!("ставит «{name}»: {how}; {next}. [ ] размер, R огибание, Esc хватит")
+        crate::tr_format!(
+            "ставит «{name}»: {how}; {next}. [ ] размер, R огибание, Esc хватит",
+            "Cast “{name}”: {how}. {next}. [ ] size, R reach, Esc to cancel"
+        )
     }
 }
 

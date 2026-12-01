@@ -8,11 +8,14 @@ mod updater;
 #[cfg(all(windows, target_env = "msvc"))]
 mod window_icon;
 
+pub(crate) use table_core::{tr, tr_format};
+
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
-use bevy::window::ExitCondition;
+use bevy::window::{ExitCondition, WindowResizeConstraints};
 
 fn main() -> AppExit {
+    let settings = table::Settings::default();
     if updater::before_start() {
         return AppExit::Success;
     }
@@ -25,7 +28,12 @@ fn main() -> AppExit {
             })
             .set(WindowPlugin {
                 primary_window: Some(Window {
-                    title: "Игровой стол: окно мастера".into(),
+                    title: crate::tr!("Игровой стол: окно мастера", "D&D Table: GM window").into(),
+                    resize_constraints: WindowResizeConstraints {
+                        min_width: 420.0,
+                        min_height: 448.0,
+                        ..default()
+                    },
                     resolution: (1280, 720).into(),
                     ..default()
                 }),
@@ -38,6 +46,7 @@ fn main() -> AppExit {
     .insert_resource(bevy::render::error_handler::RenderErrorHandler(
         diagnostics::render_error,
     ))
+    .insert_resource(settings)
     .add_plugins(table::TablePlugin)
     .add_systems(Startup, diagnostics::started);
     #[cfg(all(windows, target_env = "msvc"))]
