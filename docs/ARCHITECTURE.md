@@ -95,7 +95,9 @@ and SHA-256, extracts to a staging directory and renames the complete payload in
 On Windows the updater uses the system curl for the ZIP when available and PowerShell otherwise.
 A lock limits installation changes to one launcher at a time. The newest complete payload
 is started, with earlier installed versions available if it cannot be started. Network and
-installation errors fall back to the installed game. The Documents data paths are independent
+installation errors fall back to the installed game. When a newer package is found, the
+launcher reports the installation result before opening the game. Launcher errors are
+recorded in `%LOCALAPPDATA%/DnD Table/logs/updater.log`. The Documents data paths are independent
 of the installation directory.
 
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and
@@ -111,6 +113,7 @@ bilingual guide when a numeric version tag points to a commit on `main`.
 `close_when_requested: false`, exit when the primary window closes), then `table::TablePlugin`.
 `build.rs` links the Windows icon resource. `window_icon.rs` applies it to both native
 windows when they open. The release scripts link the same icon into the launcher and setup.
+The start menu displays the running binary's Cargo package version at the lower left.
 `diagnostics.rs` adds a file layer for engine and editor events and captures Rust panic
 backtraces. On Windows the current and previous launch logs live under
 `%LOCALAPPDATA%/DnD Table/logs/`.

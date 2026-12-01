@@ -80,6 +80,7 @@ try {
     Assert-Equal (Get-InstalledVersions $versions | Select-Object -First 1).Name '7.10.0'
 
     function Invoke-RestMethod { throw 'Simulated offline launch.' }
+    function Write-UpdateLog($Message) { $script:updateError = $Message }
     function Start-Process($FilePath, $WorkingDirectory) {
         Assert-Equal $FilePath (Join-Path $WorkingDirectory 'dnd-table.exe')
         $script:launched = Split-Path -Leaf $WorkingDirectory
@@ -87,6 +88,7 @@ try {
 
     Start-InstalledGame (Split-Path -Parent $versions)
     Assert-Equal $launched '7.10.0'
+    Assert-Equal $updateError 'Simulated offline launch.'
 
     $freshInstall = Join-Path $root 'fresh-install'
     New-TestPayload (Join-Path $freshInstall 'versions/7.0.0')
@@ -97,12 +99,11 @@ try {
     function Show-UpdateResult($Tag, $Installed) {
         $script:updateResult = "$Tag/$Installed"
     }
-    function Write-UpdateLog($Message) { $script:updateError = $Message }
     function Save-ReleaseArchive($Uri, $Archive) { throw 'Simulated interrupted download.' }
 
     Start-InstalledGame $freshInstall
     Assert-Equal $updateResult '7.10.0/False'
-    Assert-Equal $updateError 'Simulated interrupted download.'
+    Assert-Equal $updateError 'Update 7.10.0: Simulated interrupted download.'
     Assert-Equal $launched '7.0.0'
 
     function Save-ReleaseArchive($Uri, $Archive) {
@@ -111,7 +112,10 @@ try {
     Start-InstalledGame $freshInstall
     Assert-Equal $updateResult '7.10.0/True'
     Assert-Equal $launched '7.10.0'
-    Remove-Item -LiteralPath Function:Save-ReleaseArchive
+    $script:updateResult = $null
+    Start-InstalledGame $freshInstall
+    Assert-Equal $updateResult $null
+    Assert-Equal $launched '7.10.0'
     . "$PSScriptRoot/release-update.ps1"
 
     $previousSystemRoot = $env:SystemRoot
