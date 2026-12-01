@@ -1,6 +1,6 @@
 # Руководство D&D Game Table / User guide
 
-[Русский](#русский) · [English](#english) · [Горячие клавиши / Keyboard shortcuts](../README.md#горячие-клавиши)
+[Русский](#русский) · [English](#english) · [Горячие клавиши / Keyboard shortcuts](https://github.com/tranee95/dnd-game-table/blob/main/README.md#горячие-клавиши)
 
 ## Русский
 
@@ -29,7 +29,7 @@
 
 ### Редактор карты
 
-На ленте сначала выберите инструмент, затем его режим. Правая панель собирает палитру и мини-карту. Наведение на кнопку ленты показывает её действие и клавишу. `Tab` переключает **Правка** и **Игра**. **Правка** возвращает последний инструмент редактирования, **Игра** переключает на работу с туманом. [Таблица горячих клавиш](../README.md#горячие-клавиши)
+На ленте сначала выберите инструмент, затем его режим. Правая панель собирает палитру и мини-карту. Наведение на кнопку ленты показывает её действие и клавишу. `Tab` переключает **Правка** и **Игра**. **Правка** возвращает последний инструмент редактирования, **Игра** переключает на работу с туманом.
 
 | Инструмент | Режимы и применение |
 | --- | --- |
@@ -113,7 +113,7 @@ The app interface is in Russian. The labels below match the interface so you can
 
 ### Map editor
 
-Pick a tool on the ribbon, then choose its mode. The side panel contains the minimap and palette. Hover over the ribbon for descriptions and shortcuts. `Tab` switches between **Правка** (Edit), which restores the last editing tool, and **Игра** (Play), which switches to fog control. [Keyboard and mouse reference](../README.md#горячие-клавиши)
+Pick a tool on the ribbon, then choose its mode. The side panel contains the minimap and palette. Hover over the ribbon for descriptions and shortcuts. `Tab` switches between **Правка** (Edit), which restores the last editing tool, and **Игра** (Play), which switches to fog control.
 
 | Tool | Modes and controls |
 | --- | --- |

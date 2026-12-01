@@ -35,6 +35,12 @@ Read the summary and exit status. Open the log under `target/agent-checks/` when
 2. Wait for **Build and test (Windows)** and any other required GitHub gates on the current PR head. For documentation-only PRs, the Windows job reports the required status after checking which files changed. Resolve blocking findings and repeat verification when the head changes. Merge the verified head using the repository's allowed strategy. With GitHub CLI, pass `--match-head-commit <sha>` and the appropriate merge strategy to `gh pr merge`.
 3. Confirm the PR is merged into `main`. Verify that the linked issue is closed and close it if it still needs manual closure. If a required gate blocks delivery, report the blocker and keep the task and worktree open.
 
+## Release notes
+
+1. Compare the candidate commit on `main` with the previous stable tag. For a first release, summarize the capabilities users receive in that build.
+2. Before pushing the version tag, update the Russian and English version sections in [RELEASE_NOTES.md](RELEASE_NOTES.md). Use the exact version and list user-visible additions, changes and fixes. Include upgrade steps when users need to take action. Keep the general feature overview and links in the same notes.
+3. After the tag-triggered workflow publishes, check the change lists, links and downloadable assets on the GitHub Release page.
+
 ## Clean up before reporting completion
 
 If you created a worktree, clean it up after confirming the merge and closing any linked issue. Wait for all task processes to exit. From the original checkout, match the recorded absolute task worktree path against `git worktree list --porcelain`. Inspect `git -C <task-worktree> status --porcelain=v1 --untracked-files=all --ignored=traditional` so the list includes individual ignored files. Summarize long lists locally. Proceed only if the worktree belongs to this task, has no tracked changes or untracked files, and contains only disposable task outputs among its ignored files.

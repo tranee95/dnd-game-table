@@ -64,11 +64,11 @@ Download and run the Windows x64 setup EXE, connect the TV in **Extend** mode, t
 
 | Действие / Input | Окно мастера / GM window |
 | --- | --- |
-| Левая кнопка / Left click | Активный инструмент. В **Игре** открывает туман / Use the active tool. In Play mode, reveal fog |
+| Левая кнопка / Left click | Открыть карточку сцены или использовать активный инструмент. В **Игре** открывает туман / Open a scene tile or use the active tool. In Play mode, reveal fog |
 | `Shift` + левая / Left click | В режимах тумана скрывает клетки / Hide cells in fog modes |
 | Правая кнопка / Right click | Меню клетки. На плитке палитры переключает избранное / Cell menu. On a palette tile, toggle favorite |
 | `Shift` + правая / Right click | Удалить предмет под курсором / Remove the prop under the cursor |
-| Двойной щелчок / Double-click | Выбрать объект для переноса или открыть карточку сцены / Pick up an object or open a scene tile |
+| Двойной щелчок / Double-click | Выбрать объект на карте для переноса / Pick up an object on the map |
 | Колесо / Wheel | Масштаб карты мастера, прокрутка палитры или поворот объекта при переносе / Zoom the GM map, scroll the palette or rotate a carried object |
 | Средняя кнопка или `Alt` + левая / Middle drag or `Alt` + left drag | Перетащить карту мастера. В режиме **Рука** достаточно левой кнопки / Pan the GM map. Hand mode uses left drag |
 | Левая / правая на мини-карте / Minimap left / right drag | Передвинуть вид стола / вид мастера / Move the table view / GM view |
