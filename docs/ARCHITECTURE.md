@@ -92,6 +92,7 @@ and its assets. `tools/windows-launcher.rs` embeds `tools/release-update.ps1` at
 and runs it before creating the Bevy process. The script queries the latest stable GitHub
 Release and compares numeric tags. It downloads the Windows x64 ZIP, checks GitHub's size
 and SHA-256, extracts to a staging directory and renames the complete payload into place.
+On Windows the updater uses the system curl for the ZIP when available and PowerShell otherwise.
 A lock limits installation changes to one launcher at a time. The newest complete payload
 is started, with earlier installed versions available if it cannot be started. Network and
 installation errors fall back to the installed game. The Documents data paths are independent

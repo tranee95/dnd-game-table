@@ -63,6 +63,22 @@ function Install-Release([string]$Versions, [string]$Archive, [string]$Tag, [str
     }
 }
 
+function Save-ReleaseArchive([string]$Uri, [string]$Archive) {
+    $curl = Join-Path $env:SystemRoot 'System32/curl.exe'
+    if ([IO.File]::Exists($curl)) {
+        $options = @(
+            '-q', '--fail', '--silent', '--show-error', '--location',
+            '--proto', '=https', '--proto-redir', '=https', '--max-time', '60',
+            '--output', $Archive, $Uri
+        )
+        & $curl @options
+        if ($LASTEXITCODE -ne 0) { throw "Release download failed (curl exit code $LASTEXITCODE)." }
+        return
+    }
+
+    Invoke-WebRequest -Uri $Uri -UserAgent 'DnD-Table-Updater' -UseBasicParsing -TimeoutSec 60 -OutFile $Archive
+}
+
 function Update-Installation([string]$Versions) {
     # Two launcher processes can share an installation without writing to it concurrently.
     $lock = [IO.File]::Open((Join-Path $Versions '.update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
@@ -84,14 +100,7 @@ function Update-Installation([string]$Versions) {
         $tag = $update.Tag
         $archive = Join-Path $Versions ('.download-' + [guid]::NewGuid() + '.zip')
         try {
-            $request = @{
-                Uri = "https://github.com/$repository/releases/download/$tag/$archiveName"
-                UserAgent = 'DnD-Table-Updater'
-                UseBasicParsing = $true
-                TimeoutSec = 60
-                OutFile = $archive
-            }
-            Invoke-WebRequest @request
+            Save-ReleaseArchive "https://github.com/$repository/releases/download/$tag/$archiveName" $archive
             if ((Get-Item -LiteralPath $archive).Length -ne $update.Size) {
                 throw 'The release download size does not match GitHub metadata.'
             }
