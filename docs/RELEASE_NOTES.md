@@ -9,7 +9,7 @@ D&D Game Table превращает телевизор в игровой сто�
 ### Что нового в 7.0.0a
 
 - Главный экран показывает версию игры в левом нижнем углу. Обновлены иконка Windows, README и двуязычное руководство с горячими клавишами.
-- Новый Rust-лаунчер проверяет GitHub перед запуском, сверяет SHA-256, устанавливает игру вместе с ресурсами и показывает результат. При сбое открывается установленная игра.
+- Новый Rust-лаунчер проверяет GitHub перед запуском и предлагает обновиться. После согласия скачивает архив, сверяет SHA-256, устанавливает игру вместе с ресурсами и показывает результат. При сбое открывается установленная игра.
 - **Переход со старого лаунчера, из выпусков 7.0.0–7.0.2.** Закройте игру и один раз запустите обновлённый [установщик Windows](https://github.com/tranee95/dnd-game-table/releases/download/__TAG__/dnd-table-setup-windows-x64.exe). Для переносной установки распакуйте новый ZIP в отдельную папку. Сцены и кампании хранятся в «Документах».
 ### Возможности приложения
 
@@ -33,7 +33,7 @@ D&D Game Table turns a TV into a battle map for an in-person tabletop session. T
 ### What's new in 7.0.0a
 
 - The main menu shows the running version in its lower-left corner. The Windows icon, README and bilingual guide with keyboard shortcuts have been updated.
-- The Rust launcher checks GitHub before startup, verifies SHA-256, installs the game and assets, and reports the outcome. The installed game opens if the update fails.
+- The Rust launcher checks GitHub before startup and asks whether to update. After you accept, it downloads the archive, verifies SHA-256, installs the game and assets, and reports the outcome. The installed game opens if the update fails.
 - **Migrating from an older launcher, from releases 7.0.0–7.0.2.** Close the game and run the refreshed [Windows installer](https://github.com/tranee95/dnd-game-table/releases/download/__TAG__/dnd-table-setup-windows-x64.exe) once. For a portable installation, extract the new ZIP into a separate directory. Scenes and campaigns are stored in Documents.
 ### Features
 

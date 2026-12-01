@@ -89,7 +89,7 @@ Screens, files, library
 
 The Windows package starts through the native Rust executable in `crates/table-launcher`.
 The root executable dispatches to the launcher in the newest complete version directory.
-The launcher uses self_update to find a stable GitHub release and download its Windows ZIP.
+The launcher uses self_update to find a stable GitHub release and download its Windows ZIP after the user accepts the native confirmation dialog.
 It verifies GitHub's SHA-256 and extracts the requested payload under the installation lock.
 A rename publishes the game, assets and next launcher together. Failed checks fall back to
 the installed game. Update results use a native dialog and errors are appended to

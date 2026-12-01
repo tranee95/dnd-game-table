@@ -136,6 +136,15 @@ fn parse_latest(bytes: &[u8]) -> Result<(Version, GithubRelease)> {
     Ok((version, release))
 }
 
+fn install_if_approved(
+    current: &Version,
+    candidate: &Version,
+    confirm: impl FnOnce() -> bool,
+    install: impl FnOnce() -> Result<()>,
+) -> Option<Result<()>> {
+    (candidate > current && confirm()).then(install)
+}
+
 fn update(versions: &Path) -> Result<()> {
     let mut options = OpenOptions::new();
     options.create(true).truncate(false).read(true).write(true);
@@ -165,10 +174,19 @@ fn update(versions: &Path) -> Result<()> {
     .max_download_size(1024 * 1024)
     .download_to(&mut body)?;
     let (version, release) = parse_latest(&body)?;
-    if version <= current {
-        return Ok(());
-    }
-    let result = (|| -> Result<()> {
+    let prompt = || {
+        MessageDialog::new()
+            .set_title("D&D Game Table")
+            .set_description(format!(
+                "Установлена версия {}. Обновиться до версии {}?",
+                release_tag(&current),
+                release_tag(&version)
+            ))
+            .set_buttons(rfd::MessageButtons::YesNo)
+            .show()
+            == rfd::MessageDialogResult::Yes
+    };
+    let Some(result) = install_if_approved(&current, &version, prompt, || {
         let asset = release
             .assets
             .iter()
@@ -194,7 +212,9 @@ fn update(versions: &Path) -> Result<()> {
             return Err("Размер загрузки не совпадает с GitHub".into());
         }
         install(versions, &version, &mut file, digest)
-    })();
+    }) else {
+        return Ok(());
+    };
     let version = release_tag(&version);
     drop(lock);
     match &result {

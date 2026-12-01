@@ -31,7 +31,7 @@ Run in-person tabletop sessions with physical miniatures on a TV. The GM gets a 
 
 Download and run the Windows x64 setup EXE, connect the TV in **Extend** mode, then open the sample tavern from **Редактор сцен** (Scene Editor). Set the table grid size to match a miniature base and press `Space` to lift the curtain.
 
-Во время запуска лаунчер проверяет стабильный релиз на GitHub. Если появился подходящий пакет, он устанавливается до открытия игры. При недоступной сети запускается установленная сборка. [Все способы установки и обновления / Full setup and update instructions](docs/USER_GUIDE.md)
+Во время запуска лаунчер проверяет стабильный релиз на GitHub. Если доступна новая версия, лаунчер предлагает обновиться. После согласия он скачивает и устанавливает пакет. При отказе открывается установленная игра. При недоступной сети запускается установленная сборка. [Все способы установки и обновления / Full setup and update instructions](docs/USER_GUIDE.md)
 
 ## Горячие клавиши
 
