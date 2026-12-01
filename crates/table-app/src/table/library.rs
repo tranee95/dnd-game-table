@@ -532,6 +532,19 @@ pub(super) fn setup_library(mut commands: Commands) {
         }
     }
     info!("scene registry: {}", library.dir.display());
+    if std::env::var_os("DND_LAUNCHER_SHOWS_UPDATES").is_none()
+        && let Some(root) = std::env::var_os("DND_INSTALL_ROOT")
+    {
+        let payload = PathBuf::from(root)
+            .join("versions")
+            .join(env!("CARGO_PKG_VERSION"));
+        if library.notice.is_none() && table_core::screens::claim_legacy_upgrade_notice(&payload) {
+            library.notice = Some(format!(
+                "Обновление установлено. Версия {}",
+                env!("CARGO_PKG_VERSION")
+            ));
+        }
+    }
     commands.insert_resource(library);
     commands.spawn((
         TableCover,

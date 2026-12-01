@@ -87,6 +87,8 @@ Screens, files, library
 
 ## Windows release startup
 
+Launchers with update dialogs set `DND_LAUNCHER_SHOWS_UPDATES`. When a silent launcher starts an upgraded payload alongside 7.0.0 or 7.0.1, the main menu confirms the upgrade once using a `.upgrade-notice-shown` marker in the new payload directory.
+
 The Windows ZIP contains a root launcher and `versions/<version>/` with the game executable
 and its assets. `tools/windows-launcher.rs` embeds `tools/release-update.ps1` at build time
 and runs it before creating the Bevy process. The script queries the latest stable GitHub
