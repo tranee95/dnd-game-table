@@ -10,6 +10,16 @@ use crate::spells::{SPELLS, describe};
 /// Titles of the menu bar, in order.
 pub const MENU_TITLES: [&str; 6] = ["Файл", "Карта", "Сцена", "Заклинания", "Заметки", "Вид"];
 
+#[must_use]
+pub fn menu_titles() -> [&'static str; 6] {
+    match crate::preferences::language() {
+        crate::preferences::Language::Russian => MENU_TITLES,
+        crate::preferences::Language::English => {
+            ["File", "Map", "Scene", "Spells", "Notes", "View"]
+        }
+    }
+}
+
 /// One menu of the menu bar: its title and what drops down under it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BarMenu {
@@ -50,16 +60,30 @@ fn entry(label: String, command: Command) -> MenuEntry {
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
+    let [
+        file,
+        map_title,
+        scene_title,
+        spells_title,
+        notes_title,
+        view_title,
+    ] = menu_titles();
     let back = if info.in_campaign {
-        "Сохранить и вернуться к кампании"
+        crate::tr!(
+            "Сохранить и вернуться к кампании",
+            "Save and return to campaign"
+        )
     } else {
-        "Сохранить и вернуться в реестр"
+        crate::tr!(
+            "Сохранить и вернуться в реестр",
+            "Save and return to scene library"
+        )
     };
     let mut menus: Vec<BarMenu> = vec![BarMenu {
-        title: "Файл".to_owned(),
+        title: file.to_owned(),
         entries: vec![
             MenuEntry {
-                label: "   Сохранить сцену".to_owned(),
+                label: crate::tr!("   Сохранить сцену", "   Save scene").to_owned(),
                 key: "Ctrl+S",
                 command: Some(Command::SaveScene),
             },
@@ -71,13 +95,13 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     map.fog_section(scene, None, info.brush);
     map.0.retain(|entry| entry.command.is_some());
     menus.push(BarMenu {
-        title: "Карта".to_owned(),
+        title: map_title.to_owned(),
         entries: map.0,
     });
     let mut scene_menu = Menu(Vec::new());
     scene_menu.scene_section(scene, None, info.in_campaign);
     menus.push(BarMenu {
-        title: "Сцена".to_owned(),
+        title: scene_title.to_owned(),
         entries: scene_menu.0.into_iter().skip(1).collect(),
     });
     let mut spells = Menu(
@@ -86,7 +110,11 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
             .enumerate()
             .map(|(i, spell)| {
                 let armed = info.placing == Some(Placing::Spell(i));
-                let label = format!("«{}»: {}", spell.name, describe(spell.shape, spell.reach));
+                let label = format!(
+                    "«{}»: {}",
+                    spell.display_name(),
+                    describe(spell.shape, spell.reach)
+                );
                 entry(mark(armed, &label), Command::ArmSpell(i))
             })
             .collect(),
@@ -95,12 +123,12 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
         spells.spells_off(info.spells);
     }
     menus.push(BarMenu {
-        title: "Заклинания".to_owned(),
+        title: spells_title.to_owned(),
         entries: spells.0,
     });
     let notes = if scene.notes().is_empty() {
         vec![MenuEntry {
-            label: "В сцене пока нет заметок".to_owned(),
+            label: crate::tr!("В сцене пока нет заметок", "No notes in this scene yet").to_owned(),
             key: "",
             command: None,
         }]
@@ -125,40 +153,49 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
             .collect()
     };
     menus.push(BarMenu {
-        title: "Заметки".to_owned(),
+        title: notes_title.to_owned(),
         entries: notes,
     });
     let mut view = vec![
-        entry("Очистить маршрут".to_owned(), Command::ClearRoute),
+        entry(
+            crate::tr!("Очистить маршрут", "Clear route").to_owned(),
+            Command::ClearRoute,
+        ),
         MenuEntry {
-            label: mark(info.grid, "Сетка"),
+            label: mark(info.grid, crate::tr!("Сетка", "Grid")),
             key: "G",
             command: Some(Command::ToggleGrid),
         },
         entry(
-            mark(info.table_frame, "Рамка стола"),
+            mark(info.table_frame, crate::tr!("Рамка стола", "Table frame")),
             Command::ToggleTableFrame,
         ),
         MenuEntry {
-            label: "   Приблизить".to_owned(),
-            key: "колесо",
+            label: crate::tr!("   Приблизить", "   Zoom in").to_owned(),
+            key: crate::tr!("колесо", "wheel"),
             command: Some(Command::ZoomIn),
         },
-        entry("   Отдалить".to_owned(), Command::ZoomOut),
+        entry(
+            crate::tr!("   Отдалить", "   Zoom out").to_owned(),
+            Command::ZoomOut,
+        ),
         MenuEntry {
-            label: "   Вся карта".to_owned(),
+            label: crate::tr!("   Вся карта", "   Fit map").to_owned(),
             key: "Home",
             command: Some(Command::ZoomFit),
         },
     ];
     view.extend(Layer::ALL.into_iter().map(|layer| {
         entry(
-            mark(info.layers.shows(layer), &format!("Слой: {}", layer.hint())),
+            mark(
+                info.layers.shows(layer),
+                &crate::tr_format!("Слой: {}", "Layer: {}", layer.hint()),
+            ),
             Command::ToggleLayer(layer),
         )
     }));
     menus.push(BarMenu {
-        title: "Вид".to_owned(),
+        title: view_title.to_owned(),
         entries: view,
     });
     menus
@@ -167,7 +204,10 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
 /// What the menu bar shows at its right end: the scene and its size.
 #[must_use]
 pub fn scene_line(name: &str, cols: u32, rows: u32) -> String {
-    format!("Сцена: {name} · {cols}×{rows} клеток")
+    crate::tr_format!(
+        "Сцена: {name} · {cols}×{rows} клеток",
+        "Scene: {name} · {cols}×{rows} cells"
+    )
 }
 
 /// The way back from the map, in the top-left corner before the menus: it saves the scene
@@ -175,13 +215,16 @@ pub fn scene_line(name: &str, cols: u32, rows: u32) -> String {
 #[must_use]
 pub fn back_button(info: &MenuInfo) -> Button {
     let to = if info.in_campaign {
-        "к кампании"
+        crate::tr!("к кампании", "to the campaign")
     } else {
-        "в реестр сцен"
+        crate::tr!("в реестр сцен", "to the scene library")
     };
     Button {
-        label: crate::screens::BACK_LABEL.to_owned(),
-        hint: format!("Сохранить сцену и вернуться {to}."),
+        label: crate::screens::back_label().to_owned(),
+        hint: crate::tr_format!(
+            "Сохранить сцену и вернуться {to}.",
+            "Save the scene and return {to}."
+        ),
         command: Command::ToRegistry,
         active: false,
         group: false,

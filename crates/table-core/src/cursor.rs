@@ -87,7 +87,7 @@ pub fn cursor_look(
             Pointer::Copy,
             Mark::Place,
             vec![cell],
-            format!("Ставить: {}", kind.name()),
+            crate::tr_format!("Ставить: {}", "Place: {}", kind.name()),
         ),
         Some(Placing::Select) => {
             if let Some(name) = &info.carrying {
@@ -95,18 +95,26 @@ pub fn cursor_look(
                     Pointer::Copy,
                     Mark::Place,
                     vec![cell],
-                    format!("Поставить сюда: {name}"),
+                    crate::tr_format!("Поставить сюда: {name}", "Place here: {name}"),
                 )
             } else {
                 let what = scene
                     .object_at(cell)
-                    .map(|_| "Взять предмет")
-                    .or_else(|| scene.effect_at(cell).map(|_| "Взять эффект"));
+                    .map(|_| crate::tr!("Взять предмет", "Pick up prop"))
+                    .or_else(|| {
+                        scene
+                            .effect_at(cell)
+                            .map(|_| crate::tr!("Взять эффект", "Pick up effect"))
+                    });
                 look(
                     Pointer::Arrow,
                     Mark::Place,
                     vec![cell],
-                    what.unwrap_or("Выбор: щёлкните предмет").to_owned(),
+                    what.unwrap_or(crate::tr!(
+                        "Выбор: щёлкните предмет",
+                        "Select: click a prop"
+                    ))
+                    .to_owned(),
                 )
             }
         }
@@ -114,7 +122,7 @@ pub fn cursor_look(
             Pointer::Crosshair,
             Mark::Hide,
             brush_cells(grid, cell, info.brush),
-            "Стереть предметы и эффекты".to_owned(),
+            crate::tr!("Стереть предметы и эффекты", "Remove props and effects").to_owned(),
         ),
         // The area itself is drawn by the spell preview, which knows its size and aim.
         Some(Placing::Spell(i)) => look(
@@ -123,7 +131,7 @@ pub fn cursor_look(
             Vec::new(),
             crate::spells::SPELLS
                 .get(i)
-                .map(|s| format!("Заклинание: {}", s.name))
+                .map(|s| crate::tr_format!("Заклинание: {}", "Spell: {}", s.display_name()))
                 .unwrap_or_default(),
         ),
         None if !info.editing => {
@@ -133,14 +141,14 @@ pub fn cursor_look(
                     Pointer::Crosshair,
                     Mark::Hide,
                     cells,
-                    "Скрыть туман".to_owned(),
+                    crate::tr!("Скрыть туман", "Hide with fog").to_owned(),
                 )
             } else {
                 look(
                     Pointer::Crosshair,
                     Mark::Reveal,
                     cells,
-                    "Открыть туман".to_owned(),
+                    crate::tr!("Открыть туман", "Reveal fog").to_owned(),
                 )
             }
         }
@@ -159,7 +167,7 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
             Pointer::NotAllowed,
             Mark::Blocked,
             vec![cell],
-            "Клетка скрыта туманом".to_owned(),
+            crate::tr!("Клетка скрыта туманом", "Cell hidden by fog").to_owned(),
         ),
         ModePreview::Pointer | ModePreview::Route => look(
             Pointer::Crosshair,
@@ -180,7 +188,8 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
                     Pointer::Cell,
                     Mark::Paint(info.paint),
                     vec![cell],
-                    "Заливка комнаты, большая область".to_owned(),
+                    crate::tr!("Заливка комнаты, большая область", "Fill room, large area")
+                        .to_owned(),
                 )
             } else {
                 look(
@@ -193,7 +202,7 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
         }
         ModePreview::FogRoom => {
             let (mark, tag) = if shift {
-                (Mark::Hide, "Скрыть комнату")
+                (Mark::Hide, crate::tr!("Скрыть комнату", "Hide room"))
             } else {
                 (Mark::Reveal, mode.name())
             };
@@ -261,7 +270,7 @@ fn prop_look(
             Pointer::NotAllowed,
             Mark::Blocked,
             Vec::new(),
-            "Нет набора предметов".to_owned(),
+            crate::tr!("Нет набора предметов", "No prop pack").to_owned(),
         );
     };
     let cells: Vec<CellPos> = (cell.y..cell.y.saturating_add(h))
@@ -272,14 +281,14 @@ fn prop_look(
             Pointer::Copy,
             Mark::Place,
             cells,
-            format!("Ставить: {name}"),
+            crate::tr_format!("Ставить: {name}", "Place: {name}"),
         )
     } else {
         look(
             Pointer::NotAllowed,
             Mark::Blocked,
             vec![cell],
-            format!("«{name}» не помещается"),
+            crate::tr_format!("«{name}» не помещается", "“{name}” does not fit"),
         )
     }
 }
@@ -293,10 +302,10 @@ fn drawing_look(
 ) -> CursorLook {
     let grid = scene.grid();
     let paint = match info.paint {
-        Paint::Floor => "пол",
-        Paint::Wall => "стена",
-        Paint::Door => "дверь",
-        Paint::Void => "пустота",
+        Paint::Floor => crate::tr!("пол", "floor"),
+        Paint::Wall => crate::tr!("стена", "wall"),
+        Paint::Door => crate::tr!("дверь", "door"),
+        Paint::Void => crate::tr!("пустота", "empty cell"),
     };
     let mark = Mark::Paint(info.paint);
     // A rectangle, room or line under way shows what it would paint; before it starts,
@@ -310,13 +319,18 @@ fn drawing_look(
     match info.tool {
         Tool::Brush => {
             let cells = brush_cells(grid, cell, brush_radius(info.paint, info.brush));
-            look(Pointer::Crosshair, mark, cells, format!("Кисть: {paint}"))
+            look(
+                Pointer::Crosshair,
+                mark,
+                cells,
+                crate::tr_format!("Кисть: {paint}", "Brush: {paint}"),
+            )
         }
         Tool::Rect => {
             let tag = if info.paint == Paint::Wall {
-                "Пустой прямоугольник: стена".to_owned()
+                crate::tr!("Пустой прямоугольник: стена", "Hollow rectangle: wall").to_owned()
             } else {
-                format!("Прямоугольник: {paint}")
+                crate::tr_format!("Прямоугольник: {paint}", "Rectangle: {paint}")
             };
             match from {
                 // A filled rectangle is one block, however big: no sprite per cell.
@@ -332,7 +346,7 @@ fn drawing_look(
             }
         }
         Tool::Room => {
-            let tag = "Комната: стены и пол".to_owned();
+            let tag = crate::tr!("Комната: стены и пол", "Room: walls and floor").to_owned();
             let wall = Mark::Paint(Paint::Wall);
             let Some(a) = from else {
                 return look(Pointer::Crosshair, wall, vec![cell], tag);
@@ -354,15 +368,23 @@ fn drawing_look(
             Pointer::Crosshair,
             mark,
             stroke(Tool::Line),
-            format!("По точкам: {paint}"),
+            crate::tr_format!("По точкам: {paint}", "Connected points: {paint}"),
         ),
         Tool::Fill => match fill_cells_up_to(scene, cell, FILL_PREVIEW_MAX) {
-            Some(cells) => look(Pointer::Cell, mark, cells, format!("Заливка: {paint}")),
+            Some(cells) => look(
+                Pointer::Cell,
+                mark,
+                cells,
+                crate::tr_format!("Заливка: {paint}", "Fill: {paint}"),
+            ),
             None => look(
                 Pointer::Cell,
                 mark,
                 vec![cell],
-                format!("Заливка: {paint}, большая область"),
+                crate::tr_format!(
+                    "Заливка: {paint}, большая область",
+                    "Fill: {paint}, large area"
+                ),
             ),
         },
     }

@@ -89,6 +89,7 @@ fn icon(pointer: Pointer) -> SystemCursorIcon {
 
 /// Sets the pointer's shape and redraws the tint and the tag when they change.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines)]
 pub(super) fn show_pointer(
     gm_view: Res<GmView>,
     mut commands: Commands,
@@ -138,16 +139,24 @@ pub(super) fn show_pointer(
             cell.and_then(|c| table.session.scene.note_at(c)),
         ) {
             let text: String = note.text.chars().take(70).collect();
-            look.tag = format!("Заметка: {text}");
+            look.tag = crate::tr_format!("Заметка: {text}", "Note: {text}");
         } else if let (Some(look), Some(c)) = (state.look.as_mut(), cell)
             && let Some(Placing::Prop | Placing::Effect(_)) = table.session.placing
         {
             let how = if table.session.placing == Some(Placing::Prop) {
-                "Колесо или R — повернуть · ПКМ — отмена"
+                crate::tr!(
+                    "Колесо или R — повернуть · ПКМ — отмена",
+                    "Wheel or R to rotate · Right click to cancel"
+                )
             } else {
-                "ПКМ — отмена"
+                crate::tr!("ПКМ — отмена", "Right click to cancel")
             };
-            look.tag = format!("{} · клетка {}\n{how}", look.tag, cell_name(c));
+            look.tag = crate::tr_format!(
+                "{} · клетка {}\n{how}",
+                "{} · cell {}\n{how}",
+                look.tag,
+                cell_name(c)
+            );
         }
         if let (Some(look), Some(pack), Some(c)) = (state.look.as_mut(), pack.as_deref(), cell) {
             mark_refusals(look, &table, &pack.def.props, c);
@@ -234,7 +243,11 @@ fn mark_refusals(look: &mut CursorLook, table: &Table, props: &[Prop], cell: Cel
             .map(|&(c, _)| c)
             .collect();
         if !look.blocked.is_empty() {
-            look.tag = format!("Сюда нельзя: {}", where_it_goes(rule));
+            look.tag = crate::tr_format!(
+                "Сюда нельзя: {}",
+                "Cannot place here: {}",
+                where_it_goes(rule)
+            );
             look.pointer = Pointer::NotAllowed;
         }
     } else if table.session.editing
@@ -254,13 +267,24 @@ fn mark_refusals(look: &mut CursorLook, table: &Table, props: &[Prop], cell: Cel
 /// Where a prop of this kind may stand, said to the GM.
 fn where_it_goes(placement: Placement) -> &'static str {
     match placement {
-        Placement::Floor => "только на свободный пол",
-        Placement::Ground => "нужна свободная земля или пол",
-        Placement::Rug => "только на пол, ковры не друг на друга",
-        Placement::OnTop => "только на стол",
-        Placement::AgainstWall => "только на пол у стены",
-        Placement::InWall => "только в стену",
-        Placement::Crossing => "нужно свободное место над землёй или водой",
+        Placement::Floor => crate::tr!("только на свободный пол", "requires a clear floor"),
+        Placement::Ground => crate::tr!(
+            "нужна свободная земля или пол",
+            "requires clear ground or floor"
+        ),
+        Placement::Rug => crate::tr!(
+            "только на пол, ковры не друг на друга",
+            "requires a floor without rugs"
+        ),
+        Placement::OnTop => crate::tr!("только на стол", "requires a table"),
+        Placement::AgainstWall => {
+            crate::tr!("только на пол у стены", "requires floor next to a wall")
+        }
+        Placement::InWall => crate::tr!("только в стену", "requires a wall"),
+        Placement::Crossing => crate::tr!(
+            "нужно свободное место над землёй или водой",
+            "requires clear space over ground or water"
+        ),
     }
 }
 

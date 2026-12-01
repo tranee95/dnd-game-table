@@ -2,6 +2,7 @@
 //! monitor choice, fullscreen mode and size.
 
 // These files were cut from `table.rs` and share its imports and constants.
+use super::settings::{Displays, Settings};
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
@@ -13,7 +14,10 @@ pub(super) fn setup_gm_window(mut commands: Commands) {
     ));
     commands.spawn((
         GmStatus,
-        Text2d::new("Ищу монитор для стола..."),
+        Text2d::new(crate::tr!(
+            "Ищу монитор для стола...",
+            "Looking for a player display…"
+        )),
         ui_font(GM_STATUS_FONT),
         TextColor(Color::srgb(0.9, 0.88, 0.82)),
         Anchor::CENTER_LEFT,
@@ -21,47 +25,36 @@ pub(super) fn setup_gm_window(mut commands: Commands) {
     ));
 }
 
-pub(super) fn monitor_infos(list: &[(Entity, &Monitor, bool)]) -> Vec<MonitorInfo> {
-    list.iter()
-        .map(|(_, m, primary)| MonitorInfo {
-            name: m.name.clone().unwrap_or_default(),
-            is_primary: *primary,
-            width_px: m.physical_width,
-            height_px: m.physical_height,
-        })
-        .collect()
+fn table_display(displays: &Displays, index: usize) -> (TableMonitor, WindowMode) {
+    if displays.ids.len() == 1 {
+        (TableMonitor::OnlyOne(index), WindowMode::Windowed)
+    } else {
+        (
+            TableMonitor::Separate(index),
+            WindowMode::BorderlessFullscreen(MonitorSelection::Entity(displays.entities[index])),
+        )
+    }
 }
 
 #[allow(clippy::too_many_lines)]
 pub(super) fn open_table_window(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
-    monitors: Query<(Entity, &Monitor, Has<PrimaryMonitor>)>,
+    settings: Res<Settings>,
+    displays: Res<Displays>,
 ) {
-    let list: Vec<(Entity, &Monitor, bool)> = monitors.iter().collect();
-    if list.is_empty() {
+    let Some((_, index)) = displays.assignment(&settings.preferences) else {
         return;
-    }
-    let infos = monitor_infos(&list);
-    // Remembering the TV by name comes with the settings file in a later step.
-    let choice = choose_table_monitor(&infos, None);
-    let (index, mode) = match choice {
-        TableMonitor::Separate(i) => (
-            i,
-            WindowMode::BorderlessFullscreen(MonitorSelection::Entity(list[i].0)),
-        ),
-        // No TV: open the table as a normal window so the GM can still prepare.
-        TableMonitor::OnlyOne(i) => (i, WindowMode::Windowed),
-        TableMonitor::NotFound => return,
     };
-    let info = &infos[index];
-    let (width, height) = match mode {
-        WindowMode::Windowed => (1280, 720),
-        _ => (info.width_px, info.height_px),
+    let (choice, mode) = table_display(&displays, index);
+    let info = &displays.ids[index];
+    let [width, height] = match mode {
+        WindowMode::Windowed => [1280, 720],
+        _ => info.size,
     };
     let window = commands
         .spawn(Window {
-            title: "Игровой стол".into(),
+            title: crate::tr!("Игровой стол", "D&D Table").into(),
             mode,
             // Scale factor 1: one logical pixel is one physical pixel, so cells stay crisp
             // whatever the Windows display scaling is.
@@ -124,6 +117,53 @@ pub(super) fn open_table_window(
         monitor: choice,
         monitor_name: info.name.clone(),
     });
+}
+
+pub(super) fn apply_display_settings(
+    settings: Res<Settings>,
+    displays: Res<Displays>,
+    mut table: ResMut<Table>,
+    mut windows: Query<&mut Window>,
+    gm_window: Single<Entity, With<PrimaryWindow>>,
+    mut last_gm: Local<Option<Entity>>,
+) {
+    let Some((gm, player)) = displays.assignment(&settings.preferences) else {
+        if table.monitor != TableMonitor::NotFound {
+            table.monitor = TableMonitor::NotFound;
+        }
+        return;
+    };
+    let gm_display = displays.entities[gm];
+    if let Ok(mut window) = windows.get_mut(*gm_window) {
+        let title = crate::tr!("Игровой стол: окно мастера", "D&D Table: GM window");
+        if window.title != title {
+            window.title = title.into();
+        }
+        if *last_gm != Some(gm_display) {
+            window.position.center(MonitorSelection::Entity(gm_display));
+            *last_gm = Some(gm_display);
+        }
+    }
+    let (selection, mode) = table_display(&displays, player);
+    let name = &displays.ids[player].name;
+    if table.monitor != selection || table.monitor_name != *name {
+        table.monitor = selection;
+        table.monitor_name.clone_from(name);
+    }
+    if let Ok(mut window) = windows.get_mut(table.window) {
+        let title = crate::tr!("Игровой стол", "D&D Table");
+        if window.title != title {
+            window.title = title.into();
+        }
+        if window.mode != mode {
+            window.mode = mode;
+            if mode == WindowMode::Windowed {
+                window
+                    .position
+                    .center(MonitorSelection::Entity(displays.entities[player]));
+            }
+        }
+    }
 }
 
 pub(super) fn follow_table_size(

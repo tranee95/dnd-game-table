@@ -69,27 +69,30 @@ struct Controls {
 impl Controls {
     fn new(window: &Window, table: &Table, state: &Presentation) -> Self {
         let mut buttons = vec![
-            (Action::Back, "К сцене"),
+            (Action::Back, crate::tr!("К сцене", "Back to scene")),
             (
                 Action::Load,
                 if state.picker.is_some() {
-                    "Загрузка…"
+                    crate::tr!("Загрузка…", "Loading…")
                 } else {
-                    "Загрузить изображение"
+                    crate::tr!("Загрузить изображение", "Load image")
                 },
             ),
         ];
         if table.session.scene.image_board.is_some() {
-            buttons.push((Action::Fit, "По размеру окна"));
+            buttons.push((Action::Fit, crate::tr!("По размеру окна", "Fit to window")));
             buttons.push((
                 Action::Curtain,
                 if table.session.curtain.is_closed() {
-                    "Показать игрокам"
+                    crate::tr!("Показать игрокам", "Show players")
                 } else {
-                    "Скрыть от игроков"
+                    crate::tr!("Скрыть от игроков", "Hide from players")
                 },
             ));
-            buttons.push((Action::Remove, "Удалить изображение"));
+            buttons.push((
+                Action::Remove,
+                crate::tr!("Удалить изображение", "Remove image"),
+            ));
         }
         let widths: Vec<_> = buttons
             .iter()
@@ -124,12 +127,16 @@ impl Controls {
 fn decode(bytes: &[u8]) -> Result<([u32; 2], Image), String> {
     let format = image::guess_format(bytes).map_err(|e| e.to_string())?;
     if !matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
-        return Err("Выберите файл PNG или JPEG".into());
+        return Err(crate::tr!("Выберите файл PNG или JPEG", "Choose a PNG or JPEG file").into());
     }
     let reader = || image::ImageReader::with_format(Cursor::new(bytes), format);
     let (w, h) = reader().into_dimensions().map_err(|e| e.to_string())?;
     if !supported_size([w, h]) {
-        return Err("Допускается до 8192 пикселей по стороне и до 32 млн пикселей всего".into());
+        return Err(crate::tr!(
+            "Допускается до 8192 пикселей по стороне и до 32 млн пикселей всего",
+            "Maximum 8,192 pixels per side and 32 million pixels total"
+        )
+        .into());
     }
     let mut reader = reader();
     let mut limits = image::Limits::default();
@@ -163,10 +170,15 @@ fn load(path: &Path) -> Result<Loaded, String> {
         .read_to_end(&mut bytes)
         .map_err(|e| e.to_string())?;
     if bytes.len() > MAX_IMAGE_BYTES {
-        return Err("Файл изображения должен быть до 12 МиБ".into());
+        return Err(crate::tr!(
+            "Файл изображения должен быть до 12 МиБ",
+            "The image file must be at most 12 MiB"
+        )
+        .into());
     }
     let (size, texture) = decode(&bytes)?;
-    let board = ImageBoard::new(bytes, size).ok_or("Пустое изображение")?;
+    let board =
+        ImageBoard::new(bytes, size).ok_or(crate::tr!("Пустое изображение", "Empty image"))?;
     Ok(Loaded { board, texture })
 }
 
@@ -177,8 +189,11 @@ fn choose_image(state: &mut Presentation) {
     let (send, receive) = channel();
     std::thread::spawn(move || {
         let chosen = rfd::FileDialog::new()
-            .set_title("Изображение для игроков")
-            .add_filter("Изображения PNG и JPEG", &["png", "jpg", "jpeg"])
+            .set_title(crate::tr!("Изображение для игроков", "Image for players"))
+            .add_filter(
+                crate::tr!("Изображения PNG и JPEG", "PNG and JPEG images"),
+                &["png", "jpg", "jpeg"],
+            )
             .pick_file()
             .map(|path| load(&path))
             .transpose();
@@ -195,16 +210,22 @@ fn fits_save(library: &Library, scene: &Scene) -> Result<(), String> {
             .campaigns
             .iter()
             .find(|(name, _)| name == file)
-            .ok_or("Кампания недоступна")?;
+            .ok_or(crate::tr!("Кампания недоступна", "Campaign is unavailable"))?;
         let mut campaign = campaign.clone();
-        *campaign.scene_mut(*id).ok_or("Сцена кампании недоступна")? = scene.clone();
+        *campaign.scene_mut(*id).ok_or(crate::tr!(
+            "Сцена кампании недоступна",
+            "Campaign scene is unavailable"
+        ))? = scene.clone();
         campaign_to_ron(&campaign)
     } else {
         scene_to_ron(scene)
     };
-    result
-        .map(|_| ())
-        .map_err(|e| format!("Изображение не помещается в сохранение: {e}"))
+    result.map(|_| ()).map_err(|e| {
+        crate::tr_format!(
+            "Изображение не помещается в сохранение: {e}",
+            "The image is too large to save: {e}"
+        )
+    })
 }
 
 fn poll_image(
@@ -220,9 +241,13 @@ fn poll_image(
         Ok(receiver) => match receiver.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return,
-            Err(TryRecvError::Disconnected) => Err("Не удалось прочитать изображение".into()),
+            Err(TryRecvError::Disconnected) => {
+                Err(crate::tr!("Не удалось прочитать изображение", "Could not read image").into())
+            }
         },
-        Err(_) => Err("Не удалось прочитать изображение".into()),
+        Err(_) => {
+            Err(crate::tr!("Не удалось прочитать изображение", "Could not read image").into())
+        }
     };
     state.picker = None;
     let replacement = result.and_then(|loaded| {
@@ -247,7 +272,12 @@ fn poll_image(
             table.session.curtain.close();
         }
         Ok(None) => {}
-        Err(error) => state.notice = Some(format!("Ошибка загрузки · {error}")),
+        Err(error) => {
+            state.notice = Some(crate::tr_format!(
+                "Ошибка загрузки · {error}",
+                "Load failed · {error}"
+            ));
+        }
     }
 }
 
@@ -267,7 +297,13 @@ fn sync_picture(state: &mut Presentation, board: Option<&ImageBoard>, images: &m
     let texture = match decode(&bytes) {
         Ok((size, image)) if size == board.size() => Some(images.add(image)),
         _ => {
-            state.notice = Some("Не удалось открыть сохранённое изображение".into());
+            state.notice = Some(
+                crate::tr!(
+                    "Не удалось открыть сохранённое изображение",
+                    "Could not open the saved image"
+                )
+                .into(),
+            );
             None
         }
     };
@@ -725,9 +761,15 @@ fn draw_controls(
         );
     }
     let help = if drawn.board.is_some() {
-        "ЛКМ — поставить метку · ПКМ — убрать метку · Колесо — масштаб · Средняя кнопка — сдвиг"
+        crate::tr!(
+            "ЛКМ — поставить метку · ПКМ — убрать метку · Колесо — масштаб · Средняя кнопка — сдвиг",
+            "Left click to add marker · Right click to remove · Wheel to zoom · Middle drag to pan"
+        )
     } else {
-        "Выберите карту, иллюстрацию или фотографию в формате PNG или JPEG"
+        crate::tr!(
+            "Выберите карту, иллюстрацию или фотографию в формате PNG или JPEG",
+            "Choose a map, illustration or photo in PNG or JPEG format"
+        )
     };
     let detail = drawn.save_note.as_deref().or(drawn.notice.as_deref());
     surface.text(

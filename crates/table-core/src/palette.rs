@@ -70,15 +70,15 @@ impl Tab {
     ];
 
     #[must_use]
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
-            Self::Terrain => "Местность",
-            Self::Walls => "Стены",
-            Self::Doors => "Двери",
-            Self::Props => "Предметы",
-            Self::Effects => "Эффекты",
-            Self::Light => "Свет",
-            Self::Spells => "Заклинания",
+            Self::Terrain => crate::tr!("Местность", "Terrain"),
+            Self::Walls => crate::tr!("Стены", "Walls"),
+            Self::Doors => crate::tr!("Двери", "Doors"),
+            Self::Props => crate::tr!("Предметы", "Props"),
+            Self::Effects => crate::tr!("Эффекты", "Effects"),
+            Self::Light => crate::tr!("Свет", "Light"),
+            Self::Spells => crate::tr!("Заклинания", "Spells"),
         }
     }
 }
@@ -136,22 +136,22 @@ pub const fn effect_look(kind: EffectKind) -> Look {
 #[must_use]
 pub fn group_name(group: &str) -> String {
     match group {
-        "floor" => "Пол",
-        "outside" => "Снаружи",
-        "wall" => "Стены",
-        "door" => "Двери",
-        "furniture" => "Мебель",
-        "container" => "Склад",
-        "nature" => "Природа",
-        "crossing" => "Переправы",
-        "ruins" => "Руины",
-        "decor" => "Декор",
-        "obstacle" => "Препятствия",
-        "source" => "Огни",
-        "ambient" => "Уличный",
-        "zone" => "Зоны",
-        "spell" => "Заклинания",
-        "living" => "Живое",
+        "floor" => crate::tr!("Пол", "Floor"),
+        "outside" => crate::tr!("Снаружи", "Outdoors"),
+        "wall" => crate::tr!("Стены", "Walls"),
+        "door" => crate::tr!("Двери", "Doors"),
+        "furniture" => crate::tr!("Мебель", "Furniture"),
+        "container" => crate::tr!("Склад", "Containers"),
+        "nature" => crate::tr!("Природа", "Nature"),
+        "crossing" => crate::tr!("Переправы", "Crossings"),
+        "ruins" => crate::tr!("Руины", "Ruins"),
+        "decor" => crate::tr!("Декор", "Decor"),
+        "obstacle" => crate::tr!("Препятствия", "Obstacles"),
+        "source" => crate::tr!("Огни", "Lights"),
+        "ambient" => crate::tr!("Уличный", "Outdoor"),
+        "zone" => crate::tr!("Зоны", "Zones"),
+        "spell" => crate::tr!("Заклинания", "Spells"),
+        "living" => crate::tr!("Живое", "Living"),
         other => other,
     }
     .to_owned()
@@ -193,7 +193,7 @@ pub fn palette(
             .into_iter()
             .map(|(slot, look, m)| PaletteItem {
                 key: format!("{group}:{}", m.id),
-                name: m.name.clone(),
+                name: m.display_name().to_owned(),
                 group: group.to_owned(),
                 picture: Picture::Material(m.id.clone()),
                 cells: None,
@@ -231,10 +231,14 @@ pub fn palette(
         Tab::Doors => {
             let mut items = Vec::new();
             for (door, key, name) in [
-                (Mode::Door, "door", "Дверь"),
-                (Mode::SecretDoor, "door:secret", "Тайная дверь"),
-                (Mode::Gate, "door:gate", "Ворота"),
-                (Mode::Window, "door:window", "Окно"),
+                (Mode::Door, "door", crate::tr!("Дверь", "Door")),
+                (
+                    Mode::SecretDoor,
+                    "door:secret",
+                    crate::tr!("Тайная дверь", "Secret door"),
+                ),
+                (Mode::Gate, "door:gate", crate::tr!("Ворота", "Gate")),
+                (Mode::Window, "door:window", crate::tr!("Окно", "Window")),
             ] {
                 items.push(PaletteItem {
                     key: key.to_owned(),
@@ -258,7 +262,7 @@ pub fn palette(
             .enumerate()
             .map(|(i, p)| PaletteItem {
                 key: format!("prop:{}", p.id),
-                name: p.name.clone(),
+                name: p.display_name().to_owned(),
                 group: p.category.clone(),
                 picture: Picture::Prop(p.id.clone()),
                 cells: Some((p.width, p.height)),
@@ -281,7 +285,7 @@ pub fn palette(
                 let zone = Mode::LightZone(level);
                 items.push(level_item(
                     format!("zone:{level:?}"),
-                    &format!("Зона: {}", level_name(level).to_lowercase()),
+                    &crate::tr_format!("Зона: {}", "Zone: {}", level_name(level).to_lowercase()),
                     "zone",
                     level,
                     Command::SetMode(zone),
@@ -305,7 +309,7 @@ pub fn palette(
             .enumerate()
             .map(|(i, spell)| PaletteItem {
                 key: format!("spell:{}", spell.name),
-                name: spell.name.to_owned(),
+                name: spell.display_name().to_owned(),
                 group: "spell".to_owned(),
                 picture: Picture::Spell(spell.color),
                 cells: None,
@@ -318,11 +322,11 @@ pub fn palette(
 
 /// How a light level is called on its tile.
 #[must_use]
-pub const fn level_name(level: LightLevel) -> &'static str {
+pub fn level_name(level: LightLevel) -> &'static str {
     match level {
-        LightLevel::Bright => "Освещено",
-        LightLevel::Dim => "Слабо освещено",
-        LightLevel::Dark => "Темнота",
+        LightLevel::Bright => crate::tr!("Освещено", "Bright"),
+        LightLevel::Dim => crate::tr!("Слабо освещено", "Dim"),
+        LightLevel::Dark => crate::tr!("Темнота", "Dark"),
     }
 }
 
@@ -360,7 +364,7 @@ pub fn chips(items: &[PaletteItem]) -> Vec<(String, Filter)> {
             groups.push(&item.group);
         }
     }
-    let mut out = vec![("Все".to_owned(), Filter::All)];
+    let mut out = vec![(crate::tr!("Все", "All").to_owned(), Filter::All)];
     if groups.len() > 1 {
         out.extend(
             groups
@@ -368,7 +372,10 @@ pub fn chips(items: &[PaletteItem]) -> Vec<(String, Filter)> {
                 .map(|g| (group_name(g), Filter::Group((*g).to_owned()))),
         );
     }
-    out.push(("★ Избранное".to_owned(), Filter::Favorites));
+    out.push((
+        crate::tr!("★ Избранное", "★ Favorites").to_owned(),
+        Filter::Favorites,
+    ));
     out
 }
 
@@ -378,7 +385,7 @@ pub fn caption(tab: Tab, filter: &Filter) -> String {
     match filter {
         Filter::All => tab.name().to_uppercase(),
         Filter::Group(g) => group_name(g).to_uppercase(),
-        Filter::Favorites => "ИЗБРАННОЕ".to_owned(),
+        Filter::Favorites => crate::tr!("ИЗБРАННОЕ", "FAVORITES").to_owned(),
     }
 }
 

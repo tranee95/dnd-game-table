@@ -14,9 +14,9 @@ use table_core::menu::{Command, MenuInfo};
 use table_core::ribbon::{
     Face, ICON_PACK, Icon, RibbonButton, icon_file, ribbon, ribbon_layout, slider_part, slider_size,
 };
-use table_core::screens::BACK_LABEL;
+use table_core::screens::back_label;
 use table_core::toolbar::{
-    BarLayout, MENU_TITLES, Rect, back_button, label_width, menu_bar, scene_line,
+    BarLayout, Rect, back_button, label_width, menu_bar, menu_titles, scene_line,
 };
 use table_core::tools::ToolKind;
 
@@ -55,8 +55,8 @@ const ROW_GAP: f32 = 6.0;
 /// the menu row is the way back, the menu titles follow it.
 pub(super) fn bars(window_width: f32, buttons: &[RibbonButton]) -> (BarLayout, BarLayout) {
     let max = (window_width - 2.0 * GM_MARGIN).max(1.0);
-    let titles: Vec<f32> = std::iter::once(BACK_LABEL)
-        .chain(MENU_TITLES)
+    let titles: Vec<f32> = std::iter::once(back_label())
+        .chain(menu_titles())
         .map(|t| label_width(t, FONT))
         .collect();
     let menus = BarLayout::place(&titles, &[], GM_MARGIN, ROW_GAP, max);
@@ -363,7 +363,8 @@ pub(super) fn redraw_bar(
         LABEL,
         Anchor::CENTER,
     );
-    for (i, title) in MENU_TITLES.iter().enumerate() {
+    let titles = menu_titles();
+    for (i, title) in titles.iter().enumerate() {
         let r = menus.rect(i + 1);
         if bar.hover == Some(Hover::Title(i)) {
             rect(&mut commands, r, BUTTON_HOVER, Z_BAR + 0.1);
@@ -379,7 +380,7 @@ pub(super) fn redraw_bar(
         );
     }
     // The scene and its size at the menu bar's right end, if there is room.
-    let last = menus.rect(MENU_TITLES.len());
+    let last = menus.rect(titles.len());
     if last.x + last.w + label_width(&line, 13.0) + 2.0 * GM_MARGIN < window.width()
         && menus.height() <= last.h + 0.5
     {

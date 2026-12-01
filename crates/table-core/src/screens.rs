@@ -51,9 +51,9 @@ impl StartItem {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Editor => "Редактор сцен",
-            Self::Import => "Импорт сцен",
-            Self::Session => "Кампании и сессии",
+            Self::Editor => crate::tr!("Редактор сцен", "Scene editor"),
+            Self::Import => crate::tr!("Импорт сцен", "Import scenes"),
+            Self::Session => crate::tr!("Кампании и сессии", "Campaigns and sessions"),
         }
     }
 
@@ -61,9 +61,18 @@ impl StartItem {
     #[must_use]
     pub fn note(self) -> &'static str {
         match self {
-            Self::Editor => "реестр сцен: создать, найти, изменить",
-            Self::Import => "сцены, сделанные другими мастерами",
-            Self::Session => "продолжить игру с места остановки",
+            Self::Editor => crate::tr!(
+                "реестр сцен: создать, найти, изменить",
+                "Create, find and edit scenes"
+            ),
+            Self::Import => crate::tr!(
+                "сцены, сделанные другими мастерами",
+                "Open scenes made by other GMs"
+            ),
+            Self::Session => crate::tr!(
+                "продолжить игру с места остановки",
+                "Resume play where you left off"
+            ),
         }
     }
 
@@ -126,13 +135,18 @@ pub enum RegistryMode {
 /// The label of the way back, the same on every screen.
 pub const BACK_LABEL: &str = "← Назад";
 
+#[must_use]
+pub fn back_label() -> &'static str {
+    crate::tr!(BACK_LABEL, "← Back")
+}
+
 /// The way back: the first button, in the top-left corner.
 #[must_use]
 pub fn back_rect() -> TileRect {
     TileRect {
         x: MARGIN,
         y: MARGIN,
-        w: button_width(BACK_LABEL),
+        w: button_width(back_label()),
         h: BUTTON_HEIGHT,
     }
 }
@@ -146,7 +160,7 @@ pub fn title_left() -> f32 {
 
 /// The way back in the corner, then the other buttons right-aligned.
 fn with_back<T>(width: f32, back: T, labels: Vec<(T, String)>) -> Vec<(T, String, TileRect)> {
-    let mut buttons = vec![(back, BACK_LABEL.to_owned(), back_rect())];
+    let mut buttons = vec![(back, back_label().to_owned(), back_rect())];
     buttons.extend(right_buttons(width, labels));
     buttons
 }
@@ -168,9 +182,18 @@ pub fn header_buttons(
     let labels = match mode {
         RegistryMode::Trash | RegistryMode::Pick => Vec::new(),
         RegistryMode::Browse => vec![
-            (RegistryButton::NewScene, "+ Новая сцена".to_owned()),
-            (RegistryButton::Import, "Импорт…".to_owned()),
-            (RegistryButton::Trash, format!("Корзина ({trash_count})")),
+            (
+                RegistryButton::NewScene,
+                crate::tr!("+ Новая сцена", "+ New scene").to_owned(),
+            ),
+            (
+                RegistryButton::Import,
+                crate::tr!("Импорт…", "Import…").to_owned(),
+            ),
+            (
+                RegistryButton::Trash,
+                crate::tr_format!("Корзина ({trash_count})", "Trash ({trash_count})"),
+            ),
         ],
     };
     with_back(width, RegistryButton::Back, labels)
@@ -219,7 +242,10 @@ pub fn campaign_list_buttons(width: f32) -> Vec<(CampaignButton, String, TileRec
     with_back(
         width,
         CampaignButton::Back,
-        vec![(CampaignButton::NewCampaign, "+ Новая кампания".to_owned())],
+        vec![(
+            CampaignButton::NewCampaign,
+            crate::tr!("+ Новая кампания", "+ New campaign").to_owned(),
+        )],
     )
 }
 
@@ -228,11 +254,20 @@ pub fn campaign_list_buttons(width: f32) -> Vec<(CampaignButton, String, TileRec
 pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, String, TileRect)> {
     let mut labels = Vec::new();
     if can_continue {
-        labels.push((CampaignButton::Continue, "▶ Продолжить игру".to_owned()));
+        labels.push((
+            CampaignButton::Continue,
+            crate::tr!("▶ Продолжить игру", "▶ Continue game").to_owned(),
+        ));
     }
     labels.extend([
-        (CampaignButton::AddScene, "+ Сцена из реестра".to_owned()),
-        (CampaignButton::Players, "Игроки…".to_owned()),
+        (
+            CampaignButton::AddScene,
+            crate::tr!("+ Сцена из реестра", "+ Add scene").to_owned(),
+        ),
+        (
+            CampaignButton::Players,
+            crate::tr!("Игроки…", "Players…").to_owned(),
+        ),
     ]);
     with_back(width, CampaignButton::Back, labels)
 }
@@ -282,11 +317,11 @@ impl TileAction {
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Open => "Открыть",
-            Self::Rename => "Переименовать…",
-            Self::Tags => "Теги…",
-            Self::Delete => "Удалить…",
-            Self::Restore => "Вернуть из корзины",
+            Self::Open => crate::tr!("Открыть", "Open"),
+            Self::Rename => crate::tr!("Переименовать…", "Rename…"),
+            Self::Tags => crate::tr!("Теги…", "Tags…"),
+            Self::Delete => crate::tr!("Удалить…", "Delete…"),
+            Self::Restore => crate::tr!("Вернуть из корзины", "Restore from trash"),
         }
     }
 }
@@ -417,13 +452,28 @@ pub fn documents_candidates(windows: bool, var: impl Fn(&str) -> Option<String>)
 /// The campaigns folder inside Documents.
 #[must_use]
 pub fn campaigns_dir(documents: PathBuf) -> PathBuf {
-    documents.join("DnD Table").join("Кампании")
+    data_campaigns_dir(&data_dir(&documents))
 }
 
 /// The registry folder inside Documents.
 #[must_use]
 pub fn registry_dir(documents: PathBuf) -> PathBuf {
-    documents.join("DnD Table").join("Сцены")
+    data_scenes_dir(&data_dir(&documents))
+}
+
+#[must_use]
+pub fn data_dir(documents: &std::path::Path) -> PathBuf {
+    documents.join("DnD Table")
+}
+
+#[must_use]
+pub fn data_scenes_dir(root: &std::path::Path) -> PathBuf {
+    root.join("Сцены")
+}
+
+#[must_use]
+pub fn data_campaigns_dir(root: &std::path::Path) -> PathBuf {
+    root.join("Кампании")
 }
 
 /// What Esc does on the screens before the map.
@@ -498,9 +548,12 @@ impl Curtain {
 
     /// What the GM's status line says while the table is closed.
     #[must_use]
-    pub const fn note(self) -> Option<&'static str> {
+    pub fn note(self) -> Option<&'static str> {
         if self.closed {
-            Some("Шторка закрыта: игроки видят чёрный стол. Пробел открывает.")
+            Some(crate::tr!(
+                "Шторка закрыта: игроки видят чёрный стол. Пробел открывает.",
+                "Curtain closed. Press Space to show the map to players."
+            ))
         } else {
             None
         }

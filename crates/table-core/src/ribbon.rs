@@ -179,7 +179,10 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
         ToolKind::Select if info.tools.mode() == Mode::Route => vec![button(
             Face::Icon(Icon::Trash),
             "",
-            "Очистить маршрут. Клавиша Esc.",
+            crate::tr!(
+                "Очистить маршрут. Клавиша Esc.",
+                "Clear the route. Press Esc."
+            ),
             Command::ClearRoute,
             false,
         )],
@@ -188,8 +191,9 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
             vec![button(
                 Face::Text(format!("{}/4", density as u8 + 1)),
                 "",
-                &format!(
+                &crate::tr_format!(
                     "Плотность кисти: {}. Нажмите, чтобы изменить.",
+                    "Brush density: {}. Click to change.",
                     density.name()
                 ),
                 Command::SetVegetationDensity(density.next()),
@@ -200,14 +204,20 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
             button(
                 Face::Icon(Icon::Eye),
                 "",
-                "Показать всю карту игрокам.",
+                crate::tr!(
+                    "Показать всю карту игрокам.",
+                    "Reveal the entire map to players."
+                ),
                 Command::RevealAll,
                 false,
             ),
             button(
                 Face::Icon(Icon::EyeOff),
                 "",
-                "Скрыть всю карту туманом войны.",
+                crate::tr!(
+                    "Скрыть всю карту туманом войны.",
+                    "Hide the entire map with fog of war."
+                ),
                 Command::HideAll,
                 false,
             ),
@@ -215,7 +225,11 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
         ToolKind::Spells => vec![button(
             Face::Icon(Icon::Trash),
             "",
-            &format!("Убрать все заклинания с карты ({}).", info.spells),
+            &crate::tr_format!(
+                "Убрать все заклинания с карты ({}).",
+                "Remove all spells from the map ({}).",
+                info.spells
+            ),
             Command::ClearSpells,
             false,
         )],
@@ -228,17 +242,17 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
 #[allow(clippy::too_many_lines)]
 pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     let tools = &info.tools;
-    let mut out = vec![caption("ИНСТР.")];
+    let mut out = vec![caption(crate::tr!("ИНСТР.", "TOOLS"))];
     for tool in ToolKind::ALL {
         out.push(button(
             Face::Icon(tool_icon(tool)),
             tool.key(),
-            &format!("{}. Клавиша {}.", tool.name(), tool.key()),
+            &crate::tr_format!("{}. Клавиша {}.", "{}. Press {}.", tool.name(), tool.key()),
             Command::SetToolKind(tool),
             tools.tool() == tool,
         ));
     }
-    out.push(caption("РЕЖИМ"));
+    out.push(caption(crate::tr!("РЕЖИМ", "MODE")));
     for &mode in tools.tool().modes() {
         out.push(button(
             Face::Icon(mode_icon(mode)),
@@ -250,28 +264,34 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     }
     out.extend(tool_actions(tools.tool(), info));
     if tools.mode().uses_brush() {
-        out.push(caption("РАЗМЕР"));
+        out.push(caption(crate::tr!("РАЗМЕР", "SIZE")));
         let size = tools.brush();
         out.push(button(
             Face::Slider(size),
             "",
-            &format!(
-                "Кисть в {size} клет{}. Alt + колесо, [ и ].",
-                cells_word(size)
-            ),
+            &match crate::preferences::language() {
+                crate::preferences::Language::Russian => format!(
+                    "Кисть в {size} клет{}. Alt + колесо, [ и ].",
+                    cells_word(size)
+                ),
+                crate::preferences::Language::English => {
+                    format!("Brush size: {size} · Alt + wheel or [ and ].")
+                }
+            },
             Command::SetBrush(size),
             false,
         ));
     }
-    out.push(caption("СЛОИ"));
+    out.push(caption(crate::tr!("СЛОИ", "LAYERS")));
     for layer in Layer::ALL {
         let shows = info.layers.shows(layer);
-        let hint = format!(
+        let hint = crate::tr_format!(
             "{} у мастера: {}. На столе видно всё.",
+            "{} on the GM view: {}. The table view is unaffected.",
             if shows {
-                "Скрыть"
+                crate::tr!("Скрыть", "Hide")
             } else {
-                "Показать"
+                crate::tr!("Показать", "Show")
             },
             layer.hint()
         );
@@ -283,57 +303,78 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
             false,
         ));
     }
-    out.push(caption("ВИД"));
+    out.push(caption(crate::tr!("ВИД", "VIEW")));
     out.push(button(
         Face::Icon(Icon::Grid),
         "G",
-        "Сетка на карте мастера. Клавиша G.",
+        crate::tr!(
+            "Сетка на карте мастера. Клавиша G.",
+            "Toggle the GM grid. Press G."
+        ),
         Command::ToggleGrid,
         info.grid,
     ));
     out.push(button(
         Face::Icon(Icon::TurnLeft),
         "<",
-        "Повернуть карту на столе против часовой. Клавиша <.",
+        crate::tr!(
+            "Повернуть карту на столе против часовой. Клавиша <.",
+            "Rotate the table counterclockwise. Press <."
+        ),
         Command::TurnCounterclockwise,
         false,
     ));
     out.push(button(
         Face::Icon(Icon::TurnRight),
         ">",
-        "Повернуть карту на столе по часовой. Клавиша >.",
+        crate::tr!(
+            "Повернуть карту на столе по часовой. Клавиша >.",
+            "Rotate the table clockwise. Press >."
+        ),
         Command::TurnClockwise,
         false,
     ));
     let mut edit = button(
-        Face::Text("Правка".to_owned()),
+        Face::Text(crate::tr!("Правка", "Edit").to_owned()),
         "",
-        "Правка: в руке последний инструмент рисования. Tab переключает.",
+        crate::tr!(
+            "Правка: в руке последний инструмент рисования. Tab переключает.",
+            "Edit mode uses your last drawing tool. Press Tab to switch."
+        ),
         Command::DrawMode,
         !tools.in_game(),
     );
     edit.group = true;
     out.push(edit);
     out.push(button(
-        Face::Text("Игра".to_owned()),
+        Face::Text(crate::tr!("Игра", "Play").to_owned()),
         "",
-        "Игра: в руке туман войны, левая кнопка открывает, с Shift скрывает. Tab переключает.",
+        crate::tr!(
+            "Игра: в руке туман войны, левая кнопка открывает, с Shift скрывает. Tab переключает.",
+            "Play mode uses fog of war. Left click reveals and Shift hides. Press Tab to switch."
+        ),
         Command::FogMode,
         tools.in_game(),
     ));
     let mut curtain = button(
-        Face::Text("Шторка".to_owned()),
+        Face::Text(crate::tr!("Шторка", "Curtain").to_owned()),
         "",
-        "Шторка: стол становится чёрным, игроки не видят карту; ещё раз открывает. Клавиша Пробел.",
+        crate::tr!(
+            "Шторка: стол становится чёрным, игроки не видят карту; ещё раз открывает. Клавиша Пробел.",
+            "Toggle the curtain over the players’ map. Press Space."
+        ),
         Command::ToggleCurtain,
         info.curtain,
     );
     curtain.group = true;
     out.push(curtain);
     let mut frame = button(
-        Face::Text("▣ Рамка".to_owned()),
+        Face::Text(crate::tr!("▣ Рамка", "▣ Frame").to_owned()),
         "",
-        "Рамка на карте мастера вокруг того, что сейчас видно на столе.",
+        crate::tr!(
+            "Рамка на карте мастера вокруг того, что сейчас видно на столе.",
+            "Show the current table viewport on the GM map."
+        ),
         Command::ToggleTableFrame,
         info.table_frame,
     );

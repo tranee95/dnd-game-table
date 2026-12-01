@@ -80,7 +80,7 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<Me
         [] => Vec::new(),
         [one] => thing_menu(scene, cell, *one, here),
         many => {
-            let mut menu = vec![title("Что в клетке?")];
+            let mut menu = vec![title(crate::tr!("Что в клетке?", "What’s in this cell?"))];
             menu.extend(many.iter().map(|&thing| {
                 item(
                     name(scene, cell, thing, here),
@@ -102,59 +102,87 @@ pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Ve
                 cell,
                 clockwise,
             });
-            menu.push(item("Убрать предмет", Command::RemovePropAt(cell)));
+            menu.push(item(
+                crate::tr!("Убрать предмет", "Remove prop"),
+                Command::RemovePropAt(cell),
+            ));
         }
         Thing::Effect => {
             turns(&mut menu, |clockwise| Command::TurnEffectAt {
                 cell,
                 clockwise,
             });
-            menu.push(item("Убрать эффект", Command::RemoveEffectAt(cell)));
-        }
-        Thing::Light => menu.push(item("Убрать свет", Command::RemoveLightAt(cell))),
-        Thing::Spell => {
-            menu.push(item("Убрать это заклинание", Command::RemoveSpellAt(cell)));
             menu.push(item(
-                format!("Убрать все заклинания ({})", here.spells),
+                crate::tr!("Убрать эффект", "Remove effect"),
+                Command::RemoveEffectAt(cell),
+            ));
+        }
+        Thing::Light => menu.push(item(
+            crate::tr!("Убрать свет", "Remove light"),
+            Command::RemoveLightAt(cell),
+        )),
+        Thing::Spell => {
+            menu.push(item(
+                crate::tr!("Убрать это заклинание", "Remove this spell"),
+                Command::RemoveSpellAt(cell),
+            ));
+            menu.push(item(
+                crate::tr_format!(
+                    "Убрать все заклинания ({})",
+                    "Remove all spells ({})",
+                    here.spells
+                ),
                 Command::ClearSpells,
             ));
         }
         Thing::Note => {
-            menu.push(item("Изменить заметку…", Command::EditNoteAt(cell)));
-            menu.push(item("Удалить заметку", Command::RemoveNoteAt(cell)));
+            menu.push(item(
+                crate::tr!("Изменить заметку…", "Edit note…"),
+                Command::EditNoteAt(cell),
+            ));
+            menu.push(item(
+                crate::tr!("Удалить заметку", "Delete note"),
+                Command::RemoveNoteAt(cell),
+            ));
         }
         Thing::Zone => {
             let now = scene.light_zone(cell);
             for level in [LightLevel::Bright, LightLevel::Dim, LightLevel::Dark] {
                 if now != Some(level) {
                     menu.push(item(
-                        format!("Сделать: {}", level_word(level)),
+                        crate::tr_format!("Сделать: {}", "Set to {}", level_word(level)),
                         Command::SetZoneAt(cell, Some(level)),
                     ));
                 }
             }
-            menu.push(item("Убрать зону света", Command::SetZoneAt(cell, None)));
+            menu.push(item(
+                crate::tr!("Убрать зону света", "Remove light zone"),
+                Command::SetZoneAt(cell, None),
+            ));
         }
         Thing::Door => {
             let kind = scene.cell(cell).map_or(CellKind::default(), |c| c.kind);
             let toggle = match kind {
                 CellKind::Gate { open: true } | CellKind::GateLeaf { open: true, .. } => {
-                    "Закрыть ворота"
+                    crate::tr!("Закрыть ворота", "Close gate")
                 }
                 CellKind::Gate { open: false } | CellKind::GateLeaf { open: false, .. } => {
-                    "Открыть ворота"
+                    crate::tr!("Открыть ворота", "Open gate")
                 }
-                CellKind::Door { open: true, .. } => "Закрыть дверь",
-                _ => "Открыть дверь",
+                CellKind::Door { open: true, .. } => crate::tr!("Закрыть дверь", "Close door"),
+                _ => crate::tr!("Открыть дверь", "Open door"),
             };
             let mut toggle = item(toggle, Command::ToggleDoor(cell));
             toggle.key = "D";
             menu.push(toggle);
             if let CellKind::Door { secret, .. } = kind {
                 let secret = if secret {
-                    "Сделать обычной"
+                    crate::tr!("Сделать обычной", "Make door visible")
                 } else {
-                    "Сделать тайной (стол видит стену)"
+                    crate::tr!(
+                        "Сделать тайной (стол видит стену)",
+                        "Make secret (players see a wall)"
+                    )
                 };
                 menu.push(item(secret, Command::ToggleSecretDoor(cell)));
             }
@@ -171,30 +199,44 @@ fn ground_actions(menu: &mut Vec<MenuEntry>, scene: &Scene, cell: CellPos, here:
         return;
     };
     if at.kind == CellKind::Wall {
-        menu.push(item("Сделать пролом", Command::BreachWallAt(cell)));
+        menu.push(item(
+            crate::tr!("Сделать пролом", "Breach wall"),
+            Command::BreachWallAt(cell),
+        ));
     }
     if here.looks.len() > 1 {
         for (i, look) in (0..=u8::MAX).zip(&here.looks) {
             let mark = if i == at.look { "•" } else { " " };
             menu.push(item(
-                format!("{mark} Текстура: {look}"),
+                crate::tr_format!("{mark} Текстура: {look}", "{mark} Texture: {look}"),
                 Command::SetLookAt(cell, i),
             ));
         }
     }
     if scene.note_at(cell).is_none() {
-        menu.push(item("Заметка мастера сюда…", Command::AddNoteAt(cell)));
+        menu.push(item(
+            crate::tr!("Заметка мастера сюда…", "Add a GM note here…"),
+            Command::AddNoteAt(cell),
+        ));
     }
     if at.kind != CellKind::Void {
-        menu.push(item("Стереть клетку", Command::EraseCellAt(cell)));
+        menu.push(item(
+            crate::tr!("Стереть клетку", "Erase cell"),
+            Command::EraseCellAt(cell),
+        ));
     }
 }
 
 /// Turning both ways, by the command for one way.
 fn turns(menu: &mut Vec<MenuEntry>, command: impl Fn(bool) -> Command) {
-    for (clockwise, way) in [(true, "по часовой"), (false, "против часовой")]
-    {
-        menu.push(item(format!("Повернуть {way}"), command(clockwise)));
+    for (clockwise, way) in [
+        (true, crate::tr!("по часовой", "clockwise")),
+        (false, crate::tr!("против часовой", "counterclockwise")),
+    ] {
+        menu.push(item(
+            crate::tr_format!("Повернуть {way}", "Rotate {way}"),
+            command(clockwise),
+        ));
     }
 }
 
@@ -206,46 +248,55 @@ fn light_at(scene: &Scene, cell: CellPos) -> bool {
 fn name(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> String {
     match thing {
         Thing::Prop => match &here.prop_name {
-            Some(prop) => format!("Предмет «{prop}»"),
-            None => "Предмет".to_owned(),
+            Some(prop) => crate::tr_format!("Предмет «{prop}»", "Prop “{prop}”"),
+            None => crate::tr!("Предмет", "Prop").to_owned(),
         },
         Thing::Effect => scene.effect_at(cell).map_or_else(
-            || "Эффект".to_owned(),
-            |e| format!("Эффект «{}»", e.kind.name()),
+            || crate::tr!("Эффект", "Effect").to_owned(),
+            |e| crate::tr_format!("Эффект «{}»", "Effect “{}”", e.kind.name()),
         ),
-        Thing::Light => "Источник света".to_owned(),
-        Thing::Spell => format!("Заклинание «{}»", here.spell.as_deref().unwrap_or("")),
+        Thing::Light => crate::tr!("Источник света", "Light source").to_owned(),
+        Thing::Spell => crate::tr_format!(
+            "Заклинание «{}»",
+            "Spell “{}”",
+            here.spell.as_deref().unwrap_or("")
+        ),
         Thing::Note => {
             let text: String = scene
                 .note_at(cell)
                 .map(|n| n.text.chars().take(30).collect())
                 .unwrap_or_default();
-            format!("Заметка «{text}»")
+            crate::tr_format!("Заметка «{text}»", "Note “{text}”")
         }
-        Thing::Zone => format!(
+        Thing::Zone => crate::tr_format!(
             "Зона света: {}",
+            "Light zone: {}",
             scene.light_zone(cell).map_or("", level_word)
         ),
         Thing::Door => match scene.cell(cell).map(|c| c.kind) {
-            Some(CellKind::Door { secret: true, .. }) => "Тайная дверь".to_owned(),
-            Some(CellKind::Gate { .. } | CellKind::GateLeaf { .. }) => "Ворота".to_owned(),
-            _ => "Дверь".to_owned(),
+            Some(CellKind::Door { secret: true, .. }) => {
+                crate::tr!("Тайная дверь", "Secret door").to_owned()
+            }
+            Some(CellKind::Gate { .. } | CellKind::GateLeaf { .. }) => {
+                crate::tr!("Ворота", "Gate").to_owned()
+            }
+            _ => crate::tr!("Дверь", "Door").to_owned(),
         },
         Thing::Ground => match scene.cell(cell).map(|c| c.kind) {
-            Some(CellKind::Floor) => "Пол".to_owned(),
-            Some(CellKind::Wall) => "Стена".to_owned(),
-            Some(CellKind::Window) => "Окно".to_owned(),
-            Some(CellKind::Breach) => "Пролом".to_owned(),
-            _ => "Пустота".to_owned(),
+            Some(CellKind::Floor) => crate::tr!("Пол", "Floor").to_owned(),
+            Some(CellKind::Wall) => crate::tr!("Стена", "Wall").to_owned(),
+            Some(CellKind::Window) => crate::tr!("Окно", "Window").to_owned(),
+            Some(CellKind::Breach) => crate::tr!("Пролом", "Breach").to_owned(),
+            _ => crate::tr!("Пустота", "Empty cell").to_owned(),
         },
     }
 }
 
 fn level_word(level: LightLevel) -> &'static str {
     match level {
-        LightLevel::Bright => "освещено",
-        LightLevel::Dim => "слабо освещено",
-        LightLevel::Dark => "темнота",
+        LightLevel::Bright => crate::tr!("освещено", "bright"),
+        LightLevel::Dim => crate::tr!("слабо освещено", "dim"),
+        LightLevel::Dark => crate::tr!("темнота", "dark"),
     }
 }
 

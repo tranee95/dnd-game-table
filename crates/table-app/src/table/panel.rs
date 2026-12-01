@@ -84,7 +84,8 @@ pub(super) struct GmPanel {
     first_row: usize,
     hover: Option<PanelHit>,
     favorites: Vec<String>,
-    favorites_loaded: bool,
+    favorites_file: Option<std::path::PathBuf>,
+    language: table_core::preferences::Language,
     recent: Vec<PaletteItem>,
     drag: Option<MinimapDrag>,
     /// The tab of what the left button did last frame: when it changes, the panel shows it.
@@ -194,13 +195,18 @@ pub(super) fn handle_panel(
     mut panel: ResMut<GmPanel>,
 ) {
     let pack = pack.as_deref();
-    if !panel.favorites_loaded {
-        panel.favorites_loaded = true;
-        if let Some(text) =
-            favorites_path(library.as_deref()).and_then(|p| std::fs::read_to_string(p).ok())
-        {
-            panel.favorites = favorites_from_text(&text);
-        }
+    let favorites_file = favorites_path(library.as_deref());
+    let language = table_core::preferences::language();
+    if panel.language != language || panel.favorites_file != favorites_file {
+        panel.recent.clear();
+        panel.language = language;
+    }
+    if panel.favorites_file != favorites_file {
+        panel.favorites = favorites_file
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map_or_else(Vec::new, |text| favorites_from_text(&text));
+        panel.favorites_file = favorites_file;
     }
     let info = menu_info(&table, pack);
     let follow = tab_of(&info);
@@ -543,17 +549,25 @@ fn tooltip(
     match panel.hover? {
         PanelHit::Item(place) => {
             let item = &all[*list.get(place)?];
-            let size = item
-                .cells
-                .map_or_else(String::new, |(w, h)| format!(" · {w}×{h} клеток"));
+            let size = item.cells.map_or_else(String::new, |(w, h)| {
+                crate::tr_format!(" · {w}×{h} клеток", " · {w}×{h} cells")
+            });
             Some((
-                format!("{}{size}\nПКМ — в избранное", item.name),
+                crate::tr_format!(
+                    "{}{size}\nПКМ — в избранное",
+                    "{}{size}\nRight click to favorite",
+                    item.name
+                ),
                 layout.tile(place)?,
             ))
         }
         PanelHit::Recent(i) => Some((panel.recent.get(i)?.name.clone(), layout.recent(i)?)),
         PanelHit::Minimap => Some((
-            "ЛКМ — двигать стол\nПКМ — двигать ноутбук".to_owned(),
+            crate::tr!(
+                "ЛКМ — двигать стол\nПКМ — двигать ноутбук",
+                "Left drag to move the table view\nRight drag to move the GM view"
+            )
+            .to_owned(),
             Rect {
                 y: layout.minimap.y + layout.minimap.h - 22.0,
                 h: 0.0,
@@ -567,9 +581,9 @@ fn tooltip(
                 .into_iter()
                 .find(|(button, _)| *button == hit)?;
             let description = if hit == PanelHit::TableLarger {
-                "Увеличить клетку на столе"
+                crate::tr!("Увеличить клетку на столе", "Increase table cell size")
             } else {
-                "Уменьшить клетку на столе"
+                crate::tr!("Уменьшить клетку на столе", "Decrease table cell size")
             };
             Some((description.to_owned(), rect))
         }
@@ -748,7 +762,7 @@ pub(super) fn redraw_panel(
     );
     text(
         &mut commands,
-        "ноутбук",
+        crate::tr!("ноутбук", "GM"),
         (mini.x + 22.0, legend_y),
         10.0,
         LABEL,
@@ -769,7 +783,7 @@ pub(super) fn redraw_panel(
     }
     text(
         &mut commands,
-        "стол",
+        crate::tr!("стол", "table"),
         (mini.x + 92.0, legend_y),
         10.0,
         LABEL,
@@ -830,7 +844,10 @@ pub(super) fn redraw_panel(
     let (search_text, search_color) = if panel.typing {
         (format!("{}|", panel.search), LABEL)
     } else if panel.search.is_empty() {
-        ("Поиск: бочка, стол, дерево…".to_owned(), DIM)
+        (
+            crate::tr!("Поиск: бочка, стол, дерево…", "Search items…").to_owned(),
+            DIM,
+        )
     } else {
         (panel.search.clone(), LABEL)
     };
@@ -877,7 +894,7 @@ pub(super) fn redraw_panel(
     // The recently chosen tiles.
     text(
         &mut commands,
-        "НЕДАВНИЕ",
+        crate::tr!("НЕДАВНИЕ", "RECENT"),
         (side.x + PAD, layout.recent_caption + 10.0),
         10.0,
         DIM,
@@ -917,11 +934,14 @@ pub(super) fn redraw_panel(
         Anchor::CENTER_LEFT,
     );
     let empty = if pack.is_none() {
-        Some("Нет набора текстур")
+        Some(crate::tr!("Нет набора текстур", "No texture pack"))
     } else if list.is_empty() && panel.filter == Filter::Favorites && panel.search.is_empty() {
-        Some("ПКМ по плитке — в избранное")
+        Some(crate::tr!(
+            "ПКМ по плитке — в избранное",
+            "Right click a tile to favorite it"
+        ))
     } else if list.is_empty() {
-        Some("Ничего не нашлось")
+        Some(crate::tr!("Ничего не нашлось", "No results"))
     } else {
         None
     };

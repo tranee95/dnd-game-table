@@ -37,6 +37,8 @@ pub struct Material {
     pub id: String,
     /// Shown to the GM in the editor.
     pub name: String,
+    #[serde(default)]
+    pub name_en: Option<String>,
     pub kind: MaterialKind,
     /// PNG file name inside the pack's `textures` folder.
     pub file: String,
@@ -48,6 +50,8 @@ pub struct Material {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Theme {
     pub name: String,
+    #[serde(default)]
+    pub name_en: Option<String>,
     /// The first material of each list is the default for that kind of cell.
     pub floor: Vec<String>,
     pub wall: Vec<String>,
@@ -63,6 +67,8 @@ pub const MAX_PROP_CELLS: u32 = 12;
 pub struct Prop {
     pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub name_en: Option<String>,
     /// Group in the GM's prop list: furniture, container, nature...
     pub category: String,
     /// PNG with transparency inside the pack's `objects` folder.
@@ -79,6 +85,11 @@ pub struct Prop {
 }
 
 impl Prop {
+    #[must_use]
+    pub fn display_name(&self) -> &str {
+        display_name(&self.name, self.name_en.as_deref())
+    }
+
     /// What to hand to [`crate::scene::Scene::add_object`] to place this prop.
     #[must_use]
     pub fn place(&self, pos: CellPos, rotation: Rotation) -> NewObject {
@@ -91,6 +102,24 @@ impl Prop {
             blocks: self.blocks,
         }
     }
+}
+
+impl Material {
+    #[must_use]
+    pub fn display_name(&self) -> &str {
+        display_name(&self.name, self.name_en.as_deref())
+    }
+}
+
+impl Theme {
+    #[must_use]
+    pub fn display_name(&self) -> &str {
+        display_name(&self.name, self.name_en.as_deref())
+    }
+}
+
+fn display_name<'a>(name: &'a str, english: Option<&'a str>) -> &'a str {
+    crate::tr!(name, english.unwrap_or(name))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -343,6 +372,7 @@ mod tests {
         Material {
             id: id.into(),
             name: id.into(),
+            name_en: None,
             kind,
             file: format!("{id}.png"),
             flow: false,
@@ -353,6 +383,7 @@ mod tests {
         let v = |s: &[&str]| s.iter().map(|x| (*x).to_owned()).collect();
         Theme {
             name: name.into(),
+            name_en: None,
             floor: v(floor),
             wall: v(wall),
             outside: v(outside),
@@ -395,6 +426,7 @@ mod tests {
         Prop {
             id: id.into(),
             name: id.into(),
+            name_en: None,
             category: "test".into(),
             file: format!("{id}.png"),
             width,

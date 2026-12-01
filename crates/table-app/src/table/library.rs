@@ -24,8 +24,8 @@ use table_core::registry::{SceneEntry, TileRect, filtered};
 use table_core::scene::Scene;
 use table_core::screens::{
     Autosave, CampaignButton, EscapeStep, RegistryButton, RegistryMode, StartItem, TileAction,
-    campaign_buttons, campaign_list_buttons, campaign_tile_actions, campaigns_dir, dialog_rects,
-    documents_candidates, edit_text, escape_step, header_buttons, hit, menu_rects, registry_dir,
+    campaign_buttons, campaign_list_buttons, campaign_tile_actions, data_campaigns_dir,
+    data_scenes_dir, dialog_rects, edit_text, escape_step, header_buttons, hit, menu_rects,
     start_buttons, tile_actions, tiles_layout,
 };
 use table_core::store::{TRASH, free_file_name, load_campaigns, load_registry, save_scene};
@@ -209,10 +209,10 @@ pub(super) struct Library {
 }
 
 impl Library {
-    pub(super) fn new(documents: PathBuf) -> Self {
+    pub(super) fn new(root: &std::path::Path) -> Self {
         Self {
-            dir: registry_dir(documents.clone()),
-            campaigns_dir: campaigns_dir(documents),
+            dir: data_scenes_dir(root),
+            campaigns_dir: data_campaigns_dir(root),
             scenes: Vec::new(),
             trash: Vec::new(),
             campaigns: Vec::new(),
@@ -250,7 +250,11 @@ impl Library {
             .map(|(f, e)| format!("{f}: {e}"))
             .collect();
         if !list.is_empty() {
-            self.notice = Some(format!("Не прочитаны: {}", list.join("; ")));
+            self.notice = Some(crate::tr_format!(
+                "Не прочитаны: {}",
+                "Could not read: {}",
+                list.join("; ")
+            ));
         }
     }
 
@@ -377,22 +381,37 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
         .collect();
     let (title, actions, empty) = match mode {
         RegistryMode::Trash => (
-            "Корзина: щелчок по сцене возвращает её",
+            crate::tr!(
+                "Корзина: щелчок по сцене возвращает её",
+                "Trash: click a scene to restore it"
+            ),
             tile_actions(true),
-            "Корзина пуста",
+            crate::tr!("Корзина пуста", "Trash is empty"),
         ),
         RegistryMode::Pick => (
-            "Какую сцену взять в кампанию?",
+            crate::tr!(
+                "Какую сцену взять в кампанию?",
+                "Choose a scene for the campaign"
+            ),
             Vec::new(),
-            "Ничего не нашлось: Esc очищает поиск",
+            crate::tr!(
+                "Ничего не нашлось: Esc очищает поиск",
+                "No results. Press Esc to clear the search"
+            ),
         ),
         RegistryMode::Browse => (
-            "Реестр сцен",
+            crate::tr!("Реестр сцен", "Scene library"),
             tile_actions(false),
             if library.search.is_empty() {
-                "Сцен пока нет: «+ Новая сцена» или перетащите файлы .ron в окно"
+                crate::tr!(
+                    "Сцен пока нет: «+ Новая сцена» или перетащите файлы .ron в окно",
+                    "No scenes yet. Create a scene or drag .ron files into this window"
+                )
             } else {
-                "Ничего не нашлось: Esc очищает поиск"
+                crate::tr!(
+                    "Ничего не нашлось: Esc очищает поиск",
+                    "No results. Press Esc to clear the search"
+                )
             },
         ),
     };
@@ -429,8 +448,9 @@ fn campaigns_page(library: &Library, width: f32) -> Page<'_> {
             TileItem {
                 key: file.clone(),
                 name: c.name.clone(),
-                about: format!(
+                about: crate::tr_format!(
                     "сцен: {}, игроков: {}{}",
+                    "Scenes: {}, players: {}{}",
                     c.scenes().len(),
                     c.players.len(),
                     last.unwrap_or_default()
@@ -441,7 +461,7 @@ fn campaigns_page(library: &Library, width: f32) -> Page<'_> {
         })
         .collect();
     Page {
-        title: "Кампании".to_owned(),
+        title: crate::tr!("Кампании", "Campaigns").to_owned(),
         lines: Vec::new(),
         search: false,
         buttons: campaign_list_buttons(width)
@@ -450,7 +470,10 @@ fn campaigns_page(library: &Library, width: f32) -> Page<'_> {
             .collect(),
         tiles,
         actions: campaign_tile_actions(),
-        empty: "Кампаний пока нет: «+ Новая кампания»",
+        empty: crate::tr!(
+            "Кампаний пока нет: «+ Новая кампания»",
+            "No campaigns yet. Select “+ New campaign”"
+        ),
         preview_prefix: "campaigns/".to_owned(),
     }
 }
@@ -471,17 +494,26 @@ fn campaign_page(library: &Library, width: f32) -> Page<'_> {
         })
         .collect();
     let players = if campaign.players.is_empty() {
-        "Игроки: пока никого, «Игроки…» добавит".to_owned()
+        crate::tr!(
+            "Игроки: пока никого, «Игроки…» добавит",
+            "No players yet. Select “Players…” to add them"
+        )
+        .to_owned()
     } else {
-        format!("Игроки: {}", campaign.players.join(", "))
+        crate::tr_format!("Игроки: {}", "Players: {}", campaign.players.join(", "))
     };
     let last = campaign.journal().last().map_or_else(
-        || "Сессий ещё не было".to_owned(),
+        || crate::tr!("Сессий ещё не было", "No sessions yet").to_owned(),
         |e| {
             if e.scenes.is_empty() {
-                format!("Последний вечер {}", e.date)
+                crate::tr_format!("Последний вечер {}", "Last session: {}", e.date)
             } else {
-                format!("Последний вечер {}: {}", e.date, e.scenes.join(" → "))
+                crate::tr_format!(
+                    "Последний вечер {}: {}",
+                    "Last session {}: {}",
+                    e.date,
+                    e.scenes.join(" → ")
+                )
             }
         },
     );
@@ -495,40 +527,46 @@ fn campaign_page(library: &Library, width: f32) -> Page<'_> {
             .collect(),
         tiles,
         actions: campaign_tile_actions(),
-        empty: "В кампании нет сцен: «+ Сцена из реестра»",
+        empty: crate::tr!(
+            "В кампании нет сцен: «+ Сцена из реестра»",
+            "No campaign scenes yet. Select “+ Add scene”"
+        ),
         preview_prefix: format!("{file}/"),
     }
 }
 
 /// The theme names of the pack, for searching by theme.
 pub(super) fn theme_names(pack: Option<&Pack>) -> Vec<String> {
-    pack.map(|p| p.def.themes.iter().map(|t| t.name.clone()).collect())
-        .unwrap_or_default()
-}
-
-/// Documents, found from the environment; the program's folder when there is none.
-fn documents() -> PathBuf {
-    let candidates = documents_candidates(cfg!(windows), |name| std::env::var(name).ok());
-    candidates
-        .iter()
-        .find(|dir| dir.is_dir())
-        .or(candidates.first())
-        .cloned()
-        .unwrap_or_else(|| PathBuf::from("."))
+    pack.map(|p| {
+        p.def
+            .themes
+            .iter()
+            .map(|t| t.display_name().to_owned())
+            .collect()
+    })
+    .unwrap_or_default()
 }
 
 /// Reads the registry and campaigns at start. An empty registry gets the demo tavern, so
 /// there is something to open. Also hangs the black cover over the table, shown until a
 /// scene is open.
-pub(super) fn setup_library(mut commands: Commands) {
-    let mut library = Library::new(documents());
+pub(super) fn setup_library(mut commands: Commands, settings: Res<super::settings::Settings>) {
+    let mut library = Library::new(settings.data_dir());
     library.reload();
-    if library.scenes.is_empty() && library.trash.is_empty() {
+    if settings.preferences.data_dir.is_none()
+        && library.scenes.is_empty()
+        && library.trash.is_empty()
+    {
         let demo = demo_tavern();
         let file = free_file_name(&library.dir, &demo.name);
         match save_scene(&library.dir, &file, &demo) {
             Ok(()) => library.reload(),
-            Err(e) => library.notice = Some(format!("Папка сцен недоступна: {e}")),
+            Err(e) => {
+                library.notice = Some(crate::tr_format!(
+                    "Папка сцен недоступна: {e}",
+                    "Scene folder is unavailable: {e}"
+                ));
+            }
         }
     }
     info!("scene registry: {}", library.dir.display());
@@ -584,7 +622,12 @@ pub(super) fn show_screen(
 }
 
 /// A hand over what can be clicked, an arrow elsewhere.
-fn set_cursor(commands: &mut Commands, window: Entity, current: Option<&CursorIcon>, hand: bool) {
+pub(super) fn set_cursor(
+    commands: &mut Commands,
+    window: Entity,
+    current: Option<&CursorIcon>,
+    hand: bool,
+) {
     let wanted = CursorIcon::System(if hand {
         SystemCursorIcon::Pointer
     } else {
@@ -607,13 +650,25 @@ pub(super) fn start_input(
     mouse: Res<ButtonInput<MouseButton>>,
     mut screen: ResMut<Screen>,
     mut library: ResMut<Library>,
+    mut settings: ResMut<super::settings::Settings>,
     gm_windows: Query<(Entity, &Window, Option<&CursorIcon>), With<PrimaryWindow>>,
 ) {
     let Ok((entity, window, icon)) = gm_windows.single() else {
         return;
     };
     // The click that brought this screen up belongs to the one before.
-    if screen.is_changed() {
+    if screen.is_changed() || settings.open || settings.closed_this_frame {
+        return;
+    }
+    let over_settings = window
+        .cursor_position()
+        .is_some_and(|c| table_core::preferences::settings_gear(window.width()).contains(c.x, c.y));
+    if over_settings {
+        set_hover(&mut library, None);
+        set_cursor(&mut commands, entity, icon, true);
+        if mouse.just_pressed(MouseButton::Left) {
+            settings.open = true;
+        }
         return;
     }
     let item = window
@@ -950,8 +1005,9 @@ pub(super) fn handle_close(
             *warned = true;
             if let Some(table) = table.as_deref_mut() {
                 let why = table.session.save_note.take().unwrap_or_default();
-                table.session.save_note = Some(format!(
-                    "Не сохранено: {why}. Закрой окно ещё раз, чтобы выйти без сохранения"
+                table.session.save_note = Some(crate::tr_format!(
+                    "Не сохранено: {why}. Закрой окно ещё раз, чтобы выйти без сохранения",
+                    "Could not save: {why}. Close the window again to exit without saving"
                 ));
             }
         }

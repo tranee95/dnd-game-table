@@ -9,7 +9,7 @@ use super::*;
 #[derive(Component)]
 pub(super) struct GmStatus;
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn update_gm_status(
     gm_view: Res<GmView>,
     table: Res<Table>,
@@ -54,35 +54,50 @@ pub(super) fn update_gm_status(
     let v = &table.session.viewport;
     let screen = v.screen();
     let monitor = match table.monitor {
-        TableMonitor::Separate(_) => format!(
+        TableMonitor::Separate(_) => crate::tr_format!(
             "стол: «{}» {}×{}",
-            table.monitor_name, screen.width_px, screen.height_px
+            "Table: “{}” {}×{}",
+            table.monitor_name,
+            screen.width_px,
+            screen.height_px
         ),
-        TableMonitor::OnlyOne(_) => "один монитор: Win+P → «Расширить»".to_owned(),
-        TableMonitor::NotFound => "мониторы не найдены".to_owned(),
+        TableMonitor::OnlyOne(_) => crate::tr!(
+            "один монитор: Win+P → «Расширить»",
+            "One display: Win+P → Extend"
+        )
+        .to_owned(),
+        TableMonitor::NotFound => crate::tr!("мониторы не найдены", "No displays found").to_owned(),
     };
     let grid = table.session.scene.grid();
     let shown = v.shown(grid);
     let ambient = match table.session.scene.ambient {
-        LightLevel::Dark => "темнота",
-        LightLevel::Dim => "сумерки",
-        LightLevel::Bright => "день",
+        LightLevel::Dark => crate::tr!("темнота", "dark"),
+        LightLevel::Dim => crate::tr!("сумерки", "twilight"),
+        LightLevel::Bright => crate::tr!("день", "daylight"),
     };
     let left_button = if let Some(target) = table.session.route_unreachable {
-        format!(
+        crate::tr_format!(
             "Нет пути к {} · {} фт · Esc — очистить",
+            "No path to {} · {} ft · Esc to clear",
             cell_name(target),
             table.session.route_feet()
         )
     } else if table.session.route.is_empty() {
         table.session.save_note.as_ref().map_or_else(
-            || format!("Левая кнопка — {}", left_button(&table, pack.as_deref())),
-            |note| format!("Не удалось сохранить: {note}"),
+            || {
+                crate::tr_format!(
+                    "Левая кнопка — {}",
+                    "Left click: {}",
+                    left_button(&table, pack.as_deref())
+                )
+            },
+            |note| crate::tr_format!("Не удалось сохранить: {note}", "Could not save: {note}"),
         )
     } else {
         let cells = table.session.route_length();
-        format!(
+        crate::tr_format!(
             "Маршрут: {cells} кл. · {} фт · Esc — очистить",
+            "Route: {cells} cells · {} ft · Esc to clear",
             table.session.route_feet()
         )
     };
@@ -91,19 +106,23 @@ pub(super) fn update_gm_status(
     let fits = ((bar.w - 24.0) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
     // Shown in this order; dropped in `drop_order` first.
     let parts = [
-        cell.map_or_else(|| "—".to_owned(), |c| format!("клетка {}", cell_name(c))),
+        cell.map_or_else(
+            || "—".to_owned(),
+            |c| crate::tr_format!("клетка {}", "Cell {}", cell_name(c)),
+        ),
         left_button,
         table.session.scene.name.clone(),
-        format!("свет: {ambient}"),
-        format!(
+        crate::tr_format!("свет: {ambient}", "Light: {ambient}"),
+        crate::tr_format!(
             "стол {}×{} из {}×{}",
+            "Table {}×{} of {}×{}",
             shown.cols,
             shown.rows,
             grid.cols(),
             grid.rows()
         ),
-        format!("поворот {}°", u32::from(v.turn()) * 90),
-        format!("клетка {} px", v.calibration().cell_px()),
+        crate::tr_format!("поворот {}°", "Rotation {}°", u32::from(v.turn()) * 90),
+        crate::tr_format!("клетка {} px", "{} px per cell", v.calibration().cell_px()),
         monitor,
     ];
     // Notes on the curtain and a failed save come first, the rest fits after them.
@@ -112,7 +131,10 @@ pub(super) fn update_gm_status(
         notes.push(note.to_owned());
     }
     if let Some(note) = &table.session.save_note {
-        notes.push(format!("Не удалось сохранить: {note}"));
+        notes.push(crate::tr_format!(
+            "Не удалось сохранить: {note}",
+            "Could not save: {note}"
+        ));
     }
     let lead: usize = notes.iter().map(|n| n.chars().count() + 3).sum();
     notes.push(fit_parts(
@@ -127,40 +149,53 @@ pub(super) fn update_gm_status(
 pub(super) fn left_button(table: &Table, pack: Option<&Pack>) -> String {
     let prop_name = || {
         pack.and_then(|p| p.def.props.get(table.session.prop))
-            .map_or_else(String::new, |p| p.name.clone())
+            .map_or_else(String::new, |p| p.display_name().to_owned())
     };
     let mode = table.session.tools.mode();
     let size = if mode.uses_brush() {
-        format!(", кисть {}", table.session.tools.brush())
+        crate::tr_format!(", кисть {}", ", brush {}", table.session.tools.brush())
     } else {
         String::new()
     };
     let what = match mode.spec().action {
-        ModeAction::ScatterProps => format!(
+        ModeAction::ScatterProps => crate::tr_format!(
             "растительность · плотность {}",
+            "Vegetation · density {}",
             table.session.tools.vegetation_density.name().to_lowercase()
         ),
-        ModeAction::PlaceProp => format!("ставит «{}»", prop_name()),
+        ModeAction::PlaceProp => crate::tr_format!("ставит «{}»", "Place “{}”", prop_name()),
         ModeAction::PlaceEffect | ModeAction::PlaceLight => match table.session.placing {
-            Some(Placing::Effect(kind)) => format!("ставит «{}»", kind.name()),
+            Some(Placing::Effect(kind)) => {
+                crate::tr_format!("ставит «{}»", "Place “{}”", kind.name())
+            }
             _ => mode.name().to_lowercase(),
         },
-        ModeAction::Select if table.session.carried_object().is_some() => {
-            "ставит объект · R/колесо — поворот · Esc — отмена".to_owned()
-        }
-        ModeAction::Select if table.session.carrying.is_some() => {
-            "ставит взятое в клетку (Esc — оставить)".to_owned()
-        }
+        ModeAction::Select if table.session.carried_object().is_some() => crate::tr!(
+            "ставит объект · R/колесо — поворот · Esc — отмена",
+            "Place object · R/wheel to rotate · Esc to cancel"
+        )
+        .to_owned(),
+        ModeAction::Select if table.session.carrying.is_some() => crate::tr!(
+            "ставит взятое в клетку (Esc — оставить)",
+            "Place in cell (Esc to cancel)"
+        )
+        .to_owned(),
         ModeAction::CastSpell => table
             .session
             .armed_spell
             .map(|a| a.status())
             .unwrap_or_default(),
-        ModeAction::Wall(Tool::Line) => {
-            "линия по точкам (правая кнопка или Esc — конец)".to_owned()
-        }
+        ModeAction::Wall(Tool::Line) => crate::tr!(
+            "линия по точкам (правая кнопка или Esc — конец)",
+            "Connect points (right click or Esc to finish)"
+        )
+        .to_owned(),
         ModeAction::FogBrush | ModeAction::FogRoom => {
-            format!("{}, с Shift скрывает", mode.name().to_lowercase())
+            crate::tr_format!(
+                "{}, с Shift скрывает",
+                "{}, hold Shift to hide",
+                mode.name().to_lowercase()
+            )
         }
         _ => mode.name().to_lowercase(),
     };

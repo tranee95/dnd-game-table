@@ -28,8 +28,8 @@ pub(super) fn start_picker(library: &mut Library) {
     let (send, receive) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let files = rfd::FileDialog::new()
-            .set_title("Импорт сцен")
-            .add_filter("Сцена", &["ron"])
+            .set_title(crate::tr!("Импорт сцен", "Import scenes"))
+            .add_filter(crate::tr!("Сцена", "Scene"), &["ron"])
             .pick_files()
             .unwrap_or_default();
         let _ = send.send(files);
@@ -69,10 +69,18 @@ pub(super) fn import_files(library: &mut Library, files: &[PathBuf]) {
     library.in_trash = false;
     let mut notice = Vec::new();
     if !added.is_empty() {
-        notice.push(format!("Добавлено: {}", added.join(", ")));
+        notice.push(crate::tr_format!(
+            "Добавлено: {}",
+            "Imported: {}",
+            added.join(", ")
+        ));
     }
     if !refused.is_empty() {
-        notice.push(format!("Не подошли: {}", refused.join("; ")));
+        notice.push(crate::tr_format!(
+            "Не подошли: {}",
+            "Skipped: {}",
+            refused.join("; ")
+        ));
     }
     library.notice = Some(notice.join(". "));
 }
@@ -97,7 +105,10 @@ fn store_campaign(library: &mut Library, file: &str) -> bool {
     match save_campaign(&library.campaigns_dir, file, campaign) {
         Ok(()) => true,
         Err(e) => {
-            library.notice = Some(format!("Кампания не сохранилась: {e}"));
+            library.notice = Some(crate::tr_format!(
+                "Кампания не сохранилась: {e}",
+                "Could not save campaign: {e}"
+            ));
             false
         }
     }
@@ -166,8 +177,11 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
         }
         Dialog::DeleteCampaign { file, name } => {
             library.notice = Some(match trash_scene(&library.campaigns_dir, &file) {
-                Ok(()) => format!("Кампания «{name}» в корзине папки «Кампании»"),
-                Err(e) => format!("Не вышло: {e}"),
+                Ok(()) => crate::tr_format!(
+                    "Кампания «{name}» в корзине папки «Кампании»",
+                    "Campaign “{name}” moved to the trash"
+                ),
+                Err(e) => crate::tr_format!("Не вышло: {e}", "Operation failed: {e}"),
             });
             library.reload();
         }
@@ -198,15 +212,19 @@ fn write_note(table: &mut Table, cell: table_core::grid::CellPos, text: &str) {
 fn scene_dialog(library: &mut Library, dialog: Dialog) {
     let dir = library.dir.clone();
     let result = match dialog {
-        Dialog::DeleteScene { file, name } => {
-            trash_scene(&dir, &file).map(|()| format!("«{name}» в корзине; вернуть можно оттуда"))
-        }
+        Dialog::DeleteScene { file, name } => trash_scene(&dir, &file).map(|()| {
+            crate::tr_format!(
+                "«{name}» в корзине; вернуть можно оттуда",
+                "“{name}” moved to the trash and can be restored"
+            )
+        }),
         Dialog::RenameScene { file, text } => {
             let name = text.trim().to_owned();
             match library.scene(&file).cloned() {
                 Some(mut scene) if !name.is_empty() => {
                     scene.name.clone_from(&name);
-                    save_scene(&dir, &file, &scene).map(|()| format!("Теперь «{name}»"))
+                    save_scene(&dir, &file, &scene)
+                        .map(|()| crate::tr_format!("Теперь «{name}»", "Renamed to “{name}”"))
                 }
                 _ => return,
             }
@@ -214,25 +232,31 @@ fn scene_dialog(library: &mut Library, dialog: Dialog) {
         Dialog::Tags { file, text } => match library.scene(&file).cloned() {
             Some(mut scene) => {
                 scene.tags = parse_tags(&text);
-                save_scene(&dir, &file, &scene).map(|()| "Теги сохранены".to_owned())
+                save_scene(&dir, &file, &scene)
+                    .map(|()| crate::tr!("Теги сохранены", "Tags saved").to_owned())
             }
             None => return,
         },
         _ => return,
     };
     library.reload();
-    library.notice = Some(result.unwrap_or_else(|e| format!("Не вышло: {e}")));
+    library.notice = Some(
+        result.unwrap_or_else(|e| crate::tr_format!("Не вышло: {e}", "Operation failed: {e}")),
+    );
 }
 
 fn new_campaign(library: &mut Library, name: &str, screen: &mut Screen) {
     let name = if name.is_empty() {
-        "Кампания"
+        crate::tr!("Кампания", "Campaign")
     } else {
         name
     };
     let file = free_file_name(&library.campaigns_dir, name);
     if let Err(e) = save_campaign(&library.campaigns_dir, &file, &Campaign::new(name)) {
-        library.notice = Some(format!("Кампания не создалась: {e}"));
+        library.notice = Some(crate::tr_format!(
+            "Кампания не создалась: {e}",
+            "Could not create campaign: {e}"
+        ));
         return;
     }
     library.reload();
@@ -292,13 +316,16 @@ fn play(ctx: &mut Ctx, id: CampaignSceneId) {
 
 /// Makes an empty scene under a free name, saves it and opens it.
 fn new_scene(ctx: &mut Ctx, grid: GridSize) {
-    let file = free_file_name(&ctx.library.dir, "Новая сцена");
+    let file = free_file_name(&ctx.library.dir, crate::tr!("Новая сцена", "New scene"));
     let mut scene = Scene::new(file.clone(), grid, ThemeId(0));
     // A new scene is built in the open; the GM hides parts of it for the players later.
     scene.fog_mut().set_all(grid, true);
     scene.ambient = LightLevel::Bright;
     if let Err(e) = save_scene(&ctx.library.dir, &file, &scene) {
-        ctx.library.notice = Some(format!("Не вышло создать сцену: {e}"));
+        ctx.library.notice = Some(crate::tr_format!(
+            "Не вышло создать сцену: {e}",
+            "Could not create scene: {e}"
+        ));
         return;
     }
     ctx.library.reload();
@@ -402,8 +429,13 @@ fn scene_tile(ctx: &mut Ctx, action: TileAction, file: &str) {
         }
         (TileAction::Restore, _) => {
             library.notice = Some(match restore_scene(&library.dir, &file) {
-                Ok(name) => format!("«{name}» снова в реестре"),
-                Err(e) => format!("Не вышло вернуть: {e}"),
+                Ok(name) => crate::tr_format!(
+                    "«{name}» снова в реестре",
+                    "“{name}” restored to the library"
+                ),
+                Err(e) => {
+                    crate::tr_format!("Не вышло вернуть: {e}", "Could not restore scene: {e}")
+                }
             });
             library.reload();
             if library.trash.is_empty() {

@@ -506,7 +506,7 @@ pub(super) fn redraw_gm_map(
         let at = to_world(frame.x + 11.0, frame.y + 12.0);
         commands.spawn((
             GmTile,
-            Text2d::new("▣ стол"),
+            Text2d::new(crate::tr!("▣ стол", "▣ table")),
             ui_font(11.0),
             TextColor(TABLE_FRAME),
             Anchor::CENTER_LEFT,
