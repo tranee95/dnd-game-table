@@ -338,6 +338,20 @@ mod tests {
         Ok(())
     }
     #[test]
+    fn failed_replacement_restores_the_launch_path() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let game = dir.path().join("dnd-table.exe");
+        fs::write(&game, b"old")?;
+        let result = replace_with_backup(&game, || {
+            fs::remove_file(&game)?;
+            Err(io::Error::other("replacement failed"))
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(game)?, b"old");
+        Ok(())
+    }
+
+    #[test]
     fn incomplete_package_never_replaces_the_game() -> Result<()> {
         let resources = tempfile::tempdir()?;
         let (mut file, hash) = package(&["dnd-table.exe"])?;
