@@ -78,6 +78,15 @@ try {
     }
     Assert-Equal $failed $true
     Assert-Equal (Get-InstalledVersions $versions | Select-Object -First 1).Name '7.10.0'
+
+    function Invoke-RestMethod { throw 'Simulated offline launch.' }
+    function Start-Process($FilePath, $WorkingDirectory) {
+        Assert-Equal $FilePath (Join-Path $WorkingDirectory 'dnd-table.exe')
+        $script:launched = Split-Path -Leaf $WorkingDirectory
+    }
+
+    Start-InstalledGame (Split-Path -Parent $versions)
+    Assert-Equal $launched '7.10.0'
 } finally {
     if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root, $true) }
 }

@@ -8,8 +8,8 @@ permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  group: windows-release
+  queue: max
 
 jobs:
   windows:
@@ -46,5 +46,12 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $notes = (Get-Content -LiteralPath docs/RELEASE_NOTES.md -Raw).Replace('__TAG__', $tag)
           Set-Content -LiteralPath target/github-release/notes.md -Value $notes -Encoding utf8
-          gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag --latest --title "D&D Game Table $tag" --notes-file target/github-release/notes.md target/github-release/dnd-table-windows-x64.zip docs/USER_GUIDE.md docs/media/demo.gif
+          $publishedTags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $newerTags = $publishedTags | Where-Object {
+            $published = $null
+            [version]::TryParse($_, [ref]$published) -and $published -gt [version]$tag
+          }
+          $latest = if ($newerTags) { 'false' } else { 'true' }
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag "--latest=$latest" --title "D&D Game Table $tag" --notes-file target/github-release/notes.md target/github-release/dnd-table-windows-x64.zip docs/USER_GUIDE.md docs/media/demo.gif
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
