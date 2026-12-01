@@ -87,6 +87,22 @@ try {
 
     Start-InstalledGame (Split-Path -Parent $versions)
     Assert-Equal $launched '7.10.0'
+
+    $previousSystemRoot = $env:SystemRoot
+    try {
+        $env:SystemRoot = $root
+        $testUrl = 'https://github.com/example/releases/download/7.10.0/update.zip'
+        $downloaded = Join-Path $root 'downloaded.zip'
+        function Invoke-WebRequest($Uri, $UserAgent, [switch]$UseBasicParsing, $TimeoutSec, $OutFile) {
+            Assert-Equal $Uri $testUrl
+            Assert-Equal $TimeoutSec 60
+            Set-Content -LiteralPath $OutFile -Value 'fallback download'
+        }
+        Save-ReleaseArchive $testUrl $downloaded
+        Assert-Equal (Get-Content -LiteralPath $downloaded) 'fallback download'
+    } finally {
+        $env:SystemRoot = $previousSystemRoot
+    }
 } finally {
     if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root, $true) }
 }
