@@ -23,12 +23,8 @@ try {
     $zip.Dispose()
 }
 
-$update = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'release-update.ps1') -Raw
 $setup = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'release-setup.ps1') -Raw
 $script = @"
-. {
-$update
-}
 $setup
 Start-WindowsSetup `$env:DND_SETUP_PACKAGE `$env:DND_SETUP_VERSION
 "@

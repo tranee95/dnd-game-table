@@ -34,7 +34,7 @@ jobs:
           cache-bin: false
 
       - name: Test the updater
-        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/test-release-update.ps1
+        run: cargo test --locked -p table-launcher
 
       - name: Test Windows setup
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/test-release-setup.ps1
@@ -47,6 +47,7 @@ jobs:
 
       - name: Publish release and assets
         env:
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
@@ -59,5 +60,15 @@ jobs:
             [version]::TryParse($_, [ref]$published) -and $published -gt [version]$tag
           }
           $latest = if ($newerTags) { 'false' } else { 'true' }
-          gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag "--latest=$latest" --title "D&D Game Table $tag" --notes-file target/github-release/notes.md target/github-release/dnd-table-setup-windows-x64.exe target/github-release/dnd-table-windows-x64.zip docs/USER_GUIDE.md docs/media/demo.gif
+          $assets = @('target/github-release/dnd-table-setup-windows-x64.exe', 'target/github-release/dnd-table-windows-x64.zip', 'docs/USER_GUIDE.md', 'docs/media/demo.gif')
+          if ($publishedTags -contains $tag) {
+            if ($env:GITHUB_EVENT_BEFORE -notmatch '^[a-f0-9]{40}$' -or $env:GITHUB_EVENT_BEFORE -eq ('0' * 40)) {
+              throw 'Replacing a published release requires a tag update.'
+            }
+            gh release upload $tag --repo $env:GITHUB_REPOSITORY --clobber @assets
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY "--latest=$latest" --notes-file target/github-release/notes.md
+          } else {
+            gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag "--latest=$latest" --title "D&D Game Table $tag" --notes-file target/github-release/notes.md @assets
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

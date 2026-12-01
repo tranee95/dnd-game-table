@@ -22,7 +22,7 @@ try {
     $app = $metadata.packages | Where-Object name -CEQ 'table-app'
     if ($app.version -cne $Version) { throw "Cargo version $($app.version) does not match $Version." }
 
-    cargo build --locked --release --target-dir $target -p table-app
+    cargo build --locked --release --target-dir $target -p table-app -p table-launcher
     if ($LASTEXITCODE -ne 0) { throw 'The release build failed.' }
 
     $stage = Join-Path $target ('release-stage-' + [guid]::NewGuid())
@@ -33,19 +33,9 @@ try {
         Copy-Item -LiteralPath (Join-Path $repo 'assets') -Destination $payload -Recurse
         Copy-Item -LiteralPath (Join-Path $repo 'docs/USER_GUIDE.md') -Destination $stage
 
-        $update = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'release-update.ps1') -Raw
-        $env:DND_UPDATE_COMMAND = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($update))
-        $env:DND_BUNDLED_VERSION = $Version
-        try {
-            $launcher = Join-Path $PSScriptRoot 'windows-launcher.rs'
-            $icon = Join-Path $repo 'assets/branding/app-icon.res'
-            rustc --edition 2024 --target x86_64-pc-windows-msvc -C opt-level=s -C strip=symbols -C "link-arg=$icon" $launcher -o (Join-Path $stage 'dnd-table.exe')
-            if ($LASTEXITCODE -ne 0) { throw 'The launcher build failed.' }
-            [IO.File]::Delete((Join-Path $stage 'dnd-table.pdb'))
-        } finally {
-            Remove-Item Env:DND_UPDATE_COMMAND, Env:DND_BUNDLED_VERSION -ErrorAction SilentlyContinue
-        }
-
+        $launcher = Join-Path $target 'release/table-launcher.exe'
+        Copy-Item -LiteralPath $launcher -Destination (Join-Path $stage 'dnd-table.exe')
+        Copy-Item -LiteralPath $launcher -Destination $payload
         $null = New-Item -ItemType Directory -Path $release -Force
         $archive = Join-Path $release 'dnd-table-windows-x64.zip'
         $draftArchive = Join-Path $target ('release-archive-' + [guid]::NewGuid() + '.zip')

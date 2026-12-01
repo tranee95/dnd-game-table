@@ -8,10 +8,9 @@ D&D Game Table превращает телевизор в игровой сто�
 
 ### Что нового в 7.0.2
 
-- В левом нижнем углу главного меню видна версия игры. После автоматического перехода с 7.0.1 меню один раз показывает подтверждение обновления.
-- Лаунчер из установщика 7.0.2 сообщает результат обновления и записывает ошибки в журнал.
-- Добавлена иконка Windows. README и двуязычное руководство расширены описаниями инструментов и горячих клавиш.
-
+- Главный экран показывает версию игры в левом нижнем углу. Обновлены иконка Windows, README и двуязычное руководство с горячими клавишами.
+- Новый Rust-лаунчер проверяет GitHub перед запуском, сверяет SHA-256, устанавливает игру вместе с ресурсами и показывает результат. При сбое открывается установленная игра.
+- **Переход со старого лаунчера, включая первый выпуск 7.0.2.** Закройте игру и один раз запустите обновлённый [установщик Windows](https://github.com/tranee95/dnd-game-table/releases/download/__TAG__/dnd-table-setup-windows-x64.exe). Для переносной установки распакуйте новый ZIP в отдельную папку. Сцены и кампании хранятся в «Документах».
 ### Возможности приложения
 
 - Два окна с разными видами, сетка 5 футов на клетку, калибровка под миниатюры, поворот и сдвиг карты, шторка.
@@ -33,10 +32,9 @@ D&D Game Table turns a TV into a battle map for an in-person tabletop session. T
 
 ### What's new in 7.0.2
 
-- The main menu shows the running version in its lower-left corner and confirms the automatic upgrade from 7.0.1 once.
-- The launcher bundled with the 7.0.2 installer reports the outcome of future updates and logs errors.
-- Added a Windows icon and expanded the README and bilingual guide with tool descriptions and keyboard shortcuts.
-
+- The main menu shows the running version in its lower-left corner. The Windows icon, README and bilingual guide with keyboard shortcuts have been updated.
+- The Rust launcher checks GitHub before startup, verifies SHA-256, installs the game and assets, and reports the outcome. The installed game opens if the update fails.
+- **Migrating from an older launcher, including the first 7.0.2 build.** Close the game and run the refreshed [Windows installer](https://github.com/tranee95/dnd-game-table/releases/download/__TAG__/dnd-table-setup-windows-x64.exe) once. For a portable installation, extract the new ZIP into a separate directory. Scenes and campaigns are stored in Documents.
 ### Features
 
 - Separate GM and player windows, a 5-foot grid calibrated for physical miniatures, map rotation and panning, and a player curtain.

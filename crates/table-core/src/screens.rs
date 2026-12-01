@@ -395,18 +395,6 @@ impl Autosave {
     }
 }
 
-/// Claims the menu notice once per upgraded payload used by a silent launcher.
-#[must_use]
-pub fn claim_legacy_upgrade_notice(current: &std::path::Path) -> bool {
-    let Some(versions) = current.parent() else {
-        return false;
-    };
-    ["7.0.0", "7.0.1"]
-        .iter()
-        .any(|v| versions.join(v).join("dnd-table.exe").is_file())
-        && std::fs::File::create_new(current.join(".upgrade-notice-shown")).is_ok()
-}
-
 /// Where the Documents folder may be, most likely first. Windows: the profile's `Documents`,
 /// then the one `OneDrive` moves it to. Elsewhere: `XDG_DOCUMENTS_DIR`, then `~/Documents`.
 #[must_use]

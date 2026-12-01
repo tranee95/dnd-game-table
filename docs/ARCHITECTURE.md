@@ -87,21 +87,13 @@ Screens, files, library
 
 ## Windows release startup
 
-Launchers with update dialogs set `DND_LAUNCHER_SHOWS_UPDATES`. When a silent launcher starts an upgraded payload alongside 7.0.0 or 7.0.1, the main menu confirms the upgrade once using a `.upgrade-notice-shown` marker in the new payload directory.
-
-The Windows ZIP contains a root launcher and `versions/<version>/` with the game executable
-and its assets. `tools/windows-launcher.rs` embeds `tools/release-update.ps1` at build time
-and runs it before creating the Bevy process. The script queries the latest stable GitHub
-Release and compares numeric tags. It downloads the Windows x64 ZIP, checks GitHub's size
-and SHA-256, extracts to a staging directory and renames the complete payload into place.
-On Windows the updater uses the system curl for the ZIP when available and PowerShell otherwise.
-A lock limits installation changes to one launcher at a time. The newest complete payload
-is started, with earlier installed versions available if it cannot be started. Network and
-installation errors fall back to the installed game. When a newer package is found, the
-launcher reports the installation result before opening the game. Launcher errors are
-recorded in `%LOCALAPPDATA%/DnD Table/logs/updater.log`. The Documents data paths are independent
-of the installation directory.
-
+The Windows package starts through the native Rust executable in `crates/table-launcher`.
+The root executable dispatches to the launcher in the newest complete version directory.
+The launcher uses self_update to find a stable GitHub release and download its Windows ZIP.
+It verifies GitHub's SHA-256 and extracts the requested payload under the installation lock.
+A rename publishes the game, assets and next launcher together. Failed checks fall back to
+the installed game. Update results use a native dialog and errors are appended to
+`%LOCALAPPDATA%/DnD Table/logs/updater.log`. Scenes and campaigns live outside the installation.
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and
 packages both executables. `tools/build-setup.ps1` embeds that ZIP in the Windows setup
 executable. Setup uses the same version directories and installation lock as the updater.

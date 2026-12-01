@@ -1,6 +1,31 @@
 # Embedded in the Windows setup executable by build-setup.ps1.
 $ErrorActionPreference = 'Stop'
 
+function ConvertTo-ReleaseVersion([string]$Tag) {
+    if ($Tag -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { return }
+    $parsed = $null
+    if ([version]::TryParse($Tag, [ref]$parsed)) { $parsed }
+}
+
+function Test-Payload([string]$Path) {
+    [IO.File]::Exists((Join-Path $Path 'dnd-table.exe')) -and
+        [IO.File]::Exists((Join-Path $Path 'assets/packs/dndavid/pack.ron'))
+}
+
+function Get-InstalledVersions([string]$Versions) {
+    Get-ChildItem -LiteralPath $Versions -Directory |
+        Where-Object { (ConvertTo-ReleaseVersion $_.Name) -and (Test-Payload $_.FullName) } |
+        Sort-Object -Property { [version]$_.Name } -Descending
+}
+
+function Publish-ReleasePayload([string]$Versions, [string]$Payload, [string]$Tag) {
+    $destination = Join-Path $Versions $Tag
+    if ([IO.Directory]::Exists($destination) -and -not (Test-Payload $destination)) {
+        [IO.Directory]::Move($destination, (Join-Path $Versions ('.incomplete-' + [guid]::NewGuid())))
+    }
+    [IO.Directory]::Move($Payload, $destination)
+}
+
 function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) {
     $version = ConvertTo-ReleaseVersion $Tag
     if ($null -eq $version) { throw 'Invalid release tag.' }
@@ -27,7 +52,20 @@ function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) 
             }
 
             $destination = Join-Path $versions $Tag
-            if (-not (Test-Payload $destination)) {
+            $repack = (Test-Payload $destination) -and
+                [IO.File]::Exists((Join-Path $payload 'table-launcher.exe')) -and
+                -not [IO.File]::Exists((Join-Path $destination 'table-launcher.exe'))
+            if ($repack) {
+                $backup = Join-Path $versions ('.previous-' + [guid]::NewGuid())
+                [IO.Directory]::Move($destination, $backup)
+                try {
+                    [IO.Directory]::Move($payload, $destination)
+                } catch {
+                    [IO.Directory]::Move($backup, $destination)
+                    throw
+                }
+                [IO.Directory]::Delete($backup, $true)
+            } elseif (-not (Test-Payload $destination)) {
                 Publish-ReleasePayload $versions $payload $Tag
             }
 
