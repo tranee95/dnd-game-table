@@ -17,7 +17,7 @@ D&D Game Table превращает телевизор в игровой сто�
 - Показ PNG и JPEG игрокам с общим положением изображения, масштабом и пронумерованными маркерами.
 - Автообновление перед запуском. Работает с Windows-пакетом из GitHub Releases.
 
-Скачайте **dnd-table-windows-x64.zip**, распакуйте архив целиком в доступную для записи папку и запустите `dnd-table.exe` из её корня. Подключите телевизор в режиме **Расширить**. Для знакомства откройте демонстрационную таверну через **Редактор сцен**. Полное [руководство](https://github.com/tranee95/dnd-game-table/blob/__TAG__/docs/USER_GUIDE.md#русский) доступно на русском и английском языках.
+Скачайте и запустите **dnd-table-setup-windows-x64.exe**, затем откройте **D&D Game Table** в меню «Пуск». Для переносного запуска распакуйте **dnd-table-windows-x64.zip** целиком в доступную для записи папку и запустите `dnd-table.exe` из её корня. Подключите телевизор в режиме **Расширить**. Для знакомства откройте демонстрационную таверну через **Редактор сцен**. Полное [руководство](https://github.com/tranee95/dnd-game-table/blob/__TAG__/docs/USER_GUIDE.md#русский) доступно на русском и английском языках.
 
 ## English
 
@@ -34,4 +34,4 @@ D&D Game Table turns a TV into a battle map for an in-person tabletop session. T
 - Shared PNG and JPEG presentations with synchronized position and zoom and numbered markers.
 - Automatic update before launch for the Windows package distributed through GitHub Releases.
 
-Download **dnd-table-windows-x64.zip**, extract the entire archive to a writable folder and run the root `dnd-table.exe`. Set the TV to **Extend** and open the sample tavern from **Редактор сцен** (Scene Editor). The full [user guide](https://github.com/tranee95/dnd-game-table/blob/__TAG__/docs/USER_GUIDE.md#english) is available in English and Russian.
+Download and run **dnd-table-setup-windows-x64.exe**, then open **D&D Game Table** from the Start menu. For a portable installation, extract the entire **dnd-table-windows-x64.zip** archive to a writable folder and run the root `dnd-table.exe`. Set the TV to **Extend** and open the sample tavern from **Редактор сцен** (Scene Editor). The full [user guide](https://github.com/tranee95/dnd-game-table/blob/__TAG__/docs/USER_GUIDE.md#english) is available in English and Russian.

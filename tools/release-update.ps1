@@ -36,6 +36,14 @@ function Get-InstalledVersions([string]$Versions) {
         Sort-Object -Property { [version]$_.Name } -Descending
 }
 
+function Publish-ReleasePayload([string]$Versions, [string]$Payload, [string]$Tag) {
+    $destination = Join-Path $Versions $Tag
+    if ([IO.Directory]::Exists($destination) -and -not (Test-Payload $destination)) {
+        [IO.Directory]::Move($destination, (Join-Path $Versions ('.incomplete-' + [guid]::NewGuid())))
+    }
+    [IO.Directory]::Move($Payload, $destination)
+}
+
 function Install-Release([string]$Versions, [string]$Archive, [string]$Tag, [string]$Hash) {
     if (-not (ConvertTo-ReleaseVersion $Tag)) { throw 'Invalid release tag.' }
     if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $Hash) {
@@ -49,11 +57,7 @@ function Install-Release([string]$Versions, [string]$Archive, [string]$Tag, [str
         [IO.Compression.ZipFile]::ExtractToDirectory($Archive, $stage)
         $payload = Join-Path $stage "versions/$Tag"
         if (-not (Test-Payload $payload)) { throw 'The archive is missing the release payload.' }
-        $destination = Join-Path $Versions $Tag
-        if ([IO.Directory]::Exists($destination) -and -not (Test-Payload $destination)) {
-            [IO.Directory]::Move($destination, (Join-Path $Versions ('.incomplete-' + [guid]::NewGuid())))
-        }
-        [IO.Directory]::Move($payload, $destination)
+        Publish-ReleasePayload $Versions $payload $Tag
     } finally {
         if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
     }

@@ -98,7 +98,10 @@ installation errors fall back to the installed game. The Documents data paths ar
 of the installation directory.
 
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and
-packages both executables. `.github/workflows/release.yml` publishes the ZIP, demo GIF and
+packages both executables. `tools/build-setup.ps1` embeds that ZIP in the Windows setup
+executable. Setup uses the same version directories and installation lock as the updater.
+It installs under the current user's Local AppData directory and adds a Start menu shortcut
+to the launcher. `.github/workflows/release.yml` publishes setup, the ZIP, demo GIF and
 bilingual guide when a numeric version tag points to a commit on `main`.
 
 ## table-app layout
