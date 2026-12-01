@@ -1,7 +1,6 @@
 #Requires -Version 5.1
 
 $ErrorActionPreference = 'Stop'
-. "$PSScriptRoot/release-update.ps1"
 . "$PSScriptRoot/release-setup.ps1"
 
 function Assert-Content([string]$Path, [string]$Expected) {
@@ -33,6 +32,15 @@ try {
     Install-SetupPackage (Join-Path $root '7.0.0.zip') $install '7.0.0'
     Assert-Content (Join-Path $install 'dnd-table.exe') 'launcher 7.10.0'
     Assert-Content (Join-Path $install 'versions/7.10.0/dnd-table.exe') 'game 7.10.0'
+
+    $repack = Join-Path $root '7.10.0'
+    Set-Content -LiteralPath (Join-Path $repack 'versions/7.10.0/table-launcher.exe') -Value 'native'
+    Set-Content -LiteralPath (Join-Path $repack 'versions/7.10.0/dnd-table.exe') -Value 'repacked game'
+    $replacement = Join-Path $root 'replacement.zip'
+    [IO.Compression.ZipFile]::CreateFromDirectory($repack, $replacement)
+    Install-SetupPackage $replacement $install '7.10.0'
+    Assert-Content (Join-Path $install 'versions/7.10.0/dnd-table.exe') 'repacked game'
+    Assert-Content (Join-Path $install 'versions/7.10.0/table-launcher.exe') 'native'
 
     $failed = $false
     try {
