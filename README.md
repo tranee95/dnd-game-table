@@ -3,8 +3,9 @@
 A program for running in-person D&D on a TV laid flat as a table. The GM works in a window
 on the laptop; the TV shows the map under the players' miniatures.
 
-Download the Windows x64 ZIP, extract it to a writable folder and run the root
-`dnd-table.exe`. The launcher installs newer GitHub releases before opening the game.
+Download and run `dnd-table-setup-windows-x64.exe`, then open **D&D Game Table** from the
+Start menu. A portable ZIP is also available. The launcher installs newer GitHub releases
+before opening the game.
 [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest) ·
 [User guide in Russian and English](docs/USER_GUIDE.md)
 

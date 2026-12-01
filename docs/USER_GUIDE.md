@@ -8,8 +8,8 @@ D&D Game Table — программа для очных настольных и�
 
 ### Установка и первый запуск
 
-1. Скачайте `dnd-table-windows-x64.zip` из GitHub Releases. Распакуйте весь архив в папку, куда у вас есть право записи.
-2. Запустите `dnd-table.exe` из корня распакованной папки. Для ярлыка используйте этот же файл. При каждом запуске лаунчер проверяет стабильный релиз на GitHub, устанавливает более новую сборку и открывает игру. При недоступной сети или ошибке обновления он открывает установленную версию.
+1. Скачайте и запустите `dnd-table-setup-windows-x64.exe` из GitHub Releases. После установки откройте **D&D Game Table** в меню «Пуск». Для переносной установки скачайте `dnd-table-windows-x64.zip`, распакуйте весь архив в папку с правом записи и запустите `dnd-table.exe` из её корня.
+2. При каждом запуске лаунчер проверяет стабильный релиз на GitHub, устанавливает более новую сборку и открывает игру. При недоступной сети или ошибке обновления он открывает установленную версию.
 3. Подключите телевизор и включите режим **Расширить** через `Win+P`. В стартовом меню откройте **Редактор сцен**. Если реестр пуст, приложение добавит демонстрационную таверну.
 4. Откройте сцену. Положите миниатюру на экран и подберите размер клетки кнопками `+` и `−` или кнопками у мини-карты. Одна клетка соответствует 5 футам, размер меняется шагами по 16 пикселей. Стрелки сдвигают карту на столе, `,` и `.` поворачивают её на 90°. Нажмите `Space`, чтобы открыть шторку для игроков.
 
@@ -34,8 +34,8 @@ D&D Game Table is a desktop app for in-person tabletop games. The GM prepares an
 
 ### Install and start
 
-1. Download `dnd-table-windows-x64.zip` from GitHub Releases. Extract the entire archive into a folder you can write to.
-2. Run `dnd-table.exe` at the root of the extracted folder. Use the same executable for any shortcut. On each launch it checks GitHub for a stable release, installs a newer build when available and opens the game. If the network or update fails, it opens the installed version.
+1. Download and run `dnd-table-setup-windows-x64.exe` from GitHub Releases, then open **D&D Game Table** from the Start menu. For a portable installation, extract the entire `dnd-table-windows-x64.zip` archive to a writable folder and run the root `dnd-table.exe`.
+2. On each launch the launcher checks GitHub for a stable release, installs a newer build when available and opens the game. If the network or update fails, it opens the installed version.
 3. Connect the TV and select **Extend** with `Win+P`. From the start screen, open **Редактор сцен** (Scene Editor). An empty library gets a sample tavern.
 4. Open a scene. Place a miniature on the TV and adjust the grid with `+` and `−` or the minimap buttons. One cell represents 5 feet, and its size changes in 16-pixel steps. The arrow keys move the table view, and `,` and `.` rotate it in quarter turns. Press `Space` to lift the curtain for players.
 

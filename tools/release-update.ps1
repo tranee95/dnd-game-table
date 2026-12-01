@@ -36,6 +36,14 @@ function Get-InstalledVersions([string]$Versions) {
         Sort-Object -Property { [version]$_.Name } -Descending
 }
 
+function Publish-ReleasePayload([string]$Versions, [string]$Payload, [string]$Tag) {
+    $destination = Join-Path $Versions $Tag
+    if ([IO.Directory]::Exists($destination) -and -not (Test-Payload $destination)) {
+        [IO.Directory]::Move($destination, (Join-Path $Versions ('.incomplete-' + [guid]::NewGuid())))
+    }
+    [IO.Directory]::Move($Payload, $destination)
+}
+
 function Install-Release([string]$Versions, [string]$Archive, [string]$Tag, [string]$Hash) {
     if (-not (ConvertTo-ReleaseVersion $Tag)) { throw 'Invalid release tag.' }
     if ((Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash -ne $Hash) {
@@ -49,14 +57,26 @@ function Install-Release([string]$Versions, [string]$Archive, [string]$Tag, [str
         [IO.Compression.ZipFile]::ExtractToDirectory($Archive, $stage)
         $payload = Join-Path $stage "versions/$Tag"
         if (-not (Test-Payload $payload)) { throw 'The archive is missing the release payload.' }
-        $destination = Join-Path $Versions $Tag
-        if ([IO.Directory]::Exists($destination) -and -not (Test-Payload $destination)) {
-            [IO.Directory]::Move($destination, (Join-Path $Versions ('.incomplete-' + [guid]::NewGuid())))
-        }
-        [IO.Directory]::Move($payload, $destination)
+        Publish-ReleasePayload $Versions $payload $Tag
     } finally {
         if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
     }
+}
+
+function Save-ReleaseArchive([string]$Uri, [string]$Archive) {
+    $curl = Join-Path $env:SystemRoot 'System32/curl.exe'
+    if ([IO.File]::Exists($curl)) {
+        $options = @(
+            '-q', '--fail', '--silent', '--show-error', '--location',
+            '--proto', '=https', '--proto-redir', '=https', '--max-time', '60',
+            '--output', $Archive, $Uri
+        )
+        & $curl @options
+        if ($LASTEXITCODE -ne 0) { throw "Release download failed (curl exit code $LASTEXITCODE)." }
+        return
+    }
+
+    Invoke-WebRequest -Uri $Uri -UserAgent 'DnD-Table-Updater' -UseBasicParsing -TimeoutSec 60 -OutFile $Archive
 }
 
 function Update-Installation([string]$Versions) {
@@ -80,14 +100,7 @@ function Update-Installation([string]$Versions) {
         $tag = $update.Tag
         $archive = Join-Path $Versions ('.download-' + [guid]::NewGuid() + '.zip')
         try {
-            $request = @{
-                Uri = "https://github.com/$repository/releases/download/$tag/$archiveName"
-                UserAgent = 'DnD-Table-Updater'
-                UseBasicParsing = $true
-                TimeoutSec = 60
-                OutFile = $archive
-            }
-            Invoke-WebRequest @request
+            Save-ReleaseArchive "https://github.com/$repository/releases/download/$tag/$archiveName" $archive
             if ((Get-Item -LiteralPath $archive).Length -ne $update.Size) {
                 throw 'The release download size does not match GitHub metadata.'
             }
