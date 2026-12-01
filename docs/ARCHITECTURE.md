@@ -87,34 +87,21 @@ Screens, files, library
 
 ## Windows release startup
 
-Launchers with update dialogs set `DND_LAUNCHER_SHOWS_UPDATES`. When a silent launcher starts an upgraded payload alongside 7.0.0 or 7.0.1, the main menu confirms the upgrade once using a `.upgrade-notice-shown` marker in the new payload directory.
-
-The Windows ZIP contains a root launcher and `versions/<version>/` with the game executable
-and its assets. `tools/windows-launcher.rs` embeds `tools/release-update.ps1` at build time
-and runs it before creating the Bevy process. The script queries the latest stable GitHub
-Release and compares numeric tags. It downloads the Windows x64 ZIP, checks GitHub's size
-and SHA-256, extracts to a staging directory and renames the complete payload into place.
-On Windows the updater uses the system curl for the ZIP when available and PowerShell otherwise.
-A lock limits installation changes to one launcher at a time. The newest complete payload
-is started, with earlier installed versions available if it cannot be started. Network and
-installation errors fall back to the installed game. When a newer package is found, the
-launcher reports the installation result before opening the game. Launcher errors are
-recorded in `%LOCALAPPDATA%/DnD Table/logs/updater.log`. The Documents data paths are independent
-of the installation directory.
+The packaged game checks GitHub Latest in `crates/table-app/src/updater.rs` before creating Bevy or its windows. After confirmation, self_update downloads the release ZIP and the game verifies its size and SHA-256. Assets are staged under `resources/<release tag>/assets` before self-replace installs the new game executable. The updated executable restarts once. Declining or failing an update continues the current game. Updater errors are logged under `%LOCALAPPDATA%/DnD Table/logs/updater.log`. Source builds without packaged assets skip the update check.
 
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and
-packages both executables. `tools/build-setup.ps1` embeds that ZIP in the Windows setup
+packages the single game executable with versioned assets. `tools/build-setup.ps1` embeds that ZIP in the Windows setup
 executable. Setup uses the same version directories and installation lock as the updater.
 It installs under the current user's Local AppData directory and adds a Start menu shortcut
-to the launcher. `.github/workflows/release.yml` publishes setup, the ZIP, demo GIF and
-bilingual guide when a numeric version tag points to a commit on `main`.
+to the game. `.github/workflows/release.yml` publishes setup, the ZIP, demo GIF and
+bilingual guide when a numeric version tag or `7.0.0a` (Cargo `7.0.0-alpha.1`) points to a commit on `main`.
 
 ## table-app layout
 
 `main.rs` builds the `App`: default plugins, the primary window (GM, 1280x720,
 `close_when_requested: false`, exit when the primary window closes), then `table::TablePlugin`.
 `build.rs` links the Windows icon resource. `window_icon.rs` applies it to both native
-windows when they open. The release scripts link the same icon into the launcher and setup.
+windows when they open. The release scripts link the same icon into the game and setup.
 The start menu displays the running binary's Cargo package version at the lower left.
 `diagnostics.rs` adds a file layer for engine and editor events and captures Rust panic
 backtraces. On Windows the current and previous launch logs live under

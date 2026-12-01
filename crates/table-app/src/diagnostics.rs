@@ -33,7 +33,7 @@ pub(crate) fn file_layer(_: &mut App) -> Option<BoxedLayer> {
             return None;
         }
     };
-    let _ = writeln!(file, "Starting DnD Table {}", env!("CARGO_PKG_VERSION"));
+    let _ = writeln!(file, "Starting DnD Table {}", env!("DND_RELEASE_TAG"));
     let previous_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |panic| {
         if let Ok(mut file) = OpenOptions::new().append(true).open(&current) {
@@ -63,7 +63,7 @@ fn open_log(directory: &Path, current: &Path) -> io::Result<File> {
 
 pub(crate) fn started() {
     info!(
-        version = env!("CARGO_PKG_VERSION"),
+        version = env!("DND_RELEASE_TAG"),
         os = std::env::consts::OS,
         "DnD Table started"
     );

@@ -1,11 +1,33 @@
 # Embedded in the Windows setup executable by build-setup.ps1.
 $ErrorActionPreference = 'Stop'
 
+function ConvertTo-ReleaseVersion([string]$Tag) {
+    if ($Tag -cnotmatch '^(?:7\.0\.0a|(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$') { return }
+    if ($Tag -ceq '7.0.0a') {return [version]'7.0.0.0'}
+    $parsed = $null
+    if ([version]::TryParse($Tag, [ref]$parsed)) { [version]::new($parsed.Major,$parsed.Minor,$parsed.Build,1) }
+}
+
+function Test-Resources([string]$Path) {
+    [IO.File]::Exists((Join-Path $Path 'assets/packs/dndavid/pack.ron'))
+}
+function Remove-LegacyGameExecutables([string]$Install) {
+    $legacy = Join-Path $Install 'versions'
+    if (-not [IO.Directory]::Exists($legacy)) { return }
+    if ((Get-Item -LiteralPath $legacy).Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
+    foreach ($dir in (Get-ChildItem -LiteralPath $legacy -Directory)) {
+        if (($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $dir.Name -notin @('7.0.0','7.0.1','7.0.2') -or -not (Test-Resources $dir.FullName)) { continue }
+        $oldGame = Join-Path $dir.FullName 'dnd-table.exe'
+        if ([IO.File]::Exists($oldGame)) { [IO.File]::Delete($oldGame) }
+    }
+}
+
 function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) {
     $version = ConvertTo-ReleaseVersion $Tag
     if ($null -eq $version) { throw 'Invalid release tag.' }
 
-    $versions = Join-Path $Install 'versions'
+    $versions = Join-Path $Install 'resources'
     $null = [IO.Directory]::CreateDirectory($versions)
     $lock = [IO.File]::Open((Join-Path $versions '.update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     try {
@@ -13,13 +35,13 @@ function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) 
         try {
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [IO.Compression.ZipFile]::ExtractToDirectory($Archive, $stage)
-            $payload = Join-Path $stage "versions/$Tag"
-            if (-not (Test-Payload $payload)) { throw 'The archive is missing the release payload.' }
+            $payload = Join-Path $stage "resources/$Tag"
+            if (-not (Test-Resources $payload)) { throw 'The archive is missing the release payload.' }
 
             $launcher = Join-Path $Install 'dnd-table.exe'
-            $current = Get-InstalledVersions $versions | Select-Object -First 1
-            $updateLauncher = $null -eq $current -or [version]$current.Name -le $version -or
-                -not [IO.File]::Exists($launcher)
+            $activeFile = Join-Path $versions '.active-version'
+            $active = if ([IO.File]::Exists($activeFile)) { ConvertTo-ReleaseVersion ([IO.File]::ReadAllText($activeFile).Trim()) }
+            $updateGame = $null -eq $active -or $active -le $version -or -not [IO.File]::Exists($launcher)
             foreach ($name in @('USER_GUIDE.md', 'dnd-table.exe')) {
                 if (-not [IO.File]::Exists((Join-Path $stage $name))) {
                     throw "The archive is missing $name."
@@ -27,11 +49,13 @@ function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) 
             }
 
             $destination = Join-Path $versions $Tag
-            if (-not (Test-Payload $destination)) {
-                Publish-ReleasePayload $versions $payload $Tag
+            if (-not (Test-Resources $destination)) {
+                if ([IO.Directory]::Exists($destination)) {
+                    [IO.Directory]::Move($destination, (Join-Path $versions ('.incomplete-' + [guid]::NewGuid())))
+                }
+                [IO.Directory]::Move($payload, $destination)
             }
-
-            if ($updateLauncher) {
+            if ($updateGame) {
                 foreach ($name in @('USER_GUIDE.md', 'dnd-table.exe')) {
                     $source = Join-Path $stage $name
                     $file = Join-Path $Install $name
@@ -41,6 +65,13 @@ function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) 
                         [IO.File]::Move($source, $file)
                     }
                 }
+            }
+            if ($updateGame) {
+                $marker = Join-Path $stage 'active-version'
+                [IO.File]::WriteAllText($marker, $Tag)
+                if ([IO.File]::Exists($activeFile)) { [IO.File]::Replace($marker, $activeFile, [NullString]::Value) }
+                else { [IO.File]::Move($marker, $activeFile) }
+                Remove-LegacyGameExecutables $Install
             }
         } finally {
             if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }

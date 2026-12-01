@@ -76,8 +76,6 @@ jobs:
         run: |
           ./tools/test-ci-changes.ps1
           ./tools/test-agent-check.ps1
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/test-release-update.ps1
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/test-release-setup.ps1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
