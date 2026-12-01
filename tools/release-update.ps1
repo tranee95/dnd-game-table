@@ -1,4 +1,4 @@
-﻿# Embedded in the Windows launcher by build-release.ps1.
+# Embedded in the Windows launcher by build-release.ps1.
 $ErrorActionPreference = 'Stop'
 $repository = 'tranee95/dnd-game-table'
 $archiveName = 'dnd-table-windows-x64.zip'
@@ -145,6 +145,7 @@ function Update-Installation([string]$Versions) {
 }
 
 function Start-InstalledGame([string]$Root) {
+    $env:DND_LAUNCHER_SHOWS_UPDATES = '1'
     $versions = Join-Path $Root 'versions'
     try {
         Update-Installation $versions
