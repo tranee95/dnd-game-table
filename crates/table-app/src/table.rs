@@ -276,10 +276,14 @@ fn finish_edit(mouse: Res<ButtonInput<MouseButton>>, mut table: ResMut<Table>) {
 }
 
 /// The click that opens the scene belongs to the previous screen.
-fn in_edit(screen: Res<Screen>, table: Res<Table>, library: Option<Res<library::Library>>) -> bool {
+fn in_edit(
+    screen: Res<Screen>,
+    table: Option<Res<Table>>,
+    library: Option<Res<library::Library>>,
+) -> bool {
     *screen == Screen::Edit
         && !screen.is_changed()
-        && !table.session.showing_image
+        && table.is_some_and(|table| !table.session.showing_image)
         && library.is_none_or(|l| l.dialog.is_none())
 }
 

@@ -142,6 +142,8 @@ origin), `Screen` (`Start`, `Registry`, `Campaigns`, `Campaign`, `Edit`), `GmVie
 `GmMapState`, `GmBar`, `GmPanel`, `GmMenu`, `GmRulers`, `GmPointer`, `LightCache`,
 `SpellAim`, `Presentation` (image texture, viewport and picker), `Pack`, `Art`.
 `Table` is created lazily by `open_table_window`; most systems run only when it exists.
+The editor's run condition accepts a missing `Table` because the scheduler can evaluate
+that condition before the player window is created.
 
 ## Windows and draw order
 
