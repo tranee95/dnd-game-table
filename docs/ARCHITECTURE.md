@@ -9,7 +9,7 @@ Last checked against `main` on 2026-11-29.
 
 A desktop program for running in-person D&D on a TV laid flat as a table. The GM works in
 the **GM window** on the laptop; a second fullscreen **table window** on the TV shows the map
-under the players' miniatures. Offline, no network, no accounts. One grid cell is 5 ft and
+under the players' miniatures. Gameplay works offline and needs no account. One grid cell is 5 ft and
 one miniature base. Target: 30 to 45 FPS at 2K on weak PCs. Stack: Rust 2024, Bevy 0.20
 (2D), `egui` is not used; all UI is drawn by the program with sprites and text.
 
@@ -84,6 +84,22 @@ Screens, files, library
   (a campaign keeps its own copies of scenes), `store` (registry folder on disk, trash,
   import), `files` (RON formats with a version, atomic write), `pack` (texture packs:
   `pack.ron`, themes, props), `logo`, `demo` (built-in tavern).
+
+## Windows release startup
+
+The Windows ZIP contains a root launcher and `versions/<version>/` with the game executable
+and its assets. `tools/windows-launcher.rs` embeds `tools/release-update.ps1` at build time
+and runs it before creating the Bevy process. The script queries the latest stable GitHub
+Release and compares numeric tags. It downloads the Windows x64 ZIP, checks GitHub's size
+and SHA-256, extracts to a staging directory and renames the complete payload into place.
+A lock limits installation changes to one launcher at a time. The newest complete payload
+is started, with earlier installed versions available if it cannot be started. Network and
+installation errors fall back to the installed game. The Documents data paths are independent
+of the installation directory.
+
+`tools/build-release.ps1` verifies that the package version matches Cargo, then builds and
+packages both executables. `.github/workflows/release.yml` publishes the ZIP, demo GIF and
+bilingual guide when a numeric version tag points to a commit on `main`.
 
 ## table-app layout
 

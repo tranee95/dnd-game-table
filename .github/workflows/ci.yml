@@ -76,6 +76,7 @@ jobs:
         run: |
           ./tools/test-ci-changes.ps1
           ./tools/test-agent-check.ps1
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/test-release-update.ps1
 
       - name: Run checks
         if: github.event_name == 'push' || steps.changes.outputs.run_checks == 'true'

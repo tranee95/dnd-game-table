@@ -47,7 +47,7 @@ $versions = Join-Path $root 'install/versions'
 try {
     New-TestPayload (Join-Path $versions '7.0.0')
     $null = New-Item -ItemType Directory -Path (Join-Path $versions '99.0.0')
-    Assert-Equal (Find-InstalledVersion $versions).Name '7.0.0'
+    Assert-Equal (Get-InstalledVersions $versions | Select-Object -First 1).Name '7.0.0'
 
     $download = Join-Path $root 'download'
     New-TestPayload (Join-Path $download 'versions/7.10.0')
@@ -64,9 +64,9 @@ try {
         $failed = $true
     }
     Assert-Equal $failed $true
-    Assert-Equal (Find-InstalledVersion $versions).Name '7.0.0'
+    Assert-Equal (Get-InstalledVersions $versions | Select-Object -First 1).Name '7.0.0'
     Install-Release $versions $archive '7.10.0' $hash
-    Assert-Equal (Find-InstalledVersion $versions).Name '7.10.0'
+    Assert-Equal (Get-InstalledVersions $versions | Select-Object -First 1).Name '7.10.0'
     Assert-Equal (Test-Path -LiteralPath (Join-Path $versions '7.0.0/dnd-table.exe')) $true
 
     $failed = $false
@@ -77,7 +77,7 @@ try {
         $failed = $true
     }
     Assert-Equal $failed $true
-    Assert-Equal (Find-InstalledVersion $versions).Name '7.10.0'
+    Assert-Equal (Get-InstalledVersions $versions | Select-Object -First 1).Name '7.10.0'
 } finally {
     if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root, $true) }
 }
