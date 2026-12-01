@@ -354,7 +354,7 @@ mod tests {
 
         settings.change_directory(&mut library, None);
         assert!(library.scene("original").is_some());
-        assert!(library.campaigns.is_empty());
+        assert_eq!(library.campaigns, []);
         assert!(data_scenes_dir(&selected).join("selected.ron").is_file());
         assert_eq!(Preferences::load(&settings.file).unwrap().data_dir, None);
     }
