@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    tags: ['[0-9]+.[0-9]+.[0-9]+']
+    tags: ['[0-9]+.[0-9]+.[0-9]+', '7.0.0a']
 
 permissions:
   contents: write
@@ -47,7 +47,6 @@ jobs:
 
       - name: Publish release and assets
         env:
-          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
@@ -57,18 +56,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $newerTags = $publishedTags | Where-Object {
             $published = $null
-            [version]::TryParse($_, [ref]$published) -and $published -gt [version]$tag
+            ($tag -ne "7.0.0a") -and [version]::TryParse($_, [ref]$published) -and $published -gt [version]$tag
           }
           $latest = if ($newerTags) { 'false' } else { 'true' }
-          $assets = @('target/github-release/dnd-table-setup-windows-x64.exe', 'target/github-release/dnd-table-windows-x64.zip', 'docs/USER_GUIDE.md', 'docs/media/demo.gif')
-          if ($publishedTags -contains $tag) {
-            if ($env:GITHUB_EVENT_BEFORE -notmatch '^[a-f0-9]{40}$' -or $env:GITHUB_EVENT_BEFORE -eq ('0' * 40)) {
-              throw 'Replacing a published release requires a tag update.'
-            }
-            gh release upload $tag --repo $env:GITHUB_REPOSITORY --clobber @assets
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            gh release edit $tag --repo $env:GITHUB_REPOSITORY "--latest=$latest" --notes-file target/github-release/notes.md
-          } else {
-            gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag "--latest=$latest" --title "D&D Game Table $tag" --notes-file target/github-release/notes.md @assets
-          }
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag "--latest=$latest" --title "D&D Game Table $tag" --notes-file target/github-release/notes.md target/github-release/dnd-table-setup-windows-x64.exe target/github-release/dnd-table-windows-x64.zip docs/USER_GUIDE.md docs/media/demo.gif
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -2,7 +2,7 @@
 
 param(
     [Parameter(Mandatory)]
-    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')]
+    [ValidatePattern('^(?:7\.0\.0a|(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$')]
     [string]$Version
 )
 
@@ -20,7 +20,8 @@ try {
     $metadata = cargo metadata --no-deps --locked --format-version 1 | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0) { throw 'cargo metadata failed.' }
     $app = $metadata.packages | Where-Object name -CEQ 'table-app'
-    if ($app.version -cne $Version) { throw "Cargo version $($app.version) does not match $Version." }
+    $expected = if ($Version -ceq '7.0.0a') { '7.0.0-alpha.1' } else { $Version }
+    if ($app.version -cne $expected) { throw "Cargo version $($app.version) does not match $Version." }
 
     cargo build --locked --release --target-dir $target -p table-app -p table-launcher
     if ($LASTEXITCODE -ne 0) { throw 'The release build failed.' }

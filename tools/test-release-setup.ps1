@@ -19,6 +19,7 @@ try {
         $null = New-Item -ItemType Directory -Force -Path $assets
         Set-Content -LiteralPath (Join-Path $package 'dnd-table.exe') -Value "launcher $tag"
         Set-Content -LiteralPath (Join-Path $payload 'dnd-table.exe') -Value "game $tag"
+        Set-Content -LiteralPath (Join-Path $payload 'table-launcher.exe') -Value 'native'
         Set-Content -LiteralPath (Join-Path $assets 'pack.ron') -Value 'test'
         Set-Content -LiteralPath (Join-Path $package 'USER_GUIDE.md') -Value "guide $tag"
         $archive = Join-Path $root "$tag.zip"
@@ -33,6 +34,7 @@ try {
     Assert-Content (Join-Path $install 'dnd-table.exe') 'launcher 7.10.0'
     Assert-Content (Join-Path $install 'versions/7.10.0/dnd-table.exe') 'game 7.10.0'
 
+    [IO.File]::Delete((Join-Path $install 'versions/7.10.0/table-launcher.exe'))
     $repack = Join-Path $root '7.10.0'
     Set-Content -LiteralPath (Join-Path $repack 'versions/7.10.0/table-launcher.exe') -Value 'native'
     Set-Content -LiteralPath (Join-Path $repack 'versions/7.10.0/dnd-table.exe') -Value 'repacked game'

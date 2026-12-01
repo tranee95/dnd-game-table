@@ -262,7 +262,7 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
         MARGIN
     };
     pen.text(
-        concat!("Версия ", env!("CARGO_PKG_VERSION")),
+        concat!("Версия ", env!("DND_RELEASE_TAG")),
         MARGIN,
         pen.height - bottom,
         14.0,

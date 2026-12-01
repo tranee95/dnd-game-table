@@ -3,7 +3,7 @@ resolver = "3"
 members = ["crates/table-core", "crates/table-app", "crates/table-launcher"]
 
 [workspace.package]
-version = "7.0.2"
+version = "7.0.0-alpha.1"
 edition = "2024"
 rust-version = "1.97.1"
 repository = "https://github.com/tranee95/dnd-game-table"

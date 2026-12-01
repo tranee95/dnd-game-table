@@ -99,7 +99,7 @@ packages both executables. `tools/build-setup.ps1` embeds that ZIP in the Window
 executable. Setup uses the same version directories and installation lock as the updater.
 It installs under the current user's Local AppData directory and adds a Start menu shortcut
 to the launcher. `.github/workflows/release.yml` publishes setup, the ZIP, demo GIF and
-bilingual guide when a numeric version tag points to a commit on `main`.
+bilingual guide when a numeric version tag or `7.0.0a` (Cargo `7.0.0-alpha.1`) points to a commit on `main`.
 
 ## table-app layout
 

@@ -10,7 +10,7 @@ self_update = { version = "1.3.3", default-features = false, features = ["github
 semver = "1"
 sha2 = "0.10"
 tempfile.workspace = true
-zip = { version = "4.6", default-features = false, features = ["deflate"] }
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 rfd.workspace = true
 
 [lints]

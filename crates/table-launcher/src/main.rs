@@ -16,13 +16,26 @@ const ARCHIVE: &str = "dnd-table-windows-x64.zip";
 const LIMIT: u64 = 256 * 1024 * 1024;
 
 fn stable(name: &str) -> Option<Version> {
+    if name == "7.0.0a" {
+        return Version::parse("7.0.0-alpha.1").ok();
+    }
     Version::parse(name)
         .ok()
         .filter(|v| v.pre.is_empty() && v.build.is_empty())
 }
 
+fn release_tag(version: &Version) -> String {
+    if version.to_string() == "7.0.0-alpha.1" {
+        "7.0.0a".into()
+    } else {
+        version.to_string()
+    }
+}
+
 fn complete(path: &Path) -> bool {
-    path.join("dnd-table.exe").is_file() && path.join("assets/packs/dndavid/pack.ron").is_file()
+    path.join("table-launcher.exe").is_file()
+        && path.join("dnd-table.exe").is_file()
+        && path.join("assets/packs/dndavid/pack.ron").is_file()
 }
 
 fn installed(versions: &Path) -> io::Result<Vec<(Version, PathBuf)>> {
@@ -49,7 +62,7 @@ fn install(versions: &Path, version: &Version, archive: &mut File, digest: &str)
     archive.rewind()?;
     let mut zip = zip::ZipArchive::new(archive)?;
     let stage = tempfile::tempdir_in(versions)?;
-    let prefix = Path::new("versions").join(version.to_string());
+    let prefix = Path::new("versions").join(release_tag(version));
     let mut total = 0_u64;
     for i in 0..zip.len() {
         let mut item = zip.by_index(i)?;
@@ -86,7 +99,7 @@ fn install(versions: &Path, version: &Version, archive: &mut File, digest: &str)
     if !complete(stage.path()) {
         return Err("В архиве отсутствует игра или ресурсы".into());
     }
-    let target = versions.join(version.to_string());
+    let target = versions.join(release_tag(version));
     if target.exists() {
         if complete(&target) {
             return Ok(());
@@ -145,6 +158,7 @@ fn update(versions: &Path) -> Result<()> {
             .download_to(&mut file)?;
         install(versions, &version, &mut file, digest)
     })();
+    let version = release_tag(&version);
     drop(lock);
     match &result {
         Ok(()) => notify(
@@ -251,12 +265,36 @@ mod tests {
         let version = Version::new(8, 0, 0);
         let (mut file, digest) = package(&[
             "versions/8.0.0/dnd-table.exe",
+            "versions/8.0.0/table-launcher.exe",
             "versions/8.0.0/assets/packs/dndavid/pack.ron",
         ])?;
         assert!(install(versions.path(), &version, &mut file, "incorrect").is_err());
         assert!(installed(versions.path())?.is_empty());
         install(versions.path(), &version, &mut file, &digest)?;
         assert_eq!(installed(versions.path())?[0].0, version);
+        Ok(())
+    }
+
+    #[test]
+    fn reset_tag_installs_and_ignores_older_launcher_generation() -> Result<()> {
+        let versions = tempfile::tempdir()?;
+        let old = versions.path().join("7.0.2");
+        fs::create_dir_all(old.join("assets/packs/dndavid"))?;
+        File::create(old.join("dnd-table.exe"))?;
+        File::create(old.join("assets/packs/dndavid/pack.ron"))?;
+        let tag = "7.0.0a";
+        let version = stable(tag).ok_or("release tag rejected")?;
+        assert_eq!(release_tag(&version), tag);
+        let (mut file, hash) = package(&[
+            "versions/7.0.0a/dnd-table.exe",
+            "versions/7.0.0a/table-launcher.exe",
+            "versions/7.0.0a/assets/packs/dndavid/pack.ron",
+        ])?;
+        install(versions.path(), &version, &mut file, &hash)?;
+        assert_eq!(
+            installed(versions.path())?,
+            vec![(version, versions.path().join(tag))]
+        );
         Ok(())
     }
 

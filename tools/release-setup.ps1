@@ -2,9 +2,10 @@
 $ErrorActionPreference = 'Stop'
 
 function ConvertTo-ReleaseVersion([string]$Tag) {
-    if ($Tag -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { return }
+    if ($Tag -cnotmatch '^(?:7\.0\.0a|(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$') { return }
+    if ($Tag -ceq '7.0.0a') {return [version]'7.0.0.0'}
     $parsed = $null
-    if ([version]::TryParse($Tag, [ref]$parsed)) { $parsed }
+    if ([version]::TryParse($Tag, [ref]$parsed)) { [version]::new($parsed.Major,$parsed.Minor,$parsed.Build,1) }
 }
 
 function Test-Payload([string]$Path) {
@@ -14,8 +15,8 @@ function Test-Payload([string]$Path) {
 
 function Get-InstalledVersions([string]$Versions) {
     Get-ChildItem -LiteralPath $Versions -Directory |
-        Where-Object { (ConvertTo-ReleaseVersion $_.Name) -and (Test-Payload $_.FullName) } |
-        Sort-Object -Property { [version]$_.Name } -Descending
+        Where-Object { (ConvertTo-ReleaseVersion $_.Name) -and (Test-Payload $_.FullName) -and [IO.File]::Exists((Join-Path $_.FullName "table-launcher.exe")) } |
+        Sort-Object -Property { ConvertTo-ReleaseVersion $_.Name } -Descending
 }
 
 function Publish-ReleasePayload([string]$Versions, [string]$Payload, [string]$Tag) {
@@ -43,7 +44,7 @@ function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) 
 
             $launcher = Join-Path $Install 'dnd-table.exe'
             $current = Get-InstalledVersions $versions | Select-Object -First 1
-            $updateLauncher = $null -eq $current -or [version]$current.Name -le $version -or
+            $updateLauncher = $null -eq $current -or (ConvertTo-ReleaseVersion $current.Name) -le $version -or
                 -not [IO.File]::Exists($launcher)
             foreach ($name in @('USER_GUIDE.md', 'dnd-table.exe')) {
                 if (-not [IO.File]::Exists((Join-Path $stage $name))) {
