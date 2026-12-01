@@ -98,12 +98,35 @@ fn install(
     // version continues to read its own directory, even if replacement fails.
     let target = resources.join(release_tag(version));
     if !has_assets(&target) {
-        fs::create_dir_all(&target)?;
-        fs::rename(stage.path().join("assets"), target.join("assets"))?;
+        let previous = tempfile::tempdir_in(resources)?;
+        let saved = previous.path().join("incomplete");
+        if target.exists() {
+            fs::rename(&target, &saved)?;
+        }
+        let prepared = stage.path().join("payload");
+        fs::create_dir(&prepared)?;
+        fs::rename(stage.path().join("assets"), prepared.join("assets"))?;
+        if let Err(error) = fs::rename(prepared, &target) {
+            if saved.exists() {
+                fs::rename(saved, &target)?;
+            }
+            return Err(error.into());
+        }
     }
     replace(&binary)?;
+    // The executable has switched. A marker failure must not prevent its restart.
+    if let Err(error) = record_active_version(resources, version) {
+        log(&error);
+    }
     Ok(())
 }
+fn record_active_version(resources: &Path, version: &Version) -> io::Result<()> {
+    let mut marker = tempfile::NamedTempFile::new_in(resources)?;
+    marker.write_all(release_tag(version).as_bytes())?;
+    marker.persist(resources.join(".active-version"))?;
+    Ok(())
+}
+
 #[derive(serde::Deserialize)]
 struct GithubRelease {
     tag_name: String,
@@ -136,6 +159,30 @@ fn install_if_approved(
     install: impl FnOnce() -> Result<()>,
 ) -> Option<Result<()>> {
     (candidate > current && confirm()).then(install)
+}
+
+fn replace_with_backup(exe: &Path, replace: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    let dir = exe
+        .parent()
+        .ok_or_else(|| io::Error::other("Missing installation directory"))?;
+    let backup = tempfile::tempdir_in(dir)?;
+    let saved = backup.path().join("previous");
+    if fs::hard_link(exe, &saved).is_err() {
+        fs::copy(exe, &saved)?;
+    }
+    if let Err(error) = replace() {
+        if !exe.exists()
+            && let Err(restore) = fs::rename(&saved, exe)
+        {
+            let retained = backup.keep();
+            return Err(io::Error::other(format!(
+                "{error}. Recovery failed: {restore}. Backup: {}",
+                retained.display()
+            )));
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 
 fn update(resources: &Path, current: &Version) -> Result<bool> {
@@ -200,7 +247,9 @@ fn update(resources: &Path, current: &Version) -> Result<bool> {
             return Err("Размер загрузки не совпадает с GitHub".into());
         }
         install(resources, &version, &mut file, digest, |exe| {
-            self_replace::self_replace(exe)
+            replace_with_backup(&std::env::current_exe()?, || {
+                self_replace::self_replace(exe)
+            })
         })
     }) else {
         return Ok(false);

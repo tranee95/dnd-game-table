@@ -20,8 +20,6 @@ sha2 = "0.10"
 tempfile.workspace = true
 zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
 self-replace = "1.5"
-
-
 table-core.workspace = true
 bevy.workspace = true
 rfd.workspace = true
@@ -30,9 +28,6 @@ image.workspace = true
 
 [target.'cfg(all(windows, target_env = "msvc"))'.dependencies]
 winit = { version = "0.30.13", default-features = false }
-
-[dev-dependencies]
-tempfile.workspace = true
 
 [lints]
 workspace = true

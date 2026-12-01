@@ -11,6 +11,18 @@ function ConvertTo-ReleaseVersion([string]$Tag) {
 function Test-Resources([string]$Path) {
     [IO.File]::Exists((Join-Path $Path 'assets/packs/dndavid/pack.ron'))
 }
+function Remove-LegacyGameExecutables([string]$Install) {
+    $legacy = Join-Path $Install 'versions'
+    if (-not [IO.Directory]::Exists($legacy)) { return }
+    if ((Get-Item -LiteralPath $legacy).Attributes -band [IO.FileAttributes]::ReparsePoint) { return }
+    foreach ($dir in (Get-ChildItem -LiteralPath $legacy -Directory)) {
+        if (($dir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $dir.Name -notin @('7.0.0','7.0.1','7.0.2') -or -not (Test-Resources $dir.FullName)) { continue }
+        $oldGame = Join-Path $dir.FullName 'dnd-table.exe'
+        if ([IO.File]::Exists($oldGame)) { [IO.File]::Delete($oldGame) }
+    }
+}
+
 function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) {
     $version = ConvertTo-ReleaseVersion $Tag
     if ($null -eq $version) { throw 'Invalid release tag.' }
@@ -27,10 +39,9 @@ function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) 
             if (-not (Test-Resources $payload)) { throw 'The archive is missing the release payload.' }
 
             $launcher = Join-Path $Install 'dnd-table.exe'
-            $newer = Get-ChildItem -LiteralPath $versions -Directory | Where-Object {
-                (ConvertTo-ReleaseVersion $_.Name) -gt $version -and (Test-Resources $_.FullName)
-            }
-            $updateGame = -not $newer -or -not [IO.File]::Exists($launcher)
+            $activeFile = Join-Path $versions '.active-version'
+            $active = if ([IO.File]::Exists($activeFile)) { ConvertTo-ReleaseVersion ([IO.File]::ReadAllText($activeFile).Trim()) }
+            $updateGame = $null -eq $active -or $active -le $version -or -not [IO.File]::Exists($launcher)
             foreach ($name in @('USER_GUIDE.md', 'dnd-table.exe')) {
                 if (-not [IO.File]::Exists((Join-Path $stage $name))) {
                     throw "The archive is missing $name."
@@ -54,6 +65,13 @@ function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) 
                         [IO.File]::Move($source, $file)
                     }
                 }
+            }
+            if ($updateGame) {
+                $marker = Join-Path $stage 'active-version'
+                [IO.File]::WriteAllText($marker, $Tag)
+                if ([IO.File]::Exists($activeFile)) { [IO.File]::Replace($marker, $activeFile, [NullString]::Value) }
+                else { [IO.File]::Move($marker, $activeFile) }
+                Remove-LegacyGameExecutables $Install
             }
         } finally {
             if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }

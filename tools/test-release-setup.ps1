@@ -12,6 +12,14 @@ $root = Join-Path ([IO.Path]::GetTempPath()) ('dnd-setup-test-' + [guid]::NewGui
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 try {
     $install = Join-Path $root 'install'
+    $legacy = Join-Path $install 'versions/7.0.2'
+    $null = New-Item -ItemType Directory -Force (Join-Path $legacy 'assets/packs/dndavid')
+    [IO.File]::WriteAllText((Join-Path $legacy 'assets/packs/dndavid/pack.ron'),'legacy')
+    [IO.File]::WriteAllText((Join-Path $legacy 'dnd-table.exe'),'old game')
+    [IO.File]::WriteAllText((Join-Path $legacy 'custom.txt'),'keep')
+    $orphan = Join-Path $install 'resources/8.0.0/assets/packs/dndavid'
+    $null = New-Item -ItemType Directory -Force $orphan
+    [IO.File]::WriteAllText((Join-Path $orphan 'pack.ron'),'staged')
     foreach ($tag in @('7.0.0a', '7.10.0')) {
         $package = Join-Path $root $tag
         $payload = Join-Path $package "resources/$tag"
@@ -31,6 +39,7 @@ try {
     Install-SetupPackage (Join-Path $root '7.0.0a.zip') $install '7.0.0a'
     Assert-Content (Join-Path $install 'dnd-table.exe') 'game 7.10.0'
     if (@(Get-ChildItem -LiteralPath $install -Filter "*.exe" -Recurse).Count -ne 1) {throw "Expected one game executable."}
+    Assert-Content (Join-Path $legacy "custom.txt") "keep"
     $failed = $false
     try {
         Install-SetupPackage (Join-Path $root '7.0.0a.zip') $install '7.11.0'
