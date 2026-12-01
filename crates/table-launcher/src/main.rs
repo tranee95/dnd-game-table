@@ -283,6 +283,29 @@ mod tests {
     use super::*;
     use zip::write::SimpleFileOptions;
 
+    #[test]
+    fn downloading_requires_a_newer_version_and_consent() {
+        let old = Version::new(7, 0, 0);
+        let new = Version::new(7, 0, 1);
+        assert!(
+            install_if_approved(&old, &new, || false, || panic!("download after refusal"))
+                .is_none()
+        );
+        assert!(
+            install_if_approved(
+                &new,
+                &new,
+                || panic!("unexpected prompt"),
+                || panic!("unexpected download")
+            )
+            .is_none()
+        );
+        assert!(matches!(
+            install_if_approved(&old, &new, || true, || Ok(())),
+            Some(Ok(()))
+        ));
+    }
+
     fn package(names: &[&str]) -> Result<(File, String)> {
         let mut archive = zip::ZipWriter::new(tempfile::tempfile()?);
         for name in names {
