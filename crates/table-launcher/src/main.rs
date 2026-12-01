@@ -111,6 +111,31 @@ fn install(versions: &Path, version: &Version, archive: &mut File, digest: &str)
     Ok(())
 }
 
+#[derive(serde::Deserialize)]
+struct GithubRelease {
+    tag_name: String,
+    draft: bool,
+    prerelease: bool,
+    assets: Vec<GithubAsset>,
+}
+
+#[derive(serde::Deserialize)]
+struct GithubAsset {
+    name: String,
+    state: String,
+    size: u64,
+    digest: Option<String>,
+}
+
+fn parse_latest(bytes: &[u8]) -> Result<(Version, GithubRelease)> {
+    let release: GithubRelease = serde_json::from_slice(bytes)?;
+    if release.draft || release.prerelease {
+        return Err("GitHub вернул предварительный релиз".into());
+    }
+    let version = stable(&release.tag_name).ok_or("Некорректная версия релиза")?;
+    Ok((version, release))
+}
+
 fn update(versions: &Path) -> Result<()> {
     let mut options = OpenOptions::new();
     options.create(true).truncate(false).read(true).write(true);
@@ -127,35 +152,47 @@ fn update(versions: &Path) -> Result<()> {
         .next()
         .ok_or("Нет установленной версии")?
         .0;
-    let releases = self_update::backends::github::Update::configure()
-        .repo_owner("tranee95")
-        .repo_name("dnd-game-table")
-        .bin_name("dnd-table")
-        .current_version(current.to_string())
-        .timeout(Duration::from_secs(6))
-        .build()?
-        .get_latest_release()?;
-    let release = releases.latest().ok_or("GitHub не вернул релиз")?;
-    let version = stable(release.version()).ok_or("Некорректная версия релиза")?;
+    let mut body = Vec::new();
+    self_update::Download::from_url(
+        "https://api.github.com/repos/tranee95/dnd-game-table/releases/latest",
+    )
+    .request_header(self_update::http::header::USER_AGENT, "DnD-Table-Launcher")
+    .request_header(
+        self_update::http::header::ACCEPT,
+        "application/vnd.github+json",
+    )
+    .timeout(Duration::from_secs(6))
+    .max_download_size(1024 * 1024)
+    .download_to(&mut body)?;
+    let (version, release) = parse_latest(&body)?;
     if version <= current {
         return Ok(());
     }
     let result = (|| -> Result<()> {
         let asset = release
-            .assets()
+            .assets
             .iter()
-            .find(|a| a.name() == ARCHIVE)
+            .find(|a| a.name == ARCHIVE && a.state == "uploaded" && (1..=LIMIT).contains(&a.size))
             .ok_or("Нет архива Windows")?;
-        let digest = asset.digest().ok_or("Нет контрольной суммы релиза")?;
+        let digest = asset
+            .digest
+            .as_deref()
+            .ok_or("Нет контрольной суммы релиза")?;
         let mut file = tempfile::tempfile_in(versions)?;
-        self_update::Download::from_url(asset.download_url())
-            .request_header(
-                self_update::http::header::ACCEPT,
-                "application/octet-stream",
-            )
-            .max_download_size(LIMIT)
-            .timeout(Duration::from_secs(90))
-            .download_to(&mut file)?;
+        self_update::Download::from_url(format!(
+            "https://github.com/tranee95/dnd-game-table/releases/download/{}/{ARCHIVE}",
+            release.tag_name
+        ))
+        .request_header(
+            self_update::http::header::ACCEPT,
+            "application/octet-stream",
+        )
+        .max_download_size(asset.size)
+        .timeout(Duration::from_secs(90))
+        .download_to(&mut file)?;
+        if file.metadata()?.len() != asset.size {
+            return Err("Размер загрузки не совпадает с GitHub".into());
+        }
         install(versions, &version, &mut file, digest)
     })();
     let version = release_tag(&version);
@@ -283,7 +320,8 @@ mod tests {
         File::create(old.join("dnd-table.exe"))?;
         File::create(old.join("assets/packs/dndavid/pack.ron"))?;
         let tag = "7.0.0a";
-        let version = stable(tag).ok_or("release tag rejected")?;
+        let (version, _) =
+            parse_latest(br#"{"tag_name":"7.0.0a","draft":false,"prerelease":false,"assets":[]}"#)?;
         assert_eq!(release_tag(&version), tag);
         let (mut file, hash) = package(&[
             "versions/7.0.0a/dnd-table.exe",
