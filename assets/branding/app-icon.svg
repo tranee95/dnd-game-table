@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <title>D&amp;D Game Table</title>
+  <defs>
+    <linearGradient id="frame" x1="0" x2="0.65" y1="0" y2="1">
+      <stop stop-color="#fff0b5"/>
+      <stop offset=".44" stop-color="#f8c56a"/>
+      <stop offset="1" stop-color="#b66a24"/>
+    </linearGradient>
+  </defs>
+  <path d="M64 5 113 32v64l-49 27L15 96V32Z" fill="#190c24" stroke="#190c24" stroke-linejoin="round" stroke-width="4"/>
+  <path d="M64 9 109 34v59l-45 26-45-26V34Z" fill="url(#frame)" stroke="#ffdf91" stroke-linejoin="round" stroke-width="1.5"/>
+  <path d="M64 18 101 39v50l-37 21-37-21V39Z" fill="#281144" stroke="#412163" stroke-linejoin="round" stroke-width="2"/>
+  <path d="M64 18 64 36 27 39Z" fill="#e2aeff"/>
+  <path d="M64 18 101 39 64 36Z" fill="#bb72f3"/>
+  <path d="M27 39 64 36 39 80Z" fill="#b874ee"/>
+  <path d="M101 39 89 80 64 36Z" fill="#a557e0"/>
+  <path d="M27 39 39 80 27 89Z" fill="#8d46cd"/>
+  <path d="M101 39 101 89 89 80Z" fill="#6b32ae"/>
+  <path d="M27 89 39 80 64 110Z" fill="#7737b6"/>
+  <path d="M39 80 89 80 64 110Z" fill="#5a249b"/>
+  <path d="M89 80 101 89 64 110Z" fill="#48207f"/>
+  <path d="M64 36 89 80H39Z" fill="#eecbff"/>
+  <path d="M74 75 55 56c-4-4-2-9 3-10 5-1 9 2 9 6 0 4-6 7-10 10-7 5-7 12-1 14 7 3 12-2 17-11" fill="none" stroke="#35104e" stroke-linecap="round" stroke-linejoin="round" stroke-width="4"/>
+</svg>

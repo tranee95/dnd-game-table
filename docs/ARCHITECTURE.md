@@ -109,6 +109,8 @@ bilingual guide when a numeric version tag points to a commit on `main`.
 
 `main.rs` builds the `App`: default plugins, the primary window (GM, 1280x720,
 `close_when_requested: false`, exit when the primary window closes), then `table::TablePlugin`.
+`build.rs` links the Windows icon resource. `window_icon.rs` applies it to both native
+windows when they open. The release scripts link the same icon into the launcher and setup.
 `diagnostics.rs` adds a file layer for engine and editor events and captures Rust panic
 backtraces. On Windows the current and previous launch logs live under
 `%LOCALAPPDATA%/DnD Table/logs/`.

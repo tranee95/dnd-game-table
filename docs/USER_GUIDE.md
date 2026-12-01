@@ -1,55 +1,169 @@
-# D&D Game Table
+# Руководство D&D Game Table / User guide
 
-[Русский](#русский) · [English](#english)
+[Русский](#русский) · [English](#english) · [Горячие клавиши / Keyboard shortcuts](https://github.com/tranee95/dnd-game-table/blob/main/README.md#горячие-клавиши)
 
 ## Русский
 
-D&D Game Table — программа для очных настольных игр. Мастер редактирует карту на своём экране, а второй экран показывает игрокам карту в масштабе физических миниатюр. Для игры достаточно локального компьютера и подключённого дисплея. Интерфейс приложения на русском языке.
+[Установка](#установка) · [Два экрана](#два-экрана-и-калибровка) · [Сцены](#реестр-сцен) · [Редактор](#редактор-карты) · [Ведение игры](#ведение-игры) · [Изображения](#изображение-для-игроков) · [Кампании](#кампании-и-сессии) · [Сохранения](#сохранения-и-диагностика)
 
-### Установка и первый запуск
+### Установка
 
-1. Скачайте и запустите `dnd-table-setup-windows-x64.exe` из GitHub Releases. После установки откройте **D&D Game Table** в меню «Пуск». Для переносной установки скачайте `dnd-table-windows-x64.zip`, распакуйте весь архив в папку с правом записи и запустите `dnd-table.exe` из её корня.
-2. При каждом запуске лаунчер проверяет стабильный релиз на GitHub, устанавливает более новую сборку и открывает игру. При недоступной сети или ошибке обновления он открывает установленную версию.
-3. Подключите телевизор и включите режим **Расширить** через `Win+P`. В стартовом меню откройте **Редактор сцен**. Если реестр пуст, приложение добавит демонстрационную таверну.
-4. Откройте сцену. Положите миниатюру на экран и подберите размер клетки кнопками `+` и `−` или кнопками у мини-карты. Одна клетка соответствует 5 футам, размер меняется шагами по 16 пикселей. Стрелки сдвигают карту на столе, `,` и `.` поворачивают её на 90°. Нажмите `Space`, чтобы открыть шторку для игроков.
+1. Скачайте `dnd-table-setup-windows-x64.exe` из [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest) и запустите его. После установки откройте **D&D Game Table** из меню «Пуск». Установщик размещает игру в `%LOCALAPPDATA%/Programs/DnD Game Table/` для текущего пользователя.
+2. Для переносного запуска скачайте `dnd-table-windows-x64.zip`, распакуйте весь архив в папку, куда у вас есть право записи, и запускайте `dnd-table.exe` в её корне. Для собственного ярлыка используйте этот же файл.
+3. Лаунчер проверяет стабильный релиз перед запуском. Он сверяет размер и SHA-256 архива и устанавливает новую сборку вместе с её ресурсами. При недоступной сети или ошибке скачивания откроется установленная версия. Если версия 7.0.0 прерывает скачивание, обновитесь с помощью актуального EXE-установщика.
 
-### Подготовка карты и ведение игры
+### Два экрана и калибровка
 
-- В реестре можно создавать, искать, переименовывать и импортировать сцены `.ron`, просматривать миниатюры карт, удалять сцены в корзину и восстанавливать их. Новая карта по умолчанию имеет размер 30 × 20, допустимый размер — до 1000 клеток по каждой стороне.
-- Выберите инструмент на ленте, затем режим и материал на палитре. Подсказки на ленте показывают действия и клавиши. В режимах кисти её размер меняют ползунок, `[` и `]` или `Alt` + колёсико. Щелчок правой кнопкой открывает действия для содержимого клетки.
-- Рисуйте местность кистью, прямоугольником или заливкой комнаты. Стройте стены контурами и ломаной линией. Размещайте обычные и секретные двери, двухклеточные ворота и окна. Нажмите `D` над дверью или воротами, чтобы открыть или закрыть их. Пролом можно сделать через меню стены.
-- Размещайте и поворачивайте объекты, добавляйте растительность в четырёх плотностях и сохраняйте часто используемые элементы в избранное. Двойной щелчок выбирает объект для переноса. Поверните его клавишей `R` или колёсиком и щёлкните в точке назначения.
-- Добавляйте источники света, световые зоны и фоновое освещение. Окна, открытые двери, ворота и проломы пропускают наружный свет. Изменяйте туман войны кистью, по комнатам или на всей карте. Шторку можно закрыть на время подготовки.
-- Добавляйте костры, камины, лампы, дым, мух, птиц и ветер. В меню **Заклинания** выберите шаблон области, наведите его на карту и подтвердите применение. Мгновенные эффекты заканчиваются автоматически, длительные области можно убрать инструментом заклинаний.
-- В инструменте **Выбор** режимы **Указка**, **Рука** и **Маршрут** помогают показать клетку игрокам, сдвинуть карту мастера и посчитать путь в обход препятствий. Диагонали маршрута чередуют 5 и 10 футов. `Esc` очищает маршрут.
-- Прокручивайте карту мастера колёсиком для изменения масштаба, используйте `H` для перемещения удержанием левой кнопки и `Home` для показа всей карты. В меню **Вид** есть переключатели слоёв и рамки стола, `G` переключает сетку. Заметки на клетках доступны мастеру, а их список в меню **Заметки** центрирует карту на выбранной клетке.
-- В меню **Сцена → Изображение для игроков** выберите PNG или JPEG. Колёсико меняет масштаб, средняя кнопка перемещает изображение, левая ставит пронумерованный маркер, правая снимает его. Откройте шторку, чтобы показать изображение с маркерами. При переключении между картой и изображением шторка закрывается.
-- В разделе **Кампании и сессии** создайте кампанию, добавьте копии сцен из реестра, настройте список игроков и ведите журнал. Кнопка **Продолжить игру** открывает сцену сессии. Изменения в кампании сохраняются в её копии сцены.
+1. Подключите телевизор и в меню `Win+P` выберите **Расширить**. На дополнительном экране откроется полноэкранный стол. При одном дисплее стол открывается обычным окном, поэтому сцену можно подготовить и без телевизора.
+2. В окне мастера откройте **Редактор сцен** и выберите **Таверна (демо)**. Она добавляется автоматически, когда реестр пуст. На столе сначала видна шторка с логотипом. Она закрывается при каждом открытии сцены.
+3. Положите миниатюру на экран и подберите сторону клетки клавишами `+` и `−` или соответствующими кнопками у мини-карты. Одна клетка равна 5 футам, размер меняется шагами по 16 физических пикселей. Начальный размер — 64 пикселя. Колесо над картой мастера меняет масштаб только у мастера.
+4. Стрелками сдвигайте вид стола, клавишами `,` и `.` поворачивайте его на 90°. На мини-карте перетаскивание левой кнопкой двигает вид стола, правой — вид мастера. Кнопка **Рамка** выделяет на карте мастера показанный игрокам фрагмент.
+5. Нажмите `Space` или **Шторка**, когда будете готовы показать карту. Игроки увидят клетки, которые мастер открыл, и их содержимое. Закрытие шторки сохраняет текущую маску тумана.
 
-`Ctrl+S` сохраняет сцену, `Ctrl+Z` отменяет до 30 завершённых правок. При выходе из сцены приложение сохраняет изменения. Сцены, кампании и избранное хранятся в папке `DnD Table` в «Документах» пользователя. Журналы запуска на Windows находятся в `%LOCALAPPDATA%/DnD Table/logs/`.
+### Реестр сцен
+
+- **Новая сцена** открывает поле размеров. Введите ширину и высоту в клетках, например `42×28`, или оставьте поле пустым для 30 × 20. Допустимо от 1 до 1000 клеток по каждой стороне. Новая сцена начинается с открытой маской тумана и дневным уличным светом. Перед игрой настройте туман и проверьте вид на столе.
+- По карточке щёлкните, чтобы открыть сцену. Правая кнопка показывает действия **Открыть**, **Переименовать**, **Теги** и **Удалить**. Указывайте несколько тегов через запятую. В поиск можно вводить название или тему. Запрос вида `#таверна` ищет точный тег.
+- **Импорт сцен** на главном экране и **Импорт…** в реестре добавляют локальные файлы `.ron`. Чтобы передать свою сцену другому мастеру, скопируйте её `.ron` из каталога сцен. Показанное игрокам изображение и его маркеры входят в файл сцены.
+- Удалённая сцена перемещается в **Корзину**. Откройте её, вызовите меню карточки и выберите **Восстановить**. `Esc` закрывает открытый диалог или меню и помогает вернуться на предыдущий экран.
+
+### Редактор карты
+
+На ленте сначала выберите инструмент, затем его режим. Правая панель собирает палитру и мини-карту. Наведение на кнопку ленты показывает её действие и клавишу. `Tab` переключает **Правка** и **Игра**. **Правка** возвращает последний инструмент редактирования, **Игра** переключает на работу с туманом.
+
+| Инструмент | Режимы и применение |
+| --- | --- |
+| **Выбор** (`S`) | Щёлкните предмет, эффект или источник света, затем клетку назначения. **Указатель** отмечает открытую клетку на столе, **Рука** перетаскивает GM-карту, **Маршрут** измеряет путь. |
+| **Местность** (`M`) | **Кисть** рисует при удержании кнопки, **Прямоугольник** заполняет выделение, **Залить комнату** заполняет область до стен и дверей, **Стереть** возвращает базовую местность. |
+| **Стены** (`W`) | **Прямоугольник** ставит стены по периметру, **Комната** добавляет пол внутри, **Линия по точкам** соединяет щелчки. Правая кнопка или `Esc` заканчивает линию. **Убрать стену** превращает стены и проёмы под кистью в пол. |
+| **Двери** (`O`) | Обычная и тайная двери, ворота и окна ставятся в стены. Для новых ворот нужны две соседние клетки стены. Оба крыла ворот открываются вместе. |
+| **Предметы** (`P`) | **Поставить предмет** размещает плитку палитры, **Подлесок** рассыпает растительность, **Убрать кистью** снимает предметы в области кисти. |
+| **Эффекты** (`E`) | Поставьте выбранный эффект щелчком или уберите эффекты кистью. |
+| **Свет** (`L`) | Поставьте источник, нарисуйте зону яркого, слабого света или темноты. **Убрать свет** очищает источники и зоны под кистью. |
+| **Туман войны** (`F`) | **Показать кистью** работает по клеткам, **Показать комнату** раскрывает связную область. `Shift` с левой кнопкой скрывает. Кнопки с глазами на ленте показывают или скрывают всю карту. |
+| **Заклинания** (`Z`) | **Наложить** начинает прицеливание, **Убрать заклинание** удаляет область под курсором. Корзина на ленте убирает все действующие заклинания. |
+
+**Палитра.** Вкладки содержат местность, стены, двери, предметы, эффекты, свет и заклинания. Ищите по названию, используйте фильтры вкладки и возвращайтесь к недавно выбранным плиткам. Правая кнопка на плитке переключает отметку **Избранное**. В режиме **Правка** цифровые клавиши `1`–`9` выбирают первые видимые плитки. В режимах кисти её размер изменяют ползунком, клавишами `[` и `]` или `Alt` с колесом над картой.
+
+**Подготовка карты с нуля.** Выберите материал пола, нарисуйте **Комнату** и залейте её отдельным материалом. Соедините помещения дверями. Для протяжённой стены используйте **Линия по точкам**. Через меню клетки стены можно сделать проходной **Пролом**. Окно пропускает свет и перекрывает проход. Тайная дверь выглядит для игроков как стена, пока её не откроют.
+
+**Мебель и растительность.** Выберите предмет в палитре, проверьте предварительный вид и щёлкните клетку назначения. `R` или колесо меняют поворот при установке и переносе. Дважды щёлкните существующий объект, чтобы поднять его, затем укажите место. `Esc` отменяет перенос. `Shift` + правая кнопка удаляет предмет под курсором. В режиме **Подлесок** кнопка плотности переключает четыре уровня. Растения могут перекрываться. Мосты и некоторые суда позволяют маршруту проходить над водой.
+
+### Ведение игры
+
+**Туман и двери.** Включите **Игра** и оставьте шторку закрытой, пока готовите первые открытые клетки. Левой кнопкой открывайте туман, с `Shift` скрывайте. В режиме **Показать комнату** щёлкните внутри ограждённой области. В сценах с именованными областями, например в демонстрационной таверне, раздел **Карта** открывает и закрывает их по названию. `1`–`3` управляют первыми тремя такими областями в режиме **Игра**. Подведите курсор к двери или воротам и нажмите `D`, чтобы открыть или закрыть их. У проёма есть и контекстное меню.
+
+**Свет и эффекты.** `N` переключает уличное освещение между днём, сумерками и темнотой. Свет от источника идёт вокруг препятствий в пределах своей дальности. Наружный свет попадает внутрь через окна, открытые двери, ворота и проломы. Костры, камины и лампы дают свет. Дым, мухи, птицы и ветер добавляют анимацию. Для явного переопределения освещённости нарисуйте световую зону.
+
+**Заклинания.** Откройте **Заклинания** в верхнем меню или выберите заклинание на палитре. Для ненаправленного шаблона щёлкните в точке применения. Для конуса, линии и иных направленных шаблонов первый щелчок задаёт начало, второй — направление. Предварительный вид показывает площадь. Некоторые шаблоны распространяются вокруг преград, другие останавливаются препятствиями. Мгновенные эффекты исчезают сами. Длительные можно удалить по одному или все сразу. Активные заклинания относятся к текущей игре и сбрасываются при открытии сцены.
+
+В списке 14 шаблонов. Огненный шар, Тьма, Туманное облако, Зловонное облако, Духовные стражи, Ледяная буря, Огненные ладони, Конус холода, Молния, Порыв ветра, Стена огня, Стена силы, Волна грома и Паутина.
+
+**Маршрут, заметки и указатель.** В режиме **Маршрут** щёлкайте точки по порядку. Программа ищет проходимый путь, а диагонали стоят попеременно 5 и 10 футов. `Esc`, значок корзины режима или **Вид → Очистить маршрут** удаляют маршрут. В режиме **Указатель** щёлкните раскрытую клетку, чтобы показать её игрокам. Через правую кнопку на клетке добавляйте, меняйте или удаляйте заметку мастера. Пункт в меню **Заметки** центрирует карту мастера на этой клетке.
+
+**Вид мастера.** Колесо приближает карту к курсору, `Home` показывает сцену целиком. Перетаскивайте карту средней кнопкой, левой с `Alt` или левой в режиме **Рука** (`H`). Кнопки с глазами управляют слоями у мастера — полом, стенами, предметами, эффектами, светом и туманом. Эти переключатели помогают увидеть содержимое клетки и действуют в окне мастера. `G` управляет его сеткой. На карте справа доступна мини-карта с рамками обоих видов.
+
+### Изображение для игроков
+
+1. Откройте **Сцена → Изображение для игроков** и нажмите **Загрузить изображение**. Поддерживаются PNG и JPEG до 12 МиБ, до 8192 пикселей по стороне и до 32 миллионов пикселей всего.
+2. Колёсико меняет масштаб к курсору, средняя кнопка перетаскивает изображение. `Home` или **По размеру окна** возвращает общий вид. Положение и масштаб передаются на стол с учётом размеров его окна.
+3. Левая кнопка добавляет пронумерованный маркер, правая снимает маркер под курсором. `Space` или кнопка **Показать игрокам** открывает шторку с изображением.
+4. **К сцене** или `Esc` возвращает боевую карту. Возврат и смена изображения закрывают шторку. **Удалить изображение** убирает текущую картинку и её маркеры. Картинка и маркеры сохраняются в сцене, положение и масштаб относятся к текущему просмотру.
+
+### Кампании и сессии
+
+1. На главном экране выберите **Кампании и сессии → Новая кампания**, задайте название и откройте карточку.
+2. Нажмите **Игроки…** для списка имён через запятую. Через **Сцена из реестра** выберите карту. Программа создаст отдельную копию и сразу откроет её для игры.
+3. Правый щелчок по карточке позволяет открыть, переименовать или удалить кампанию либо её копию сцены. Изменения, сделанные во время кампании, сохраняются в копии. Исходная сцена доступна в реестре.
+4. **Продолжить игру** открывает последнюю сцену. Кампания автоматически записывает дату сессии и открытые за неё сцены в журнал, который хранится в её файле.
+
+### Сохранения и диагностика
+
+- `Ctrl+S` или **Файл → Сохранить сцену** сохраняет изменения. Приложение автосохраняет правки и пытается сохранить сцену при выходе. `Ctrl+Z` отменяет до 30 завершённых правок текущей сцены. Движение кисти с зажатой кнопкой считается одной правкой.
+- В папке **Документы → DnD Table** каталог `Сцены` хранит сцены RON, `Сцены/trash` — удалённые сцены, `Сцены/palette-favorites.txt` — избранное, `Кампании` — кампании. Для переноса или резервной копии закройте приложение и скопируйте папку `DnD Table`.
+- Если стол открылся не на телевизоре, проверьте режим **Расширить** и подключение дисплея, затем перезапустите программу. Если игроки видят шторку или пустую карту, проверьте шторку и маску тумана отдельно.
+- Журналы Windows находятся в `%LOCALAPPDATA%/DnD Table/logs/`. `latest.log` содержит данные текущего запуска и графического адаптера, `previous.log` — предыдущего.
 
 ## English
 
-D&D Game Table is a desktop app for in-person tabletop games. The GM prepares and runs the map on their own display while a second display shows players a battle map scaled to physical miniatures. The game runs locally on the GM's computer. The app interface is in Russian.
+[Install](#installation) · [Displays](#two-displays-and-calibration) · [Scenes](#scene-library) · [Editor](#map-editor) · [Play](#run-a-session) · [Images](#player-image) · [Campaigns](#campaigns-and-sessions) · [Saves](#saves-and-diagnostics)
 
-### Install and start
+The app interface is in Russian. The labels below match the interface so you can find each command.
 
-1. Download and run `dnd-table-setup-windows-x64.exe` from GitHub Releases, then open **D&D Game Table** from the Start menu. For a portable installation, extract the entire `dnd-table-windows-x64.zip` archive to a writable folder and run the root `dnd-table.exe`.
-2. On each launch the launcher checks GitHub for a stable release, installs a newer build when available and opens the game. If the network or update fails, it opens the installed version.
-3. Connect the TV and select **Extend** with `Win+P`. From the start screen, open **Редактор сцен** (Scene Editor). An empty library gets a sample tavern.
-4. Open a scene. Place a miniature on the TV and adjust the grid with `+` and `−` or the minimap buttons. One cell represents 5 feet, and its size changes in 16-pixel steps. The arrow keys move the table view, and `,` and `.` rotate it in quarter turns. Press `Space` to lift the curtain for players.
+### Installation
 
-### Prepare a map and run a session
+1. Download and run `dnd-table-setup-windows-x64.exe` from [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest), then open **D&D Game Table** from the Start menu. Setup installs per user under `%LOCALAPPDATA%/Programs/DnD Game Table/`.
+2. For a portable copy, extract all of `dnd-table-windows-x64.zip` to a writable folder and run `dnd-table.exe` at its root. Point any shortcut at that executable.
+3. The launcher checks for a newer stable release before play. It verifies the archive size and SHA-256 and installs the game with its assets. If the network or update fails, it opens the installed build. If the 7.0.0 downloader fails on your computer, use the current setup EXE to update.
 
-- Use the library to create, search, rename and import `.ron` scenes, see map previews, send scenes to the trash and restore them. A new map defaults to 30 × 20 and supports up to 1000 cells on each side.
-- Pick a ribbon tool, then a mode and a palette item. Hover over the ribbon for tooltips and shortcuts. In brush modes, use the slider, `[` and `]` or `Alt` + mouse wheel to change brush size. Right-click a cell for actions on its contents.
-- Paint terrain with a brush, a rectangle or a room fill. Build wall outlines and connected wall lines. Place standard doors, secret doors, two-cell gates and windows. Press `D` over a door or gate to toggle it. Use a wall's context menu to open a breach.
-- Place and rotate props, scatter vegetation at four densities and mark palette items as favorites. Double-click an object to pick it up, rotate it with `R` or the wheel, then click to place it.
-- Add light sources, light zones and ambient lighting. Windows, open doors, open gates and breaches let outside light in. Reveal or hide the map with a fog brush, by room or across the whole map. Close the curtain while preparing the next reveal.
-- Add campfires, fireplaces, lamps, smoke, flies, birds and wind. Choose an area template in **Заклинания** (Spells), aim it on the map and cast it. Instant effects expire automatically. Use the spell tool to clear ongoing areas.
-- Use the Select tool's Pointer, Hand and Route modes to point out a cell to players, pan the GM map and measure an obstacle-aware route. Diagonal steps alternate between 5 and 10 feet. Press `Esc` to clear the route.
-- Scroll to zoom the GM map, use `H` to pan with the left button and press `Home` to fit the map. The **Вид** (View) menu controls layers and the table frame, and `G` toggles the grid. The GM can attach notes to cells and center the map on them from **Заметки** (Notes).
-- Choose **Сцена → Изображение для игроков** (Scene → Player Image) and open a PNG or JPEG. Scroll to zoom, drag with the middle button to pan, left-click to add a numbered marker and right-click to remove it. Lift the curtain to show the image and visible markers. Switching between the map and image closes the curtain.
-- Use **Кампании и сессии** (Campaigns and Sessions) to create a campaign, add copies of scenes from the library, manage the player list and keep a session journal. **Продолжить игру** (Continue Game) reopens the session scene. Edits made within a campaign are saved to its scene copy.
+### Two displays and calibration
 
-`Ctrl+S` saves the scene, and `Ctrl+Z` undoes up to 30 completed edits. The app saves changes when you leave a scene. Scenes, campaigns and favorites live in the `DnD Table` folder under the user's Documents folder. On Windows, launch logs are in `%LOCALAPPDATA%/DnD Table/logs/`.
+1. Connect the TV and select **Extend** with `Win+P`. The player table opens fullscreen on the extra display. With one display, it opens in a regular window so the GM can prepare a scene without the TV.
+2. In the GM window open **Редактор сцен** (Scene Editor) and choose **Таверна (демо)** (Sample Tavern). An empty library gets this scene automatically. The table shows the curtain with the logo whenever you open a scene.
+3. Place a miniature on the TV. Adjust grid size with `+` and `−` or the minimap buttons. One cell represents 5 feet. Grid size starts at 64 physical pixels and changes in 16-pixel steps. Scrolling over the GM map changes the GM zoom.
+4. Use arrow keys to pan the table and `,` or `.` to rotate it in quarter turns. Drag the minimap with the left button to move the table view and with the right button to move the GM view. **Рамка** (Frame) outlines the visible table area on the GM map.
+5. Press `Space` or **Шторка** (Curtain) to show the scene. The player screen shows revealed cells and their contents. Closing the curtain preserves the fog mask.
+
+### Scene library
+
+- **Новая сцена** (New Scene) asks for width and height in cells. Enter a size such as `42×28`, or leave it blank for 30 × 20. Each side can be 1 to 1000 cells. A new scene starts with its fog mask revealed and ambient outdoor lighting set to daylight. Set up fog before showing the map.
+- Click a scene tile to open it. Right-click for Open, Rename, Tags and Delete. Separate tags with commas. Search by name, theme or tag. A query such as `#tavern` matches an exact tag.
+- **Импорт сцен** (Import Scenes) on the start screen or **Импорт…** (Import) in the library adds local `.ron` files. To share a scene, copy its `.ron` file from the scene directory. The file includes any player image and its markers.
+- Deleted scenes move to **Корзина** (Trash). Open it and choose **Восстановить** (Restore) from a tile menu. `Esc` dismisses a dialog or menu and can take you back from a library screen.
+
+### Map editor
+
+Pick a tool on the ribbon, then choose its mode. The side panel contains the minimap and palette. Hover over the ribbon for descriptions and shortcuts. `Tab` switches between **Правка** (Edit), which restores the last editing tool, and **Игра** (Play), which switches to fog control.
+
+| Tool | Modes and controls |
+| --- | --- |
+| **Выбор** / Select (`S`) | Click a prop, effect or light and then its destination. Pointer marks a revealed cell, Hand pans the GM view, and Route measures a path. |
+| **Местность** / Terrain (`M`) | Brush paints while held, Rectangle fills a drag selection, Fill Room fills up to walls and doors, and Erase restores the default terrain. |
+| **Стены** / Walls (`W`) | Rectangle builds the perimeter, Room adds a floor, and Line connects successive clicks. Right-click or press `Esc` to end a line. Remove Walls turns walls and openings under the brush into floor. |
+| **Двери** / Doors (`O`) | Place standard or secret doors, gates and windows in walls. New gates need two adjacent wall cells and both leaves toggle together. |
+| **Предметы** / Props (`P`) | Place a palette item, scatter vegetation with Undergrowth or remove objects within a brush area. |
+| **Эффекты** / Effects (`E`) | Click to place the selected effect or use the brush to remove effects. |
+| **Свет** / Light (`L`) | Place a source, paint bright light, dim light or darkness, or clear sources and zones with Remove Light. |
+| **Туман войны** / Fog (`F`) | Reveal by brush or room. Hold `Shift` to hide using the same mode. The ribbon's eye buttons reveal or hide the entire map. |
+| **Заклинания** / Spells (`Z`) | Select Cast to aim an area, or Remove Spell to clear the area under the cursor. The trash button clears every active spell. |
+
+**Palette.** Tabs hold terrain, walls, doors, props, effects, lights and spells. Search by name, narrow the list with filters and revisit recent items. Right-click a tile to toggle its favorite flag. In Edit mode, `1`–`9` pick the first visible palette tiles. In brush modes, use the slider, `[` and `]`, or `Alt` + wheel to change brush size.
+
+**Build a map.** Choose a floor material and create a room with Wall Room. Use terrain fill to give the room a different floor. Connect rooms with doors and draw longer walls with Line. The wall context menu can open a walkable breach. Windows let light through and block movement. A closed secret door looks like a wall to players.
+
+**Props and vegetation.** Select a prop, check the placement preview and click its destination. Press `R` or scroll to rotate a prop during placement or a move. Double-click an existing object to pick it up, then click where it should go. `Esc` cancels a carried object. `Shift` + right-click removes the prop under the cursor. The Undergrowth density button cycles four levels, and vegetation can overlap. Bridges and some boats let routes cross water.
+
+### Run a session
+
+**Fog and doors.** Switch to **Игра** (Play) and keep the curtain closed while preparing the initial reveal. Left-click to reveal, or hold `Shift` to hide. In Room mode, click inside the enclosed area. For scenes with named fog areas, such as the sample tavern, open **Карта** (Map) to toggle them by name. In Play mode `1`–`3` toggle the first three named areas. Press `D` with the cursor over a door or gate, or use its context menu.
+
+**Lighting and effects.** `N` cycles daylight, dusk and darkness outdoors. Light from a source reaches around obstacles within its radius. Outdoor light enters through windows, open doors, open gates and breaches. Campfires, fireplaces and lamps give off light. Smoke, flies, birds and wind add animation. Paint a light zone where you need to set the light level explicitly.
+
+**Spells.** Choose a template in **Заклинания** (Spells) or in the palette. Click once for a template without a direction. For a cone, line or other directional shape, click the origin, aim and click again to cast. The preview shows the area. Some spells spread around barriers while others stop at them. Instant effects expire automatically. Clear lasting areas individually or all at once. Active spells reset when a scene opens.
+
+Templates include Fireball, Darkness, Fog Cloud, Stinking Cloud, Spirit Guardians, Ice Storm, Burning Hands, Cone of Cold, Lightning Bolt, Gust of Wind, Wall of Fire, Wall of Force, Thunderwave and Web.
+
+**Routes, notes and pointer.** In Route mode, click waypoints in order. The route avoids obstacles and diagonal steps alternate between 5 and 10 feet. Clear it with `Esc`, the Route trash button or **Вид → Очистить маршрут** (View → Clear Route). In Pointer mode, click a revealed cell to mark it on the player display. Use the cell menu to add, edit or remove a private GM note. Choose a note under **Заметки** (Notes) to center the GM map on it.
+
+**GM view.** Scroll to zoom toward the cursor and use `Home` to fit the map. Pan with the middle button, `Alt` + left drag or left drag in Hand mode (`H`). The layer controls show or hide floor, walls, props, effects, light and fog for the GM. `G` toggles the GM grid. The minimap shows the frames of the GM and table views.
+
+### Player image
+
+1. Choose **Сцена → Изображение для игроков** (Scene → Player Image) and click **Загрузить изображение** (Load Image). PNG and JPEG files can be up to 12 MiB, 8192 pixels on either side and 32 million pixels in total.
+2. Scroll to zoom toward the cursor and middle-drag to pan. `Home` or **По размеру окна** (Fit to Window) fits the whole image. The table shares the image focus and relative zoom, accounting for its own window size.
+3. Left-click to place a numbered marker and right-click to remove the marker under the cursor. Press `Space` or use **Показать игрокам** (Show Players) to open the image curtain.
+4. **К сцене** (Back to Scene) or `Esc` returns to the map. Returning to the map or changing the image closes the curtain. **Удалить изображение** (Remove Image) clears the picture and its markers. The scene saves the image and markers. Pan and zoom belong to the current view.
+
+### Campaigns and sessions
+
+1. Open **Кампании и сессии → Новая кампания** (Campaigns and Sessions → New Campaign), enter a name and open its tile.
+2. Use **Игроки…** (Players) to enter comma-separated names. **Сцена из реестра** (Scene from Library) creates a separate copy of the selected scene and opens it for play.
+3. Right-click a campaign or campaign scene tile to open, rename or delete it. Edits during play save to the campaign scene copy. The source scene stays in the library.
+4. **Продолжить игру** (Continue Game) reopens the last scene. The campaign automatically records the session date and scenes visited in the campaign file.
+
+### Saves and diagnostics
+
+- Save with `Ctrl+S` or **Файл → Сохранить сцену** (File → Save Scene). The editor autosaves and attempts to save on exit. `Ctrl+Z` undoes up to 30 completed edits in the current scene. One held-button brush stroke counts as one edit.
+- The **Documents → DnD Table** folder contains `Сцены` (RON scenes), `Сцены/trash` (deleted scenes), `Сцены/palette-favorites.txt` (favorites) and `Кампании` (campaigns). Close the app and copy the `DnD Table` folder to back up or move all of this data.
+- If the table opens on the wrong screen, check that the TV is connected in **Extend** mode and restart the app. If players see the curtain or an empty map, check the curtain and fog mask separately.
+- Windows logs are in `%LOCALAPPDATA%/DnD Table/logs/`. `latest.log` holds the current launch and GPU information. `previous.log` holds the previous launch.

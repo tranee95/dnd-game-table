@@ -2,6 +2,13 @@
 
 `logo.png` was drawn for this project; it is not taken from any game or franchise.
 
+The app icon in `app-icon.svg` and `app-icon.ico` adapts the project's original die mark for
+use at small sizes. The vector source uses paths and polygons. The Windows icon includes
+16, 20, 24, 32, 40, 48, 64, 128 and 256 px images.
+
+Rebuild `app-icon.res` from `app-icon.rc` with the Windows SDK resource compiler after
+changing the Windows icon. The game, portable launcher and setup link the compiled resource.
+
 Fonts used for the letters, both under the SIL Open Font License 1.1
 (<https://openfontlicense.org>):
 

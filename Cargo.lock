@@ -5222,6 +5222,7 @@ dependencies = [
  "rfd",
  "table-core",
  "tempfile",
+ "winit",
 ]
 
 [[package]]

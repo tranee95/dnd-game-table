@@ -18,6 +18,9 @@ rfd.workspace = true
 resvg.workspace = true
 image.workspace = true
 
+[target.'cfg(all(windows, target_env = "msvc"))'.dependencies]
+winit = { version = "0.30.13", default-features = false }
+
 [dev-dependencies]
 tempfile.workspace = true
 
