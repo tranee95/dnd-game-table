@@ -3,10 +3,12 @@
 A program for running in-person D&D on a TV laid flat as a table. The GM works in a window
 on the laptop; the TV shows the map under the players' miniatures.
 
-Status: early. Two windows, a calibrated grid, rule-based light, fog of war and textured
-floors and walls.
+Download the Windows x64 ZIP, extract it to a writable folder and run the root
+`dnd-table.exe`. The launcher installs newer GitHub releases before opening the game.
+[GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest) ·
+[User guide in Russian and English](docs/USER_GUIDE.md)
 
-## Run
+## Run from source
 
 ```sh
 cargo run --release -p table-app
