@@ -40,7 +40,8 @@ $env:DND_BUNDLED_VERSION = $Version
 $env:DND_SETUP_COMMAND = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
 try {
     $source = Join-Path $PSScriptRoot 'windows-setup.rs'
-    rustc --edition 2024 --target x86_64-pc-windows-msvc -C opt-level=s -C strip=symbols $source -o $staging
+    $icon = Join-Path (Split-Path -Parent $PSScriptRoot) 'assets/branding/app-icon.res'
+    rustc --edition 2024 --target x86_64-pc-windows-msvc -C opt-level=s -C strip=symbols -C "link-arg=$icon" $source -o $staging
     if ($LASTEXITCODE -ne 0) { throw 'The Windows setup build failed.' }
     [IO.File]::Move($staging, $destination, $true)
     Write-Host "Windows setup: $destination"

@@ -38,7 +38,8 @@ try {
         $env:DND_BUNDLED_VERSION = $Version
         try {
             $launcher = Join-Path $PSScriptRoot 'windows-launcher.rs'
-            rustc --edition 2024 --target x86_64-pc-windows-msvc -C opt-level=s -C strip=symbols $launcher -o (Join-Path $stage 'dnd-table.exe')
+            $icon = Join-Path $repo 'assets/branding/app-icon.res'
+            rustc --edition 2024 --target x86_64-pc-windows-msvc -C opt-level=s -C strip=symbols -C "link-arg=$icon" $launcher -o (Join-Path $stage 'dnd-table.exe')
             if ($LASTEXITCODE -ne 0) { throw 'The launcher build failed.' }
             [IO.File]::Delete((Join-Path $stage 'dnd-table.pdb'))
         } finally {

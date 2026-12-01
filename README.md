@@ -1,65 +1,100 @@
-# D&D game table
+# D&D Game Table
 
-A program for running in-person D&D on a TV laid flat as a table. The GM works in a window
-on the laptop; the TV shows the map under the players' miniatures.
+<img src="assets/branding/app-icon.svg" alt="" width="96" align="right">
 
-Download and run `dnd-table-setup-windows-x64.exe`, then open **D&D Game Table** from the
-Start menu. A portable ZIP is also available. The launcher installs newer GitHub releases
-before opening the game.
-[GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest) ·
-[User guide in Russian and English](docs/USER_GUIDE.md)
+D&D Game Table помогает вести очные партии с физическими миниатюрами. Мастер готовит карту и управляет сценой на своём компьютере, а игроки видят отдельный масштабированный вид на телевизоре. Сцены и кампании сохраняются локально, поэтому столом можно пользоваться без интернета.
 
-## Run from source
+Run in-person tabletop sessions with physical miniatures on a TV. The GM gets a full editor on their own display. Players see a separate, calibrated view with only the areas the GM has revealed.
+
+[Скачать для Windows x64](https://github.com/tranee95/dnd-game-table/releases/latest) · [Руководство на русском](docs/USER_GUIDE.md#русский) · [English user guide](docs/USER_GUIDE.md#english)
+
+## Возможности / Features
+
+| Что можно сделать | English |
+| --- | --- |
+| Открыть карту на отдельном экране, подогнать клетку под основание миниатюры, повернуть и сдвинуть карту. Шторка скрывает весь стол от игроков. | Run a separate player display with a grid calibrated to miniature bases, independent map rotation and panning, and a curtain to hide the table. |
+| Нарисовать местность, комнаты и стены, поставить двери, двухклеточные ворота, окна и проломы. Использовать многотемную палитру полов, земли, воды, дорог и троп. | Build terrain, rooms and walls. Place doors, two-cell gates, windows and breaches. Choose floors, ground, water, roads and trails from the material palette. |
+| Разместить мебель, мосты, суда, декорации и растительность. Поворачивать и переносить предметы. Искать материалы, выбирать недавние и добавлять избранное. | Place and rotate props, bridges, boats, scenery and vegetation. Search the palette and reuse recent items and favorites. |
+| Управлять туманом войны по клеткам или комнатам, ставить источники света и световые зоны. Добавлять костры, камины, лампы, дым, мух, птиц и ветер. | Reveal fog by cell or room, position light sources and light zones, and add animated campfires, fireplaces, lamps, smoke, flies, birds and wind. |
+| Применять 14 шаблонов заклинаний, показывать клетки указателем, считать маршрут в обход препятствий и прикреплять закрытые от игроков заметки. | Aim 14 spell templates, point out visible cells, measure obstacle-aware routes and leave private GM notes. |
+| Показать PNG или JPEG на экране игроков. Приближать, сдвигать и расставлять пронумерованные маркеры. | Show a PNG or JPEG to players with shared pan and zoom and numbered markers. |
+| Хранить и искать сцены по названию, тегам и теме, импортировать файлы RON, возвращать сцены из корзины и продолжать кампанию с последней сцены. | Search a local scene library by name, tags and theme, import RON scenes, restore scenes from the trash and resume a campaign at the last scene. |
+
+![Демонстрационная таверна и туман войны / Sample tavern and fog of war](docs/media/demo.gif)
+
+## Быстрый старт / Quick start
+
+1. Скачайте `dnd-table-setup-windows-x64.exe` из [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest), запустите установщик и откройте **D&D Game Table** из меню «Пуск». Для переносного запуска распакуйте ZIP целиком и запустите `dnd-table.exe` в его корне.
+2. Подключите телевизор и выберите **Расширить** в меню `Win+P`. Если подключён один монитор, стол откроется отдельным обычным окном.
+3. Откройте **Редактор сцен** и выберите **Таверна (демо)** или создайте сцену. Подберите размер клетки по основанию миниатюры клавишами `+` и `−` или кнопками у мини-карты.
+4. Откройте шторку пробелом. В демонстрационной таверне можно раскрыть комнаты через **Карта** или клавишами `1` и `2` в режиме **Игра**.
+
+Download and run the Windows x64 setup EXE, connect the TV in **Extend** mode, then open the sample tavern from **Редактор сцен** (Scene Editor). Set the table grid size to match a miniature base and press `Space` to lift the curtain.
+
+Во время запуска лаунчер проверяет стабильный релиз на GitHub. Если появился подходящий пакет, он устанавливается до открытия игры. При недоступной сети запускается установленная сборка. [Все способы установки и обновления / Full setup and update instructions](docs/USER_GUIDE.md)
+
+## Горячие клавиши
+
+Клавиши ниже действуют в окне мастера при открытой сцене. Буквы обозначают физические клавиши латинской раскладки. При вводе текста в поиск или диалог часть команд временно недоступна.
+
+| Клавиша / Key | Действие | English |
+| --- | --- | --- |
+| `S`, `H` | Инструмент **Выбор** и режим **Рука** | Select tool and Hand mode |
+| `M`, `W`, `O` | Местность, стены, двери | Terrain, Walls, Doors |
+| `P`, `E`, `L` | Предметы, эффекты, свет | Props, Effects, Light |
+| `F`, `Z` | Туман войны, заклинания | Fog of War, Spells |
+| `Tab` | Переключить **Правка** и **Игра** | Switch between editing and play |
+| `Space` | Открыть или закрыть шторку | Toggle the player curtain |
+| Стрелки / Arrow keys | Сдвинуть вид на столе | Pan the player table view |
+| `,` / `.` | Повернуть стол на 90° против / по часовой стрелке | Rotate the table 90° counterclockwise / clockwise |
+| `+` / `−` | Увеличить / уменьшить клетку на столе. Работают также клавиша `=` и цифровой блок | Increase / decrease table grid size. The `=` and numpad keys also work |
+| `Home` | Уместить карту мастера или изображение для игроков | Fit the GM map or player image |
+| `G` | Переключить сетку на карте мастера | Toggle the GM map grid |
+| `[` / `]`, `Alt` + колесо | Уменьшить / увеличить размер активной кисти | Change the active brush size |
+| `D` | Открыть / закрыть дверь или ворота под курсором | Toggle the door or gate under the cursor |
+| `R` | Повернуть объект при переносе или установке | Rotate the object being carried or placed |
+| `N` | Сменить уличное освещение | Cycle ambient outdoor lighting |
+| `1`–`9` | В **Правке** выбрать видимую плитку палитры | Pick a visible palette item in Edit mode |
+| `1`–`3` | В **Игре** переключить первые именованные области тумана, если они есть в сцене | Toggle the first named fog areas, when present, in Play mode |
+| `Esc` | Закрыть меню, отменить текущий жест, очистить маршрут или вернуться из показа изображения | Close a menu, cancel the current action, clear the route or exit the image view |
+| `Ctrl+S` / `Ctrl+Z` | Сохранить сцену / отменить правку | Save the scene / undo an edit |
+| `Enter` / `Esc` | Подтвердить / отменить диалог | Confirm / cancel a dialog |
+
+### Мышь / Mouse controls
+
+| Действие / Input | Окно мастера / GM window |
+| --- | --- |
+| Левая кнопка / Left click | Активный инструмент. В **Игре** открывает туман / Use the active tool. In Play mode, reveal fog |
+| `Shift` + левая / Left click | В режимах тумана скрывает клетки / Hide cells in fog modes |
+| Правая кнопка / Right click | Меню клетки. На плитке палитры переключает избранное / Cell menu. On a palette tile, toggle favorite |
+| `Shift` + правая / Right click | Удалить предмет под курсором / Remove the prop under the cursor |
+| Двойной щелчок / Double-click | Выбрать объект для переноса или открыть карточку сцены / Pick up an object or open a scene tile |
+| Колесо / Wheel | Масштаб карты мастера, прокрутка палитры или поворот объекта при переносе / Zoom the GM map, scroll the palette or rotate a carried object |
+| Средняя кнопка или `Alt` + левая / Middle drag or `Alt` + left drag | Перетащить карту мастера. В режиме **Рука** достаточно левой кнопки / Pan the GM map. Hand mode uses left drag |
+| Левая / правая на мини-карте / Minimap left / right drag | Передвинуть вид стола / вид мастера / Move the table view / GM view |
+
+Пошаговое описание инструментов, режимов мыши, кампаний, форматов и сохранений. [Полное руководство / Complete user guide](docs/USER_GUIDE.md)
+
+## Сборка из исходников / Build from source
 
 ```sh
-cargo run --release -p table-app
+cargo run --release --locked -p table-app
 ```
 
-The table opens fullscreen on the second monitor. If Windows shows only one monitor, press
-Win+P and choose "Extend". In the GM window, use `+` and `-` to calibrate the table's cell
-size and `,` and `.` to turn its map by a quarter turn.
-The table has no zoom. Its curtain closes whenever you open a scene. Press Space to toggle it.
+Текстуры загружаются из папки `assets` рядом с программой или в одном из её родительских каталогов. В исходной папке проект находит их автоматически.
 
-The editor ribbon shows the modes for the selected tool and a size slider for brush modes.
-Hover over a button to see its action and keyboard shortcut. Use the palette to choose what
-to place on the map. The right mouse button opens actions for the clicked cell. If several
-items share the cell, choose which one to act on first. Double-click an object to select
-it, rotate with R or the wheel, then click where it should go. The palette shows materials from
-all themes. Use Alt + wheel over the GM map to resize a brush and H to drag the camera
-with the left button.
-
-The Doors tool contains ordinary doors, secret doors, gates and windows. New gates occupy
-two wall cells. Use D over a door or gate to open or close it. The wall context menu can
-open a breach. Outdoor light enters enclosed rooms through openings, and the minimap's
-plus and minus buttons adjust the table's calibrated cell size. The Route mode under
-Select automatically avoids obstacles and counts alternating diagonal steps as 5 and 10 feet. The trash button or
-Esc clears the route.
-
-On Windows, the application records diagnostics in
-`%LOCALAPPDATA%/DnD Table/logs/latest.log` and keeps the previous launch in `previous.log`.
-
-Walls are drawn one cell at a time. The brush leaves no gaps however fast the mouse moves, a
-rectangle of wall is empty inside, and the Walls tool's Line mode joins points clicked one after
-another with a gapless wall; the right button or `Esc` ends the line.
-
-Textures come from `assets/packs/dndavid`. The program looks for the `assets` folder next to
-the executable and in its parent folders, so running `target/release/dnd-table` from a
-checkout finds it. Without the folder the table draws plain colours.
-
-## Credits
-
-The texture pack is cut from free battle maps by DnDavid. See
-[assets/packs/dndavid/CREDITS.md](assets/packs/dndavid/CREDITS.md).
-
-## Develop
-
-Install [mise](https://mise.jdx.dev) and [rustup](https://rustup.rs), then:
+Для разработки установите [mise](https://mise.jdx.dev) и [rustup](https://rustup.rs).
 
 ```sh
 mise install
-mise run setup   # git hooks
-mise run check   # every check CI runs
+mise run setup
+mise run check
 ```
 
-See [AGENTS.md](AGENTS.md) for contributor rules and [the architecture map](docs/ARCHITECTURE.md)
-for modules, data flow and the current refactoring plan.
+[Правила для участников / Contributor rules](AGENTS.md) · [Архитектура / Architecture](docs/ARCHITECTURE.md)
+
+## Авторы ресурсов / Asset credits
+
+- Набор текстур DnDavid. [Авторы, источник и условия](assets/packs/dndavid/CREDITS.md)
+- Иконки панели Game-icons.net. [Авторы и лицензия](assets/packs/game-icons/CREDITS.md)
+- Логотип и иконка приложения. [Авторы и условия](assets/branding/CREDITS.md)
