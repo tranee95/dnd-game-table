@@ -19,6 +19,16 @@ use table_core::viewport::{ScreenSize, Viewport};
 use super::{GmView, Screen, Table, gm_menu, in_edit, input, library, map_view, panel, terrain};
 use crate::textures::{Pack, load_pack};
 
+#[test]
+fn editor_condition_waits_for_the_player_window() {
+    let mut app = App::new();
+    app.init_resource::<Screen>().add_systems(
+        Update,
+        (|| panic!("editor ran before the player window was created")).run_if(in_edit),
+    );
+    app.update();
+}
+
 fn editor() -> (App, Entity) {
     let mut app = App::new();
     let screen = ScreenSize {
