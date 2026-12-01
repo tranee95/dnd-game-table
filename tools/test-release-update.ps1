@@ -88,6 +88,32 @@ try {
     Start-InstalledGame (Split-Path -Parent $versions)
     Assert-Equal $launched '7.10.0'
 
+    $freshInstall = Join-Path $root 'fresh-install'
+    New-TestPayload (Join-Path $freshInstall 'versions/7.0.0')
+    $asset.digest = 'sha256:' + $hash.ToLowerInvariant()
+    $asset.size = (Get-Item -LiteralPath $archive).Length
+    $script:packagePath = $archive
+    function Invoke-RestMethod { $release }
+    function Show-UpdateResult($Tag, $Installed) {
+        $script:updateResult = "$Tag/$Installed"
+    }
+    function Write-UpdateLog($Message) { $script:updateError = $Message }
+    function Save-ReleaseArchive($Uri, $Archive) { throw 'Simulated interrupted download.' }
+
+    Start-InstalledGame $freshInstall
+    Assert-Equal $updateResult '7.10.0/False'
+    Assert-Equal $updateError 'Simulated interrupted download.'
+    Assert-Equal $launched '7.0.0'
+
+    function Save-ReleaseArchive($Uri, $Archive) {
+        Copy-Item -LiteralPath $script:packagePath -Destination $Archive
+    }
+    Start-InstalledGame $freshInstall
+    Assert-Equal $updateResult '7.10.0/True'
+    Assert-Equal $launched '7.10.0'
+    Remove-Item -LiteralPath Function:Save-ReleaseArchive
+    . "$PSScriptRoot/release-update.ps1"
+
     $previousSystemRoot = $env:SystemRoot
     try {
         $env:SystemRoot = $root
