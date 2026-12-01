@@ -182,7 +182,7 @@ fn update(versions: &Path) -> Result<()> {
                 release_tag(&current),
                 release_tag(&version)
             ))
-            .set_buttons(rfd::MessageButtons::YesNo)
+            .set_buttons(rfd::MessageButtons::YesNoCancel)
             .show()
             == rfd::MessageDialogResult::Yes
     };
