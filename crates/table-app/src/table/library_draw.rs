@@ -31,6 +31,7 @@ const HOVER: Color = Color::srgb(0.27, 0.22, 0.15);
 const ACCENT: Color = Color::srgb(0.55, 0.4, 0.17);
 const TEXT: Color = Color::srgb(0.93, 0.91, 0.86);
 const DIM: Color = Color::srgb(0.62, 0.6, 0.55);
+const NOTICE_HEIGHT: f32 = 30.0;
 const GREYED: Color = Color::srgb(0.38, 0.37, 0.35);
 const SHADE: Color = Color::srgba(0.0, 0.0, 0.0, 0.6);
 /// Height of a tile's picture; the name and tags go under it.
@@ -255,6 +256,19 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
             pen.rect(mark, ACCENT, 11.5);
         }
     }
+    let bottom = if library.notice.is_some() {
+        NOTICE_HEIGHT
+    } else {
+        MARGIN
+    };
+    pen.text(
+        concat!("Версия ", env!("CARGO_PKG_VERSION")),
+        MARGIN,
+        pen.height - bottom,
+        14.0,
+        DIM,
+        Anchor::BOTTOM_LEFT,
+    );
     draw_notice(pen, library);
 }
 
@@ -543,7 +557,7 @@ fn draw_notice(pen: &mut Pen, library: &Library) {
     let Some(notice) = &library.notice else {
         return;
     };
-    let h = 30.0;
+    let h = NOTICE_HEIGHT;
     pen.z = 26.0;
     pen.rect(
         TileRect {

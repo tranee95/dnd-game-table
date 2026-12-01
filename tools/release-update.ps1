@@ -1,4 +1,4 @@
-# Embedded in the Windows launcher by build-release.ps1.
+﻿# Embedded in the Windows launcher by build-release.ps1.
 $ErrorActionPreference = 'Stop'
 $repository = 'tranee95/dnd-game-table'
 $archiveName = 'dnd-table-windows-x64.zip'
@@ -79,9 +79,35 @@ function Save-ReleaseArchive([string]$Uri, [string]$Archive) {
     Invoke-WebRequest -Uri $Uri -UserAgent 'DnD-Table-Updater' -UseBasicParsing -TimeoutSec 60 -OutFile $Archive
 }
 
+function Write-UpdateLog([string]$Message) {
+    try {
+        $logs = Join-Path $env:LOCALAPPDATA 'DnD Table/logs'
+        $null = [IO.Directory]::CreateDirectory($logs)
+        Add-Content -LiteralPath (Join-Path $logs 'updater.log') -Encoding UTF8 -Value "$([DateTime]::UtcNow.ToString('o')) $Message"
+    } catch {
+        Write-Verbose $_.Exception.Message
+    }
+}
+
+function Show-UpdateResult([string]$Tag, [bool]$Installed) {
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $message, $icon = if ($Installed) {
+            "Версия $Tag установлена. Нажмите OK, чтобы запустить игру.", 'Information'
+        } else {
+            "Не удалось установить версию $Tag. Будет запущена установленная сборка. Сведения об ошибке записаны в updater.log.", 'Warning'
+        }
+        $null = [Windows.Forms.MessageBox]::Show($message, 'D&D Game Table', 'OK', $icon)
+    } catch {
+        Write-UpdateLog $_.Exception.Message
+    }
+}
+
 function Update-Installation([string]$Versions) {
     # Two launcher processes can share an installation without writing to it concurrently.
     $lock = [IO.File]::Open((Join-Path $Versions '.update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    $tag = $null
+    $updated = $false
     try {
         $installed = Get-InstalledVersions $Versions | Select-Object -First 1
         $current = if ($null -eq $installed) { [version]'0.0.0' } else { [version]$installed.Name }
@@ -105,11 +131,16 @@ function Update-Installation([string]$Versions) {
                 throw 'The release download size does not match GitHub metadata.'
             }
             Install-Release $Versions $archive $tag $update.Hash
+            $updated = $true
         } finally {
             if ([IO.File]::Exists($archive)) { [IO.File]::Delete($archive) }
         }
+    } catch {
+        if ($null -eq $tag) { throw }
+        Write-UpdateLog ("Update {0}: {1}" -f $tag, $_.Exception.Message)
     } finally {
         $lock.Dispose()
+        if ($null -ne $tag) { Show-UpdateResult $tag $updated }
     }
 }
 
@@ -119,7 +150,7 @@ function Start-InstalledGame([string]$Root) {
         Update-Installation $versions
     } catch {
         # An offline launch, a read-only folder or a failed update can still play.
-        Write-Verbose $_.Exception.Message
+        Write-UpdateLog $_.Exception.Message
     }
 
     foreach ($candidate in (Get-InstalledVersions $versions)) {
@@ -128,7 +159,7 @@ function Start-InstalledGame([string]$Root) {
             Start-Process -FilePath $application -WorkingDirectory $candidate.FullName
             return
         } catch {
-            Write-Verbose $_.Exception.Message
+            Write-UpdateLog $_.Exception.Message
         }
     }
     throw 'No installed version of D&D Game Table could be started.'
