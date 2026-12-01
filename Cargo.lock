@@ -5879,9 +5879,16 @@ dependencies = [
  "image",
  "resvg",
  "rfd",
+ "self-replace",
+ "self_update",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2",
  "table-core",
  "tempfile",
  "winit",
+ "zip",
 ]
 
 [[package]]
@@ -5893,20 +5900,6 @@ dependencies = [
  "ron",
  "serde",
  "tempfile",
-]
-
-[[package]]
-name = "table-launcher"
-version = "7.0.0-alpha.1"
-dependencies = [
- "rfd",
- "self_update",
- "semver",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "zip",
 ]
 
 [[package]]

@@ -10,8 +10,8 @@
 
 1. Скачайте `dnd-table-setup-windows-x64.exe` из [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest) и запустите его. После установки откройте **D&D Game Table** из меню «Пуск». Установщик размещает игру в `%LOCALAPPDATA%/Programs/DnD Game Table/` для текущего пользователя.
 2. Для переносного запуска скачайте `dnd-table-windows-x64.zip`, распакуйте весь архив в папку, куда у вас есть право записи, и запускайте `dnd-table.exe` в её корне. Для собственного ярлыка используйте этот же файл.
-3. Лаунчер проверяет стабильный релиз перед запуском. Он предлагает обновиться. При отказе сразу открывается установленная игра. После согласия он скачивает пакет, проверяет SHA-256 архива и устанавливает новую сборку вместе с её ресурсами. При недоступной сети или ошибке скачивания откроется установленная версия. Для перехода с 7.0.2 и более ранних версий один раз запустите установщик с новым Rust-лаунчером.
-4. Когда лаунчер находит обновление, он сообщает результат установки перед открытием игры. Номер запущенной версии виден в левом нижнем углу главного меню. Ошибки лаунчера записываются в `%LOCALAPPDATA%/DnD Table/logs/updater.log`.
+3. Встроенный обновлятор проверяет стабильный релиз перед запуском. Он предлагает обновиться. При отказе сразу открывается установленная игра. После согласия он скачивает пакет, проверяет SHA-256 архива и устанавливает новую сборку вместе с её ресурсами. При недоступной сети или ошибке скачивания откроется установленная версия. Для перехода с 7.0.2 и более ранних версий один раз запустите установщик версии 7.0.0a.
+4. Когда обновлятор находит обновление, он сообщает результат установки перед открытием игры. Номер запущенной версии виден в левом нижнем углу главного меню. Ошибки обновления записываются в `%LOCALAPPDATA%/DnD Table/logs/updater.log`.
 
 ### Два экрана и калибровка
 
@@ -95,8 +95,8 @@ The app interface is in Russian. The labels below match the interface so you can
 
 1. Download and run `dnd-table-setup-windows-x64.exe` from [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest), then open **D&D Game Table** from the Start menu. Setup installs per user under `%LOCALAPPDATA%/Programs/DnD Game Table/`.
 2. For a portable copy, extract all of `dnd-table-windows-x64.zip` to a writable folder and run `dnd-table.exe` at its root. Point any shortcut at that executable.
-3. The launcher checks for a newer stable release before play. It asks before downloading. Decline to open the installed game, or accept to download the package. The launcher verifies the archive SHA-256 and installs the game with its assets. If the network or update fails, it opens the installed build. To migrate from 7.0.2 or earlier, run the installer containing the new Rust launcher once.
-4. When the launcher finds an update, it reports the installation result before opening the game. The bottom-left corner of the main menu shows the running version. Launcher errors are recorded in `%LOCALAPPDATA%/DnD Table/logs/updater.log`.
+3. The game checks for a newer stable release before play. It asks before downloading. Decline to open the installed game, or accept to download the package. The game verifies the archive SHA-256 and installs the game with its assets. If the network or update fails, it opens the installed build. To migrate from 7.0.2 or earlier, run the 7.0.0a installer once.
+4. When the game finds an update, it reports the installation result before opening the game. The bottom-left corner of the main menu shows the running version. Update errors are recorded in `%LOCALAPPDATA%/DnD Table/logs/updater.log`.
 
 ### Two displays and calibration
 

@@ -8,30 +8,14 @@ function ConvertTo-ReleaseVersion([string]$Tag) {
     if ([version]::TryParse($Tag, [ref]$parsed)) { [version]::new($parsed.Major,$parsed.Minor,$parsed.Build,1) }
 }
 
-function Test-Payload([string]$Path) {
-    [IO.File]::Exists((Join-Path $Path 'dnd-table.exe')) -and
-        [IO.File]::Exists((Join-Path $Path 'assets/packs/dndavid/pack.ron'))
+function Test-Resources([string]$Path) {
+    [IO.File]::Exists((Join-Path $Path 'assets/packs/dndavid/pack.ron'))
 }
-
-function Get-InstalledVersions([string]$Versions) {
-    Get-ChildItem -LiteralPath $Versions -Directory |
-        Where-Object { (ConvertTo-ReleaseVersion $_.Name) -and (Test-Payload $_.FullName) -and [IO.File]::Exists((Join-Path $_.FullName "table-launcher.exe")) } |
-        Sort-Object -Property { ConvertTo-ReleaseVersion $_.Name } -Descending
-}
-
-function Publish-ReleasePayload([string]$Versions, [string]$Payload, [string]$Tag) {
-    $destination = Join-Path $Versions $Tag
-    if ([IO.Directory]::Exists($destination) -and -not (Test-Payload $destination)) {
-        [IO.Directory]::Move($destination, (Join-Path $Versions ('.incomplete-' + [guid]::NewGuid())))
-    }
-    [IO.Directory]::Move($Payload, $destination)
-}
-
 function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) {
     $version = ConvertTo-ReleaseVersion $Tag
     if ($null -eq $version) { throw 'Invalid release tag.' }
 
-    $versions = Join-Path $Install 'versions'
+    $versions = Join-Path $Install 'resources'
     $null = [IO.Directory]::CreateDirectory($versions)
     $lock = [IO.File]::Open((Join-Path $versions '.update.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
     try {
@@ -39,13 +23,14 @@ function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) 
         try {
             Add-Type -AssemblyName System.IO.Compression.FileSystem
             [IO.Compression.ZipFile]::ExtractToDirectory($Archive, $stage)
-            $payload = Join-Path $stage "versions/$Tag"
-            if (-not (Test-Payload $payload)) { throw 'The archive is missing the release payload.' }
+            $payload = Join-Path $stage "resources/$Tag"
+            if (-not (Test-Resources $payload)) { throw 'The archive is missing the release payload.' }
 
             $launcher = Join-Path $Install 'dnd-table.exe'
-            $current = Get-InstalledVersions $versions | Select-Object -First 1
-            $updateLauncher = $null -eq $current -or (ConvertTo-ReleaseVersion $current.Name) -le $version -or
-                -not [IO.File]::Exists($launcher)
+            $newer = Get-ChildItem -LiteralPath $versions -Directory | Where-Object {
+                (ConvertTo-ReleaseVersion $_.Name) -gt $version -and (Test-Resources $_.FullName)
+            }
+            $updateGame = -not $newer -or -not [IO.File]::Exists($launcher)
             foreach ($name in @('USER_GUIDE.md', 'dnd-table.exe')) {
                 if (-not [IO.File]::Exists((Join-Path $stage $name))) {
                     throw "The archive is missing $name."
@@ -53,24 +38,13 @@ function Install-SetupPackage([string]$Archive, [string]$Install, [string]$Tag) 
             }
 
             $destination = Join-Path $versions $Tag
-            $repack = (Test-Payload $destination) -and
-                [IO.File]::Exists((Join-Path $payload 'table-launcher.exe')) -and
-                -not [IO.File]::Exists((Join-Path $destination 'table-launcher.exe'))
-            if ($repack) {
-                $backup = Join-Path $versions ('.previous-' + [guid]::NewGuid())
-                [IO.Directory]::Move($destination, $backup)
-                try {
-                    [IO.Directory]::Move($payload, $destination)
-                } catch {
-                    [IO.Directory]::Move($backup, $destination)
-                    throw
+            if (-not (Test-Resources $destination)) {
+                if ([IO.Directory]::Exists($destination)) {
+                    [IO.Directory]::Move($destination, (Join-Path $versions ('.incomplete-' + [guid]::NewGuid())))
                 }
-                [IO.Directory]::Delete($backup, $true)
-            } elseif (-not (Test-Payload $destination)) {
-                Publish-ReleasePayload $versions $payload $Tag
+                [IO.Directory]::Move($payload, $destination)
             }
-
-            if ($updateLauncher) {
+            if ($updateGame) {
                 foreach ($name in @('USER_GUIDE.md', 'dnd-table.exe')) {
                     $source = Join-Path $stage $name
                     $file = Join-Path $Install $name

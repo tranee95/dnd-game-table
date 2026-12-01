@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/table-core", "crates/table-app", "crates/table-launcher"]
+members = ["crates/table-core", "crates/table-app"]
 
 [workspace.package]
 version = "7.0.0-alpha.1"

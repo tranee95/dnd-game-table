@@ -34,7 +34,7 @@ jobs:
           cache-bin: false
 
       - name: Test the updater
-        run: cargo test --locked -p table-launcher
+        run: cargo test --locked -p table-app updater::tests
 
       - name: Test Windows setup
         run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/test-release-setup.ps1

@@ -4,6 +4,7 @@
 mod diagnostics;
 mod table;
 mod textures;
+mod updater;
 #[cfg(all(windows, target_env = "msvc"))]
 mod window_icon;
 
@@ -12,6 +13,9 @@ use bevy::prelude::*;
 use bevy::window::ExitCondition;
 
 fn main() -> AppExit {
+    if updater::before_start() {
+        return AppExit::Success;
+    }
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins

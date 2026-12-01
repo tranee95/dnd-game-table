@@ -16,7 +16,7 @@ if (-not $IsWindows -or [Runtime.InteropServices.RuntimeInformation]::OSArchitec
 $package = (Resolve-Path -LiteralPath $Archive).Path
 $zip = [IO.Compression.ZipFile]::OpenRead($package)
 try {
-    foreach ($entry in @('dnd-table.exe', 'USER_GUIDE.md', "versions/$Version/dnd-table.exe", "versions/$Version/table-launcher.exe", "versions/$Version/assets/packs/dndavid/pack.ron")) {
+    foreach ($entry in @('dnd-table.exe', 'USER_GUIDE.md', "resources/$Version/assets/packs/dndavid/pack.ron")) {
         if ($null -eq $zip.GetEntry($entry)) { throw "The archive is missing $entry." }
     }
 } finally {

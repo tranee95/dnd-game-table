@@ -23,20 +23,17 @@ try {
     $expected = if ($Version -ceq '7.0.0a') { '7.0.0-alpha.1' } else { $Version }
     if ($app.version -cne $expected) { throw "Cargo version $($app.version) does not match $Version." }
 
-    cargo build --locked --release --target-dir $target -p table-app -p table-launcher
+    cargo build --locked --release --target-dir $target -p table-app
     if ($LASTEXITCODE -ne 0) { throw 'The release build failed.' }
 
     $stage = Join-Path $target ('release-stage-' + [guid]::NewGuid())
     try {
-        $payload = Join-Path $stage "versions/$Version"
+        $payload = Join-Path $stage "resources/$Version"
         $null = New-Item -ItemType Directory -Path $payload -Force
-        Copy-Item -LiteralPath (Join-Path $target 'release/dnd-table.exe') -Destination $payload
+        Copy-Item -LiteralPath (Join-Path $target 'release/dnd-table.exe') -Destination $stage
         Copy-Item -LiteralPath (Join-Path $repo 'assets') -Destination $payload -Recurse
         Copy-Item -LiteralPath (Join-Path $repo 'docs/USER_GUIDE.md') -Destination $stage
 
-        $launcher = Join-Path $target 'release/table-launcher.exe'
-        Copy-Item -LiteralPath $launcher -Destination (Join-Path $stage 'dnd-table.exe')
-        Copy-Item -LiteralPath $launcher -Destination $payload
         $null = New-Item -ItemType Directory -Path $release -Force
         $archive = Join-Path $release 'dnd-table-windows-x64.zip'
         $draftArchive = Join-Path $target ('release-archive-' + [guid]::NewGuid() + '.zip')

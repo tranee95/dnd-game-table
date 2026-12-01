@@ -87,18 +87,13 @@ Screens, files, library
 
 ## Windows release startup
 
-The Windows package starts through the native Rust executable in `crates/table-launcher`.
-The root executable dispatches to the launcher in the newest complete version directory.
-The launcher uses self_update to find a stable GitHub release and download its Windows ZIP after the user accepts the native confirmation dialog.
-It verifies GitHub's SHA-256 and extracts the requested payload under the installation lock.
-A rename publishes the game, assets and next launcher together. Failed checks fall back to
-the installed game. Update results use a native dialog and errors are appended to
-`%LOCALAPPDATA%/DnD Table/logs/updater.log`. Scenes and campaigns live outside the installation.
+The packaged game checks GitHub Latest in `crates/table-app/src/updater.rs` before creating Bevy or its windows. After confirmation, self_update downloads the release ZIP and the game verifies its size and SHA-256. Assets are staged under `resources/<release tag>/assets` before self-replace installs the new game executable. The updated executable restarts once. Declining or failing an update continues the current game. Updater errors are logged under `%LOCALAPPDATA%/DnD Table/logs/updater.log`. Source builds without packaged assets skip the update check.
+
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and
-packages both executables. `tools/build-setup.ps1` embeds that ZIP in the Windows setup
+packages the single game executable with versioned assets. `tools/build-setup.ps1` embeds that ZIP in the Windows setup
 executable. Setup uses the same version directories and installation lock as the updater.
 It installs under the current user's Local AppData directory and adds a Start menu shortcut
-to the launcher. `.github/workflows/release.yml` publishes setup, the ZIP, demo GIF and
+to the game. `.github/workflows/release.yml` publishes setup, the ZIP, demo GIF and
 bilingual guide when a numeric version tag or `7.0.0a` (Cargo `7.0.0-alpha.1`) points to a commit on `main`.
 
 ## table-app layout
@@ -106,7 +101,7 @@ bilingual guide when a numeric version tag or `7.0.0a` (Cargo `7.0.0-alpha.1`) p
 `main.rs` builds the `App`: default plugins, the primary window (GM, 1280x720,
 `close_when_requested: false`, exit when the primary window closes), then `table::TablePlugin`.
 `build.rs` links the Windows icon resource. `window_icon.rs` applies it to both native
-windows when they open. The release scripts link the same icon into the launcher and setup.
+windows when they open. The release scripts link the same icon into the game and setup.
 The start menu displays the running binary's Cargo package version at the lower left.
 `diagnostics.rs` adds a file layer for engine and editor events and captures Rust panic
 backtraces. On Windows the current and previous launch logs live under

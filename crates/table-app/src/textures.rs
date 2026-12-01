@@ -90,6 +90,13 @@ pub fn find_dir(rel: &str, marker: &str) -> Option<PathBuf> {
     if let Ok(exe) = std::env::current_exe()
         && let Some(dir) = exe.parent()
     {
+        let packaged = dir
+            .join("resources")
+            .join(env!("DND_RELEASE_TAG"))
+            .join(rel);
+        if packaged.join(marker).is_file() {
+            return Some(packaged);
+        }
         starts.push(dir.to_path_buf());
     }
     if let Ok(cwd) = std::env::current_dir() {

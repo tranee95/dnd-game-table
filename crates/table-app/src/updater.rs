@@ -1,6 +1,3 @@
-#![windows_subsystem = "windows"]
-#![forbid(unsafe_code)]
-
 use rfd::{MessageDialog, MessageLevel};
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -8,7 +5,7 @@ use std::error::Error;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitCode};
+use std::process::Command;
 use std::time::Duration;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -32,27 +29,17 @@ fn release_tag(version: &Version) -> String {
     }
 }
 
-fn complete(path: &Path) -> bool {
-    path.join("table-launcher.exe").is_file()
-        && path.join("dnd-table.exe").is_file()
-        && path.join("assets/packs/dndavid/pack.ron").is_file()
+fn has_assets(dir: &Path) -> bool {
+    dir.join("assets/packs/dndavid/pack.ron").is_file()
 }
 
-fn installed(versions: &Path) -> io::Result<Vec<(Version, PathBuf)>> {
-    let mut found = Vec::new();
-    for entry in fs::read_dir(versions)? {
-        let entry = entry?;
-        if let Some(version) = entry.file_name().to_str().and_then(stable)
-            && complete(&entry.path())
-        {
-            found.push((version, entry.path()));
-        }
-    }
-    found.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-    Ok(found)
-}
-
-fn install(versions: &Path, version: &Version, archive: &mut File, digest: &str) -> Result<()> {
+fn install(
+    resources: &Path,
+    version: &Version,
+    archive: &mut File,
+    digest: &str,
+    replace: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<()> {
     archive.rewind()?;
     let mut sha = Sha256::new();
     io::copy(archive, &mut sha)?;
@@ -61,13 +48,20 @@ fn install(versions: &Path, version: &Version, archive: &mut File, digest: &str)
     }
     archive.rewind()?;
     let mut zip = zip::ZipArchive::new(archive)?;
-    let stage = tempfile::tempdir_in(versions)?;
-    let prefix = Path::new("versions").join(release_tag(version));
+    let stage = tempfile::tempdir_in(resources)?;
+    let prefix = Path::new("resources").join(release_tag(version));
     let mut total = 0_u64;
     for i in 0..zip.len() {
         let mut item = zip.by_index(i)?;
         let path = item.enclosed_name().ok_or("Недопустимый путь в ZIP")?;
-        let Ok(relative) = path.strip_prefix(&prefix) else {
+        let relative = if path == Path::new("dnd-table.exe") {
+            Path::new("dnd-table.exe")
+        } else if let Ok(asset) = path.strip_prefix(&prefix) {
+            if !asset.starts_with("assets") {
+                continue;
+            }
+            asset
+        } else {
             continue;
         };
         if relative.as_os_str().is_empty() || item.is_dir() {
@@ -96,21 +90,20 @@ fn install(versions: &Path, version: &Version, archive: &mut File, digest: &str)
             return Err("Некорректный размер файла".into());
         }
     }
-    if !complete(stage.path()) {
+    let binary = stage.path().join("dnd-table.exe");
+    if !binary.is_file() || !has_assets(stage.path()) {
         return Err("В архиве отсутствует игра или ресурсы".into());
     }
-    let target = versions.join(release_tag(version));
-    if target.exists() {
-        if complete(&target) {
-            return Ok(());
-        }
-        let backup = tempfile::tempdir_in(versions)?;
-        fs::rename(&target, backup.path().join("incomplete"))?;
+    // Publish immutable resources first. Until the executable switches, the running
+    // version continues to read its own directory, even if replacement fails.
+    let target = resources.join(release_tag(version));
+    if !has_assets(&target) {
+        fs::create_dir_all(&target)?;
+        fs::rename(stage.path().join("assets"), target.join("assets"))?;
     }
-    fs::rename(stage.path(), target)?;
+    replace(&binary)?;
     Ok(())
 }
-
 #[derive(serde::Deserialize)]
 struct GithubRelease {
     tag_name: String,
@@ -145,7 +138,7 @@ fn install_if_approved(
     (candidate > current && confirm()).then(install)
 }
 
-fn update(versions: &Path) -> Result<()> {
+fn update(resources: &Path, current: &Version) -> Result<bool> {
     let mut options = OpenOptions::new();
     options.create(true).truncate(false).read(true).write(true);
     #[cfg(windows)]
@@ -153,14 +146,9 @@ fn update(versions: &Path) -> Result<()> {
         use std::os::windows::fs::OpenOptionsExt;
         options.share_mode(0);
     }
-    let lock = options.open(versions.join(".update.lock"))?;
+    let lock = options.open(resources.join(".update.lock"))?;
     #[cfg(not(windows))]
     lock.try_lock()?;
-    let current = installed(versions)?
-        .into_iter()
-        .next()
-        .ok_or("Нет установленной версии")?
-        .0;
     let mut body = Vec::new();
     self_update::Download::from_url(
         "https://api.github.com/repos/tranee95/dnd-game-table/releases/latest",
@@ -179,14 +167,14 @@ fn update(versions: &Path) -> Result<()> {
             .set_title("D&D Game Table")
             .set_description(format!(
                 "Установлена версия {}. Обновиться до версии {}?",
-                release_tag(&current),
+                release_tag(current),
                 release_tag(&version)
             ))
             .set_buttons(rfd::MessageButtons::YesNoCancel)
             .show()
             == rfd::MessageDialogResult::Yes
     };
-    let Some(result) = install_if_approved(&current, &version, prompt, || {
+    let Some(result) = install_if_approved(current, &version, prompt, || {
         let asset = release
             .assets
             .iter()
@@ -196,7 +184,7 @@ fn update(versions: &Path) -> Result<()> {
             .digest
             .as_deref()
             .ok_or("Нет контрольной суммы релиза")?;
-        let mut file = tempfile::tempfile_in(versions)?;
+        let mut file = tempfile::tempfile_in(resources)?;
         self_update::Download::from_url(format!(
             "https://github.com/tranee95/dnd-game-table/releases/download/{}/{ARCHIVE}",
             release.tag_name
@@ -211,9 +199,11 @@ fn update(versions: &Path) -> Result<()> {
         if file.metadata()?.len() != asset.size {
             return Err("Размер загрузки не совпадает с GitHub".into());
         }
-        install(versions, &version, &mut file, digest)
+        install(resources, &version, &mut file, digest, |exe| {
+            self_replace::self_replace(exe)
+        })
     }) else {
-        return Ok(());
+        return Ok(false);
     };
     let version = release_tag(&version);
     drop(lock);
@@ -227,7 +217,7 @@ fn update(versions: &Path) -> Result<()> {
             &format!("Не удалось установить {version}. Будет запущена установленная игра.\n{e}"),
         ),
     }
-    result
+    result.map(|()| true)
 }
 
 fn notify(level: MessageLevel, message: &str) {
@@ -252,52 +242,33 @@ fn log(error: &dyn Error) {
     }
 }
 
-fn launch() -> Result<()> {
-    let exe = std::env::current_exe()?;
-    let folder = exe.parent().ok_or("Нет папки установки")?;
-    let payload_versions = folder.parent().filter(|p| {
-        p.file_name().is_some_and(|n| n == "versions")
-            && folder
-                .file_name()
-                .and_then(|n| n.to_str())
-                .and_then(stable)
-                .is_some()
-    });
-    let versions = payload_versions.map_or_else(|| folder.join("versions"), Path::to_owned);
-    if payload_versions.is_none()
-        && let Some((_, latest)) = installed(&versions)?.first()
-    {
-        let helper = latest.join("table-launcher.exe");
-        if helper.is_file() && Command::new(helper).current_dir(latest).spawn().is_ok() {
-            return Ok(());
-        }
-    }
-    if let Err(err) = update(&versions) {
-        log(err.as_ref());
-    }
-    for (_, payload) in installed(&versions)? {
-        match Command::new(payload.join("dnd-table.exe"))
-            .current_dir(&payload)
-            .spawn()
+/// Returns true once the updated game has started in a new process.
+pub(super) fn before_start() -> bool {
+    let result = (|| -> Result<bool> {
+        let exe = std::env::current_exe()?;
+        let root = exe.parent().ok_or("Нет папки установки")?;
+        let resources = root.join("resources");
+        let tag = env!("DND_RELEASE_TAG");
+        if !has_assets(&resources.join(tag))
+            || std::env::args_os().any(|arg| arg == "--just-updated")
         {
-            Ok(_) => return Ok(()),
-            Err(err) => log(&err),
+            return Ok(false);
         }
-    }
-    Err("Не удалось запустить установленную игру".into())
-}
-
-fn main() -> ExitCode {
-    match launch() {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            log(e.as_ref());
-            notify(MessageLevel::Error, &e.to_string());
-            ExitCode::FAILURE
+        let version = stable(tag).ok_or("Некорректная версия игры")?;
+        if !update(&resources, &version)? {
+            return Ok(false);
         }
-    }
+        Command::new(&exe)
+            .arg("--just-updated")
+            .current_dir(root)
+            .spawn()?;
+        Ok(true)
+    })();
+    result.unwrap_or_else(|err| {
+        log(err.as_ref());
+        false
+    })
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,51 +311,46 @@ mod tests {
     }
 
     #[test]
-    fn only_verified_complete_payload_is_published() -> Result<()> {
-        let versions = tempfile::tempdir()?;
-        let version = Version::new(8, 0, 0);
-        let (mut file, digest) = package(&[
-            "versions/8.0.0/dnd-table.exe",
-            "versions/8.0.0/table-launcher.exe",
-            "versions/8.0.0/assets/packs/dndavid/pack.ron",
-        ])?;
-        assert!(install(versions.path(), &version, &mut file, "incorrect").is_err());
-        assert!(installed(versions.path())?.is_empty());
-        install(versions.path(), &version, &mut file, &digest)?;
-        assert_eq!(installed(versions.path())?[0].0, version);
-        Ok(())
-    }
-
-    #[test]
-    fn reset_tag_installs_and_ignores_older_launcher_generation() -> Result<()> {
-        let versions = tempfile::tempdir()?;
-        let old = versions.path().join("7.0.2");
-        fs::create_dir_all(old.join("assets/packs/dndavid"))?;
-        File::create(old.join("dnd-table.exe"))?;
-        File::create(old.join("assets/packs/dndavid/pack.ron"))?;
-        let tag = "7.0.0a";
+    fn only_verified_payload_replaces_the_running_binary() -> Result<()> {
+        let resources = tempfile::tempdir()?;
         let (version, _) =
             parse_latest(br#"{"tag_name":"7.0.0a","draft":false,"prerelease":false,"assets":[]}"#)?;
-        assert_eq!(release_tag(&version), tag);
         let (mut file, hash) = package(&[
-            "versions/7.0.0a/dnd-table.exe",
-            "versions/7.0.0a/table-launcher.exe",
-            "versions/7.0.0a/assets/packs/dndavid/pack.ron",
+            "dnd-table.exe",
+            "resources/7.0.0a/assets/packs/dndavid/pack.ron",
         ])?;
-        install(versions.path(), &version, &mut file, &hash)?;
-        assert_eq!(
-            installed(versions.path())?,
-            vec![(version, versions.path().join(tag))]
+        assert!(
+            install(
+                resources.path(),
+                &version,
+                &mut file,
+                "incorrect",
+                |_| panic!("unverified")
+            )
+            .is_err()
         );
+        install(resources.path(), &version, &mut file, &hash, |exe| {
+            assert!(has_assets(&resources.path().join("7.0.0a")));
+            assert_eq!(fs::read(exe)?, b"payload");
+            Ok(())
+        })?;
+        assert!(!resources.path().join("7.0.0a/dnd-table.exe").exists());
         Ok(())
     }
-
     #[test]
-    fn incomplete_payload_is_discarded() -> Result<()> {
-        let versions = tempfile::tempdir()?;
-        let (mut file, digest) = package(&["versions/8.0.0/dnd-table.exe"])?;
-        assert!(install(versions.path(), &Version::new(8, 0, 0), &mut file, &digest).is_err());
-        assert_eq!(fs::read_dir(versions.path())?.count(), 0);
+    fn incomplete_package_never_replaces_the_game() -> Result<()> {
+        let resources = tempfile::tempdir()?;
+        let (mut file, hash) = package(&["dnd-table.exe"])?;
+        assert!(
+            install(
+                resources.path(),
+                &Version::new(8, 0, 0),
+                &mut file,
+                &hash,
+                |_| panic!("incomplete")
+            )
+            .is_err()
+        );
         Ok(())
     }
 }
