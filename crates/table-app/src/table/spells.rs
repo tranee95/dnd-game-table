@@ -60,9 +60,11 @@ pub(super) fn lasting(spell: usize) -> Lasting {
 
 /// The spells on the map as the rules see them.
 pub(super) fn casts(table: &Table) -> Vec<Cast<'_>> {
-    table
-        .session
-        .spells
+    floor_casts(&table.session.spells)
+}
+
+pub(super) fn floor_casts(spells: &[PlacedSpell]) -> Vec<Cast<'_>> {
+    spells
         .iter()
         .map(|s| Cast {
             lasting: lasting(s.spell),
@@ -166,7 +168,7 @@ pub(super) fn aim_spell(
 /// Removes finished flashes before redrawing the map.
 pub(super) fn expire_spells(time: Res<Time>, mut table: ResMut<Table>) {
     let now = time.elapsed_secs_f64();
-    if table.session.spells.iter().any(|spell| spell.expired(now)) {
+    if table.session.has_expired_spells(now) {
         table.session.expire_spells(now);
     }
 }
@@ -208,48 +210,49 @@ pub(super) fn draw_spells(
             -(top + (pos.y as f32 + 0.5) * cell),
         )
     };
-    for (n, placed) in table.session.spells.iter().enumerate() {
+    let mut draw = |placed: &PlacedSpell, n: usize, pos: CellPos, gm: bool| {
         let Some(spell) = SPELLS.get(placed.spell) else {
-            continue;
+            return;
         };
         let color = rgb(spell.color);
         let kind = spell.lasting;
+        let (at, size, z) = if gm {
+            (on_gm(pos), gm_cell, Z_GM)
+        } else {
+            (on_table(pos), cell, Z_TABLE)
+        };
         #[allow(clippy::cast_precision_loss)]
         let phase = n as f32 * 1.7;
-        let shown = table_core::spells::shown_cells(&table.session.scene, &placed.cells);
+        let mut entity = commands.spawn((
+            SpellCell {
+                color,
+                glow: Some(phase + seed(pos)),
+                lasting: kind,
+            },
+            Sprite::from_color(
+                Color::srgba(color[0], color[1], color[2], alpha(kind)),
+                Vec2::splat(size),
+            ),
+            Transform::from_xyz(at.x, at.y, z),
+        ));
+        if !gm {
+            entity.insert(RenderLayers::layer(TABLE_LAYER));
+        }
+    };
+    for (n, placed) in table.session.spells.iter().enumerate() {
         for &pos in &placed.cells {
-            let at = on_gm(pos);
-            commands.spawn((
-                SpellCell {
-                    color,
-                    glow: Some(phase + seed(pos)),
-                    lasting: kind,
-                },
-                Sprite::from_color(
-                    Color::srgba(color[0], color[1], color[2], alpha(kind)),
-                    Vec2::splat(gm_cell),
-                ),
-                Transform::from_xyz(at.x, at.y, Z_GM),
-            ));
-            // The fog may be a picture over the table, or not drawn at all without a texture
-            // pack: either way the table gets nothing the fog hides.
-            if !shown.contains(&pos) {
-                continue;
-            }
-            let at = on_table(pos);
-            commands.spawn((
-                SpellCell {
-                    color,
-                    glow: Some(phase + seed(pos)),
-                    lasting: kind,
-                },
-                Sprite::from_color(
-                    Color::srgba(color[0], color[1], color[2], alpha(kind)),
-                    Vec2::splat(cell),
-                ),
-                Transform::from_xyz(at.x, at.y, Z_TABLE),
-                RenderLayers::layer(TABLE_LAYER),
-            ));
+            draw(placed, n, pos, true);
+        }
+    }
+    let table_scene = table.session.table_scene();
+    for (n, placed) in table
+        .session
+        .spells_on_floor(table.session.table_floor())
+        .iter()
+        .enumerate()
+    {
+        for pos in table_core::spells::shown_cells(&table_scene, &placed.cells) {
+            draw(placed, n, pos, false);
         }
     }
     draw_preview(

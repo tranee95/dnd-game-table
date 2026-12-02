@@ -279,7 +279,11 @@ pub(super) fn redraw_table(
     mut textures: ResMut<TerrainTransitions>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    if !redraw.0.tiles && !redraw.0.fog && !pack.as_ref().is_some_and(Res::is_changed) {
+    let dirty = redraw.0.table_floors
+        || redraw.0.viewport
+        || (table.session.scene.floors().len() == 1 && (redraw.0.tiles || redraw.0.fog))
+        || pack.as_ref().is_some_and(Res::is_changed);
+    if !dirty {
         return;
     }
     for entity in &old {
@@ -287,13 +291,18 @@ pub(super) fn redraw_table(
     }
     let Some(pack) = pack else { return };
     textures.begin_redraw(true);
-    let scene = table.session.scene.table_view();
+    let view =
+        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
+    let scene = view.active().table_view();
     let grid = scene.grid();
     let (left, top, side) = map_corner(&table);
     let shown = table.session.viewport.shown(grid);
     for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
         for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
             let pos = CellPos::new(x, y);
+            if !view.active_surface(pos) {
+                continue;
+            }
             let Some(region) = textures.texture(&mut images, &pack, &scene, pos, true) else {
                 continue;
             };

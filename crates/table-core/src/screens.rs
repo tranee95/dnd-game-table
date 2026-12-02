@@ -63,6 +63,8 @@ pub enum FloorAction {
     Elevation,
     Ceiling,
     ToggleContour,
+    ShowOnTable,
+    Preview,
 }
 
 #[must_use]
@@ -91,11 +93,11 @@ pub fn new_scene_fields(r: TileRect) -> [(SceneField, TileRect); 3] {
 }
 
 #[must_use]
-pub fn floor_panel_buttons(r: TileRect) -> [(FloorAction, TileRect); 7] {
+pub fn floor_panel_buttons(r: TileRect) -> [(FloorAction, TileRect); 9] {
     use FloorAction::{Above, Add, Below, Ceiling, Elevation, Rename, ToggleContour};
     let half = TileRect {
         x: r.x + MARGIN,
-        y: r.y + 103.0,
+        y: r.y + 122.0,
         w: (r.w - 2.0 * MARGIN - 10.0) / 2.0,
         h: 32.0,
     };
@@ -131,6 +133,20 @@ pub fn floor_panel_buttons(r: TileRect) -> [(FloorAction, TileRect); 7] {
             Add,
             TileRect {
                 y: half.y + 76.0,
+                ..right
+            },
+        ),
+        (
+            FloorAction::ShowOnTable,
+            TileRect {
+                y: half.y + 152.0,
+                ..half
+            },
+        ),
+        (
+            FloorAction::Preview,
+            TileRect {
+                y: half.y + 152.0,
                 ..right
             },
         ),

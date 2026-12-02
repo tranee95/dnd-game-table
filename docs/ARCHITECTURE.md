@@ -174,7 +174,16 @@ filtered by the fog in core, not only covered by z order.
 The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
 The GM can enable a faint outline of the nearest lower floor through **Scene → Floors**.
 Core supplies the edges of that floor’s terrain and the GM map draws them in one texture.
-Selecting another floor preserves the viewport and closes the curtain.
+The GM and the table select their floors independently. The Floors panel names both.
+**Show floor on table** changes the displayed floor while preserving the shared viewport,
+calibration, floor fog and curtain state. **Preview** uses the selected floor and live frame
+privately. When a gallery with balcony decking or a floor opening is above another floor,
+`render::TavernView` puts the nearest lower floor behind the active terrain at reduced
+brightness and applies each floor's own fog. From below it provides only the overhead deck
+and its marked edges, with a translucent footprint that leaves the hall grid readable.
+`table/draw.rs` draws both textures and props at their respective depths, and
+`table/floors.rs` paints the annotations. `preview::floor_frame` shares the projection and
+mark geometry with the table. The preview uses reduced static textures and props.
 The plus and minus buttons next to the minimap change that same calibration.
 The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed.
 Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
@@ -215,13 +224,19 @@ gameplay audio transitions.
    by elevation. The new floor is selected after checking that its scene or campaign still
    fits the file limit. Switching floors clears the current route, selection and undo history.
    Active spells stay assigned to their floors in the open session.
+   The right-click **Balcony** menu on an upper floor marks decking, a hole through the
+   floor, and any side as open edge, railing, or passage. **Mark position on floor** from
+   the same cell menu adds a label, changes it, or clears it with an empty label. The label
+   appears on the GM map and on the table when that floor and cell are revealed.
 3. At the end of `TableSet::Input`, `spells::expire_spells` removes instantaneous spells
    when their casting flash ends (1.6 seconds). The GM removes ongoing spell areas using
    the existing spell tools.
 4. At the start of `TableSet::Redraw`, `render::RedrawState` compares the changed session's
    map inputs and sets the flags consumed by the drawing systems. Tool selection leaves
    the map alone. Moving the table view refreshes its geometry and the frame in the GM
-   view when shown. Fog changes refresh the overlays without rebuilding the table's tiles.
+   view when shown. Single-floor fog edits refresh the overlays without rebuilding tiles.
+   The multilevel projection tracks both adjacent floors and refreshes their display when
+   relevant data changes.
 5. The light cache is refreshed when geometry, objects, light sources, zones, ambient
    light or placed spells change (`spells::light_with_casts`).
 6. Particles are pure functions of time (`particles`), asked every frame in `living.rs`.
@@ -264,7 +279,7 @@ Playback state starts empty on launch and is outside the scene and campaign form
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 7, `CAMPAIGN_FORMAT` 9). A scene stores a shared grid and independent
+(`SCENE_FORMAT` 8, `CAMPAIGN_FORMAT` 10). A scene stores a shared grid and independent
 floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
 Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
 Standalone format 6 belongs to the experimental large-map build and is refused.
@@ -272,7 +287,10 @@ Campaign format 7 introduced the audio library and scene assignments. Format 8 k
 these settings and stores independent floor maps in the campaign copies. Format 9 adds
 campaign-owned handouts and their links by scene ID. Earlier campaigns load with an
 empty handout registry. Existing scene images and their markers keep their original entry.
-Scenes reopen on their original floor. The selected floor and outline toggle live in memory.
+Scene format 8 and campaign format 10 add sparse balcony geometry and labelled miniature
+positions per floor. Previous floors load with empty annotations. Both annotation types
+shift together with the shared grid when it grows. Scenes reopen on their original floor.
+The GM floor, table floor and outline toggle live in memory.
 Campaign format 6 adds ordered scene IDs for
 **For today** and the previous location ID. Earlier campaigns start with an empty selection
 of prepared scenes and no previous location. Format 3 introduced grids of up to 1000 cells

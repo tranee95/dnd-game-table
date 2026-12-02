@@ -602,7 +602,8 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     press(&mut app, window, KeyCode::Enter, "");
     press(&mut app, window, KeyCode::Escape, "");
     app.update();
-    paint_floor(&mut app, window, CellPos::new(3, 3));
+    let same_cell = CellPos::new(3, 3);
+    paint_floor(&mut app, window, same_cell);
     open_floors(&mut app, window);
     floor_button(&mut app, window, FloorAction::Add);
     press(&mut app, window, KeyCode::KeyG, "Gallery");
@@ -615,6 +616,8 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     floor_button(&mut app, window, FloorAction::ToggleContour);
     let session = &app.world().resource::<Table>().session;
     assert!(session.show_lower_floor && session.curtain.is_closed());
+    assert_eq!(session.table_scene().floor().name, "Hall");
+    let viewport = session.viewport;
     assert_eq!(session.scene.floor().elevation_ft, 10);
     assert_eq!(
         session
@@ -628,7 +631,53 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
         session.scene.cell(CellPos::new(3, 3)).unwrap().kind,
         CellKind::Void
     );
+    open_floors(&mut app, window);
+    floor_button(&mut app, window, FloorAction::Preview);
+    assert!(matches!(
+        app.world().resource::<library::Library>().dialog,
+        Some(library::Dialog::FloorPreview)
+    ));
+    press(&mut app, window, KeyCode::Escape, "");
+    assert_eq!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .table_scene()
+            .floor()
+            .name,
+        "Hall"
+    );
+    floor_button(&mut app, window, FloorAction::ShowOnTable);
+    let session = &app.world().resource::<Table>().session;
+    assert_eq!(session.table_scene().floor().name, "Gallery");
+    assert_eq!(session.viewport, viewport);
+    assert!(session.curtain.is_closed());
+    press(&mut app, window, KeyCode::Escape, "");
+    app.update();
     paint_floor(&mut app, window, CellPos::new(8, 4));
+    paint_floor(&mut app, window, same_cell);
+    open_floor_position(&mut app, window, same_cell);
+    press(&mut app, window, KeyCode::KeyS, "Scout");
+    press(&mut app, window, KeyCode::Enter, "");
+    app.update();
+    open_floors(&mut app, window);
+    floor_button(&mut app, window, FloorAction::Below);
+    assert_eq!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .table_scene()
+            .floor()
+            .name,
+        "Gallery"
+    );
+    floor_button(&mut app, window, FloorAction::ShowOnTable);
+    press(&mut app, window, KeyCode::Escape, "");
+    app.update();
+    open_floor_position(&mut app, window, same_cell);
+    press(&mut app, window, KeyCode::KeyC, "Companion");
+    press(&mut app, window, KeyCode::Enter, "");
+    app.update();
 
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
@@ -639,10 +688,14 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     assert!(errors.is_empty(), "{errors:?}");
     let mut copy = loaded[0].1.scenes()[0].scene.clone();
     assert_eq!(copy.floor().name, "Hall");
+    assert_eq!(copy.floor_positions()[0].label, "Companion");
+    assert_eq!(copy.floor_positions()[0].pos, same_cell);
     assert_eq!(copy.floor().ceiling, Ceiling::Feet(20));
     assert_eq!(copy.cell(CellPos::new(8, 4)).unwrap().kind, CellKind::Void);
     assert!(copy.select_floor(1));
     assert_eq!(copy.floor().name, "Gallery");
+    assert_eq!(copy.floor_positions()[0].label, "Scout");
+    assert_eq!(copy.floor_positions()[0].pos, same_cell);
     assert_eq!(copy.floor().elevation_ft, 10);
     assert_eq!(copy.cell(CellPos::new(8, 4)).unwrap().kind, CellKind::Floor);
 }
@@ -730,6 +783,55 @@ fn open_floors(app: &mut App, window: Entity) {
     assert!(matches!(
         app.world().resource::<library::Library>().dialog,
         Some(library::Dialog::Floors(_))
+    ));
+}
+
+fn open_floor_position(app: &mut App, window: Entity, cell: CellPos) {
+    use table_core::cell_menu::{Here, context_menu};
+    use table_core::menu::{MenuLayout, ROW_HEIGHT};
+
+    let world = app.world_mut();
+    let window_data = world.get::<Window>(window).unwrap();
+    let scene = &world.resource::<Table>().session.scene;
+    let (size, left, top) =
+        super::gm_map_view(window_data, world.resource::<GmView>()).fit(scene.grid());
+    #[allow(clippy::cast_precision_loss)]
+    let cursor = Vec2::new(
+        left + (cell.x as f32 + 0.5) * size,
+        top + (cell.y as f32 + 0.5) * size,
+    );
+    let entries = context_menu(scene, Some(cell), &Here::default());
+    let row = entries
+        .iter()
+        .position(|entry| entry.command == Some(Command::FloorPosition(cell)))
+        .unwrap();
+    let layout = MenuLayout::place(
+        cursor.x,
+        cursor.y,
+        entries.len(),
+        window_data.width(),
+        window_data.height(),
+    );
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(cursor));
+    world
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset(MouseButton::Right);
+    let (x, y) = layout.row_corner(row);
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(x + 12.0, y + ROW_HEIGHT / 2.0)));
+    click_map(app);
+    assert!(matches!(
+        app.world().resource::<library::Library>().dialog,
+        Some(library::Dialog::FloorPosition { .. })
     ));
 }
 

@@ -106,6 +106,7 @@ pub(super) fn navigate<R>(
 pub(super) enum Dialog {
     NewScene(NewScene),
     Floors(FloorPanel),
+    FloorPreview,
     FloorValue {
         action: FloorAction,
         text: String,
@@ -150,6 +151,10 @@ pub(super) enum Dialog {
         cell: CellPos,
         text: String,
     },
+    FloorPosition {
+        cell: CellPos,
+        text: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -176,6 +181,9 @@ impl Default for NewScene {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct FloorPanel {
     pub floor: FloorDetails,
+    pub table_name: String,
+    pub gm_floor: usize,
+    pub table_floor: usize,
     pub below: bool,
     pub above: bool,
     pub contour: bool,
@@ -186,6 +194,8 @@ impl FloorPanel {
         match action {
             FloorAction::Below | FloorAction::ToggleContour => self.below,
             FloorAction::Above => self.above,
+            FloorAction::ShowOnTable => self.gm_floor != self.table_floor,
+            FloorAction::Preview => self.below || self.above,
             _ => true,
         }
     }
@@ -195,6 +205,9 @@ impl Dialog {
     pub fn floor_panel(session: &table_core::session::Session) -> Self {
         Self::Floors(FloorPanel {
             floor: session.scene.floor().clone(),
+            table_name: session.table_scene().floor().name.clone(),
+            gm_floor: session.scene.active_floor(),
+            table_floor: session.table_floor(),
             below: session.scene.adjacent_floor(false).is_some(),
             above: session.scene.adjacent_floor(true).is_some(),
             contour: session.show_lower_floor,
@@ -204,7 +217,8 @@ impl Dialog {
     pub fn rects(&self, w: f32, h: f32) -> (TileRect, [(bool, TileRect); 2]) {
         let height = match self {
             Self::NewScene(_) => 250.0,
-            Self::Floors(_) => 324.0,
+            Self::Floors(_) => 373.0,
+            Self::FloorPreview => 370.0,
             _ => 200.0,
         };
         dialog_rects_with_height(w, h, height)
@@ -266,9 +280,11 @@ impl Dialog {
             | Self::RenameCampaign { text, .. }
             | Self::Players { text }
             | Self::RenameCopy { text, .. }
-            | Self::Note { text, .. } => Some(text),
+            | Self::Note { text, .. }
+            | Self::FloorPosition { text, .. } => Some(text),
             Self::NewScene(_)
             | Self::Floors(_)
+            | Self::FloorPreview
             | Self::DeleteScene { .. }
             | Self::DeleteCampaign { .. }
             | Self::RemoveCopy { .. } => None,
@@ -300,8 +316,10 @@ impl Dialog {
             | Self::RenameCampaign { text, .. }
             | Self::Players { text }
             | Self::RenameCopy { text, .. }
-            | Self::Note { text, .. } => Some(text),
+            | Self::Note { text, .. }
+            | Self::FloorPosition { text, .. } => Some(text),
             Self::Floors(_)
+            | Self::FloorPreview
             | Self::DeleteScene { .. }
             | Self::DeleteCampaign { .. }
             | Self::RemoveCopy { .. } => None,
@@ -1048,7 +1066,7 @@ fn hover_at(library: &Library, page: &Page, window: &Window, cursor: Vec2) -> Op
         }
         .or_else(|| {
             hit(&answers, at.0, at.1)
-                .filter(|yes| *yes || !matches!(dialog, Dialog::Floors(_)))
+                .filter(|yes| *yes || !matches!(dialog, Dialog::Floors(_) | Dialog::FloorPreview))
                 .map(Hover::Answer)
         });
     }
@@ -1424,6 +1442,18 @@ pub(super) fn autosave(
         && let Some(Opened::Campaign { file, id }) = library.open.clone()
     {
         library.audio_panel = Some(super::audio::Panel::new(file, Some(id)));
+        return;
+    }
+    if let Some(Command::FloorPosition(cell)) = wants {
+        let text = table
+            .session
+            .scene
+            .floor_positions()
+            .iter()
+            .find(|position| position.pos == cell)
+            .map(|position| position.label.clone())
+            .unwrap_or_default();
+        library.dialog = Some(Dialog::FloorPosition { cell, text });
         return;
     }
     if let Some(Command::AddNoteAt(cell) | Command::EditNoteAt(cell)) = wants {

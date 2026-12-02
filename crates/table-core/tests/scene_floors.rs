@@ -98,7 +98,7 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
     std::fs::write(&recording, recording_bytes).unwrap();
     save_campaign(root.path(), file, &campaign).unwrap();
     let text = std::fs::read_to_string(manifest).unwrap();
-    assert!(text.contains("format: 9"));
+    assert!(text.contains("format: 10"));
     let (loaded, errors) = load_campaigns(root.path());
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(loaded[0].1, campaign);
@@ -202,4 +202,159 @@ fn ceiling_input_defaults_to_ten_and_can_select_open_sky() {
     assert_eq!(ceiling_height("0", false), None);
     assert_eq!(ceiling_height("-5", false), None);
     assert_eq!(ceiling_height("20", true), Some(Ceiling::OpenSky));
+}
+
+#[test]
+fn split_party_keeps_the_table_frame_fog_and_curtain_until_the_gm_shows_the_floor() {
+    use table_core::calibration::Calibration;
+    use table_core::session::Session;
+    use table_core::viewport::{ScreenSize, Viewport};
+
+    let scene = scene_from_ron(include_str!("fixtures/scene_v5.ron")).unwrap();
+    let viewport = Viewport::new(
+        ScreenSize {
+            width_px: 640,
+            height_px: 480,
+        },
+        Calibration::default(),
+    );
+    let mut viewport = viewport;
+    viewport.turn_clockwise(scene.grid());
+    let mut session = Session::new(scene, viewport);
+    session.curtain.toggle();
+    session
+        .try_add_floor_above("Gallery", |_| Ok::<_, ()>(()))
+        .unwrap();
+    assert_eq!(session.scene.active_floor(), 1);
+    assert_eq!(session.table_floor(), 0);
+    assert!(!session.curtain.is_closed());
+    let spot = CellPos::new(0, 0);
+    assert!(session.mark_floor_position(spot, "Scout"));
+    assert!(session.show_selected_floor());
+    assert_eq!(session.table_floor(), 1);
+    assert_eq!(session.viewport, viewport);
+    session.curtain.close();
+    assert!(session.select_floor(0));
+    assert!(session.mark_floor_position(spot, "Companion"));
+    assert!(session.show_selected_floor());
+    assert!(session.curtain.is_closed());
+    assert_eq!(session.table_floor(), 0);
+    assert_eq!(session.viewport, viewport);
+    assert_eq!(session.scene.floor_positions()[0].label, "Companion");
+    assert!(session.select_floor(1));
+    assert_eq!(session.scene.floor_positions()[0].label, "Scout");
+}
+
+#[test]
+fn tavern_projection_uses_only_revealed_hall_cells_and_upper_balcony_geometry() {
+    use table_core::render::{FloorProjection, TavernView};
+    use table_core::scene::{BalconyMark, GateSide};
+
+    let mut scene = scene_from_ron(include_str!("fixtures/scene_v5.ron")).unwrap();
+    let deck = CellPos::new(0, 0);
+    let room = CellPos::new(1, 0);
+    let gallery = scene.add_floor_above("Gallery").unwrap();
+    scene
+        .set_cell(
+            deck,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    scene
+        .set_cell(
+            room,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    assert!(scene.set_balcony_mark(deck, BalconyMark::Deck, true));
+    assert!(scene.set_balcony_mark(deck, BalconyMark::Railing(GateSide::West), true));
+    assert!(scene.set_balcony_mark(deck, BalconyMark::Opening(GateSide::East), true));
+    assert!(scene.set_balcony_mark(room, BalconyMark::OpenEdge(GateSide::East), true));
+
+    let grid = scene.grid();
+    scene.select_floor(0);
+    scene.fog_mut().set_all(grid, true);
+    scene.select_floor(gallery);
+    let below = TavernView::new(&scene, 0);
+    assert_eq!(below.cell(deck), FloorProjection::Overhead);
+    assert_eq!(below.cell(room), FloorProjection::Active);
+    assert_eq!(below.overhead().collect::<Vec<_>>().len(), 1);
+
+    scene.select_floor(0);
+    scene.fog_mut().set_all(grid, false);
+    scene.fog_mut().set_revealed(grid, room, true);
+    scene.select_floor(gallery);
+    scene
+        .set_cell(
+            room,
+            Cell {
+                kind: CellKind::Wall,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    scene.fog_mut().set_revealed(grid, room, false);
+    let projection = TavernView::new(&scene, gallery);
+    assert!(!projection.draw_active_tile(room));
+    let outlines = table_core::walls::wall_outline_visible(&scene, 0.1, |pos| {
+        projection.draw_active_tile(pos)
+    });
+    assert_eq!(outlines, Vec::<table_core::walls::Strip>::new());
+    assert!(scene.set_cell(room, Cell::default()).is_ok());
+    let above = TavernView::new(&scene, gallery);
+    assert_eq!(above.cell(deck), FloorProjection::Active);
+    assert_eq!(above.cell(room), FloorProjection::Below);
+    assert!(scene.set_balcony_mark(deck, BalconyMark::FloorOpening, true));
+    assert_eq!(
+        TavernView::new(&scene, gallery).cell(deck),
+        FloorProjection::Hidden
+    );
+    scene.select_floor(0);
+    scene.fog_mut().set_revealed(grid, room, false);
+    scene.select_floor(gallery);
+    assert_eq!(
+        TavernView::new(&scene, gallery).cell(room),
+        FloorProjection::Hidden
+    );
+}
+
+#[test]
+fn floors_from_previous_formats_keep_contents_and_can_save_geometry_and_positions() {
+    use table_core::scene::{BalconyMark, GateSide};
+    let mut scene = scene_from_ron(include_str!("fixtures/scene_v7_floors.ron")).unwrap();
+    let mut campaign = campaign_from_ron(include_str!("fixtures/campaign_v9_floors.ron")).unwrap();
+    let id = campaign.scenes()[0].id;
+    assert_eq!(campaign.scenes()[0].scene, scene);
+    assert_eq!(scene.floor().name, "Hall");
+    let spot = CellPos::new(0, 0);
+    assert!(scene.fog().is_revealed(scene.grid(), spot));
+    assert!(scene.set_floor_position(spot, "Companion"));
+    assert!(scene.select_floor(1));
+    assert_eq!(scene.floor().name, "Gallery");
+    assert!(scene.balcony().is_empty() && scene.floor_positions().is_empty());
+    assert!(scene.set_balcony_mark(spot, BalconyMark::Deck, true));
+    assert!(scene.set_balcony_mark(spot, BalconyMark::Railing(GateSide::North), true));
+    assert!(scene.set_floor_position(spot, "Scout"));
+    scene.grow_to_include(-1, -1).unwrap();
+    let shifted = CellPos::new(1, 1);
+    assert!(scene.balcony()[&shifted].deck);
+    assert_eq!(scene.floor_positions()[0].pos, shifted);
+    let standalone = scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap();
+    assert!(standalone.same_content(&scene));
+    assert_eq!(standalone.active_floor(), 0);
+    assert_eq!(standalone.floor_positions()[0].label, "Companion");
+    assert!(scene.select_floor(0));
+    *campaign.scene_mut(id).unwrap() = scene;
+    let embedded = campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap();
+    assert_eq!(embedded, campaign);
+    assert_eq!(
+        embedded.scenes()[0].scene.at_floor(1).floor_positions()[0].label,
+        "Scout"
+    );
 }

@@ -3,6 +3,7 @@
 //! sprites, on the table and in the GM's map preview.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -44,7 +45,10 @@ pub(super) struct Art(pub(super) HashMap<Look, (Handle<Image>, f32)>);
 
 /// The light of the last redraw, so living things in the dark are dim too.
 #[derive(Resource, Default)]
-pub(super) struct LightCache(pub Option<LightMap>);
+pub(super) struct LightCache {
+    pub gm: Option<Arc<LightMap>>,
+    pub table: Option<Arc<LightMap>>,
+}
 
 /// A pooled sprite drawing one particle; `gm` is true in the GM's map preview.
 #[derive(Component)]
@@ -154,16 +158,16 @@ fn place(p: &Particle, aspect: f32, origin: Vec2, cell: f32) -> (Vec2, Vec2) {
 /// fire and puffs over clouds and darkness while they last. The GM gets every cell; the
 /// table only those the fog does not hide, whether or not a fog picture is drawn over it.
 fn spell_lists(
-    table: &Table,
+    spells: &[table_core::spells::PlacedSpell],
     t: f32,
     now: f64,
-    for_table: &mut Vec<Particle>,
-    for_gm: &mut Vec<Particle>,
+    list: &mut Vec<Particle>,
+    visible: impl Fn(&[CellPos]) -> Vec<CellPos>,
 ) {
-    for (n, placed) in table.session.spells.iter().enumerate() {
+    for (n, placed) in spells.iter().enumerate() {
         #[allow(clippy::cast_possible_truncation)]
         let seed = n as u32 + 1;
-        let shown = table_core::spells::shown_cells(&table.session.scene, &placed.cells);
+        let shown = visible(&placed.cells);
         let lasting = super::spells::lasting(placed.spell);
         // The flash as it is cast, for its first moments.
         #[allow(clippy::cast_possible_truncation)]
@@ -183,8 +187,7 @@ fn spell_lists(
             }
             ps
         };
-        for_table.extend(all(&shown));
-        for_gm.extend(all(&placed.cells));
+        list.extend(all(&shown));
     }
 }
 
@@ -213,20 +216,27 @@ pub(super) fn animate_effects(
         .iter()
         .flat_map(|e| particles(e, t))
         .collect();
-    let table_all: Vec<Particle> = table
-        .session
-        .scene
+    let table_scene = table.session.table_scene();
+    let table_all: Vec<Particle> = table_scene
         .shown_effects()
         .flat_map(|e| particles(e, t))
         .collect();
     let mut table_all = table_all;
     let mut gm_all = gm_all;
+    let now = time.elapsed_secs_f64();
     spell_lists(
-        &table,
+        table.session.spells_on_floor(table.session.table_floor()),
         t,
-        time.elapsed_secs_f64(),
+        now,
         &mut table_all,
+        |cells| table_core::spells::shown_cells(&table_scene, cells),
+    );
+    spell_lists(
+        &table.session.spells,
+        t,
+        now,
         &mut gm_all,
+        <[CellPos]>::to_vec,
     );
     let lists = [&table_all, &gm_all];
     // Table: world (0, 0) is the table's top-left pixel, y going down as -y.
@@ -263,7 +273,8 @@ pub(super) fn animate_effects(
             continue;
         };
         let (at, size) = place(p, *aspect, origin, cell);
-        let shown = brightness(p.look, light.0.as_ref(), p.x, p.y);
+        let light = if living.gm { &light.gm } else { &light.table };
+        let shown = brightness(p.look, light.as_deref(), p.x, p.y);
         if sprite.image != *image {
             sprite.image = image.clone();
         }

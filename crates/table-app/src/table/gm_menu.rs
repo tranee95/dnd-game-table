@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
-use table_core::cell_menu::{Here, context_menu, thing_menu};
+use table_core::cell_menu::{Here, balcony_menu, context_menu, thing_menu};
 use table_core::edit::Tool;
 use table_core::grid::CellPos;
 use table_core::menu::{Command, MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT};
@@ -265,10 +265,7 @@ pub(super) fn handle_menu(
             .open
             .as_ref()
             .and_then(|o| o.hover.and_then(|row| o.entries[row].command));
-        // A thing chosen from several opens its own list in the same place.
-        if let Some(Command::MenuFor(cell, thing)) = command {
-            let here = here_at(&table, pack.as_deref(), cell);
-            let entries = thing_menu(&table.session.scene, cell, thing, &here);
+        if let Some(entries) = command.and_then(|cmd| submenu(&table, pack.as_deref(), cmd)) {
             if let Some(open) = menu.open.as_ref() {
                 let (x, y) = (open.layout.left, open.layout.top);
                 menu.open_at(entries, x, y, window);
@@ -362,5 +359,18 @@ pub(super) fn redraw_menu(
                 Transform::from_xyz(at.x, at.y, Z_MENU + 0.3),
             ));
         }
+    }
+}
+
+fn submenu(table: &Table, pack: Option<&Pack>, command: Command) -> Option<Vec<MenuEntry>> {
+    let scene = &table.session.scene;
+    match command {
+        Command::BalconyMenu(cell) => Some(balcony_menu(scene, cell, None)),
+        Command::BalconySide(cell, side) => Some(balcony_menu(scene, cell, Some(side))),
+        Command::MenuFor(cell, thing) => {
+            let here = here_at(table, pack, cell);
+            Some(thing_menu(scene, cell, thing, &here))
+        }
+        _ => None,
     }
 }

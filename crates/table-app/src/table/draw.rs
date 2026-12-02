@@ -1,6 +1,9 @@
 //! Drawing the open scene on the table and in the GM map: the cell pictures, tiles, doors,
 //! wall lines, props, note marks and grid lines.
 
+#[path = "floors.rs"]
+pub(super) mod floors;
+
 #[path = "portal_motion.rs"]
 pub(super) mod portal_motion;
 
@@ -253,35 +256,42 @@ pub(super) fn redraw_map(
         let _ = images.insert(&table.shade_image, smooth_cell_image(scene));
     }
     if changes.light {
-        light_cache.0 = Some(spells::light(&table));
+        light_cache.gm = Some(std::sync::Arc::new(spells::light(&table)));
     }
     let palette = Palette::default();
-    if changes.pixels
-        && let Some(light) = light_cache.0.as_ref()
+    let single = scene.floors().len() == 1;
+    let table_light_changed = changes.table_light || (single && changes.light);
+    if table_light_changed {
+        light_cache.table = if table.session.table_floor() == scene.active_floor() {
+            light_cache.gm.clone()
+        } else {
+            Some(std::sync::Arc::new(floors::floor_light(
+                &table,
+                &table.session.table_scene(),
+            )))
+        };
+    }
+    let shade_changed = changes.table_floors || table_light_changed || pack_changed;
+    let fog_changed = changes.table_floors || (single && changes.fog) || pack_changed;
+    if (shade_changed || fog_changed)
+        && let Some(light) = light_cache.table.as_deref()
     {
-        if let Some(mut image) = images.get_mut(&table.map_image) {
-            // The players see closed secret doors as wall.
-            let seen = scene.table_view();
-            image.data = Some(pixels(cell_colors(&seen, light, &palette, View::Table)));
-        }
-        if let Some(mut image) = images.get_mut(&table.gm_image) {
-            image.data = Some(pixels(cell_colors(scene, light, &palette, View::Gm)));
-        }
+        floors::update_table_pixels(
+            &table,
+            pack.is_some(),
+            &mut images,
+            light,
+            (shade_changed, fog_changed),
+        );
+    }
+    if changes.pixels
+        && let Some(light) = light_cache.gm.as_deref()
+        && let Some(mut image) = images.get_mut(&table.gm_image)
+    {
+        image.data = Some(pixels(cell_colors(scene, light, &palette, View::Gm)));
     }
     let textured = pack.is_some();
-    if textured {
-        if (changes.light || pack_changed)
-            && let Some(light) = light_cache.0.as_ref()
-            && let Some(mut image) = images.get_mut(&table.shade_image)
-        {
-            image.data = Some(pixels(light_shade(scene, light)));
-        }
-        if (changes.fog || pack_changed)
-            && let Some(mut image) = images.get_mut(&table.fog_image)
-        {
-            image.data = Some(pixels(fog_cover(scene, &palette)));
-        }
-    }
+
     if !changes.viewport && !pack_changed {
         return;
     }
@@ -407,6 +417,7 @@ fn spawn_opening(
     kind: CellKind,
     at: Vec2,
     cell: f32,
+    depth: f32,
 ) {
     let Some((size, offset, color)) = opening_sprite(scene, pos, kind, cell) else {
         return;
@@ -420,35 +431,37 @@ fn spawn_opening(
             Color::srgba_u8(red, green, blue, OUTLINE_ALPHA),
             size + Vec2::splat(2.0 * WALL_LINE * cell),
         ),
-        Transform::from_translation(at.extend(Z_DOORS - 0.01)),
+        Transform::from_translation(at.extend(Z_DOORS - 0.01 + depth)),
         RenderLayers::layer(TABLE_LAYER),
     ));
     commands.spawn((
         TileSprite,
         Sprite::from_color(color, size),
-        Transform::from_translation(at.extend(Z_DOORS)),
+        Transform::from_translation(at.extend(Z_DOORS + depth)),
         RenderLayers::layer(TABLE_LAYER),
     ));
 }
 
 /// Dark line along the walls on the table, so they stand out from the floor.
-pub(super) fn spawn_wall_line(
+fn spawn_wall_line(
     commands: &mut Commands,
     scene: &Scene,
     left: f32,
     top: f32,
     cell: f32,
+    depth: f32,
+    visible: impl Fn(CellPos) -> bool,
 ) {
     let [red, green, blue] = OUTLINE_RGB;
     let line = Color::srgba_u8(red, green, blue, OUTLINE_ALPHA);
-    for strip in wall_outline(scene, WALL_LINE) {
+    for strip in wall_outline_visible(scene, WALL_LINE, visible) {
         commands.spawn((
             TileSprite,
             Sprite::from_color(line, Vec2::new(strip.width * cell, strip.height * cell)),
             Transform::from_xyz(
                 left + (strip.left + strip.width / 2.0) * cell,
                 -(top + (strip.top + strip.height / 2.0) * cell),
-                Z_WALL_LINE,
+                Z_WALL_LINE + depth,
             ),
             RenderLayers::layer(TABLE_LAYER),
         ));
@@ -461,8 +474,13 @@ pub(super) fn redraw_tiles(
     pack: Option<Res<Pack>>,
     old: Query<Entity, With<TileSprite>>,
     redraw: Res<MapRedraw>,
+    mut images: ResMut<Assets<Image>>,
 ) {
-    if !redraw.0.tiles && !pack.as_ref().is_some_and(Res::is_changed) {
+    let dirty = redraw.0.table_floors
+        || redraw.0.viewport
+        || (table.session.scene.floors().len() == 1 && redraw.0.tiles)
+        || pack.as_ref().is_some_and(Res::is_changed);
+    if !dirty {
         return;
     }
     for entity in &old {
@@ -471,17 +489,53 @@ pub(super) fn redraw_tiles(
     let Some(pack) = pack else {
         return;
     };
-    // The players see closed secret doors as wall.
-    let seen = table.session.scene.table_view();
+    let view =
+        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
+    if let Some(lower) = view.lower() {
+        draw_floor_tiles(
+            &mut commands,
+            &table,
+            &pack,
+            lower,
+            |pos| view.lower_revealed(pos),
+            |object| view.show_lower_object(object),
+            floors::LOWER_DEPTH,
+        );
+        floors::spawn_lower_shade(&mut commands, &mut images, &table, lower);
+    }
+    draw_floor_tiles(
+        &mut commands,
+        &table,
+        &pack,
+        view.active(),
+        |pos| view.draw_active_tile(pos),
+        |object| view.show_active_object(object),
+        0.0,
+    );
+}
+
+#[allow(clippy::too_many_lines)]
+fn draw_floor_tiles(
+    commands: &mut Commands,
+    table: &Table,
+    pack: &Pack,
+    scene: &Scene,
+    draw_cell: impl Fn(CellPos) -> bool,
+    draw_object: impl Fn(&MapObject) -> bool,
+    depth: f32,
+) {
+    let seen = scene.table_view();
     let scene = &seen;
     let grid = scene.grid();
-    let (left, top, cell) = map_corner(&table);
+    let (left, top, cell) = map_corner(table);
     let shown = table.session.viewport.shown(grid);
     let src = pack.def.cell_px;
     for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
         for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
             let pos = CellPos::new(x, y);
-            let Some(c) = scene.cell(pos) else { continue };
+            let Some(c) = scene.cell(pos).filter(|_| draw_cell(pos)) else {
+                continue;
+            };
             let material = pack.def.material_for(c);
             let Some(tile) = pack.tiles.get(&material.id) else {
                 continue;
@@ -503,7 +557,7 @@ pub(super) fn redraw_tiles(
                     custom_size: Some(Vec2::splat(cell)),
                     ..default()
                 },
-                Transform::from_xyz(cx, cy, Z_TILES).with_rotation(wall_turn(turned)),
+                Transform::from_xyz(cx, cy, Z_TILES + depth).with_rotation(wall_turn(turned)),
                 RenderLayers::layer(TABLE_LAYER),
             ));
             if material.flow {
@@ -516,19 +570,26 @@ pub(super) fn redraw_tiles(
                 for piece in table_core::walls::breach_rubble(scene, pos) {
                     commands.spawn((
                         TileSprite,
-                        rubble_sprite(&pack, Vec2::new(piece.width, piece.height) * cell),
-                        Transform::from_xyz(cx + piece.left * cell, cy - piece.top * cell, Z_DOORS)
-                            .with_rotation(Quat::from_rotation_z(0.25)),
+                        rubble_sprite(pack, Vec2::new(piece.width, piece.height) * cell),
+                        Transform::from_xyz(
+                            cx + piece.left * cell,
+                            cy - piece.top * cell,
+                            Z_DOORS + depth,
+                        )
+                        .with_rotation(Quat::from_rotation_z(0.25)),
                         RenderLayers::layer(TABLE_LAYER),
                     ));
                 }
             } else {
-                spawn_opening(&mut commands, scene, pos, c.kind, Vec2::new(cx, cy), cell);
+                spawn_opening(commands, scene, pos, c.kind, Vec2::new(cx, cy), cell, depth);
             }
         }
     }
-    spawn_wall_line(&mut commands, scene, left, top, cell);
+    spawn_wall_line(commands, scene, left, top, cell, depth, draw_cell);
     for (i, object) in scene.objects().iter().enumerate() {
+        if !draw_object(object) {
+            continue;
+        }
         let Some(tile) = pack.props.get(&object.prop) else {
             continue;
         };
@@ -546,7 +607,7 @@ pub(super) fn redraw_tiles(
                     custom_size: Some(outline_size(size, tile, shadow)),
                     ..default()
                 },
-                Transform::from_xyz(x, y, Z_OUTLINES).with_rotation(turn),
+                Transform::from_xyz(x, y, Z_OUTLINES + depth).with_rotation(turn),
                 RenderLayers::layer(TABLE_LAYER),
             ));
             portal_motion::mark(&mut sprite, portal, turn);
@@ -558,7 +619,7 @@ pub(super) fn redraw_tiles(
                 custom_size: Some(size),
                 ..default()
             },
-            Transform::from_xyz(x, y, Z_PROPS + prop_lift(i)).with_rotation(turn),
+            Transform::from_xyz(x, y, Z_PROPS + prop_lift(i) + depth).with_rotation(turn),
             RenderLayers::layer(TABLE_LAYER),
         ));
         portal_motion::mark(&mut sprite, portal, turn);

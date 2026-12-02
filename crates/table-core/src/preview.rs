@@ -1,6 +1,9 @@
 //! The small picture of a scene on its registry tile: each cell drawn with a shrunk copy of
 //! its texture, or a plain colour when there is no texture pack.
 
+mod floors;
+pub use floors::floor_frame;
+
 use crate::grid::{CellPos, GridSize};
 use crate::render::{Palette, Rgba, View, cell_colors, light_factor};
 use crate::scene::{Cell, CellKind, MapObject, Rotation, Scene};
@@ -52,7 +55,7 @@ pub fn player_frame<'a>(
     mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
     prop_picture: impl Fn(&str) -> Option<PropPicture<'a>>,
 ) -> Picture {
-    frame(scene, viewport, FrameView::Player, mini, prop_picture)
+    floor_frame(scene, viewport.for_scene(scene.grid()), mini, prop_picture)
 }
 
 /// A full map for the GM draft, with actual textures, props and optionally scene lighting.
@@ -87,7 +90,7 @@ pub fn draft_frame<'a>(
 }
 
 enum FrameView {
-    Player,
+    LiveFloor,
     Draft { lit: bool },
 }
 
@@ -99,7 +102,11 @@ fn frame<'a>(
     prop_picture: impl Fn(&str) -> Option<PropPicture<'a>>,
 ) -> Picture {
     let grid = scene.grid();
-    let viewport = viewport.for_scene(grid);
+    let viewport = if matches!(view, FrameView::LiveFloor) {
+        viewport
+    } else {
+        viewport.for_scene(grid)
+    };
     let screen = viewport.screen();
     let (screen_width, screen_height) = (screen.width_px.max(1), screen.height_px.max(1));
     let longest = screen_width.max(screen_height).max(PREVIEW_MAX);

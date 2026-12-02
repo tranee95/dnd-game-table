@@ -174,6 +174,7 @@ pub(super) fn draw_screens(
     old: Query<Entity, With<ScreenPart>>,
     mut drawn_for: Local<Option<(u32, u32)>>,
     mut thumbnails: Local<super::handouts::Thumbnails>,
+    table: Option<Res<super::Table>>,
 ) {
     let (Some(mut library), Ok(window)) = (library, gm_windows.single()) else {
         return;
@@ -213,7 +214,12 @@ pub(super) fn draw_screens(
         Screen::Start if settings.open => draw_settings(&mut pen, &settings, &displays, &library),
         Screen::Start => draw_start(&mut pen, &library, logo.as_deref()),
         // Over the map only a dialog is drawn.
-        Screen::Edit => draw_dialog(&mut pen, &library),
+        Screen::Edit => {
+            draw_dialog(&mut pen, &library);
+            if let (Some(Dialog::FloorPreview), Some(table)) = (&library.dialog, table.as_deref()) {
+                draw_floor_preview(&mut pen, &table.session, pack.as_deref(), &mut images);
+            }
+        }
         _ => {
             let themes = theme_names(pack.as_deref());
             let made = {
@@ -705,6 +711,11 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
             "",
             crate::tr!("Создать", "Create"),
         ),
+        Dialog::FloorPreview => (
+            crate::tr!("Предпросмотр этажа", "Floor preview").to_owned(),
+            "",
+            crate::tr!("Назад", "Back"),
+        ),
         Dialog::Floors(_) => (
             crate::tr!("Этажи", "Floors").to_owned(),
             "",
@@ -767,6 +778,11 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
             "",
             crate::tr!("Готово", "Done"),
         ),
+        Dialog::FloorPosition { .. } => (
+            crate::tr!("Отметить позицию на этаже", "Mark position on floor").to_owned(),
+            "",
+            crate::tr!("Готово", "Done"),
+        ),
         Dialog::Note { .. } => (
             crate::tr!(
                 "Заметка мастера (видна только вам)",
@@ -824,7 +840,12 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
         } else {
             draw_field(pen, f, text, "", true);
         }
-        let hint = if let Dialog::FloorValue {
+        let hint = if matches!(dialog, Dialog::FloorPosition { .. }) {
+            crate::tr!(
+                "Пустая подпись удалит отметку",
+                "Leave blank to remove the marker"
+            )
+        } else if let Dialog::FloorValue {
             error: Some(error), ..
         } = dialog
         {
@@ -838,7 +859,7 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
         pen.text(hint, x, r.y + 112.0, 12.0, DIM, Anchor::CENTER_LEFT);
     }
     for (is_yes, b) in answers {
-        if !is_yes && matches!(dialog, Dialog::Floors(_)) {
+        if !is_yes && matches!(dialog, Dialog::Floors(_) | Dialog::FloorPreview) {
             continue;
         }
         let lit = library.hover == Some(Hover::Answer(is_yes));
@@ -963,22 +984,77 @@ fn floor_action_title(action: FloorAction) -> &'static str {
         FloorAction::Rename => crate::tr!("Имя этажа", "Floor name"),
         FloorAction::Elevation => crate::tr!("Отметка пола, футы", "Floor elevation, feet"),
         FloorAction::Ceiling => crate::tr!("Высота потолка, футы", "Ceiling height, feet"),
+        FloorAction::Preview => crate::tr!("Предпросмотр", "Preview"),
+        FloorAction::ShowOnTable => crate::tr!("Показать этаж на столе", "Show floor on table"),
         FloorAction::ToggleContour => crate::tr!("Контур нижнего этажа", "Lower floor outline"),
     }
 }
 
+#[allow(clippy::cast_precision_loss)]
+fn draw_floor_preview(
+    pen: &mut Pen,
+    session: &table_core::session::Session,
+    pack: Option<&Pack>,
+    images: &mut Assets<Image>,
+) {
+    let picture = table_core::preview::floor_frame(
+        &session.scene,
+        session.viewport,
+        |pos, cell| {
+            let pack = pack?;
+            pack.minis
+                .get(&pack.def.material_for(cell).id)?
+                .at(pos, pack.def.cell_px)
+        },
+        |id| {
+            let picture = pack?.prop_previews.get(id)?;
+            Some(table_core::preview::PropPicture {
+                width: picture.width,
+                height: picture.height,
+                rgba: &picture.pixels,
+            })
+        },
+    );
+    let size = Vec2::new(picture.width as f32, picture.height as f32);
+    let image = images.add(Image::new(
+        Extent3d {
+            width: picture.width,
+            height: picture.height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        picture.pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    ));
+    let (area, _) = Dialog::FloorPreview.rects(pen.width, pen.height);
+    let scale = ((area.w - 2.0 * MARGIN) / size.x).min(250.0 / size.y);
+    let size = size * scale;
+    pen.image(
+        image,
+        TileRect {
+            x: area.x + (area.w - size.x) / 2.0,
+            y: area.y + 56.0 + (250.0 - size.y) / 2.0,
+            w: size.x,
+            h: size.y,
+        },
+        32.0,
+    );
+}
+
 fn draw_floor_panel(pen: &mut Pen, r: TileRect, panel: &FloorPanel, hover: Option<Hover>) {
     let floor = &panel.floor;
-    let name = clip(&floor.name, 33);
+    let name = clip(&floor.name, 26);
+    let table_name = clip(&panel.table_name, 26);
     let elevation = floor.elevation_ft;
     let ceiling = match floor.ceiling {
         Ceiling::Feet(feet) => crate::tr_format!("Потолок {feet} фут.", "Ceiling {feet} ft"),
         Ceiling::OpenSky => crate::tr!("Под открытым небом", "Open sky").to_owned(),
     };
     pen.text(
-        &name,
+        &crate::tr_format!("У мастера: {name}", "GM: {name}"),
         r.x + MARGIN,
-        r.y + 58.0,
+        r.y + 54.0,
         17.0,
         TEXT,
         Anchor::CENTER_LEFT,
@@ -990,9 +1066,17 @@ fn draw_floor_panel(pen: &mut Pen, r: TileRect, panel: &FloorPanel, hover: Optio
     pen.text(
         &details,
         r.x + MARGIN,
-        r.y + 81.0,
+        r.y + 97.0,
         13.0,
         DIM,
+        Anchor::CENTER_LEFT,
+    );
+    pen.text(
+        &crate::tr_format!("На столе: {table_name}", "On table: {table_name}"),
+        r.x + MARGIN,
+        r.y + 76.0,
+        15.0,
+        TEXT,
         Anchor::CENTER_LEFT,
     );
     for (action, rect) in floor_panel_buttons(r) {
