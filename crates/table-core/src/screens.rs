@@ -230,6 +230,7 @@ pub fn hit<T: Copy>(items: &[(T, TileRect)], x: f32, y: f32) -> Option<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RegistryButton {
     NewScene,
+    Generate,
     Import,
     Trash,
     Back,
@@ -299,6 +300,10 @@ pub fn header_buttons(
             (
                 RegistryButton::NewScene,
                 crate::tr!("+ Новая сцена", "+ New scene").to_owned(),
+            ),
+            (
+                RegistryButton::Generate,
+                crate::tr!("Генератор…", "Generate…").to_owned(),
             ),
             (
                 RegistryButton::Import,
@@ -778,12 +783,13 @@ mod tests {
             [
                 RegistryButton::Back,
                 RegistryButton::NewScene,
+                RegistryButton::Generate,
                 RegistryButton::Import,
                 RegistryButton::Trash,
             ]
         );
-        assert!(buttons[3].1.contains('3'));
-        let last = buttons[3].2;
+        assert!(buttons[4].1.contains('3'));
+        let last = buttons[4].2;
         assert!((last.x + last.w - (1280.0 - MARGIN)).abs() < 1.0);
         for pair in buttons.windows(2) {
             assert!(pair[0].2.x + pair[0].2.w <= pair[1].2.x, "left to right");

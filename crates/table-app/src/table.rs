@@ -37,6 +37,7 @@ mod audio;
 mod campaign_panel;
 mod draw;
 mod editor;
+mod generator;
 mod gm_bar;
 mod gm_menu;
 mod image_board;

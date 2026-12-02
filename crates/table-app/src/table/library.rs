@@ -356,6 +356,7 @@ pub(super) struct Library {
     /// The tile menu: which tile, and where it opened.
     pub menu: Option<(String, Vec2)>,
     pub dialog: Option<Dialog>,
+    pub generator: Option<super::generator::Generator>,
     pub audio_panel: Option<super::audio::Panel>,
     pub audio_output: Option<super::audio::Output>,
     /// Consume the Escape or click that closed audio before the editor reads it.
@@ -392,6 +393,7 @@ impl Library {
             picking: false,
             menu: None,
             dialog: None,
+            generator: None,
             audio_panel: None,
             audio_output: None,
             audio_panel_closed: false,
@@ -1091,18 +1093,14 @@ pub(super) fn screen_input(
     let Ok((entity, window, icon)) = gm_windows.single() else {
         return;
     };
-    if library.audio_panel_closed {
-        library.audio_panel_closed = false;
-    }
-    if library.audio_panel.is_some() {
-        let input = keys
-            .read()
-            .filter(|key| key.window == entity)
-            .cloned()
-            .collect();
-        let on_button =
-            super::audio::Panel::update(&mut library, &mut audio_preview, window, &mouse, input);
-        set_cursor(&mut commands, entity, icon, on_button);
+    if audio_panel_input(
+        &mut library,
+        &mut audio_preview,
+        (entity, window, icon),
+        &mouse,
+        &mut keys,
+        &mut commands,
+    ) {
         wheel.clear();
         dropped.clear();
         return;
@@ -1111,6 +1109,27 @@ pub(super) fn screen_input(
     if screen.is_changed() || library.scene_panel.captures_input() {
         keys.clear();
         wheel.clear();
+        return;
+    }
+    if library.generator.is_some() {
+        let action = generator_input(
+            &mut library,
+            &mut commands,
+            (entity, window, icon),
+            &keyboard,
+            &mouse,
+            &mut keys,
+        );
+        if let Some(action) = action {
+            let mut ctx = Ctx {
+                library: &mut library,
+                table: table.as_deref_mut(),
+                screen: &mut screen,
+            };
+            generator_action(&mut ctx, action, pack.as_deref());
+        }
+        wheel.clear();
+        dropped.clear();
         return;
     }
     import_dropped(&mut library, &mut dropped, *screen);
@@ -1149,20 +1168,7 @@ pub(super) fn screen_input(
         .cursor_position()
         .and_then(|c| hover_at(&library, &snapshot, window, c));
     drop(snapshot);
-    let delta: f32 = wheel
-        .read()
-        .map(|m| match m.unit {
-            MouseScrollUnit::Line => m.y * WHEEL_LINE,
-            MouseScrollUnit::Pixel => m.y,
-        })
-        .sum();
-    if delta != 0.0 && library.dialog.is_none() {
-        let scroll = tiles_layout(w, h, keys_of.len(), library.scroll - delta).scroll;
-        if (scroll - library.scroll).abs() > f32::EPSILON {
-            library.scroll = scroll;
-            library.menu = None;
-        }
-    }
+    scroll_registry(&mut library, &mut wheel, w, h, keys_of.len());
     set_hover(&mut library, hover);
     set_cursor(&mut commands, entity, icon, hover.is_some());
     let Some(cursor) = window.cursor_position() else {
@@ -1181,7 +1187,7 @@ pub(super) fn screen_input(
             table: table.as_deref_mut(),
             screen: &mut screen,
         };
-        click(&mut ctx, hover, &keys_of, &actions);
+        click(&mut ctx, hover, &keys_of, &actions, pack.as_deref());
         // A held click that opens the map or dismisses a dialog belongs to the library.
         if *ctx.screen == Screen::Edit {
             mouse.reset(MouseButton::Left);
@@ -1196,8 +1202,131 @@ pub(super) struct Ctx<'a, 'w> {
     pub screen: &'a mut Screen,
 }
 
+fn scroll_registry(
+    library: &mut ResMut<Library>,
+    wheel: &mut MessageReader<MouseWheel>,
+    width: f32,
+    height: f32,
+    entries: usize,
+) {
+    let delta: f32 = wheel
+        .read()
+        .map(|m| match m.unit {
+            MouseScrollUnit::Line => m.y * WHEEL_LINE,
+            MouseScrollUnit::Pixel => m.y,
+        })
+        .sum();
+    if delta != 0.0 && library.dialog.is_none() {
+        let scroll = tiles_layout(width, height, entries, library.scroll - delta).scroll;
+        if (scroll - library.scroll).abs() > f32::EPSILON {
+            library.scroll = scroll;
+            library.menu = None;
+        }
+    }
+}
+
+fn audio_panel_input(
+    library: &mut ResMut<Library>,
+    audio_preview: &mut super::audio::Preview,
+    (entity, window, icon): (Entity, &Window, Option<&CursorIcon>),
+    mouse: &ButtonInput<MouseButton>,
+    keys: &mut MessageReader<KeyboardInput>,
+    commands: &mut Commands,
+) -> bool {
+    if library.audio_panel_closed {
+        library.audio_panel_closed = false;
+    }
+    if library.audio_panel.is_none() {
+        return false;
+    }
+    let input = keys
+        .read()
+        .filter(|key| key.window == entity)
+        .cloned()
+        .collect();
+    let on_button = super::audio::Panel::update(library, audio_preview, window, mouse, input);
+    set_cursor(commands, entity, icon, on_button);
+    true
+}
+
+fn open_generator(ctx: &mut Ctx, pack: Option<&Pack>) {
+    ctx.library.menu = None;
+    ctx.library.notice = None;
+    ctx.library.generator =
+        pack.and_then(|pack| super::generator::Generator::new(ctx.table.as_deref(), pack));
+    if ctx.library.generator.is_none() {
+        ctx.library.notice = Some(
+            crate::tr!(
+                "Тема каменного подземелья недоступна",
+                "The Stone dungeon theme is unavailable"
+            )
+            .to_owned(),
+        );
+    }
+}
+
+fn generator_input(
+    library: &mut ResMut<Library>,
+    commands: &mut Commands,
+    (entity, window, icon): (Entity, &Window, Option<&CursorIcon>),
+    keyboard: &ButtonInput<KeyCode>,
+    mouse: &ButtonInput<MouseButton>,
+    keys: &mut MessageReader<KeyboardInput>,
+) -> Option<super::generator::Action> {
+    let generator = library.generator.as_ref()?;
+    let layout = super::generator::Layout::new(window.width(), window.height(), generator);
+    let hover = window
+        .cursor_position()
+        .and_then(|pos| layout.action_at(pos));
+    set_cursor(commands, entity, icon, hover.is_some());
+    let ctrl = super::input::ctrl_active(keyboard);
+    keys.read()
+        .filter(|key| key.window == entity && key.state == ButtonState::Pressed)
+        .find_map(|key| library.generator.as_mut()?.key(key, ctrl))
+        .or_else(|| {
+            mouse
+                .just_pressed(MouseButton::Left)
+                .then_some(hover)
+                .flatten()
+        })
+}
+
+fn generator_action(ctx: &mut Ctx, action: super::generator::Action, pack: Option<&Pack>) {
+    use super::generator::{Action, Problem};
+    match action {
+        Action::Cancel => ctx.library.generator = None,
+        Action::Create => {
+            let Some(scene) = ctx
+                .library
+                .generator
+                .as_ref()
+                .and_then(|generator| generator.draft.as_ref())
+                .map(|draft| draft.scene.clone())
+            else {
+                return;
+            };
+            if super::library_actions::save_new_scene(ctx, scene) {
+                ctx.library.generator = None;
+            } else if let Some(generator) = &mut ctx.library.generator {
+                generator.problem = Some(Problem::Save);
+            }
+        }
+        action => {
+            if let (Some(generator), Some(pack)) = (&mut ctx.library.generator, pack) {
+                generator.action(action, pack);
+            }
+        }
+    }
+}
+
 /// A left click on a screen.
-fn click(ctx: &mut Ctx, hover: Option<Hover>, keys: &[String], actions: &[TileAction]) {
+fn click(
+    ctx: &mut Ctx,
+    hover: Option<Hover>,
+    keys: &[String],
+    actions: &[TileAction],
+    pack: Option<&Pack>,
+) {
     match hover {
         Some(Hover::Answer(yes)) => answer_dialog(ctx, yes),
         Some(Hover::Floor(action)) => super::library_actions::floor_action(ctx, action),
@@ -1211,6 +1340,9 @@ fn click(ctx: &mut Ctx, hover: Option<Hover>, keys: &[String], actions: &[TileAc
                 ctx.library.menu = None;
                 tile_pressed(ctx, *action, &key);
             }
+        }
+        Some(Hover::Button(Button::Registry(RegistryButton::Generate))) => {
+            open_generator(ctx, pack);
         }
         Some(Hover::Button(button)) => button_pressed(ctx, button),
         Some(Hover::Tile(i)) => {
@@ -1326,3 +1458,6 @@ pub(super) fn handle_close(
         }
     }
 }
+
+#[cfg(test)]
+mod generator_tests;

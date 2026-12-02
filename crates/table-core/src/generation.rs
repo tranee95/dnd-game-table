@@ -1,0 +1,310 @@
+//! Deterministic stone dungeon plans. The preview owns the plan and seeds; files store a Scene.
+
+mod geometry;
+mod terrain;
+
+use crate::grid::{CellPos, GridSize};
+use crate::light::LightSource;
+use crate::pack::generation::{SceneTheme, SceneZone};
+use crate::pack::{Prop, TexturePack};
+use crate::placement::{self, Placement};
+use crate::scene::{Cell, CellKind, Rotation, Scene};
+use geometry::{Geometry, Room, adjacent, index, positions};
+use terrain::{Fields, hash, noise_key};
+
+pub use terrain::{NaturalArea, dress_woodland};
+
+pub const DUNGEON_THEME: &str = "stone_dungeon";
+pub const MAX_ROOMS: u16 = 64;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Density {
+    Sparse,
+    #[default]
+    Normal,
+    Dense,
+}
+
+impl Density {
+    const fn attempts(self) -> usize {
+        match self {
+            Self::Sparse => 1,
+            Self::Normal => 3,
+            Self::Dense => 6,
+        }
+    }
+
+    const fn woodland_chance(self) -> f64 {
+        match self {
+            Self::Sparse => 0.15,
+            Self::Normal => 0.30,
+            Self::Dense => 0.50,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Options {
+    pub grid: GridSize,
+    pub rooms: u16,
+    pub seed: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SizeError {
+    pub suggested: GridSize,
+    pub rooms: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GenerationError {
+    Size(SizeError),
+    Disconnected,
+}
+
+/// Suggested room count for a quick encounter, based on usable space.
+#[must_use]
+pub fn default_rooms(grid: GridSize) -> u16 {
+    let capacity = geometry::capacity(grid);
+    let target = (grid.cell_count() / 132).clamp(1, u64::from(MAX_ROOMS));
+    u16::try_from(target.min(u64::from(capacity.max(1)))).unwrap_or(1)
+}
+
+#[derive(Debug)]
+pub struct Dungeon {
+    options: Options,
+    geometry: Geometry,
+    base: Scene,
+}
+
+impl Dungeon {
+    /// Fixes geometry, protected cells, material patches and light before any furniture.
+    ///
+    /// # Errors
+    /// Returns a feasible grid and room count when the request exceeds the generator's capacity,
+    /// or a layout error if planned targets cannot be connected.
+    pub fn new(
+        options: Options,
+        theme: &SceneTheme,
+        pack: &TexturePack,
+    ) -> Result<Self, GenerationError> {
+        let geometry = Geometry::new(options).map_err(GenerationError::Size)?;
+        let grid = options.grid;
+        let fields = Fields::new(options.seed, grid);
+        let wall = material(theme, pack, "hall", CellKind::Wall, 0.0).unwrap_or(Cell {
+            kind: CellKind::Wall,
+            ..Cell::default()
+        });
+        let floor = material(theme, pack, "hall", CellKind::Floor, 0.0).unwrap_or(Cell {
+            kind: CellKind::Floor,
+            ..wall
+        });
+        let outside =
+            material(theme, pack, "surrounding_rock", CellKind::Void, 0.0).unwrap_or(Cell {
+                kind: CellKind::Void,
+                ..floor
+            });
+        let corridor = material(theme, pack, "corridor", CellKind::Floor, 0.0).unwrap_or(floor);
+        let entry =
+            material(theme, pack, "entrance_ground", CellKind::Void, 0.0).unwrap_or(outside);
+        let room_floors: Vec<_> = geometry
+            .rooms
+            .iter()
+            .map(|room| {
+                material(
+                    theme,
+                    pack,
+                    room.role,
+                    CellKind::Floor,
+                    fields.suitability(room.center()),
+                )
+                .unwrap_or(floor)
+            })
+            .collect();
+        let mut base = Scene::new(
+            crate::tr!("Каменное подземелье", "Stone dungeon"),
+            grid,
+            floor.theme,
+        );
+        for pos in positions(grid) {
+            let i = index(grid, pos);
+            let cell = match geometry.kinds[i] {
+                CellKind::Wall => wall,
+                CellKind::Floor => geometry.room_at[i].map_or(corridor, |room| room_floors[room]),
+                kind @ CellKind::Door { .. } => Cell { kind, ..wall },
+                _ if geometry.goals[0].x.abs_diff(pos.x) < 2 && pos.y < 2 => entry,
+                _ => outside,
+            };
+            let _ = base.set_cell(pos, cell);
+        }
+        for room in &geometry.rooms {
+            if let Some(sconce) = room.wall_cells().find(|&pos| {
+                base.cell(pos)
+                    .is_some_and(|cell| cell.kind == CellKind::Wall)
+            }) {
+                let _ = base.add_light(LightSource::torch(sconce));
+            }
+        }
+        for pos in positions(grid) {
+            let i = index(grid, pos);
+            if (pos.x + pos.y) % 5 == 0
+                && geometry.room_at[i].is_none()
+                && geometry.kinds[i] == CellKind::Floor
+                && let Some(sconce) = adjacent(grid, pos).find(|&cell| {
+                    geometry.kinds[index(grid, cell)] == CellKind::Wall
+                        && base.lights().iter().all(|light| light.source.pos != cell)
+                })
+            {
+                let _ = base.add_light(LightSource::torch(sconce));
+            }
+        }
+        // Reveal the approach up to the first door for the GM's eventual opening of the curtain.
+        let entrance = geometry.goals[0];
+        for y in 0..grid.rows() {
+            let pos = CellPos::new(entrance.x, y);
+            let kind = geometry.kinds[index(grid, pos)];
+            for x in entrance.x.saturating_sub(1)..=(entrance.x + 1).min(grid.cols() - 1) {
+                base.fog_mut().set_revealed(grid, CellPos::new(x, y), true);
+            }
+            if kind.opening().is_some() {
+                break;
+            }
+        }
+        let plan = Self {
+            options,
+            geometry,
+            base,
+        };
+        if !plan.reaches_goals(&plan.base, pack) {
+            return Err(GenerationError::Disconnected);
+        }
+        Ok(plan)
+    }
+
+    /// Ordered entrance, room targets and exit.
+    #[must_use]
+    pub fn goals(&self) -> &[CellPos] {
+        &self.geometry.goals
+    }
+
+    #[must_use]
+    pub fn reserved(&self, pos: CellPos) -> bool {
+        self.options.grid.contains(pos) && self.geometry.reserved[index(self.options.grid, pos)]
+    }
+
+    /// Returns a normal editable scene, deriving only props from the furnishing variant.
+    #[must_use]
+    pub fn furnish(
+        &self,
+        density: Density,
+        variant: u64,
+        theme: &SceneTheme,
+        pack: &TexturePack,
+    ) -> Scene {
+        let mut scene = self.base.clone();
+        let key = noise_key(self.options.seed, b"objects") ^ hash(variant);
+        for (i, room) in self.geometry.rooms.iter().enumerate() {
+            let Some(zone) = zone(theme, room.role) else {
+                continue;
+            };
+            let room_key = hash(key ^ i as u64);
+            let mut furniture: Vec<_> = zone.props.iter().filter_map(|id| pack.prop(id)).collect();
+            furniture.sort_by_key(|prop| {
+                (
+                    prop.placement == Placement::OnTop,
+                    std::cmp::Reverse(prop.width * prop.height),
+                    hash(room_key ^ noise_key(0, prop.id.as_bytes())),
+                )
+            });
+            for prop in furniture.into_iter().take(density.attempts()) {
+                self.place_prop(
+                    &mut scene,
+                    room,
+                    prop,
+                    pack,
+                    room_key ^ noise_key(0, prop.id.as_bytes()),
+                );
+            }
+        }
+        if self.reaches_goals(&scene, pack) {
+            scene
+        } else {
+            self.base.clone()
+        }
+    }
+
+    fn place_prop(
+        &self,
+        scene: &mut Scene,
+        room: &Room,
+        prop: &Prop,
+        pack: &TexturePack,
+        key: u64,
+    ) {
+        let mut candidates: Vec<_> = if prop.placement == Placement::InWall {
+            room.wall_cells().collect()
+        } else {
+            room.floor_cells().collect()
+        };
+        candidates.sort_by_key(|&pos| terrain::coordinate_hash(key, pos.x, pos.y));
+        for pos in candidates {
+            let turn = (terrain::coordinate_hash(key ^ 1, pos.x, pos.y) % 4) as usize;
+            let turns = [Rotation::R0, Rotation::R90, Rotation::R180, Rotation::R270];
+            for rotation in turns.into_iter().cycle().skip(turn).take(4) {
+                let new = prop.place(pos, rotation);
+                let ghost = placement::ghost(&new);
+                let (width, height) = ghost.footprint();
+                let clear = (pos.y..pos.y + height).all(|y| {
+                    (pos.x..pos.x + width).all(|x| {
+                        let cell = CellPos::new(x, y);
+                        !self.reserved(cell)
+                            && if prop.placement == Placement::InWall {
+                                room.wall_cells().any(|wall| wall == cell)
+                                    && scene.lights().iter().all(|light| light.source.pos != cell)
+                            } else {
+                                room.contains(cell)
+                            }
+                    })
+                });
+                if clear
+                    && placement::fits(scene, &pack.props, &ghost, prop.placement)
+                    && scene.add_object(new).is_ok()
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// Checks all targets in one traversal, treating ordinary doors as openable.
+    #[must_use]
+    pub fn reaches_goals(&self, scene: &Scene, pack: &TexturePack) -> bool {
+        geometry::reachable(scene, pack, &self.geometry.goals)
+    }
+}
+
+fn zone<'a>(theme: &'a SceneTheme, id: &str) -> Option<&'a SceneZone> {
+    theme.zones.iter().find(|zone| zone.id == id)
+}
+
+fn material(
+    theme: &SceneTheme,
+    pack: &TexturePack,
+    id: &str,
+    kind: CellKind,
+    moisture: f64,
+) -> Option<Cell> {
+    let palette = pack.catalog(kind);
+    let mut choices = zone(theme, id)?.materials.iter().filter_map(|id| {
+        palette
+            .iter()
+            .find(|(_, _, item)| item.id == *id && !item.flow)
+            .map(|&(theme, look, _)| Cell { kind, theme, look })
+    });
+    let base = choices.next()?;
+    Some(if moisture >= 0.55 {
+        choices.next().unwrap_or(base)
+    } else {
+        base
+    })
+}
