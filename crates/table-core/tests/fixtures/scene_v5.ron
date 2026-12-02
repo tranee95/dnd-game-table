@@ -1,0 +1,16 @@
+(
+    format: 5,
+    scene: (
+        name: "The hall",
+        theme: (0),
+        grid: (cols: 2, rows: 1),
+        cells: [(kind: Wall, theme: (0), look: 0), (kind: Floor, theme: (0), look: 0)],
+        objects: [(
+            id: (1), prop: "barrel", pos: (x: 1, y: 0), width: 1, height: 1,
+            rotation: R0, blocks: (movement: true, light: false, areas: false),
+        )],
+        notes: [(id: (2), pos: (x: 0, y: 0), text: "Entrance")],
+        next_id: 3,
+        ambient: Bright,
+    ),
+)
