@@ -242,3 +242,31 @@ fn automatic_route_chooses_shorter_flight_and_manual_route_uses_selected_one() {
     assert_eq!(gm.route_feet(), 30);
     assert_eq!(gm.table_floor(), 0);
 }
+
+#[test]
+fn lyra_resumes_from_either_landing_without_moving_until_confirmation() {
+    use table_core::files::{scene_from_ron, scene_to_ron};
+    let mut gm = session();
+    let cell = CellPos::new(0, 0);
+    gm.open_scene(scene_from_ron(include_str!("fixtures/scene_v9_stairs.ron")).unwrap(), gm.viewport);
+    assert!(gm.stop_on_stair(cell, "Lyra", 10));
+    assert!(gm.stop_on_stair(cell, "Mira", 5));
+    gm.apply(None, Command::ClearRoute);
+    for (floor, feet) in [(1, 5), (0, 10)] {
+        gm.select_floor(floor);
+        gm.apply(None, Command::ResumeStair(cell, 0));
+        gm.preview_route(None, Some(cell));
+        assert_eq!(gm.measured_points().last().unwrap().1.feet, feet);
+        assert_eq!(gm.scene.stairs()[0].positions[0].feet, 10);
+    }
+    assert!(gm.stop_on_stair(cell, "Lyra", 5));
+    assert_eq!(gm.scene.stairs()[0].positions.len(), 2);
+    assert_eq!(gm.scene.stairs()[0].positions[0].feet, 5);
+    gm.apply(None, Command::ResumeStair(cell, 0));
+    gm.apply(None, Command::RoutePoint(cell));
+    gm.apply(None, Command::ConfirmStairExit);
+    assert_eq!(gm.scene.stairs()[0].positions.len(), 1);
+    let saved = scene_from_ron(&scene_to_ron(&gm.scene).unwrap()).unwrap();
+    assert_eq!(saved.stairs()[0].positions[0].name, "Mira");
+}
+
