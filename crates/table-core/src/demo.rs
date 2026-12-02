@@ -1,5 +1,7 @@
 //! A small built-in scene to try the table before the editor exists.
 
+pub mod starter;
+
 use crate::grid::{CellPos, GridSize};
 use crate::light::{LightLevel, LightSource};
 use crate::scene::{Blocks, Cell, CellKind, NewObject, Rotation, Scene, ThemeId};

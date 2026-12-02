@@ -1,0 +1,9 @@
+[
+    (id: "starter_volcanic", name: "Вулканические земли", name_en: "Volcanic lands", zones: [
+        (id: "ash_road", materials: ["volcanic_ash", "volcanic_floor"], props: ["spikes", "travel_bedroll", "rope_coil"]),
+        (id: "fissure", materials: ["volcanic_lava", "volcanic_wall"], props: ["rope_coil", "wide_stone_bridge"]),
+        (id: "forge", materials: ["volcanic_floor", "volcanic_wall", "city_wall"], props: ["anvil", "weapon_rack", "bench", "iron_ingots", "grinding_wheel", "ore_cart", "split_firewood", "iron_hatch"]),
+        (id: "caldera", materials: ["volcanic_ash", "volcanic_lava"], props: ["ore_cart", "iron_ingots"]),
+        (id: "caldera_temple", materials: ["volcanic_floor", "volcanic_wall"], props: ["chapel_altar", "throne", "votive_candles", "book_lectern", "grand_steps", "ladder_shaft", "arcane_portal", "dragon_inlay", "rune_mosaic", "star_chart"]),
+    ]),
+]

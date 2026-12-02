@@ -1,0 +1,22 @@
+(
+    name: "Глубокие пещеры",
+    credits: (author: "DnD Table contributors, assisted by OpenAI image generation", source: "https://openai.com/index/introducing-4o-image-generation/", terms: "CC0 1.0 Universal"),
+    cell_px: 64,
+    materials: [
+        (id: "cave_shale", name: "Зеленоватый сланец", name_en: Some("Green shale"), kind: Floor, file: "cavern_shale.png"),
+        (id: "cave_ochre_floor", name: "Охристая порода", name_en: Some("Ochre rock floor"), kind: Floor, file: "cavern_ochre.png"),
+        (id: "cave_ochre_wall", name: "Скальная стена", name_en: Some("Rock wall"), kind: Wall, file: "cavern_ochre.png"),
+        (id: "cave_black", name: "Тёмная порода", name_en: Some("Dark bedrock"), kind: Outside, file: "cavern_bedrock.png"),
+    ],
+    themes: [
+        (name: "Глубокие пещеры", name_en: Some("Deep caverns"), floor: ["cave_shale","cave_ochre_floor"], wall: ["cave_ochre_wall"], outside: ["cave_black"]),
+    ],
+    props: [
+        (id: "ore_cart", name: "Вагонетка с рудой", name_en: Some("Loaded ore cart"), category: "container", file: "ore_cart.png", width: 1, height: 1, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "russet_mushrooms", name: "Рыжие грибы", name_en: Some("Russet mushrooms"), category: "nature", file: "russet_mushrooms.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "ladder_shaft", name: "Спуск на нижний этаж", name_en: Some("Ladder to lower floor"), category: "structure", file: "ladder_shaft.png", width: 2, height: 2, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "grave_slab", name: "Надгробная плита", name_en: Some("Grave slab"), category: "ruins", file: "grave_slab.png", width: 1, height: 2, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "rune_mosaic", name: "Рунная мозаика", name_en: Some("Rune mosaic"), category: "inlay", file: "rune_mosaic.png", width: 3, height: 3, blocks: (movement: false, light: false, areas: false), placement: Rug),
+        (id: "star_chart", name: "Карта созвездий", name_en: Some("Constellation chart"), category: "inlay", file: "star_chart.png", width: 3, height: 3, blocks: (movement: false, light: false, areas: false), placement: Rug),
+    ],
+)

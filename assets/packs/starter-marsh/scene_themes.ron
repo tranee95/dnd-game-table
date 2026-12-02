@@ -1,0 +1,8 @@
+[
+    (id: "starter_marsh", name: "Болотная низина", name_en: "Marsh", zones: [
+        (id: "raised_walkway", materials: ["marsh_stones", "marsh_reeds", "forest_planks"], props: ["rope_coil", "reed_clump", "timber_stairs", "wide_timber_bridge"]),
+        (id: "channel", materials: ["marsh_water"], props: ["rowboat", "reed_clump", "fish_trap", "wide_timber_bridge", "wide_stone_bridge"]),
+        (id: "flooded_ruins", materials: ["marsh_stones", "marsh_wall", "marsh_water"], props: ["chapel_altar", "tree_dead_2", "reed_clump", "woodland_fern", "votive_candles", "ladder_shaft"]),
+        (id: "bog_shelter", materials: ["marsh_stones", "marsh_wall", "marsh_reeds", "forest_planks"], props: ["cauldron", "bed", "crate", "fish_trap", "camp_kettle", "russet_mushrooms", "split_firewood", "oak_hatch"]),
+    ]),
+]

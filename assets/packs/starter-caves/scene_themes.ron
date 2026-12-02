@@ -1,0 +1,8 @@
+[
+    (id: "starter_caves", name: "Глубокие пещеры", name_en: "Deep caverns", zones: [
+        (id: "natural_passage", materials: ["cave_shale", "cave_ochre_wall", "cave_black"], props: ["russet_mushrooms", "rope_coil", "ladder_shaft"]),
+        (id: "cavern_chamber", materials: ["cave_ochre_floor", "cave_shale", "cave_ochre_wall"], props: ["well", "cage", "crate", "russet_mushrooms", "ore_cart"]),
+        (id: "burial_vault", materials: ["cave_ochre_floor", "cave_ochre_wall", "cave_black"], props: ["chapel_altar", "throne", "votive_candles", "book_lectern", "arcane_portal", "grave_slab", "stone_rosette", "rune_mosaic", "star_chart"]),
+        (id: "mine_shelter", materials: ["forest_planks", "cave_ochre_wall"], props: ["desk", "bed", "barrel", "ore_cart", "rope_coil", "travel_bedroll", "camp_kettle", "grinding_wheel", "iron_ingots", "timber_stairs", "loading_ramp", "ladder_shaft", "ridge_tent"]),
+    ]),
+]

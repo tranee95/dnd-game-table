@@ -1,0 +1,20 @@
+(
+    name: "Побережье",
+    credits: (author: "DnD Table contributors, assisted by OpenAI image generation", source: "https://openai.com/index/introducing-4o-image-generation/", terms: "CC0 1.0 Universal"),
+    cell_px: 64,
+    materials: [
+        (id: "coast_paving", name: "Прибрежный плитняк", name_en: Some("Coastal flagstone"), kind: Floor, file: "coast_stone.png"),
+        (id: "coast_wall", name: "Стена из песчаника", name_en: Some("Sandstone wall"), kind: Wall, file: "coast_stone.png"),
+        (id: "coast_sand", name: "Прибрежный песок", name_en: Some("Coastal sand"), kind: Outside, file: "coast_sand.png"),
+        (id: "coast_water", name: "Морское мелководье", name_en: Some("Sea shallows"), kind: Outside, file: "coast_water.png", flow: true),
+        (id: "coast_moss", name: "Заросшая земля", name_en: Some("Overgrown ground"), kind: Outside, file: "coast_moss.png"),
+    ],
+    themes: [
+        (name: "Побережье", name_en: Some("Coast"), floor: ["coast_paving"], wall: ["coast_wall"], outside: ["coast_sand","coast_water","coast_moss"]),
+    ],
+    props: [
+        (id: "rope_coil", name: "Бухта каната", name_en: Some("Coiled rope"), category: "decor", file: "rope_coil.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "fish_trap", name: "Рыболовная верша", name_en: Some("Fish trap"), category: "container", file: "fish_trap.png", width: 1, height: 1, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "loading_ramp", name: "Погрузочный подъём", name_en: Some("Loading ramp"), category: "structure", file: "loading_ramp.png", width: 2, height: 3, blocks: (movement: false, light: false, areas: false), placement: Ground),
+    ],
+)

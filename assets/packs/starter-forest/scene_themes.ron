@@ -1,0 +1,7 @@
+[
+    (id: "starter_forest", name: "Лесные окраины", name_en: "Woodland", zones: [
+        (id: "trail", materials: ["forest_path", "forest_needle"], props: ["tree_green", "tree_small", "stump", "woodland_fern", "russet_mushrooms", "travel_bedroll", "wide_timber_bridge", "ridge_tent"]),
+        (id: "lodge", materials: ["forest_planks", "forest_wall"], props: ["bed", "bench", "table_round_four", "split_firewood", "camp_kettle", "travel_bedroll", "apple_basket", "timber_stairs", "oak_hatch", "archery_target", "rag_doll"]),
+        (id: "ruined_shrine", materials: ["forest_path", "forest_wall", "forest_needle", "coast_moss"], props: ["chapel_altar", "tree_bright", "woodland_fern", "russet_mushrooms", "votive_candles", "arcane_portal", "grave_slab", "stone_rosette", "rune_mosaic", "star_chart"]),
+    ]),
+]

@@ -113,7 +113,9 @@ impl Settings {
         let mut preferences = self.preferences.clone();
         preferences.data_dir = folder;
         if self.save(preferences) {
+            let resources = library.resources.take();
             *library = Library::new(self.data_dir());
+            library.resources = resources;
             library.reload();
         }
     }
@@ -326,6 +328,15 @@ mod tests {
             picker: None,
         };
         let mut library = Library::new(&original);
+        let pack = table_core::pack::pack_from_ron(include_str!(
+            "../../../../assets/packs/dndavid/pack.ron"
+        ))
+        .unwrap();
+        library.resources = Some(table_core::pack::SceneResources::new(
+            &pack,
+            std::collections::HashSet::new(),
+            std::collections::HashSet::new(),
+        ));
         save_scene(&library.dir, "original", &demo_tavern()).unwrap();
         save_scene(&data_scenes_dir(&selected), "selected", &demo_tavern()).unwrap();
         save_campaign(
@@ -337,6 +348,7 @@ mod tests {
 
         settings.change_directory(&mut library, Some(selected.clone()));
         assert!(library.scene("selected").is_some());
+        assert!(!library.unavailable.is_empty());
         assert!(library.scene("original").is_none());
         assert_eq!(library.campaigns.len(), 1);
         assert!(data_scenes_dir(&original).join("original.ron").is_file());
@@ -350,6 +362,7 @@ mod tests {
         settings.change_directory(&mut library, Some(invalid));
         assert_eq!(settings.data_dir(), selected);
         assert!(library.scene("selected").is_some());
+        assert!(!library.unavailable.is_empty());
         assert!(settings.message.is_some());
 
         settings.change_directory(&mut library, None);

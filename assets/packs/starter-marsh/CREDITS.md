@@ -1,0 +1,13 @@
+# Marsh texture pack
+
+`textures/marsh_stones.png`, `textures/marsh_wall.png`, `textures/marsh_reeds.png`, `textures/marsh_water.png`.
+
+Original textures created for DnD Table by project contributors with OpenAI's built-in image generation, then cropped and prepared for tile repetition. [Image generation source](https://openai.com/index/introducing-4o-image-generation/).
+
+Released under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
+
+Prompt summary: straight-down, evenly lit fantasy map swatches without props or labels, covering wet slabs, wet masonry, peat and reeds, bogwater.
+
+Original prop sprites (cattails) created for DnD Table contributors using OpenAI image generation, under the same CC0 terms. Art direction: orthographic medieval tabletop objects, painted natural materials, transparent silhouettes.
+
+`objects/wide_timber_bridge.png` — original wide timber bridge sprite from the same CC0 project artwork, rendered from above on transparency.

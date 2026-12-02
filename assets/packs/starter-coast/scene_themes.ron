@@ -1,0 +1,8 @@
+[
+    (id: "starter_coast", name: "Побережье", name_en: "Coast", zones: [
+        (id: "tidal_channel", materials: ["coast_water"], props: ["rowboat", "fish_trap", "reed_clump", "wide_timber_bridge", "wide_stone_bridge"]),
+        (id: "shore", materials: ["coast_sand"], props: ["tree_small", "bush", "fish_trap", "reed_clump", "rope_coil", "ridge_tent"]),
+        (id: "wharf", materials: ["coast_paving", "coast_wall", "coast_sand", "forest_planks"], props: ["barrels_row", "crate", "rope_coil", "grain_sacks", "fish_trap", "loading_ramp", "oak_hatch", "produce_stall", "pottery_stall"]),
+        (id: "coastal_shrine", materials: ["coast_paving", "coast_wall", "coast_moss"], props: ["chapel_altar", "bench", "book_lectern", "votive_candles", "woodland_fern", "grand_steps", "arcane_portal", "grave_slab", "stone_rosette", "rune_mosaic", "star_chart"]),
+    ]),
+]

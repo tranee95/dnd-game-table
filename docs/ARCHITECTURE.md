@@ -228,6 +228,66 @@ Use art offered for free use by its author under CC0, CC BY or explicit public t
 Each pack's `CREDITS.md` records the author, source link and original terms. Exclude art
 from other franchises.
 
+## Scene-generation catalog
+
+`assets/packs/dndavid/scene_themes.ron` groups material and prop IDs by generation
+theme and by zone within that theme. Zone IDs describe settings such as `storeroom`,
+`flooded` or `bridge_crossing`. A zone lists suitable `materials`, `props`, or both.
+The same asset ID can appear in several zones and themes. `pack::generation` reads
+the RON and checks the references and coverage against `pack.ron`. The integration
+test also matches manifest entries to the PNG files in `textures/` and `objects/`.
+
+The existing pack entries supply material kinds and image files, and prop footprints,
+blocking, placement and support surfaces. The scene generator should use those entries
+and the editor's placement rules. A zone can narrow the setting further. For example,
+the editor allows a crossing prop on any non-wall ground in its footprint, while
+`deep_berth` reserves the sailing ship for a suitably large body of water.
+Effect bases use the separate `pack::EFFECT_ART` list and its shipped-pack test.
+
+Generation theme IDs are independent of the editor's numbered palettes. A saved cell
+resolves its `theme` and `look` against the editor's ordered lists in `pack.ron`.
+For a generated cell, resolve the selected material ID to a slot in the matching
+floor, wall or outside palette before writing the cell. Keep existing theme and
+material slots in place when adding new palette entries.
+
+## First-run scenes
+
+`demo::starter` reads the authored plans in `crates/table-core/src/demo/starter_maps.ron`
+and `demo/biomes/` and builds 40 editable scenes with props, lights, effects, notes and
+named fog areas.
+At first launch with this collection, the default library installs the maps and opens
+the registry. Each completed file is published without replacing existing files.
+Identical copies are reused and name conflicts get numbered copies. The completion
+receipts in `.starter-scenes/<permanent plan ID>` keep subsequent releases from restoring
+deleted maps or overwriting edited ones. Assign a new stable ID to each new authored map.
+Custom data folders remain user-managed. The pack catalog loads before library startup.
+The startup screen waits for the catalog, icon atlas, effect art, logo, library and
+player table before enabling screen input. Missing material and object images are
+reported during decoding. The library checks each scene against decoded assets,
+labels affected tiles unavailable and refuses to open those scenes.
+
+The first three palette slots come from DnDavid. The eight packs under
+`assets/packs/starter-*` follow in `demo::starter::PACKS` order. Keep the existing slots
+and append any new packs. Each starter pack has a `scene_themes.ron` and credits.
+The generation catalogs assign each pack's own assets to zones. A zone can also use
+material or prop IDs from another shipped pack, resolved by the combined catalog.
+Author new map layouts using the symbols in
+`demo::starter::paint` and existing prop IDs. Use the editor's effects for fire, smoke,
+wind and birds. Water and lava use the `flow` flag to animate their textures.
+Wide bridges use `Placement::Crossing` so their entire footprint carries a route over
+water or lava. Stairs, ramps and hatches are editable map objects. The `portal` prop
+category animates the sprite and its outline in both windows using the scene clock.
+These visual landmarks have no destination floor attached.
+An authored plan can use `swatches` to bind an ASCII cell symbol to a material ID
+from any installed palette. Saved cells retain their existing theme and look indices.
+Optional `details` use the same placements as `props` and receive IDs after the
+original objects, effects, lights and note. Ground patches and plant clusters are
+authored into the templates and stay editable after installation.
+The client also seeds the native RON scenes in `assets/scene-atlas` into the default
+registry. Floor ornaments use the Rug placement rule and leave movement, lighting and spell areas open.
+Each entry in the atlas catalog pairs a permanent receipt ID with its template filename, so a later
+release can add entries while preserving edits and deletions in the playing library.
+
 ## Where to add things
 
 - **A tool or mode**: `tools.rs` (`ToolKind`, `Mode`, `modes()`, and `ModeSpec` for the

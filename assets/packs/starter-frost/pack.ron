@@ -1,0 +1,18 @@
+(
+    name: "Морозное нагорье",
+    credits: (author: "DnD Table contributors, assisted by OpenAI image generation", source: "https://openai.com/index/introducing-4o-image-generation/", terms: "CC0 1.0 Universal"),
+    cell_px: 64,
+    materials: [
+        (id: "frost_hall", name: "Светлый плитняк", name_en: Some("Pale flagstone"), kind: Floor, file: "frost_flagstone.png"),
+        (id: "frost_wall", name: "Сланцевая кладка", name_en: Some("Slate masonry"), kind: Wall, file: "frost_slate.png"),
+        (id: "frost_ground", name: "Мёрзлая земля", name_en: Some("Frozen ground"), kind: Outside, file: "frost_ground.png"),
+    ],
+    themes: [
+        (name: "Морозное нагорье", name_en: Some("Frost highlands"), floor: ["frost_hall"], wall: ["frost_wall"], outside: ["frost_ground"]),
+    ],
+    props: [
+        (id: "travel_bedroll", name: "Походная скатка", name_en: Some("Travel bedroll"), category: "decor", file: "travel_bedroll.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "camp_kettle", name: "Походный чайник", name_en: Some("Camp kettle"), category: "decor", file: "camp_kettle.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "wide_stone_bridge", name: "Широкий каменный мост", name_en: Some("Wide stone bridge"), category: "crossing", file: "wide_stone_bridge.png", width: 4, height: 2, blocks: (movement: false, light: false, areas: false), placement: Crossing),
+    ],
+)

@@ -11,10 +11,10 @@ publish.workspace = true
 base64.workspace = true
 serde.workspace = true
 ron.workspace = true
+tempfile.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
-tempfile.workspace = true
 
 [lints]
 workspace = true
