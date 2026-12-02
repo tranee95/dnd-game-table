@@ -85,10 +85,16 @@ pub(super) struct SpellAim {
     /// Where a cone or a line starts, after the first click.
     pub origin: Option<Point>,
     preview: Option<Area>,
+    target: Option<usize>,
+    slices: Option<Result<Vec<Vec<CellPos>>, table_core::scene::Landing>>,
 }
 
 /// A drawn cell of a spell; the placed ones breathe.
+#[derive(Component, Default)]
+pub(super) struct SpellDrawing;
+
 #[derive(Component)]
+#[require(SpellDrawing)]
 pub(super) struct SpellCell {
     color: [f32; 3],
     /// Placed spells breathe in their own time; the preview stays still.
@@ -101,7 +107,9 @@ fn rgb(color: [u8; 3]) -> [f32; 3] {
 }
 
 /// The area under the mouse, and a click that places it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn aim_spell(
+    keys: Res<ButtonInput<KeyCode>>,
     gm_view: Res<GmView>,
     time: Res<Time>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -120,6 +128,16 @@ pub(super) fn aim_spell(
     let Ok(window) = gm_windows.single() else {
         return;
     };
+    let multiple = table.session.scene.floors().len() > 1 && armed.uses_floor_aim();
+    if multiple && menu.blocks_mouse() {
+        return;
+    }
+    if !multiple && aim.target.is_some() {
+        *aim = SpellAim::default();
+    }
+    if multiple && floor_aim_keys(&keys, time.elapsed_secs_f64(), armed, &mut aim, &mut table) {
+        return;
+    }
     let grid = table.session.scene.grid();
     let Some(at) = window
         .cursor_position()
@@ -128,9 +146,25 @@ pub(super) fn aim_spell(
     else {
         if aim.preview.is_some() {
             aim.preview = None;
+            aim.slices = None;
+            aim.target = None;
         }
         return;
     };
+    if multiple && table.session.spell_caster.is_none() {
+        if aim.preview.is_some() || aim.slices.is_some() {
+            *aim = SpellAim::default();
+        }
+        if mouse.just_pressed(MouseButton::Left) && !menu.blocks_mouse() {
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let pos = CellPos::new(at.x as u32, at.y as u32);
+            let caster = table.session.scene.landing(pos);
+            if table_core::spells::floors::can_cast_from(&table.session.scene, pos) {
+                table.session.spell_caster = Some(caster);
+            }
+        }
+        return;
+    }
     let origin = aim.origin.unwrap_or_else(|| snap_origin(armed.shape, at));
     let angle = if aim.origin.is_some() {
         angle_to(origin, at)
@@ -143,6 +177,21 @@ pub(super) fn aim_spell(
         origin,
         angle,
     };
+    if multiple {
+        let floor = table.session.scene.active_floor();
+        if aim.preview != Some(area) || aim.target != Some(floor) || table.is_changed() {
+            aim.slices = table.session.spell_preview(floor, area);
+            aim.preview = Some(area);
+            aim.target = Some(floor);
+        }
+        if mouse.just_pressed(MouseButton::Left)
+            && !menu.blocks_mouse()
+            && matches!(aim.slices, Some(Ok(_)))
+        {
+            table.session.spell_target = Some((floor, area));
+        }
+        return;
+    }
     if aim.preview != Some(area) {
         aim.preview = Some(area);
     }
@@ -156,6 +205,7 @@ pub(super) fn aim_spell(
     // Walls of force already on the map stop the new spell too.
     let cells = covered(&with_casts(&table.session.scene, &casts(&table)), &area);
     table.session.spells.push(PlacedSpell {
+        cast_id: None,
         spell: armed.spell,
         cells,
         from: origin,
@@ -163,6 +213,43 @@ pub(super) fn aim_spell(
         cast_at: time.elapsed_secs_f64(),
     });
     aim.origin = None;
+}
+
+fn floor_aim_keys(
+    keys: &ButtonInput<KeyCode>,
+    now: f64,
+    armed: table_core::spells::Armed,
+    aim: &mut ResMut<SpellAim>,
+    table: &mut ResMut<Table>,
+) -> bool {
+    for (key, up) in [(KeyCode::PageUp, true), (KeyCode::PageDown, false)] {
+        if keys.just_pressed(key)
+            && let Some(next) = table.session.scene.adjacent_floor(up)
+        {
+            table.session.select_floor(next);
+        }
+    }
+    if let Some((target, area)) = table.session.spell_target {
+        let area = Area {
+            shape: armed.shape,
+            reach: armed.reach,
+            ..area
+        };
+        if table.session.spell_target != Some((target, area)) {
+            table.session.spell_target = Some((target, area));
+        }
+        if keys.just_pressed(KeyCode::Enter) && table.session.apply_spell_target(now) {
+            **aim = SpellAim::default();
+        } else if keys.just_pressed(KeyCode::Backspace) {
+            table.session.spell_target = None;
+        } else if aim.target != Some(target) || aim.preview != Some(area) || table.is_changed() {
+            aim.preview = Some(area);
+            aim.target = Some(target);
+            aim.slices = table.session.spell_preview(target, area);
+        }
+        return true;
+    }
+    false
 }
 
 /// Removes finished flashes before redrawing the map.
@@ -181,7 +268,7 @@ pub(super) fn draw_spells(
     table: Res<Table>,
     aim: Res<SpellAim>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
-    old: Query<Entity, With<SpellCell>>,
+    old: Query<Entity, With<SpellDrawing>>,
 ) {
     if !table.is_changed() && !aim.is_changed() && !gm_view.is_changed() {
         return;
@@ -244,16 +331,32 @@ pub(super) fn draw_spells(
             draw(placed, n, pos, true);
         }
     }
-    let table_scene = table.session.table_scene();
-    for (n, placed) in table
-        .session
-        .spells_on_floor(table.session.table_floor())
-        .iter()
-        .enumerate()
-    {
-        for pos in table_core::spells::shown_cells(&table_scene, &placed.cells) {
-            draw(placed, n, pos, false);
+    let view =
+        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
+    for surface in std::iter::once(view.active()).chain(view.lower()) {
+        let floor = surface.active_floor();
+        for (n, placed) in table.session.spells_on_floor(floor).iter().enumerate() {
+            for &pos in &placed.cells {
+                if view.shows_spell_cell(floor, pos) {
+                    draw(placed, n, pos, false);
+                }
+            }
         }
+    }
+    if table.session.scene.floors().len() > 1
+        && table
+            .session
+            .armed_spell
+            .is_some_and(table_core::spells::Armed::uses_floor_aim)
+    {
+        draw_floor_aim(
+            &mut commands,
+            &table,
+            &aim,
+            window,
+            &on_gm,
+            (gm_cell, gm_left, gm_top),
+        );
     }
     draw_preview(
         &mut commands,
@@ -263,6 +366,98 @@ pub(super) fn draw_spells(
         &on_gm,
         (gm_cell, gm_left, gm_top),
     );
+}
+
+fn draw_floor_aim(
+    commands: &mut Commands,
+    table: &Table,
+    aim: &SpellAim,
+    window: &Window,
+    on_gm: &dyn Fn(CellPos) -> Vec2,
+    (size, left, top): (f32, f32, f32),
+) {
+    use bevy::sprite::Anchor;
+    let session = &table.session;
+    let scene = &session.scene;
+    let mut label = String::from(table_core::tr!(
+        "Укажите клетку мага",
+        "Choose the caster's cell"
+    ));
+    if let Some(caster) = session.spell_caster {
+        let target = aim.target.unwrap_or(scene.active_floor());
+        let name = |floor| scene.floors().nth(floor).map_or("", |f| f.name.as_str());
+        label = table_core::tr_format!(
+            "Из: {} · Цель: {}",
+            "From: {} · Target: {}",
+            name(caster.floor),
+            name(target)
+        );
+        label.push_str(table_core::tr!(" · PgUp/PgDn: этаж", " · PgUp/PgDn: floor"));
+        if let Some(area) = aim.preview {
+            let start = on_gm(caster.cell);
+            let end = Vec2::new(
+                left + area.origin.x * size - window.width() / 2.0,
+                window.height() / 2.0 - top - area.origin.y * size,
+            );
+            let delta = end - start;
+            commands.spawn((
+                SpellDrawing,
+                Sprite::from_color(Color::srgb(1.0, 0.82, 0.25), Vec2::new(delta.length(), 2.0)),
+                Transform::from_translation(((start + end) * 0.5).extend(4.4))
+                    .with_rotation(Quat::from_rotation_z(delta.to_angle())),
+            ));
+        }
+        match &aim.slices {
+            Some(Ok(slices)) => {
+                let counts = scene
+                    .floors()
+                    .zip(slices)
+                    .map(|(f, c)| format!("{} {}", f.name, c.len()))
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                label.push('\n');
+                label.push_str(&counts);
+                label.push_str(if session.spell_target.is_some() {
+                    table_core::tr!(
+                        " · Enter: Применить · Backspace: изменить",
+                        " · Enter: Apply · Backspace: retarget"
+                    )
+                } else {
+                    table_core::tr!(" · Щелчок: закрепить цель", " · Click: lock target")
+                });
+            }
+            Some(Err(hit)) => {
+                label.push_str(&table_core::tr_format!(
+                    "\nПрепятствие: {} ({}, {}). Сдвиньте точку.",
+                    "\nBlocked: {} ({}, {}). Move the target.",
+                    name(hit.floor),
+                    hit.cell.x + 1,
+                    hit.cell.y + 1
+                ));
+                commands.spawn((
+                    SpellDrawing,
+                    Sprite::from_color(Color::srgba(1.0, 0.12, 0.1, 0.7), Vec2::splat(size)),
+                    Transform::from_translation(on_gm(hit.cell).extend(4.45)),
+                ));
+            }
+            None => {}
+        }
+    }
+    let map = super::editor_layout(window).map;
+    commands.spawn((
+        SpellDrawing,
+        Text2d::new(label),
+        bevy::text::TextBounds::new_horizontal((map.w - 12.0).max(1.0)),
+        Anchor::TOP_LEFT,
+        super::ui_font(15.0),
+        TextColor(Color::WHITE),
+        bevy::text::TextBackgroundColor(Color::srgba(0.05, 0.06, 0.08, 0.92)),
+        Transform::from_xyz(
+            map.x + 6.0 - window.width() / 2.0,
+            window.height() / 2.0 - map.y - 4.0,
+            4.6,
+        ),
+    ));
 }
 
 /// The spell being aimed, on the GM map only, and where a cone or line starts.
@@ -282,7 +477,15 @@ fn draw_preview(
         .armed_spell
         .and_then(|a| SPELLS.get(a.spell))
         .map_or([255, 255, 255], |s| s.color));
-    for pos in covered(&with_casts(&table.session.scene, &casts(table)), &area) {
+    let cells = match &aim.slices {
+        Some(Ok(slices)) => slices
+            .get(table.session.scene.active_floor())
+            .cloned()
+            .unwrap_or_default(),
+        Some(Err(_)) => Vec::new(),
+        None => covered(&with_casts(&table.session.scene, &casts(table)), &area),
+    };
+    for pos in cells {
         let at = on_gm(pos);
         commands.spawn((
             SpellCell {

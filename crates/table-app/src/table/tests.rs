@@ -87,6 +87,82 @@ fn editor() -> (App, Entity) {
     (app, window)
 }
 
+#[test]
+fn fireball_from_gallery_is_previewed_before_applying_once() {
+    use table_core::scene::{BalconyMark, GateSide};
+    let (mut app, window) = editor();
+    app.init_resource::<Time>()
+        .init_resource::<super::spells::SpellAim>()
+        .add_systems(
+            Update,
+            super::spells::aim_spell
+                .after(input::place_on_click)
+                .run_if(in_edit),
+        );
+    let mut scene = Scene::new("Hall", GridSize::new(12, 12).unwrap(), ThemeId(0));
+    for floor in 0..2 {
+        if floor == 1 {
+            scene.add_floor_above("Gallery").unwrap();
+        }
+        for y in 0..12 {
+            for x in 0..12 {
+                scene
+                    .set_cell(
+                        CellPos::new(x, y),
+                        Cell {
+                            kind: CellKind::Floor,
+                            ..Cell::default()
+                        },
+                    )
+                    .unwrap();
+            }
+        }
+    }
+    let caster = CellPos::new(6, 6);
+    scene.set_balcony_mark(caster, BalconyMark::OpenEdge(GateSide::West), true);
+    let session = &mut app.world_mut().resource_mut::<Table>().session;
+    session.open_scene(scene, session.viewport);
+    session.apply(None, Command::ArmSpell(0));
+    let cursor = |app: &mut App, x: f32, y: f32| {
+        let world = app.world_mut();
+        let (step, left, top) = super::gm_map_view(
+            world.get::<Window>(window).unwrap(),
+            world.resource::<GmView>(),
+        )
+        .fit(world.resource::<Table>().session.scene.grid());
+        world
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(left + x * step, top + y * step)));
+    };
+    cursor(&mut app, 6.5, 6.5);
+    app.update();
+    click_map(&mut app);
+    assert_eq!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .spell_caster
+            .unwrap()
+            .cell,
+        caster
+    );
+    press(&mut app, window, KeyCode::PageDown, "");
+    cursor(&mut app, 5.05, 6.05);
+    click_map(&mut app);
+    let s = &app.world().resource::<Table>().session;
+    assert_eq!(s.table_floor(), 1);
+    assert_eq!(s.spell_target.unwrap().0, 0);
+    assert!(s.spells.is_empty() && s.spells_on_floor(1).is_empty());
+    press(&mut app, window, KeyCode::PageUp, "");
+    press(&mut app, window, KeyCode::Enter, "");
+    press(&mut app, window, KeyCode::Enter, "");
+    let s = &app.world().resource::<Table>().session;
+    assert_eq!(s.spells.len(), 1);
+    assert_eq!(s.spells_on_floor(0).len(), 1);
+    assert!(s.spells[0].cells.contains(&caster));
+}
+
 fn click_map(app: &mut App) {
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()

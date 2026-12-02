@@ -224,6 +224,14 @@ gameplay audio transitions.
    by elevation. The new floor is selected after checking that its scene or campaign still
    fits the file limit. Switching floors preserves the measurement and clears selection and undo history.
    Active spells stay assigned to their floors in the open session.
+   For spherical spells in multilevel scenes, `spells/floors.rs` checks the straight
+   caster-to-target segment against floor elevations, ceilings, openings and area blockers.
+   A second calculation from the target tests cell centers in the 3D sphere. Spread
+   spends remaining radius around obstacles. The GM clicks the caster, switches floors
+   with PgUp/PgDn, then clicks to lock the snapped center. The GM can inspect each named
+   slice and count, retarget with Backspace, or apply with Enter. Each slice uses the same
+   cast timestamp. Table tints and particles use the projected surface's fog.
+   Single-floor scenes retain their original spell controls.
    The right-click **Balcony** menu on an upper floor marks decking, a hole through the
    floor, and any side as open edge, railing, or passage. **Mark position on floor** from
    the same cell menu adds a label, changes it, or clears it with an empty label. The label

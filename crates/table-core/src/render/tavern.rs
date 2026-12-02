@@ -72,6 +72,18 @@ impl<'a> TavernView<'a> {
         cell.is_some_and(|cell| cell.kind != CellKind::Void) && !opening
     }
 
+    /// Spell tints and bursts use the fog of the projected surface.
+    #[must_use]
+    pub fn shows_spell_cell(&self, floor: usize, pos: CellPos) -> bool {
+        if self.active_surface(pos) {
+            floor == self.active.active_floor() && self.is_active_revealed(pos)
+        } else {
+            self.lower()
+                .is_some_and(|scene| scene.active_floor() == floor)
+                && self.lower_revealed(pos)
+        }
+    }
+
     /// Hidden tiles and their outlines must stay out of the transparent cutaway.
     #[must_use]
     pub fn draw_active_tile(&self, pos: CellPos) -> bool {

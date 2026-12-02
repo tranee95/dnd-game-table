@@ -53,6 +53,35 @@ pub struct Particle {
     pub phase: f32,
 }
 
+impl Particle {
+    /// Fit a rotated spell sprite inside the union of its revealed affected cells.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    pub fn fit_spell_cells(
+        &mut self,
+        aspect: f32,
+        cells: &std::collections::HashSet<CellPos>,
+    ) -> bool {
+        let (sin, cos) = self.angle.sin_cos();
+        let half_width = cos.abs().midpoint(aspect * sin.abs());
+        let half_height = sin.abs().midpoint(aspect * cos.abs());
+        let width = self.size * half_width;
+        let height = self.size * half_height;
+        for y in (self.y - height).floor() as i32..=(self.y + height).floor() as i32 {
+            for x in (self.x - width).floor() as i32..=(self.x + width).floor() as i32 {
+                if let (Ok(col), Ok(row)) = (u32::try_from(x), u32::try_from(y))
+                    && cells.contains(&CellPos::new(col, row))
+                {
+                    continue;
+                }
+                let dx = (x as f32 - self.x).max(self.x - (x + 1) as f32).max(0.0);
+                let dy = (y as f32 - self.y).max(self.y - (y + 1) as f32).max(0.0);
+                self.size = self.size.min((dx / half_width).max(dy / half_height));
+            }
+        }
+        self.size > 0.0
+    }
+}
+
 /// Most particles one effect ever has, so a scene full of effects stays cheap.
 pub const MAX_PARTICLES: usize = 40;
 
