@@ -51,7 +51,47 @@ pub struct Campaign {
     journal: Vec<JournalEntry>,
     /// Scene that was open when play stopped; the next evening starts there.
     current: Option<CampaignSceneId>,
+    #[serde(default)]
+    previous: Option<CampaignSceneId>,
+    #[serde(default)]
+    today: Vec<CampaignSceneId>,
     next_id: u32,
+}
+
+/// A GM-only choice. A visit is recorded only when the choice is shown.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SceneSelection(Option<CampaignSceneId>);
+
+impl SceneSelection {
+    #[must_use]
+    pub const fn selected(&self) -> Option<CampaignSceneId> {
+        self.0
+    }
+
+    pub fn select(&mut self, campaign: &Campaign, id: CampaignSceneId) -> bool {
+        if campaign.scene(id).is_none() {
+            return false;
+        }
+        self.0 = Some(id);
+        true
+    }
+
+    #[must_use]
+    pub fn preview<'a>(&self, campaign: &'a Campaign) -> Option<&'a Scene> {
+        campaign.scene(self.0?)
+    }
+
+    pub fn cancel(&mut self) {
+        self.0 = None;
+    }
+
+    pub fn show(&mut self, campaign: &mut Campaign, date: impl Into<String>) -> bool {
+        let Some(id) = self.0.take().filter(|&id| campaign.scene(id).is_some()) else {
+            return false;
+        };
+        campaign.start_session(date);
+        campaign.open_scene(id)
+    }
 }
 
 impl Campaign {
@@ -63,6 +103,8 @@ impl Campaign {
             scenes: Vec::new(),
             journal: Vec::new(),
             current: None,
+            previous: None,
+            today: Vec::new(),
             next_id: 1,
         }
     }
@@ -101,13 +143,63 @@ impl Campaign {
         self.current
     }
 
+    #[must_use]
+    pub const fn previous(&self) -> Option<CampaignSceneId> {
+        self.previous
+    }
+
+    #[must_use]
+    pub fn today(&self) -> &[CampaignSceneId] {
+        &self.today
+    }
+
+    pub fn search_scenes(&self, query: &str) -> impl Iterator<Item = &CampaignScene> {
+        let query = query.trim().to_lowercase();
+        self.scenes
+            .iter()
+            .filter(move |copy| query.is_empty() || copy.scene.name.to_lowercase().contains(&query))
+    }
+
+    pub fn add_today(&mut self, id: CampaignSceneId) -> bool {
+        if self.scene(id).is_none() || self.today.contains(&id) {
+            return false;
+        }
+        self.today.push(id);
+        true
+    }
+
+    pub fn remove_today(&mut self, id: CampaignSceneId) -> bool {
+        let before = self.today.len();
+        self.today.retain(|&item| item != id);
+        self.today.len() != before
+    }
+
+    /// Drops a prepared scene at the position currently occupied by another scene.
+    pub fn move_today(&mut self, id: CampaignSceneId, target: CampaignSceneId) -> bool {
+        let (Some(from), Some(to)) = (
+            self.today.iter().position(|&item| item == id),
+            self.today.iter().position(|&item| item == target),
+        ) else {
+            return false;
+        };
+        if from == to {
+            return false;
+        }
+        self.today.remove(from);
+        self.today.insert(to, id);
+        true
+    }
+
     /// Opens a scene for play and records it in today's journal entry.
     /// Returns false if the campaign has no such scene.
     pub fn open_scene(&mut self, id: CampaignSceneId) -> bool {
         let Some(name) = self.scene(id).map(|s| s.name.clone()) else {
             return false;
         };
-        self.current = Some(id);
+        if self.current != Some(id) {
+            self.previous = self.current;
+            self.current = Some(id);
+        }
         if let Some(entry) = self.journal.last_mut()
             && !entry.scenes.contains(&name)
         {
@@ -141,6 +233,10 @@ impl Campaign {
         if self.current == Some(id) {
             self.current = None;
         }
+        if self.previous == Some(id) {
+            self.previous = None;
+        }
+        self.remove_today(id);
         self.scenes.len() != before
     }
 
@@ -175,6 +271,17 @@ impl Campaign {
             && self.scene(current).is_none()
         {
             return Err("current scene is missing".into());
+        }
+        if let Some(previous) = self.previous
+            && (self.current == Some(previous) || !ids.contains(&previous.0))
+        {
+            return Err("invalid previous scene".into());
+        }
+        let mut prepared = std::collections::HashSet::new();
+        for id in &self.today {
+            if ids.binary_search(&id.0).is_err() || !prepared.insert(id) {
+                return Err("invalid prepared scene".into());
+            }
         }
         for s in &self.scenes {
             s.scene

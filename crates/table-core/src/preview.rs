@@ -2,8 +2,11 @@
 //! its texture, or a plain colour when there is no texture pack.
 
 use crate::grid::{CellPos, GridSize};
-use crate::render::Rgba;
-use crate::scene::{Cell, Scene};
+use crate::render::{Palette, Rgba, View, cell_colors, light_factor};
+use crate::scene::{Cell, CellKind, MapObject, Rotation, Scene};
+use crate::spells::light_with_casts;
+use crate::viewport::Viewport;
+use crate::walls::wall_sample;
 
 /// Side in pixels of a texture's shrunk copy, and the most a cell takes in a preview.
 pub const MINI: u32 = 8;
@@ -16,6 +19,196 @@ pub struct Picture {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+}
+
+#[derive(Debug)]
+pub struct PropPicture<'a> {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: &'a [u8],
+}
+
+/// Prop geometry in cells, shared by the player preview and the sprite renderer.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn prop_picture_placement(object: &MapObject, width: u32, height: u32) -> ([f32; 2], [f32; 2]) {
+    let (w, h) = (width.max(1) as f32, height.max(1) as f32);
+    let scale = (object.width as f32 / w).min(object.height as f32 / h);
+    let (cols, rows) = object.footprint();
+    (
+        [w * scale, h * scale],
+        [
+            object.pos.x as f32 + cols as f32 / 2.0,
+            object.pos.y as f32 + rows as f32 / 2.0,
+        ],
+    )
+}
+
+/// A reduced image of the calibrated player frame after opening this scene.
+#[must_use]
+pub fn player_frame<'a>(
+    scene: &Scene,
+    viewport: Viewport,
+    mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
+    prop_picture: impl Fn(&str) -> Option<PropPicture<'a>>,
+) -> Picture {
+    let grid = scene.grid();
+    let viewport = viewport.for_scene(grid);
+    let screen = viewport.screen();
+    let (screen_width, screen_height) = (screen.width_px.max(1), screen.height_px.max(1));
+    let longest = screen_width.max(screen_height).max(PREVIEW_MAX);
+    let scaled = |v| (u64::from(v) * u64::from(PREVIEW_MAX) / u64::from(longest)).max(1);
+    let width = u32::try_from(scaled(screen_width)).unwrap_or(1);
+    let height = u32::try_from(scaled(screen_height)).unwrap_or(1);
+    let light = light_with_casts(scene, &[]);
+    let seen = scene.table_view();
+    let palette = Palette::default();
+    let flat = cell_colors(&seen, &light, &palette, View::Table);
+    let (ox, oy) = viewport.origin_px(grid);
+    let cell_px = viewport.calibration().cell_px();
+    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    for py in 0..height {
+        for px in 0..width {
+            let sample = |p, extent, size| {
+                u32::try_from((2 * u64::from(p) + 1) * u64::from(extent) / (2 * u64::from(size)))
+                    .unwrap_or_default()
+            };
+            let (x, y) = (
+                sample(px, screen_width, width),
+                sample(py, screen_height, height),
+            );
+            let Some(pos) = viewport.cell_at(x, y, grid) else {
+                pixels.extend([0, 0, 0, 255]);
+                continue;
+            };
+            let mut color = flat[(pos.y * grid.cols() + pos.x) as usize];
+            if scene.fog().is_revealed(grid, pos)
+                && let Some(cell) = seen.cell(pos)
+                && matches!(
+                    cell.kind,
+                    CellKind::Floor | CellKind::Wall | CellKind::Breach
+                )
+            {
+                let (sample, turned) = wall_sample(&seen, pos, cell.kind);
+                let (u, v) = viewport.unturn_pixel(x, y);
+                let col = (u - ox) % cell_px * MINI / cell_px;
+                let row = (v - oy) % cell_px * MINI / cell_px;
+                let (col, row) = if turned {
+                    (row, MINI - 1 - col)
+                } else {
+                    (col, row)
+                };
+                if let Some(texel) =
+                    mini(sample, cell).and_then(|pixels| pixels.get((row * MINI + col) as usize))
+                {
+                    let factor = light_factor(light.get(pos));
+                    color = texel.map(|c| u8::try_from(u16::from(c) * factor / 256).unwrap_or(c));
+                    color[3] = 255;
+                }
+            }
+            pixels.extend(color);
+        }
+    }
+    let mut picture = Picture {
+        width,
+        height,
+        pixels,
+    };
+    let props = scene
+        .objects()
+        .iter()
+        .filter_map(|object| Some((object, prop_picture(&object.prop)?)));
+    draw_player_props(scene, &light, &mut picture, viewport, props);
+    picture
+}
+
+/// Rasterizes only projected prop bounds. The same per-cell fog masks the prop image and terrain.
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+fn draw_player_props<'a>(
+    scene: &Scene,
+    light: &crate::light::LightMap,
+    frame: &mut Picture,
+    viewport: Viewport,
+    props: impl Iterator<Item = (&'a MapObject, PropPicture<'a>)>,
+) {
+    let grid = scene.grid();
+    let visible = viewport.shown(grid);
+    let (origin_x, origin_y) = viewport.origin_px(grid);
+    let cell = viewport.calibration().cell_px() as f32;
+    let screen = viewport.screen();
+    let (screen_width, screen_height) = (
+        screen.width_px.max(1) as f32,
+        screen.height_px.max(1) as f32,
+    );
+    let (sx, sy) = (
+        frame.width as f32 / screen_width,
+        frame.height as f32 / screen_height,
+    );
+    let project = |x: f32, y: f32| {
+        let x = (x - visible.first.x as f32) * cell + origin_x as f32;
+        let y = (y - visible.first.y as f32) * cell + origin_y as f32;
+        let (x, y) = match viewport.turn() {
+            1 => (screen_width - y, x),
+            2 => (screen_width - x, screen_height - y),
+            3 => (y, screen_height - x),
+            _ => (x, y),
+        };
+        (x * sx, y * sy)
+    };
+    for (object, art) in props {
+        let ([pw, ph], [cx, cy]) = prop_picture_placement(object, art.width, art.height);
+        let (rw, rh) = if matches!(object.rotation, Rotation::R90 | Rotation::R270) {
+            (ph / 2.0, pw / 2.0)
+        } else {
+            (pw / 2.0, ph / 2.0)
+        };
+        let (ax, ay) = project(cx - rw, cy - rh);
+        let (bx, by) = project(cx + rw, cy + rh);
+        let xs = ax.min(bx).floor() as u32..(ax.max(bx).ceil() as u32).min(frame.width);
+        let ys = ay.min(by).floor() as u32..(ay.max(by).ceil() as u32).min(frame.height);
+        for py in ys {
+            for px in xs.clone() {
+                let x = ((px as f32 + 0.5) / sx) as u32;
+                let y = ((py as f32 + 0.5) / sy) as u32;
+                let Some(pos) = viewport.cell_at(x, y, grid) else {
+                    continue;
+                };
+                if !scene.fog().is_revealed(grid, pos) {
+                    continue;
+                }
+                let (u, v) = viewport.unturn_pixel(x, y);
+                let dx = (u as f32 + 0.5 - origin_x as f32) / cell + visible.first.x as f32 - cx;
+                let dy = (v as f32 + 0.5 - origin_y as f32) / cell + visible.first.y as f32 - cy;
+                let (dx, dy) = match object.rotation {
+                    Rotation::R0 => (dx, dy),
+                    Rotation::R90 => (dy, -dx),
+                    Rotation::R180 => (-dx, -dy),
+                    Rotation::R270 => (-dy, dx),
+                };
+                let (u, v) = (dx / pw + 0.5, dy / ph + 0.5);
+                if !(0.0..1.0).contains(&u) || !(0.0..1.0).contains(&v) {
+                    continue;
+                }
+                let index = ((v * art.height as f32) as usize * art.width as usize
+                    + (u * art.width as f32) as usize)
+                    * 4;
+                let Some(src) = art.rgba.get(index..index + 4) else {
+                    continue;
+                };
+                let dest = ((py * frame.width + px) * 4) as usize;
+                let alpha = u32::from(src[3]);
+                let factor = u32::from(light_factor(light.get(pos)));
+                for (source, target) in src[..3].iter().zip(&mut frame.pixels[dest..dest + 3]) {
+                    let shaded = u32::from(*source) * factor / 256;
+                    *target = ((shaded * alpha + u32::from(*target) * (255 - alpha)) / 255) as u8;
+                }
+            }
+        }
+    }
 }
 
 /// Shrinks the `side`×`side` square at (`x0`, `y0`) of an RGBA picture to [`MINI`]×[`MINI`]
@@ -109,7 +302,7 @@ pub fn preview<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::{CellKind, ThemeId};
+    use crate::scene::ThemeId;
 
     const RED: Rgba = [200, 0, 0, 255];
     const BLUE: Rgba = [0, 0, 200, 255];

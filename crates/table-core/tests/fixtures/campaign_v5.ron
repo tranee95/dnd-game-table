@@ -1,0 +1,23 @@
+(
+    format: 5,
+    campaign: (
+        name: "Old campaign",
+        players: ["Player"],
+        scenes: [(
+            id: (1),
+            source: Some("tavern"),
+            scene: (
+                name: "Таверна",
+                theme: (0),
+                grid: (cols: 1, rows: 1),
+                cells: [(kind: Floor, theme: (0), look: 0)],
+                objects: [],
+                notes: [],
+                next_id: 1,
+            ),
+        )],
+        journal: [(date: "2026-12-01", scenes: ["Таверна"])],
+        current: Some((1)),
+        next_id: 2,
+    ),
+)

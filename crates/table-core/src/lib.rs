@@ -4,6 +4,7 @@
 pub mod art;
 pub mod calibration;
 pub mod campaign;
+pub mod campaign_panel;
 pub mod cell_menu;
 pub mod cursor;
 pub mod demo;

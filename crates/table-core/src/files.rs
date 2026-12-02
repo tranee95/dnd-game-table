@@ -20,7 +20,7 @@ use crate::scene::Scene;
 /// Format 5 adds windows, paired gates and wall breaches and upgrades legacy rowboats.
 pub const SCENE_FORMAT: u32 = 5;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
-pub const CAMPAIGN_FORMAT: u32 = 5;
+pub const CAMPAIGN_FORMAT: u32 = 6;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -172,7 +172,7 @@ pub fn campaign_to_ron(campaign: &Campaign) -> Result<String, FileError> {
 pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
     let format = read_format(text, CAMPAIGN_FORMAT)?;
     let mut campaign = match format {
-        1..=5 => parse::<CampaignFileIn>(text)?.campaign,
+        1..=6 => parse::<CampaignFileIn>(text)?.campaign,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     campaign.validate().map_err(FileError::Invalid)?;
@@ -364,21 +364,21 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 5", "format: 6")),
-            Err(FileError::Newer { found: 6, .. })
+            campaign_from_ron(&text.replace("format: 6", "format: 7")),
+            Err(FileError::Newer { found: 7, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
 
-    /// A format 1 campaign still loads, and new ones are written as format 5: a program that
+    /// A format 1 campaign still loads, and new ones are written as format 6: a program that
     /// does not know a field refuses the file instead of dropping the field on its next save.
     #[test]
-    fn campaigns_are_written_as_format_5_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_6_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 5"), "{text}");
+        assert!(text.contains("format: 6"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 5", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 6", "format: 1")).unwrap(),
             c
         );
     }

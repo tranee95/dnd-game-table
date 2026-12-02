@@ -369,3 +369,132 @@ fn a_table_shore_uses_only_revealed_land_and_water() {
         assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 200));
     });
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn campaign_panel_actions_keep_the_player_scene_until_show() {
+    use table_core::campaign::Campaign;
+    use table_core::campaign_panel::PanelLayout;
+    use table_core::registry::TileRect;
+    use table_core::store::load_campaigns;
+
+    let (mut app, window) = editor();
+    let directory = tempfile::tempdir().unwrap();
+    let mut library = library::Library::new(directory.path());
+    let mut campaign = Campaign::new("Campaign");
+    let grid = GridSize::new(10, 8).unwrap();
+    let mut tavern = Scene::new("Таверна", grid, ThemeId(0));
+    let tavern_id = campaign.add_scene_copy(&tavern, None);
+    let castle_id = campaign.add_scene_copy(&Scene::new("Замок", grid, ThemeId(0)), None);
+    let mill_id = campaign.add_scene_copy(&Scene::new("Мельница", grid, ThemeId(0)), None);
+    assert!(campaign.add_today(castle_id));
+    assert!(campaign.add_today(tavern_id));
+    library.campaign = Some("demo".into());
+    library.campaigns.push(("demo".into(), campaign));
+    app.insert_resource(library)
+        .insert_resource(Screen::Campaign)
+        .init_resource::<Time>()
+        .add_systems(
+            Update,
+            super::campaign_panel::input.before(library::screen_input),
+        )
+        .add_systems(Update, library::show_curtain.after(library::screen_input));
+    let cover = app
+        .world_mut()
+        .spawn((library::TableCover, Visibility::Inherited))
+        .id();
+    app.update();
+
+    let closed = PanelLayout::new(1280.0, 720.0, false);
+    let preview = PanelLayout::new(1280.0, 720.0, true);
+    let center = |r: TileRect| Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
+    let point_at = |app: &mut App, r| {
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(center(r)));
+    };
+    let click = |app: &mut App, r| {
+        point_at(app, r);
+        click_map(app);
+    };
+    click(&mut app, closed.tab);
+    point_at(&mut app, closed.row(2).1);
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    point_at(&mut app, closed.row(1).0);
+    {
+        let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        mouse.clear_just_pressed(MouseButton::Left);
+        mouse.release(MouseButton::Left);
+    }
+    app.update();
+    click(&mut app, closed.row(1).0);
+    assert_eq!(
+        app.world().get::<Visibility>(cover),
+        Some(&Visibility::Inherited)
+    );
+    click(&mut app, preview.show);
+    assert_eq!(
+        app.world().get::<Visibility>(cover),
+        Some(&Visibility::Hidden)
+    );
+    assert_eq!(
+        app.world().resource::<Table>().session.scene.name,
+        "Таверна"
+    );
+
+    let cell = CellPos::new(0, 0);
+    tavern.fog_mut().set_revealed(grid, cell, true);
+    app.world_mut().resource_mut::<Table>().session.scene = tavern;
+    let path = app
+        .world()
+        .resource::<library::Library>()
+        .campaigns_dir
+        .clone();
+    let before_cancel = std::fs::read(path.join("demo.ron")).unwrap();
+    click(&mut app, closed.tab);
+    press(&mut app, window, KeyCode::KeyM, "МЕЛЬНИЦА");
+    click(&mut app, closed.row(0).0);
+    click(&mut app, preview.cancel);
+    assert_eq!(std::fs::read(path.join("demo.ron")).unwrap(), before_cancel);
+    assert_eq!(
+        app.world().get::<Visibility>(cover),
+        Some(&Visibility::Hidden)
+    );
+    assert_eq!(
+        app.world().resource::<Table>().session.scene.name,
+        "Таверна"
+    );
+    click(&mut app, closed.row(0).0);
+    click(&mut app, preview.show);
+    assert_eq!(
+        app.world().resource::<Table>().session.scene.name,
+        "Мельница"
+    );
+
+    click(&mut app, closed.tab);
+    click(&mut app, closed.previous);
+    {
+        let library = app.world().resource::<library::Library>();
+        let (_, campaign) = library.current_campaign().unwrap();
+        let tavern_preview = library.scene_panel.selection.preview(campaign).unwrap();
+        assert!(tavern_preview.fog().is_revealed(grid, cell));
+        assert_eq!(campaign.current(), Some(mill_id));
+    }
+    press(&mut app, window, KeyCode::Escape, "");
+    click(&mut app, closed.row(2).0);
+    click(&mut app, preview.show);
+    assert_eq!(app.world().resource::<Table>().session.scene.name, "Замок");
+    let (reopened, errors) = load_campaigns(&path);
+    assert_eq!(errors.len(), 0, "{errors:?}");
+    let (_, campaign) = &reopened[0];
+    assert_eq!(campaign.today(), &[tavern_id, castle_id]);
+    assert_eq!(campaign.previous(), Some(mill_id));
+    assert_eq!(
+        campaign.journal()[0].scenes,
+        ["Таверна", "Мельница", "Замок"]
+    );
+}

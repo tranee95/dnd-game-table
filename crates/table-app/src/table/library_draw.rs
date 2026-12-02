@@ -109,7 +109,7 @@ impl Pen<'_, '_, '_> {
 }
 
 /// At most `n` letters, with an ellipsis when cut.
-fn clip(text: &str, n: usize) -> String {
+pub(super) fn clip(text: &str, n: usize) -> String {
     if text.chars().count() <= n {
         text.to_owned()
     } else {

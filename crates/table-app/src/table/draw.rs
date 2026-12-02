@@ -89,25 +89,19 @@ pub(super) fn smooth_cell_image(scene: &Scene) -> Image {
 /// Size and turn of a prop's sprite: the picture keeps its proportions inside the prop's
 /// cells, then turns with the prop.
 pub(super) fn prop_sprite(object: &MapObject, tile: &Tile, cell: f32) -> (Vec2, Quat, Vec2) {
-    #[allow(clippy::cast_precision_loss)]
-    let (cells_w, cells_h) = (object.width as f32 * cell, object.height as f32 * cell);
-    #[allow(clippy::cast_precision_loss)]
-    let (img_w, img_h) = (tile.width.max(1) as f32, tile.height.max(1) as f32);
-    let scale = (cells_w / img_w).min(cells_h / img_h);
-    let size = Vec2::new(img_w * scale, img_h * scale);
+    let (size, center) =
+        table_core::preview::prop_picture_placement(object, tile.width, tile.height);
     let turn = match object.rotation {
         Rotation::R0 => 0.0,
         Rotation::R90 => -std::f32::consts::FRAC_PI_2,
         Rotation::R180 => std::f32::consts::PI,
         Rotation::R270 => std::f32::consts::FRAC_PI_2,
     };
-    let (w, h) = object.footprint();
-    #[allow(clippy::cast_precision_loss)]
-    let center = Vec2::new(
-        (object.pos.x as f32 + w as f32 / 2.0) * cell,
-        (object.pos.y as f32 + h as f32 / 2.0) * cell,
-    );
-    (size, Quat::from_rotation_z(turn), center)
+    (
+        Vec2::from_array(size) * cell,
+        Quat::from_rotation_z(turn),
+        Vec2::from_array(center) * cell,
+    )
 }
 
 /// A prop placed later lies on top of earlier ones.
