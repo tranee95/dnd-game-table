@@ -1,17 +1,11 @@
 //! Shortest routes on the D&D grid. The search tracks the cost of the next diagonal.
 
 use std::cmp::Reverse;
-use std::collections::BinaryHeap;
+use std::collections::{BinaryHeap, HashMap};
 
 use crate::grid::CellPos;
 use crate::pack::TexturePack;
-use crate::scene::{CellKind, Scene};
-
-pub(crate) fn diagonal_count(path: &[CellPos]) -> usize {
-    path.windows(2)
-        .filter(|pair| pair[0].x != pair[1].x && pair[0].y != pair[1].y)
-        .count()
-}
+use crate::scene::{CellKind, Landing, Scene};
 
 fn blocked_cells(scene: &Scene, pack: Option<&TexturePack>) -> Vec<bool> {
     let grid = scene.grid();
@@ -55,89 +49,144 @@ fn blocked_cells(scene: &Scene, pack: Option<&TexturePack>) -> Vec<bool> {
             }
         }
     }
+    let above_ground = scene.adjacent_floor(false).is_some();
+    if above_ground {
+        for (i, b) in blocked.iter_mut().enumerate() {
+            let i = u32::try_from(i).unwrap_or_default();
+            let cell = CellPos::new(i % cols, i / cols);
+            *b |= scene.cell(cell).is_none_or(|c| c.kind == CellKind::Void)
+                || scene.balcony().get(&cell).is_some_and(|m| m.opening);
+        }
+    }
     blocked
 }
 
-/// Finds a shortest leg, excluding the starting cell.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Measure {
+    pub floor: usize,
+    pub feet: u64,
+    pub expensive: bool,
+}
+pub type RouteLeg = Vec<(CellPos, Measure)>;
+
+pub(crate) fn accessible(scene: &Scene, pack: Option<&TexturePack>, end: Landing) -> bool {
+    let floor = scene.at_floor(end.floor);
+    floor.grid().contains(end.cell) && !blocked_cells(&floor, pack)[index(scene, end.cell)]
+}
+fn index(scene: &Scene, cell: CellPos) -> usize {
+    (cell.y * scene.grid().cols() + cell.x) as usize
+}
+
+/// Searches the grid and bidirectional flights in one graph, with parity in every state.
 pub(crate) fn find(
     scene: &Scene,
     pack: Option<&TexturePack>,
-    from: CellPos,
-    to: CellPos,
-    next_diagonal_expensive: bool,
-) -> Option<Vec<CellPos>> {
+    from: Landing,
+    to: Landing,
+    initial: Measure,
+) -> Option<RouteLeg> {
     let grid = scene.grid();
-    if !grid.contains(from) || !grid.contains(to) {
+    if !grid.contains(from.cell) || !grid.contains(to.cell) {
         return None;
     }
-    let cols = grid.cols();
-    let index = |cell: CellPos| (cell.y * cols + cell.x) as usize;
-    let cell_at = |index: usize| {
-        let index = u32::try_from(index).unwrap_or_default();
-        CellPos::new(index % cols, index / cols)
-    };
-    let blocked = blocked_cells(scene, pack);
-    if blocked[index(to)] {
+    let multilevel = !scene.stairs().is_empty();
+    if !multilevel && from.floor != to.floor {
         return None;
     }
-    if from == to {
-        return Some(Vec::new());
-    }
-
-    let estimate = |cell: CellPos, parity: u32| {
-        let dx = to.x.abs_diff(cell.x);
-        let dy = to.y.abs_diff(cell.y);
-        dx.max(dy) + dx.min(dy).midpoint(parity)
+    let mut masks = HashMap::new();
+    let mut blocked = |p: Landing| {
+        let mask = masks.entry(p.floor).or_insert_with(|| {
+            let floor = scene.at_floor(p.floor);
+            blocked_cells(&floor, pack)
+        });
+        mask[index(scene, p.cell)]
     };
-    let start = index(from) * 2 + usize::from(next_diagonal_expensive);
-    let mut costs = vec![u32::MAX; blocked.len() * 2];
-    let mut parents = vec![0; costs.len()];
-    let mut open = BinaryHeap::new();
-    let remaining = estimate(from, u32::from(next_diagonal_expensive));
-    costs[start] = 0;
-    open.push(Reverse((remaining, remaining, start)));
-
-    while let Some(Reverse((total, remaining, state))) = open.pop() {
-        if total - remaining != costs[state] {
+    if blocked(from) || blocked(to) {
+        return None;
+    }
+    let estimate = |end: Landing| {
+        if multilevel {
+            0
+        } else {
+            5 * u64::from(
+                to.cell
+                    .x
+                    .abs_diff(end.cell.x)
+                    .max(to.cell.y.abs_diff(end.cell.y)),
+            )
+        }
+    };
+    let start = (from, initial.expensive);
+    let mut costs = HashMap::from([(start, initial.feet)]);
+    let mut parents = HashMap::new();
+    let mut open = BinaryHeap::from([Reverse((
+        initial.feet + estimate(from),
+        initial.feet,
+        start,
+    ))]);
+    while let Some(Reverse((_, feet, state @ (here, parity)))) = open.pop() {
+        if costs[&state] != feet {
             continue;
         }
-        let here = cell_at(state / 2);
         if here == to {
             let mut path = Vec::new();
-            let mut step = state;
-            while step != start {
-                path.push(cell_at(step / 2));
-                step = parents[step];
+            let mut cursor = state;
+            while cursor != start {
+                path.push((
+                    cursor.0.cell,
+                    Measure {
+                        floor: cursor.0.floor,
+                        feet: costs[&cursor],
+                        expensive: cursor.1,
+                    },
+                ));
+                cursor = parents[&cursor];
             }
             path.reverse();
             return Some(path);
         }
-
-        for y in here.y.saturating_sub(1)..=(here.y + 1).min(grid.rows() - 1) {
-            for x in here.x.saturating_sub(1)..=(here.x + 1).min(grid.cols() - 1) {
-                let next = CellPos::new(x, y);
-                let cell = index(next);
-                if next == here || blocked[cell] {
-                    continue;
-                }
-                let diagonal = x != here.x && y != here.y;
-                if diagonal
-                    && (blocked[index(CellPos::new(x, here.y))]
-                        || blocked[index(CellPos::new(here.x, y))])
+        let mut visit = |next: Landing, expensive: bool, distance: u64| {
+            let next_state = (next, expensive);
+            let Some(cost) = feet.checked_add(distance) else {
+                return;
+            };
+            if costs.get(&next_state).is_none_or(|old| cost < *old) {
+                costs.insert(next_state, cost);
+                parents.insert(next_state, state);
+                open.push(Reverse((
+                    cost.saturating_add(estimate(next)),
+                    cost,
+                    next_state,
+                )));
+            }
+        };
+        let cell = here.cell;
+        let on_floor = |x, y| Landing {
+            cell: CellPos::new(x, y),
+            ..here
+        };
+        for y in cell.y.saturating_sub(1)..=(cell.y + 1).min(grid.rows() - 1) {
+            for x in cell.x.saturating_sub(1)..=(cell.x + 1).min(grid.cols() - 1) {
+                let next = on_floor(x, y);
+                let diagonal = x != cell.x && y != cell.y;
+                if next == here
+                    || blocked(next)
+                    || diagonal && (blocked(on_floor(x, cell.y)) || blocked(on_floor(cell.x, y)))
                 {
                     continue;
                 }
-                let parity = state % 2 == 1;
-                let cost = costs[state] + 1 + u32::from(diagonal && parity);
-                let next_parity = parity ^ diagonal;
-                let next_state = cell * 2 + usize::from(next_parity);
-                if cost < costs[next_state] {
-                    costs[next_state] = cost;
-                    parents[next_state] = state;
-                    let remaining = estimate(next, u32::from(next_parity));
-                    open.push(Reverse((cost + remaining, remaining, next_state)));
-                }
+                visit(
+                    next,
+                    parity ^ diagonal,
+                    if parity && diagonal { 10 } else { 5 },
+                );
             }
+        }
+        if let Some(stair) = scene.stair_at(here)
+            && let Some(other) = stair.other(here)
+            && !blocked(other)
+        {
+            visit(other, parity, stair.feet(scene));
         }
     }
     None

@@ -76,6 +76,9 @@ pub struct Session {
     before_edit: Option<(Scene, Vec<PlacedSpell>)>,
     edit_growth: Growth,
     pub route: Vec<CellPos>,
+    pub measures: Vec<crate::route::Measure>,
+    pub route_preview: Option<(CellPos, Option<crate::route::RouteLeg>)>,
+    pub pending_stair: Option<crate::scene::Landing>,
     pub route_unreachable: Option<CellPos>,
     pub pointer: Option<CellPos>,
     pub pointer_generation: u64,
@@ -149,6 +152,9 @@ impl Session {
             before_edit: None,
             edit_growth: Growth::default(),
             route: Vec::new(),
+            measures: Vec::new(),
+            pending_stair: None,
+            route_preview: None,
             route_unreachable: None,
             pointer: None,
             pointer_generation: 0,
@@ -193,6 +199,8 @@ impl Session {
         self.viewport = viewport;
         self.history.clear();
         self.route.clear();
+        self.measures.clear();
+        self.route_preview = None;
         self.route_unreachable = None;
         self.pointer = None;
         self.before_edit = None;
@@ -201,6 +209,7 @@ impl Session {
         self.table_floor = scene.active_floor();
         self.scene = scene;
         self.show_lower_floor = false;
+        self.pending_stair = None;
         self.inactive_floor_spells.clear();
         self.showing_image = false;
         self.active_handout = None;
@@ -307,6 +316,7 @@ impl Session {
     }
 
     fn reset_for_floor(&mut self, previous: usize) {
+        self.route_preview = None;
         let spells = self
             .inactive_floor_spells
             .remove(&self.scene.active_floor())
@@ -316,7 +326,6 @@ impl Session {
         self.history.clear();
         self.before_edit = None;
         self.edit_growth = Growth::default();
-        self.route.clear();
         self.route_unreachable = None;
         self.pointer = None;
         self.carrying = None;
@@ -350,6 +359,9 @@ impl Session {
     /// then it drops what the select tool carries, and only then does it go back to the
     /// select tool. Returns the command to do, if any.
     pub fn escape(&mut self) -> Option<Command> {
+        if self.pending_stair.take().is_some() {
+            return None;
+        }
         if self.carrying.is_none() && (!self.route.is_empty() || self.route_unreachable.is_some()) {
             return Some(Command::ClearRoute);
         }
@@ -566,6 +578,9 @@ impl Session {
         self.stroke_start = self.stroke_start.map(|p| growth.translate(p));
         self.brush_last = self.brush_last.map(|p| growth.translate(p));
         self.pointer = self.pointer.map(|p| growth.translate(p));
+        if let Some(end) = &mut self.pending_stair {
+            end.cell = growth.translate(end.cell);
+        }
         self.route_unreachable = self.route_unreachable.map(|p| growth.translate(p));
         for pos in self.route.iter_mut().chain(&mut self.refused.0) {
             *pos = growth.translate(*pos);
@@ -671,6 +686,120 @@ impl Session {
         self.brush_last = Some(cell);
     }
 
+    pub fn preview_route(&mut self, pack: Option<&TexturePack>, cell: Option<CellPos>) {
+        self.route_preview = cell
+            .filter(|_| !self.route.is_empty())
+            .map(|cell| (cell, self.route_leg(pack, cell)));
+    }
+
+    fn route_leg(
+        &self,
+        pack: Option<&TexturePack>,
+        cell: CellPos,
+    ) -> Option<crate::route::RouteLeg> {
+        let to = self.scene.landing(cell);
+        let initial = self
+            .measures
+            .last()
+            .copied()
+            .unwrap_or(crate::route::Measure {
+                floor: to.floor,
+                ..Default::default()
+            });
+        let from = crate::scene::Landing {
+            floor: initial.floor,
+            cell: self.route.last().copied().unwrap_or(cell),
+        };
+        crate::route::find(&self.scene, pack, from, to, initial)
+    }
+
+    pub fn measured_points(&self) -> impl Iterator<Item = (CellPos, crate::route::Measure)> + '_ {
+        self.route
+            .iter()
+            .copied()
+            .zip(self.measures.iter().copied())
+            .chain(
+                self.route_preview
+                    .iter()
+                    .filter_map(|(_, leg)| leg.as_ref())
+                    .flatten()
+                    .copied(),
+            )
+    }
+
+    fn extend_route(&mut self, pack: Option<&TexturePack>, cell: CellPos) -> bool {
+        let leg = self.route_leg(pack, cell);
+        self.route_unreachable = leg.is_none().then_some(cell);
+        let Some(leg) = leg else {
+            return false;
+        };
+        if self.route.is_empty() {
+            self.route.push(cell);
+            self.measures.push(crate::route::Measure {
+                floor: self.scene.active_floor(),
+                ..Default::default()
+            });
+        }
+        for (pos, m) in leg {
+            self.route.push(pos);
+            self.measures.push(m);
+        }
+        true
+    }
+
+    /// Distance walked on each floor and each flight, including the live hover leg.
+    #[must_use]
+    pub fn measure_summary(&self) -> String {
+        let mut path = self.measured_points().map(|(_, m)| m);
+        let Some(mut prev) = path.next() else {
+            return String::new();
+        };
+        let mut parts = Vec::new();
+        let mut floor_ft = 0;
+        let mut partial = None;
+        for step in path {
+            let length = step.feet - prev.feet;
+            if step.floor == prev.floor {
+                floor_ft += length;
+            } else {
+                if floor_ft > 0 {
+                    parts.push(format!(
+                        "{} {floor_ft}",
+                        self.scene.floors().nth(prev.floor).map_or("", |f| &f.name)
+                    ));
+                }
+                parts.push(crate::tr_format!("лестница {length}", "stairs {length}"));
+                if prev.feet < 30 && step.feet > 30 {
+                    partial = Some((30 - prev.feet, length));
+                }
+                floor_ft = 0;
+            }
+            prev = step;
+        }
+        if floor_ft > 0 {
+            parts.push(format!(
+                "{} {floor_ft}",
+                self.scene.floors().nth(prev.floor).map_or("", |f| &f.name)
+            ));
+        }
+        let total = prev.feet;
+        if parts.is_empty() {
+            return crate::tr!("Маршрут 0 фт", "Route 0 ft").to_owned();
+        }
+        let sum = parts.join(" + ");
+        let mut label = crate::tr_format!(
+            "{sum} = {total} фт · ход 30",
+            "{sum} = {total} ft · move 30"
+        );
+        if let Some((used, length)) = partial {
+            label.push_str(&crate::tr_format!(
+                " ({used} из {length} на лестнице)",
+                " ({used} of {length} on stairs)"
+            ));
+        }
+        label
+    }
+
     /// Number of individual grid steps in the route.
     #[must_use]
     pub fn route_length(&self) -> u64 {
@@ -680,8 +809,7 @@ impl Session {
     /// Total distance, with every second diagonal costing ten feet.
     #[must_use]
     pub fn route_feet(&self) -> u64 {
-        (self.route_length() + crate::route::diagonal_count(&self.route) as u64 / 2)
-            * u64::from(crate::light::CELL_FT)
+        self.measures.last().map_or(0, |m| m.feet)
     }
 
     #[must_use]
@@ -695,6 +823,7 @@ impl Session {
     /// Does one GM command.
     #[allow(clippy::too_many_lines)]
     pub fn apply(&mut self, pack: Option<&TexturePack>, command: Command) {
+        self.route_preview = None;
         if self.apply_spell_command(command) {
             return;
         }
@@ -715,6 +844,10 @@ impl Session {
                     }
                     let grid = self.scene.grid();
                     let restore = |pos| edit.growth.untranslate(pos).filter(|&p| grid.contains(p));
+                    self.pending_stair = self.pending_stair.and_then(|mut end| {
+                        end.cell = restore(end.cell)?;
+                        Some(end)
+                    });
                     let route_len = self.route.len();
                     self.route.retain_mut(|pos| {
                         if let Some(restored) = restore(*pos) {
@@ -730,6 +863,8 @@ impl Session {
                         self.route_unreachable = self.route_unreachable.and_then(restore);
                     } else {
                         self.route.clear();
+                        self.measures.clear();
+                        self.route_preview = None;
                         self.route_unreachable = None;
                     }
                     self.carrying = None;
@@ -742,19 +877,94 @@ impl Session {
                 self.pointer_generation = self.pointer_generation.wrapping_add(1);
             }
             Command::RoutePoint(cell) => {
-                let start = self.route.last().copied().unwrap_or(cell);
-                let expensive = !crate::route::diagonal_count(&self.route).is_multiple_of(2);
-                let leg = crate::route::find(&self.scene, pack, start, cell, expensive);
-                self.route_unreachable = leg.is_none().then_some(cell);
-                if let Some(leg) = leg {
-                    if self.route.is_empty() {
-                        self.route.push(start);
-                    }
-                    self.route.extend(leg);
+                self.extend_route(pack, cell);
+            }
+            Command::StartStair(cell) => {
+                let end = self.scene.landing(cell);
+                if crate::route::accessible(&self.scene, pack, end)
+                    && self.scene.stair_at(end).is_none()
+                {
+                    self.pending_stair = Some(end);
+                } else {
+                    self.refused.0 = vec![cell];
                 }
             }
+            Command::FinishStair(cell) => {
+                let end = self.scene.landing(cell);
+                if let Some(start) = self.pending_stair
+                    && start.floor != end.floor
+                    && [start, end].into_iter().all(|e| {
+                        self.scene.stair_at(e).is_none()
+                            && crate::route::accessible(&self.scene, pack, e)
+                    })
+                {
+                    self.begin_edit();
+                    self.scene.stairs.push(crate::scene::Stair {
+                        ends: [start, end],
+                        open: true,
+                        manual_ft: None,
+                    });
+                    self.pending_stair = None;
+                    self.finish_edit();
+                } else {
+                    self.refused.0 = vec![cell];
+                }
+            }
+            Command::InspectStair(cell) | Command::TraverseStair(cell) => {
+                let end = self.scene.landing(cell);
+                if let Some(stair) = self.scene.stair_at(end)
+                    && let Some(other) = stair.other(end)
+                {
+                    if matches!(command, Command::TraverseStair(_)) {
+                        if !crate::route::accessible(&self.scene, pack, other)
+                            || !self.extend_route(pack, cell)
+                        {
+                            self.route_unreachable = Some(cell);
+                            return;
+                        }
+                        let prev = self.measures.last().copied().unwrap_or_default();
+                        self.route.push(other.cell);
+                        self.measures.push(crate::route::Measure {
+                            floor: other.floor,
+                            feet: prev.feet + stair.feet(&self.scene),
+                            ..prev
+                        });
+                    }
+                    self.select_floor(other.floor);
+                    self.view_wants.push(Command::CenterGmOn(other.cell));
+                }
+            }
+            Command::RemoveStair(cell)
+            | Command::ToggleStair(cell)
+            | Command::StairLength(cell, _) => {
+                let end = self.scene.landing(cell);
+                if let Some(i) = self.scene.stairs.iter().position(|s| s.ends.contains(&end)) {
+                    self.begin_edit();
+                    let stair = self.scene.stairs[i];
+                    match command {
+                        Command::ToggleStair(_) => self.scene.stairs[i].open = !stair.open,
+                        Command::StairLength(_, change) => {
+                            self.scene.stairs[i].manual_ft = change.map(|up| {
+                                if up {
+                                    (stair.feet(&self.scene) + 5)
+                                        .min(crate::scene::Stair::MAX_MANUAL_FT)
+                                } else {
+                                    stair.feet(&self.scene).saturating_sub(5).max(5)
+                                }
+                            })
+                        }
+                        _ => {
+                            self.scene.stairs.remove(i);
+                        }
+                    }
+                    self.finish_edit();
+                }
+            }
+            Command::StairMenu(_) => {}
             Command::ClearRoute => {
                 self.route.clear();
+                self.measures.clear();
+                self.route_preview = None;
                 self.route_unreachable = None;
             }
 

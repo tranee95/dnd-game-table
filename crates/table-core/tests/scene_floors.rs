@@ -98,7 +98,7 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
     std::fs::write(&recording, recording_bytes).unwrap();
     save_campaign(root.path(), file, &campaign).unwrap();
     let text = std::fs::read_to_string(manifest).unwrap();
-    assert!(text.contains("format: 10"));
+    assert!(text.contains("format: 11"));
     let (loaded, errors) = load_campaigns(root.path());
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(loaded[0].1, campaign);

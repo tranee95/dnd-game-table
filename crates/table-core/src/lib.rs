@@ -35,7 +35,7 @@ pub mod preview;
 pub mod registry;
 pub mod render;
 pub mod ribbon;
-mod route;
+pub mod route;
 pub mod scene;
 pub mod screens;
 pub mod session;
