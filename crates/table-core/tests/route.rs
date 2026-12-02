@@ -262,6 +262,14 @@ fn lyra_resumes_from_either_landing_without_moving_until_confirmation() {
         assert_eq!(gm.measured_points().last().unwrap().1.feet, feet);
         assert_eq!(gm.scene.stairs()[0].positions[0].feet, 10);
     }
+    for (floor, feet) in [(0, 5), (1, 10)] {
+        gm.select_floor(floor);
+        gm.apply(None, Command::ResumeStair(cell, 0));
+        gm.apply(None, Command::TraverseStair(cell));
+        assert_eq!(gm.scene.active_floor(), 1 - floor);
+        assert_eq!(gm.route_feet(), feet);
+        assert_eq!(gm.scene.stairs()[0].positions[0].feet, 10);
+    }
     assert!(gm.stop_on_stair(cell, "Lyra", 5));
     assert_eq!(gm.scene.stairs()[0].positions.len(), 2);
     assert_eq!(gm.scene.stairs()[0].positions[0].feet, 5);
