@@ -868,6 +868,24 @@ fn hover_at(library: &Library, page: &Page, window: &Window, cursor: Vec2) -> Op
         })
 }
 
+fn import_dropped(
+    library: &mut ResMut<Library>,
+    dropped: &mut MessageReader<FileDragAndDrop>,
+    screen: Screen,
+) {
+    let files: Vec<PathBuf> = dropped
+        .read()
+        .filter_map(|d| match d {
+            FileDragAndDrop::DroppedFile { path_buf, .. } => Some(path_buf.clone()),
+            _ => None,
+        })
+        .collect();
+    // Each of these borrows the library mutably, which redraws the screen: only when needed.
+    if !files.is_empty() && screen == Screen::Registry && !library.picking {
+        import_files(library, &files);
+    }
+}
+
 /// The registry and campaign screens: typing, the wheel, clicks on buttons and tiles, the
 /// right button's menu, and files dropped on the window.
 #[allow(clippy::too_many_arguments)]
@@ -910,17 +928,7 @@ pub(super) fn screen_input(
         wheel.clear();
         return;
     }
-    let files: Vec<PathBuf> = dropped
-        .read()
-        .filter_map(|d| match d {
-            FileDragAndDrop::DroppedFile { path_buf, .. } => Some(path_buf.clone()),
-            _ => None,
-        })
-        .collect();
-    // Each of these borrows the library mutably, which redraws the screen: only when needed.
-    if !files.is_empty() && *screen == Screen::Registry && !library.picking {
-        import_files(&mut library, &files);
-    }
+    import_dropped(&mut library, &mut dropped, *screen);
     if library.picker.is_some() {
         poll_picker(&mut library);
     }

@@ -337,8 +337,8 @@ impl Panel {
             Ok(report) => {
                 let added = report.added.len();
                 self.notice = Some(crate::tr_format!(
-                    "Добавлено записей: {added}",
-                    "Recordings added: {added}"
+                    "Импортировано аудиозаписей — {added}",
+                    "Imported recordings ({added})"
                 ));
                 self.report = report
                     .failed
@@ -369,8 +369,8 @@ impl Panel {
         match preview.play(library.audio_output.as_ref(), &path, volume) {
             Ok(()) => {
                 self.notice = Some(crate::tr_format!(
-                    "Прослушивание: {}",
-                    "Previewing: {}",
+                    "Запущено прослушивание «{}»",
+                    "Preview started for “{}”",
                     track.name()
                 ));
             }

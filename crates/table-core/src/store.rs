@@ -220,7 +220,7 @@ pub fn trash_campaign(dir: &Path, file: &str) -> Result<(), StoreError> {
     if let Err(error) = std::fs::rename(scene_path(dir, file), scene_path(&bin, &name)) {
         if let Err(rollback) = std::fs::rename(&target, &source) {
             return Err(std::io::Error::other(format!(
-                "{error}; could not move audio back from {}: {rollback}",
+                "Could not move the campaign ({error}). Could not move its audio back from {} ({rollback})",
                 target.display()
             ))
             .into());
