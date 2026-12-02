@@ -1337,11 +1337,10 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
 
 #[test]
 #[allow(clippy::too_many_lines)]
-fn live_audio_follows_show_and_keeps_playing_during_a_letter() {
+fn evening_in_a_migrated_campaign() {
     use table_core::audio::{
         AudioGroup, AudioTransition, PlaybackChannel, SceneSound, import_audio,
     };
-    use table_core::campaign::Campaign;
     use table_core::campaign_panel::PanelLayout;
     use table_core::handouts::{HandoutKind, PanelLayout as HandoutLayout};
     use table_core::image_board::ImageBoard;
@@ -1359,10 +1358,19 @@ fn live_audio_follows_show_and_keeps_playing_during_a_letter() {
         path
     });
     let mut library = library::Library::new(directory.path());
-    let mut campaign = Campaign::new("City");
+    std::fs::create_dir_all(&library.campaigns_dir).unwrap();
+    std::fs::write(
+        library.campaigns_dir.join("city.ron"),
+        include_bytes!("../../../table-core/tests/fixtures/campaign_v11_stairs.ron"),
+    )
+    .unwrap();
+    library.reload();
+    let (_, mut campaign) = library.campaigns.pop().unwrap();
+    let tavern = campaign.current().unwrap();
+    assert_eq!(campaign.scene(tavern).unwrap().name, "Tavern");
     let grid = GridSize::new(10, 8).unwrap();
-    let tavern = campaign.add_scene_copy(&Scene::new("Tavern", grid, ThemeId(0)), None);
     let street = campaign.add_scene_copy(&Scene::new("Street", grid, ThemeId(0)), None);
+    campaign.open_scene(street);
     assert!(campaign.add_today(tavern));
     assert!(campaign.add_today(street));
     let tracks = import_audio(&library.campaigns_dir, "city", &mut campaign, &recordings)
@@ -1389,13 +1397,13 @@ fn live_audio_follows_show_and_keeps_playing_during_a_letter() {
     ] {
         assert!(campaign.set_audio_transition(scene, group, rule));
     }
-    let letter = directory.path().join("Letter.png");
+    let letter = directory.path().join("city-map.png");
     image::save_buffer(&letter, &[210; 2 * 2 * 3], 2, 2, image::ColorType::Rgb8).unwrap();
     let letter = campaign
         .handouts_mut()
         .add(
-            "Letter",
-            HandoutKind::Note,
+            "City map",
+            HandoutKind::Map,
             ImageBoard::new(std::fs::read(letter).unwrap(), [2, 2]).unwrap(),
         )
         .unwrap();
@@ -1484,6 +1492,7 @@ fn live_audio_follows_show_and_keeps_playing_during_a_letter() {
             .is_none()
     );
 
+    evening_on_the_stairs(&mut app);
     click_rect(&mut app, layout.audio);
     click(&mut app, 950.0, 156.0); // Silence
     press(&mut app, gm, KeyCode::Escape, "");
@@ -1541,6 +1550,86 @@ fn live_audio_follows_show_and_keeps_playing_during_a_letter() {
     assert_eq!(restarted.campaigns.len(), 1);
     assert!(restarted.live_audio.current(music).is_none());
     assert!(restarted.live_audio.current(ambience).is_none());
+    let saved = restarted.campaigns[0].1.scene(tavern).unwrap();
+    assert_eq!(saved.stairs()[0].positions[0].feet, 5);
+    evening_generated_scene(&mut app, gm);
+}
+
+fn evening_on_the_stairs(app: &mut App) {
+    use table_core::light::{LightLevel, LightSource};
+    use table_core::spells::{Area, Point, light_on_floor};
+    let session = &mut app.world_mut().resource_mut::<Table>().session;
+    let pos = CellPos::new(0, 0);
+    assert_eq!(session.scene.name, "Tavern");
+    assert!(session.stop_on_stair(pos, "Lyra", 5));
+    assert_eq!(session.scene.stairs()[0].positions[0].name, "Lyra");
+    session.scene.ambient = LightLevel::Dark;
+    session.select_floor(1);
+    session.scene.ambient = LightLevel::Dark;
+    assert_eq!(
+        light_on_floor(&session.scene.at_floor(0), |_| vec![]).get(pos),
+        LightLevel::Dark
+    );
+    session.scene.add_light(LightSource::torch(pos)).unwrap();
+    assert_eq!(
+        light_on_floor(&session.scene.at_floor(0), |_| vec![]).get(pos),
+        LightLevel::Bright
+    );
+    session.apply(None, Command::ArmSpell(6));
+    let armed = session.armed_spell.unwrap();
+    session.spell_caster = Some(session.scene.landing(pos));
+    session.select_floor(0);
+    session.spell_target = Some((
+        0,
+        Area {
+            shape: armed.shape,
+            reach: armed.reach,
+            origin: Point::center(pos),
+            angle: 0.0,
+        },
+    ));
+    assert!(session.apply_spell_target(1.0));
+    assert!(session.spells[0].cells.contains(&pos));
+    assert_eq!(session.table_floor(), 0);
+}
+
+fn evening_generated_scene(app: &mut App, gm: Entity) {
+    use super::generator::{Action, Layout};
+    use bevy::ecs::system::RunSystemOnce;
+    use table_core::screens::{RegistryButton, RegistryMode, header_buttons};
+    app.world_mut().run_system_once(load_pack).unwrap();
+    app.world_mut()
+        .get_mut::<Window>(gm)
+        .unwrap()
+        .resolution
+        .set(1280.0, 800.0);
+    app.insert_resource(Screen::Registry);
+    let open = header_buttons(1280.0, RegistryMode::Browse, 0)
+        .into_iter()
+        .find(|(button, _, _)| *button == RegistryButton::Generate)
+        .unwrap()
+        .2;
+    click_rect(app, gm, open);
+    for action in [Action::Preview, Action::Create] {
+        let generator = app
+            .world()
+            .resource::<library::Library>()
+            .generator
+            .as_ref()
+            .unwrap();
+        let rect = Layout::new(1280.0, 800.0, generator)
+            .items
+            .into_iter()
+            .find(|(a, _)| *a == action)
+            .unwrap()
+            .1;
+        click_rect(app, gm, rect);
+    }
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Edit);
+    let lib = app.world().resource::<library::Library>();
+    let saved = table_core::store::load_registry(&lib.dir).0;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].1, app.world().resource::<Table>().session.scene);
 }
 
 #[test]
