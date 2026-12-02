@@ -756,6 +756,53 @@ impl Session {
         true
     }
 
+    /// GM labels on the viewed floor, including the projected entrance while editing.
+    #[must_use]
+    pub fn stair_labels(
+        &self,
+        points: &[(CellPos, crate::route::Measure)],
+    ) -> Vec<(CellPos, String)> {
+        let floor = self.scene.active_floor();
+        let mut labels: Vec<_> = self
+            .scene
+            .stairs()
+            .iter()
+            .filter_map(|stair| {
+                let end = stair.ends.iter().find(|end| end.floor == floor)?;
+                let other = stair.other(*end)?;
+                let dest = self.scene.floors().nth(other.floor)?;
+                let arrow = if dest.elevation_ft > self.scene.floor().elevation_ft {
+                    "↑"
+                } else {
+                    "↓"
+                };
+                let ft = stair.feet(&self.scene);
+                Some((end.cell, format!("{arrow} {} · {ft}", dest.name)))
+            })
+            .collect();
+        if let Some(start) = self.pending_stair {
+            labels.push((
+                start.cell,
+                if start.floor == floor {
+                    crate::tr!("Вход в марш", "Flight start").to_owned()
+                } else {
+                    let name = self.scene.floors().nth(start.floor).map_or("", |f| &f.name);
+                    crate::tr_format!("Проекция входа · {name}", "Projected entrance · {name}")
+                },
+            ));
+        }
+        for pair in points.windows(2).filter(|p| p[0].1.floor != p[1].1.floor) {
+            for (cell, measure) in pair.iter().filter(|(_, m)| m.floor == floor) {
+                let ft = measure.feet;
+                if let Some((_, label)) = labels.iter_mut().find(|(p, _)| p == cell) {
+                    label.push_str(&crate::tr_format!(" · путь {ft}", " · route {ft}"));
+                }
+            }
+        }
+
+        labels
+    }
+
     /// Distance walked on each floor and each flight, including the live hover leg.
     #[must_use]
     pub fn measure_summary(&self) -> String {
@@ -960,7 +1007,7 @@ impl Session {
                                 } else {
                                     stair.feet(&self.scene).saturating_sub(5).max(5)
                                 }
-                            })
+                            });
                         }
                         _ => {
                             self.scene.stairs.remove(i);
@@ -969,7 +1016,6 @@ impl Session {
                     self.finish_edit();
                 }
             }
-            Command::StairMenu(_) => {}
             Command::ClearRoute => {
                 self.route.clear();
                 self.measures.clear();
@@ -1132,6 +1178,7 @@ impl Session {
             Command::RemoveSpellAt(_)
             | Command::ClearSpells
             | Command::MenuFor(..)
+            | Command::StairMenu(_)
             | Command::BalconyMenu(_)
             | Command::BalconySide(..) => {}
             Command::SetLookAt(cell, look) => {

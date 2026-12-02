@@ -55,46 +55,7 @@ pub(super) fn draw_route(
     }
     let floor = session.scene.active_floor();
     let points: Vec<_> = session.measured_points().collect();
-    let mut labels: Vec<_> = session
-        .scene
-        .stairs()
-        .iter()
-        .filter_map(|stair| {
-            let end = stair.ends.iter().find(|end| end.floor == floor)?;
-            let other = stair.other(*end)?;
-            let dest = session.scene.floors().nth(other.floor)?;
-            let arrow = if dest.elevation_ft > session.scene.floor().elevation_ft {
-                "↑"
-            } else {
-                "↓"
-            };
-            let ft = stair.feet(&session.scene);
-            Some((end.cell, format!("{arrow} {} · {ft}", dest.name)))
-        })
-        .collect();
-    if let Some(start) = session.pending_stair {
-        labels.push((
-            start.cell,
-            if start.floor == floor {
-                crate::tr!("Вход в марш", "Flight start").to_owned()
-            } else {
-                let name = session
-                    .scene
-                    .floors()
-                    .nth(start.floor)
-                    .map_or("", |f| &f.name);
-                crate::tr_format!("Проекция входа · {name}", "Projected entrance · {name}")
-            },
-        ));
-    }
-    for pair in points.windows(2).filter(|p| p[0].1.floor != p[1].1.floor) {
-        for (cell, measure) in pair.iter().filter(|(_, m)| m.floor == floor) {
-            let ft = measure.feet;
-            if let Some((_, label)) = labels.iter_mut().find(|(p, _)| p == cell) {
-                label.push_str(&crate::tr_format!(" · путь {ft}", " · route {ft}"));
-            }
-        }
-    }
+    let labels = session.stair_labels(&points);
     if view == cache.view
         && cache.points == points
         && cache.floor == floor
