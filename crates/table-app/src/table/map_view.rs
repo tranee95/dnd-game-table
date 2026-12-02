@@ -582,8 +582,8 @@ fn draw_lower_floor_outline(
     }
     // Rasterize at window scale with a bounded texture even for a dense overview.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let side = |pixels: f32| pixels.ceil().clamp(1.0, 4096.0) as u32;
-    let (width, height) = (side(size.x), side(size.y));
+    let texture_extent = |pixels: f32| pixels.ceil().clamp(1.0, 4096.0) as u32;
+    let (width, height) = (texture_extent(size.x), texture_extent(size.y));
     let pitch = width as usize;
     let mut pixels = vec![0; pitch * height as usize * 4];
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

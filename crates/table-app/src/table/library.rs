@@ -1137,16 +1137,16 @@ pub(super) fn screen_input(
             _ => None,
         };
     } else if mouse.just_pressed(MouseButton::Left) {
-        // A click on a dialog over the map must not also draw on the map under it.
-        if *screen == Screen::Edit {
-            mouse.reset(MouseButton::Left);
-        }
         let mut ctx = Ctx {
             library: &mut library,
             table: table.as_deref_mut(),
             screen: &mut screen,
         };
         click(&mut ctx, hover, &keys_of, &actions);
+        // A held click that opens the map or dismisses a dialog belongs to the library.
+        if *ctx.screen == Screen::Edit {
+            mouse.reset(MouseButton::Left);
+        }
     }
 }
 
