@@ -85,6 +85,11 @@ Screens, files, library
   `SceneSelection`), `campaign_panel` (scene panel layout), `store` (registry folder on disk, trash,
   import), `files` (RON formats with a version, atomic write), `pack` (texture packs:
   `pack.ron`, themes, props), `logo`, `demo` (built-in tavern).
+- The campaign's audio library and saved scene assignments live in the `audio` module.
+  `CampaignAudio` owns stable recording and button IDs. Music can repeat, ambience always
+  repeats, and short sounds play once. Music and ambience separately store whether to keep
+  the current recording, start an assigned button, or fade out when the scene is shown.
+  A recording may be assigned to multiple scenes, and deleting a scene removes its assignments.
 - `preferences` (application settings RON, settings page layout, display assignment and
   Russian/English interface strings). UI labels use the active language when drawn.
 
@@ -122,6 +127,7 @@ constants and a few shared helpers. Submodules in `table/` (the last four were c
 |---|---|
 | `library.rs`, `library_actions.rs`, `library_draw.rs` | the screens before the map (start, registry, campaigns), their input, actions on files, drawing; `Library` resource; autosave and the window close button |
 | `campaign_panel.rs` | GM-only campaign scene list, search and drag input, future player frame, confirmation and cancel |
+| `audio.rs`, `audio/` | campaign audio library and the Scene → Scene audio editor, background import, GM-only overlay and preview output |
 | `editor.rs` | drawing the scene with the left button (strokes) |
 | `gm_bar.rs`, `gm_menu.rs`, `panel.rs`, `rulers.rs`, `pointer.rs` | menu bar (fog room controls under Map), ribbon, right-click menu, palette and minimap, rulers and status bar, pointer shapes and tints |
 | `map_view.rs` | GM map: textures, light, fog, zoom/pan, Alt + wheel brush resizing, placement previews, red refusals |
@@ -205,10 +211,18 @@ curtain. Scene-specific transitions can hook into the successful confirmation in
 Creating a scene asks for width and height from 1 to 1000 cells. Empty input uses 30 × 20.
 At distant GM zoom levels one overview texture replaces the individual terrain sprites.
 
+The **Audio** button on the campaign screen opens the library. **Scene → Scene audio**
+in a campaign scene opens the editor for its groups and transitions. The overlay consumes GM
+input and draws on the GM screen layer. Preview is explicit and uses the system default
+device for shared audio. The GM can select a separate device for private preview for the
+current app run. If that device is unavailable or has become the shared output, preview
+reports an error. The campaign audio API exposes the saved transition choices to the
+gameplay audio controls.
+
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 5, `CAMPAIGN_FORMAT` 6). Campaign format 6 adds ordered scene IDs for
+(`SCENE_FORMAT` 5, `CAMPAIGN_FORMAT` 7). Campaign format 6 adds ordered scene IDs for
 **For today** and the previous location ID. Earlier campaigns start with an empty selection
 of prepared scenes and no previous location. Format 3 introduced grids of up to 1000 cells
 per side and larger fog masks. Format 5 adds windows, paired gates and wall breaches and
@@ -229,6 +243,15 @@ on other platforms. Each data folder contains the following:
   `palette-favorites.txt`;
 - `Кампании/` one `.ron` per campaign (holds copies of its scenes and the session
   journal, and the prepared scene order).
+- `Кампании/<filename>.audio/` holds the campaign's recording copies. Format 7 adds their
+  names, durations and relative filenames, plus the scene assignments keyed by campaign scene ID.
+  Format 6 session plans and previous locations retain their values. Older campaigns load with
+  an empty audio library. Imports accept WAV, FLAC, Ogg Vorbis and MP3 (up to 128 MiB for MP3).
+  The audio worker copies and measures each chosen file independently,
+  then the main thread publishes the successful entries in one atomic campaign save. When
+  transferring a campaign, move `<filename>.ron` and `<filename>.audio/` together and keep the
+  same stem for both. Sending a campaign to its trash moves both under the same available stem.
+
 Spells are never saved: they live in `Session::spells` only. Edits made to a scene during play in
 a campaign are saved into the campaign's copy.
 

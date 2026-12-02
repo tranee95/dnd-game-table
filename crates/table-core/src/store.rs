@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::audio::audio_dir;
 use crate::campaign::Campaign;
 use crate::files::{
     FileError, MAX_FILE_BYTES, atomic_write, campaign_from_ron, campaign_to_ron, scene_from_ron,
@@ -174,7 +175,7 @@ pub fn import_scene(dir: &Path, source: &Path) -> Result<String, StoreError> {
 pub type LoadedCampaigns = (Vec<(String, Campaign)>, Vec<(String, StoreError)>);
 
 /// Every campaign in the campaigns folder; a missing folder has none. A deleted campaign is
-/// moved to its `trash` with [`trash_scene`], which moves any file of the folder.
+/// moved to its `trash` with [`trash_campaign`].
 #[must_use]
 pub fn load_campaigns(dir: &Path) -> LoadedCampaigns {
     let mut loaded = Vec::new();
@@ -186,6 +187,47 @@ pub fn load_campaigns(dir: &Path) -> LoadedCampaigns {
         }
     }
     (loaded, errors)
+}
+
+/// Moves a campaign and its audio directory to the campaign trash under the same stem.
+///
+/// # Errors
+/// An I/O error. If moving the manifest fails, the audio directory is moved back.
+pub fn trash_campaign(dir: &Path, file: &str) -> Result<(), StoreError> {
+    let source = audio_dir(dir, file);
+    if !source.try_exists()? {
+        return trash_scene(dir, file);
+    }
+    let bin = dir.join(TRASH);
+    std::fs::create_dir_all(&bin)?;
+    let mut taken: Vec<String> = scene_files(&bin)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    taken.extend(
+        std::fs::read_dir(&bin)?
+            .filter_map(Result::ok)
+            .filter_map(|entry| {
+                let path = entry.path();
+                (path.extension()? == "audio")
+                    .then(|| path.file_stem()?.to_str().map(str::to_owned))
+                    .flatten()
+            }),
+    );
+    let name = file_name_for(file, &taken);
+    let target = audio_dir(&bin, &name);
+    std::fs::rename(&source, &target)?;
+    if let Err(error) = std::fs::rename(scene_path(dir, file), scene_path(&bin, &name)) {
+        if let Err(rollback) = std::fs::rename(&target, &source) {
+            return Err(std::io::Error::other(format!(
+                "Could not move the campaign ({error}). Could not move its audio back from {} ({rollback})",
+                target.display()
+            ))
+            .into());
+        }
+        return Err(error.into());
+    }
+    Ok(())
 }
 
 /// Writes a campaign as `file.ron`, creating the folder if needed.

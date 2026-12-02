@@ -1,0 +1,99 @@
+//! Preparation playback on the default output or an explicitly selected separate device.
+
+use std::path::Path;
+
+use rodio::cpal::DeviceId;
+use rodio::cpal::traits::{DeviceTrait, HostTrait};
+use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player};
+use table_core::audio::open_audio;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::table) struct Output {
+    pub id: DeviceId,
+    pub name: String,
+}
+
+impl Output {
+    pub(super) fn list() -> Result<Vec<Self>, String> {
+        let host = rodio::cpal::default_host();
+        let default = host
+            .default_output_device()
+            .and_then(|device| device.id().ok())
+            .ok_or_else(|| {
+                crate::tr!("Общий выход не найден", "Shared output unavailable").to_owned()
+            })?;
+        let mut devices: Vec<_> = host
+            .output_devices()
+            .map_err(|error| error.to_string())?
+            .filter_map(|device| {
+                let id = device.id().ok()?;
+                let name = device.description().ok()?.name().to_owned();
+                (id != default).then_some(Self { id, name })
+            })
+            .collect();
+        devices.sort_by(|a, b| a.name.cmp(&b.name));
+        devices.dedup_by(|a, b| a.id == b.id);
+        Ok(devices)
+    }
+}
+
+#[derive(Default)]
+pub(in crate::table) struct Preview {
+    active: Option<(Player, MixerDeviceSink)>,
+}
+
+impl Preview {
+    pub(super) fn stop(&mut self) {
+        self.active = None;
+    }
+
+    pub(super) fn play(
+        &mut self,
+        output: Option<&Output>,
+        path: &Path,
+        volume: u8,
+    ) -> Result<(), String> {
+        self.stop();
+        let host = rodio::cpal::default_host();
+        let default = host.default_output_device().ok_or_else(|| {
+            crate::tr!("Общий выход не найден", "Shared output unavailable").to_owned()
+        })?;
+        let device = if let Some(output) = output {
+            if default.id().map_err(|error| error.to_string())? == output.id {
+                return Err(crate::tr!(
+                    "Выбранный выход стал общим. Выберите другой выход",
+                    "The selected output is now shared. Choose a different output"
+                )
+                .to_owned());
+            }
+            host.device_by_id(&output.id).ok_or_else(|| {
+                crate::tr!(
+                    "Приватный выход отключён",
+                    "The private output is disconnected"
+                )
+                .to_owned()
+            })?
+        } else {
+            default
+        };
+        let decoder = open_audio(path).map_err(|error| error.to_string())?;
+        let sink = DeviceSinkBuilder::from_device(device)
+            .and_then(DeviceSinkBuilder::open_stream)
+            .map_err(|error| error.to_string())?;
+        let player = Player::connect_new(sink.mixer());
+        player.set_volume(f32::from(volume) / 100.0);
+        player.append(decoder);
+        self.active = Some((player, sink));
+        Ok(())
+    }
+
+    pub(in crate::table) fn maintain(&mut self) {
+        if self
+            .active
+            .as_ref()
+            .is_some_and(|(player, _)| player.empty())
+        {
+            self.stop();
+        }
+    }
+}

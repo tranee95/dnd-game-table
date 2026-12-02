@@ -735,6 +735,7 @@ impl Session {
             }
             // Saving, leaving and the note dialog need the registry: the autosave does them.
             Command::SaveScene
+            | Command::SceneAudio
             | Command::ToRegistry
             | Command::AddNoteAt(_)
             | Command::EditNoteAt(_) => self.wants = Some(command),
