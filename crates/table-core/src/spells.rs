@@ -1264,6 +1264,30 @@ mod tests {
         }
     }
 
+    #[test]
+    fn gallery_fireball_checks_throw_separately_from_spread() {
+        use crate::scene::BalconyMark;
+        let mut scene = open(14);
+        let upper = scene.add_floor_above("Gallery").unwrap();
+        let caster = CellPos::new(6, 6);
+        let tile = scene.at_floor(0).cell(caster).unwrap();
+        for y in 0..14 {
+            for x in 0..14 {
+                scene.set_cell(CellPos::new(x, y), tile).unwrap();
+            }
+        }
+        let area = sphere(20, 6.0, 6.0, Reach::Spread);
+        let floors = || vec![scene.at_floor(0).into_owned(), scene.clone()];
+        assert!(floors::preview(&floors(), scene.landing(caster), 0, area).is_err());
+        scene.set_balcony_mark(caster, BalconyMark::OpenEdge(crate::scene::GateSide::West), true);
+        let target = CellPos::new(8, 6);
+        scene.set_balcony_mark(target, BalconyMark::OpenEdge(crate::scene::GateSide::West), true);
+        let maps = [scene.at_floor(0).into_owned(), scene.clone()];
+        let cells = floors::preview(&maps, scene.landing(caster), 0, area).unwrap();
+        assert!(cells[upper].contains(&target));
+        assert!(!cells[upper].contains(&CellPos::new(9, 6)));
+        assert!(cells[0].contains(&CellPos::new(9, 6)));
+    }
     fn cells(list: &[(u32, u32)]) -> Vec<CellPos> {
         list.iter().map(|&(x, y)| CellPos::new(x, y)).collect()
     }
