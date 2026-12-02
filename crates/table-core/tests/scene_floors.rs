@@ -300,13 +300,12 @@ fn tavern_projection_uses_only_revealed_hall_cells_and_upper_balcony_geometry() 
         )
         .unwrap();
     scene.fog_mut().set_revealed(grid, room, false);
-    assert!(!TavernView::new(&scene, gallery).draw_active_tile(room));
-    assert!(
-        table_core::walls::wall_outline_visible(&scene, 0.1, |pos| {
-            TavernView::new(&scene, gallery).draw_active_tile(pos)
-        })
-        .is_empty()
-    );
+    let projection = TavernView::new(&scene, gallery);
+    assert!(!projection.draw_active_tile(room));
+    let outlines = table_core::walls::wall_outline_visible(&scene, 0.1, |pos| {
+        projection.draw_active_tile(pos)
+    });
+    assert_eq!(outlines, Vec::<table_core::walls::Strip>::new());
     assert!(scene.set_cell(room, Cell::default()).is_ok());
     let above = TavernView::new(&scene, gallery);
     assert_eq!(above.cell(deck), FloorProjection::Active);
