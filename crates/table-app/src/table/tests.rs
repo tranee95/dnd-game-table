@@ -504,37 +504,11 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
 #[allow(clippy::too_many_lines)]
 fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     use table_core::campaign::Campaign;
-    use table_core::registry::TileRect;
     use table_core::scene::Ceiling;
     use table_core::screens::{
-        FloorAction, RegistryButton, RegistryMode, SceneField, floor_panel_buttons, header_buttons,
-        new_scene_fields,
+        FloorAction, RegistryButton, RegistryMode, SceneField, header_buttons, new_scene_fields,
     };
     use table_core::store::{load_campaigns, save_campaign};
-
-    fn click_rect(app: &mut App, window: Entity, r: TileRect) {
-        app.world_mut()
-            .get_mut::<Window>(window)
-            .unwrap()
-            .set_cursor_position(Some(Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0)));
-        click_map(app);
-    }
-
-    fn floor_button(app: &mut App, window: Entity, action: FloorAction) {
-        let dialog = app
-            .world()
-            .resource::<library::Library>()
-            .dialog
-            .as_ref()
-            .unwrap();
-        assert!(matches!(dialog, library::Dialog::Floors(_)));
-        let r = dialog.rects(1280.0, 720.0).0;
-        let (_, button) = floor_panel_buttons(r)
-            .into_iter()
-            .find(|(value, _)| *value == action)
-            .unwrap();
-        click_rect(app, window, button);
-    }
 
     let (mut app, window) = editor();
     let root = tempfile::tempdir().unwrap();
@@ -742,6 +716,30 @@ fn holding_a_library_click_does_not_paint_the_opened_scene() {
     assert!(opened.same_content(&scene));
 }
 
+fn click_rect(app: &mut App, window: Entity, r: table_core::registry::TileRect) {
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0)));
+    click_map(app);
+}
+
+fn floor_button(app: &mut App, window: Entity, action: table_core::screens::FloorAction) {
+    let dialog = app
+        .world()
+        .resource::<library::Library>()
+        .dialog
+        .as_ref()
+        .unwrap();
+    assert!(matches!(dialog, library::Dialog::Floors(_)));
+    let r = dialog.rects(1280.0, 720.0).0;
+    let (_, button) = table_core::screens::floor_panel_buttons(r)
+        .into_iter()
+        .find(|(value, _)| *value == action)
+        .unwrap();
+    click_rect(app, window, button);
+}
+
 fn open_floors(app: &mut App, window: Entity) {
     use table_core::menu::{MenuInfo, MenuLayout};
     use table_core::toolbar::menu_bar;
@@ -786,7 +784,12 @@ fn open_floors(app: &mut App, window: Entity) {
     ));
 }
 
-fn open_floor_position(app: &mut App, window: Entity, cell: CellPos) {
+fn click_cell_menu(
+    app: &mut App,
+    window: Entity,
+    cell: CellPos,
+    command: Command,
+) -> table_core::menu::MenuLayout {
     use table_core::cell_menu::{Here, context_menu};
     use table_core::menu::{MenuLayout, ROW_HEIGHT};
 
@@ -803,7 +806,7 @@ fn open_floor_position(app: &mut App, window: Entity, cell: CellPos) {
     let entries = context_menu(scene, Some(cell), &Here::default());
     let row = entries
         .iter()
-        .position(|entry| entry.command == Some(Command::FloorPosition(cell)))
+        .position(|entry| entry.command == Some(command))
         .unwrap();
     let layout = MenuLayout::place(
         cursor.x,
@@ -829,6 +832,11 @@ fn open_floor_position(app: &mut App, window: Entity, cell: CellPos) {
         .unwrap()
         .set_cursor_position(Some(Vec2::new(x + 12.0, y + ROW_HEIGHT / 2.0)));
     click_map(app);
+    layout
+}
+
+fn open_floor_position(app: &mut App, window: Entity, cell: CellPos) {
+    click_cell_menu(app, window, cell, Command::FloorPosition(cell));
     assert!(matches!(
         app.world().resource::<library::Library>().dialog,
         Some(library::Dialog::FloorPosition { .. })
@@ -1442,4 +1450,95 @@ fn live_audio_follows_show_and_keeps_playing_during_a_letter() {
     assert_eq!(restarted.campaigns.len(), 1);
     assert!(restarted.live_audio.current(music).is_none());
     assert!(restarted.live_audio.current(ambience).is_none());
+}
+
+#[test]
+fn stair_menu_and_route_hover_keep_the_hall_on_the_player_table() {
+    use table_core::cell_menu::stair_menu;
+    use table_core::menu::{MenuLayout, ROW_HEIGHT};
+    use table_core::screens::FloorAction;
+    let (mut app, window) = editor();
+    app.init_resource::<Time>()
+        .init_resource::<super::gm_bar::GmBar>()
+        .add_systems(Update, library::autosave.before(library::screen_input))
+        .add_systems(
+            Update,
+            super::gm_bar::handle_bar
+                .after(gm_menu::handle_menu)
+                .run_if(in_edit),
+        );
+    let mut scene = Scene::new("Hall", GridSize::new(12, 10).unwrap(), ThemeId(0));
+    scene.add_floor_above("Gallery").unwrap();
+    let pos = |x| CellPos::new(x, 4);
+    for x in 4..=6 {
+        scene
+            .set_cell(
+                pos(x),
+                Cell {
+                    kind: CellKind::Floor,
+                    ..Cell::default()
+                },
+            )
+            .unwrap();
+    }
+    scene.select_floor(0);
+    let session = &mut app.world_mut().resource_mut::<Table>().session;
+    session.open_scene(scene, session.viewport);
+    let stair_click = |app: &mut App, cell, command| {
+        let first = click_cell_menu(app, window, cell, Command::StairMenu(cell));
+        let entries = stair_menu(&app.world().resource::<Table>().session, cell, None);
+        let row = entries
+            .iter()
+            .position(|e| e.command == Some(command))
+            .unwrap();
+        let layout = MenuLayout::place(first.left, first.top, entries.len(), 1280.0, 720.0);
+        let (x, y) = layout.row_corner(row);
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(x + 12.0, y + ROW_HEIGHT / 2.0)));
+        click_map(app);
+    };
+    let switch = |app: &mut App, action| {
+        open_floors(app, window);
+        floor_button(app, window, action);
+        press(app, window, KeyCode::Escape, "");
+        app.update();
+    };
+    stair_click(&mut app, pos(2), Command::StartStair(pos(2)));
+    switch(&mut app, FloorAction::Above);
+    stair_click(&mut app, pos(4), Command::FinishStair(pos(4)));
+    assert_eq!(
+        app.world().resource::<Table>().session.scene.stairs().len(),
+        1
+    );
+    switch(&mut app, FloorAction::Below);
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .apply(None, Command::SetMode(Mode::Route));
+    let hover = |app: &mut App, x: u16| {
+        let world = app.world_mut();
+        let w = world.get::<Window>(window).unwrap();
+        let (side, left, top) = super::gm_map_view(w, world.resource::<GmView>())
+            .fit(world.resource::<Table>().session.scene.grid());
+        world
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(
+                left + (f32::from(x) + 0.5) * side,
+                top + 4.5 * side,
+            )));
+        app.update();
+    };
+    hover(&mut app, 0);
+    click_map(&mut app);
+    switch(&mut app, FloorAction::Above);
+    hover(&mut app, 6);
+    let gm = &app.world().resource::<Table>().session;
+    assert_eq!(gm.measured_points().last().unwrap().1.feet, 35);
+    assert_eq!(gm.route_feet(), 0);
+    assert_eq!(gm.table_floor(), 0);
+    click_map(&mut app);
+    assert_eq!(app.world().resource::<Table>().session.route_feet(), 35);
 }

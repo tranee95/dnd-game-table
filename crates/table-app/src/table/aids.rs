@@ -75,7 +75,16 @@ pub(super) fn draw_route(
     if let Some(start) = session.pending_stair {
         labels.push((
             start.cell,
-            crate::tr!("Вход в марш", "Flight start").to_owned(),
+            if start.floor == floor {
+                crate::tr!("Вход в марш", "Flight start").to_owned()
+            } else {
+                let name = session
+                    .scene
+                    .floors()
+                    .nth(start.floor)
+                    .map_or("", |f| &f.name);
+                crate::tr_format!("Проекция входа · {name}", "Projected entrance · {name}")
+            },
         ));
     }
     for pair in points.windows(2).filter(|p| p[0].1.floor != p[1].1.floor) {

@@ -686,6 +686,15 @@ impl Session {
         self.brush_last = Some(cell);
     }
 
+    #[must_use]
+    pub fn unreachable_target(&self) -> Option<CellPos> {
+        self.route_preview
+            .as_ref()
+            .map_or(self.route_unreachable, |(cell, leg)| {
+                leg.is_none().then_some(*cell)
+            })
+    }
+
     pub fn preview_route(&mut self, pack: Option<&TexturePack>, cell: Option<CellPos>) {
         self.route_preview = cell
             .filter(|_| !self.route.is_empty())

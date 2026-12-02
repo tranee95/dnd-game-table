@@ -279,7 +279,7 @@ Playback state starts empty on launch and is outside the scene and campaign form
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 8, `CAMPAIGN_FORMAT` 10). A scene stores a shared grid and independent
+(`SCENE_FORMAT` 9, `CAMPAIGN_FORMAT` 11). A scene stores a shared grid and independent
 floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
 Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
 Standalone format 6 belongs to the experimental large-map build and is refused.

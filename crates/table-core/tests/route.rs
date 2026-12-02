@@ -173,7 +173,10 @@ fn preview_and_forced_stair_preserve_parity_and_exclude_blocked_landings() {
     gm.select_floor(0);
     gm.apply(None, Command::RoutePoint(p(1, 1)));
     gm.select_floor(1);
+    gm.apply(None, Command::RoutePoint(p(8, 8)));
+    assert_eq!(gm.unreachable_target(), Some(p(8, 8)));
     gm.preview_route(None, Some(goal));
+    assert_eq!(gm.unreachable_target(), None);
     assert_eq!(gm.measured_points().last().unwrap().1.feet, 30);
     assert_eq!(gm.route_feet(), 0);
     assert_eq!(gm.table_floor(), 0);

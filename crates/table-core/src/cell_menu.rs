@@ -111,7 +111,11 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<Me
 
 /// Actions available at this end of a flight in the GM window.
 #[must_use]
-pub fn stair_menu(session: &crate::session::Session, cell: CellPos) -> Vec<MenuEntry> {
+pub fn stair_menu(
+    session: &crate::session::Session,
+    cell: CellPos,
+    pack: Option<&crate::pack::TexturePack>,
+) -> Vec<MenuEntry> {
     let end = session.scene.landing(cell);
     if let Some(stair) = session.scene.stair_at(end) {
         let feet = stair.feet(&session.scene);
@@ -153,6 +157,11 @@ pub fn stair_menu(session: &crate::session::Session, cell: CellPos) -> Vec<MenuE
                 Command::RemoveStair(cell),
             ),
         ]
+    } else if !crate::route::accessible(&session.scene, pack, end) {
+        vec![title(crate::tr!(
+            "Площадка недоступна",
+            "Landing is blocked"
+        ))]
     } else if session
         .pending_stair
         .is_some_and(|start| start.floor != end.floor)

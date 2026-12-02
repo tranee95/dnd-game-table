@@ -365,7 +365,11 @@ pub(super) fn redraw_menu(
 fn submenu(table: &Table, pack: Option<&Pack>, command: Command) -> Option<Vec<MenuEntry>> {
     let scene = &table.session.scene;
     match command {
-        Command::StairMenu(cell) => Some(table_core::cell_menu::stair_menu(&table.session, cell)),
+        Command::StairMenu(cell) => Some(table_core::cell_menu::stair_menu(
+            &table.session,
+            cell,
+            pack.map(|p| &p.def),
+        )),
         Command::BalconyMenu(cell) => Some(balcony_menu(scene, cell, None)),
         Command::BalconySide(cell, side) => Some(balcony_menu(scene, cell, Some(side))),
         Command::MenuFor(cell, thing) => {

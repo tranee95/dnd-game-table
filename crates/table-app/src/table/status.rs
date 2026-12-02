@@ -81,13 +81,7 @@ pub(super) fn update_gm_status(
             "Select another floor and connect the landing in its cell menu"
         )
         .to_owned()
-    } else if let Some(target) = table
-        .session
-        .route_preview
-        .as_ref()
-        .and_then(|(cell, leg)| leg.is_none().then_some(*cell))
-        .or(table.session.route_unreachable)
-    {
+    } else if let Some(target) = table.session.unreachable_target() {
         crate::tr_format!(
             "Нет пути к {} · {} фт · Esc — очистить",
             "No path to {} · {} ft · Esc to clear",
