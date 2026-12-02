@@ -131,6 +131,7 @@ constants and a few shared helpers. Submodules in `table/` (the last four were c
 | `input.rs` | keys (`key_of` maps the window's key codes to core's `Key`), left button fog brush, placing, right-button remove, the thin wrappers `apply`/`sync_tools`/`select_at` over `Session` |
 | `draw.rs` | the table's map, tiles, doors, wall lines, props, grid, GM props, note marks, water flow |
 | `terrain.rs` | terrain edges with sand along animated water and rotated walls. Each window reuses up to 16 atlas textures. Slots used by the current redraw stay pinned. The table uses only revealed cells |
+| `map_view.rs` wall contours | the GM walls layer clips the shared masonry silhouette to the viewport and draws it above terrain, below doors and shading |
 | `status.rs` | the GM window's status line |
 | `textures.rs` (in `src/`) | loads `assets/packs/dndavid` into `Pack` (GPU images) |
 
