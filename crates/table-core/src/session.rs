@@ -708,19 +708,23 @@ impl Session {
             .map(|cell| (cell, self.route_leg(pack, cell)));
     }
 
+    fn resumed_exits(&self) -> Option<[(crate::scene::Landing, u64); 2]> {
+        let (index, name) = self.resumed_stair.as_ref()?;
+        let stair = self.scene.stairs().get(*index)?;
+        let pos = stair.positions.iter().find(|p| &p.name == name)?;
+        let [low, high] = stair.ascending(&self.scene);
+        Some([(low, pos.feet), (high, stair.feet(&self.scene) - pos.feet)])
+    }
+
     fn route_leg(
         &self,
         pack: Option<&TexturePack>,
         cell: CellPos,
     ) -> Option<crate::route::RouteLeg> {
         let to = self.scene.landing(cell);
-        if self.route.is_empty()
-            && let Some((i, name)) = &self.resumed_stair
-        {
-            let stair = self.scene.stairs().get(*i)?;
-            let pos = stair.positions.iter().find(|p| p.name == *name)?;
-            let [low, high] = stair.ascending(&self.scene);
-            return [(low, pos.feet), (high, stair.feet(&self.scene) - pos.feet)]
+        if self.route.is_empty() && self.resumed_stair.is_some() {
+            return self
+                .resumed_exits()?
                 .into_iter()
                 .filter_map(|(end, feet)| {
                     let start = crate::route::Measure {
@@ -1142,19 +1146,32 @@ impl Session {
                     && let Some(other) = stair.other(end)
                 {
                     if matches!(command, Command::TraverseStair(_)) {
-                        if !crate::route::accessible(&self.scene, pack, other)
-                            || !self.extend_route(pack, cell)
-                        {
+                        if !crate::route::accessible(&self.scene, pack, other) {
                             self.route_unreachable = Some(cell);
                             return;
                         }
-                        let prev = self.measures.last().copied().unwrap_or_default();
+                        let mut arrival = if self.route.is_empty()
+                            && let Some((_, feet)) = self
+                                .resumed_exits()
+                                .into_iter()
+                                .flatten()
+                                .find(|(exit, _)| *exit == other)
+                        {
+                            crate::route::Measure {
+                                feet,
+                                ..Default::default()
+                            }
+                        } else {
+                            if !self.extend_route(pack, cell) {
+                                return;
+                            }
+                            let mut measured = self.measures.last().copied().unwrap_or_default();
+                            measured.feet += stair.feet(&self.scene);
+                            measured
+                        };
+                        arrival.floor = other.floor;
                         self.route.push(other.cell);
-                        self.measures.push(crate::route::Measure {
-                            floor: other.floor,
-                            feet: prev.feet + stair.feet(&self.scene),
-                            ..prev
-                        });
+                        self.measures.push(arrival);
                     }
                     self.select_floor(other.floor);
                     self.view_wants.push(Command::CenterGmOn(other.cell));
