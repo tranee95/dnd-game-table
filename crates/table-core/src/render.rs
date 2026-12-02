@@ -96,27 +96,32 @@ impl RedrawState {
         })
     }
 
-    fn table_light_changed(&self, scene: &Scene, table_floor: usize) -> bool {
+    fn floor_lighting_changed(&self, scene: &Scene) -> bool {
         self.scene.as_ref().is_none_or(|old| {
-            if self.table_floor != table_floor {
-                return true;
-            }
-            let before = old.at_floor(table_floor);
-            let after = scene.at_floor(table_floor);
-            before.grid() != after.grid()
-                || before.ambient != after.ambient
-                || before.lights() != after.lights()
-                || before.light_zones() != after.light_zones()
-                || before.objects() != after.objects()
-                || before.effects() != after.effects()
-                || before
-                    .cells()
-                    .iter()
-                    .zip(after.cells())
-                    .any(|(a, b)| a.kind != b.kind)
+            scene.floors().len() != old.floors().len()
+                || scene.stairs() != old.stairs()
+                || (0..scene.floors().len()).any(|index| {
+                    if scene.same_floor(old, index) {
+                        return false;
+                    }
+                    let before = old.at_floor(index);
+                    let after = scene.at_floor(index);
+                    before.grid() != after.grid()
+                        || before.floor().elevation_ft != after.floor().elevation_ft
+                        || before.balcony() != after.balcony()
+                        || before.ambient != after.ambient
+                        || before.lights() != after.lights()
+                        || before.light_zones() != after.light_zones()
+                        || before.objects() != after.objects()
+                        || before.effects() != after.effects()
+                        || before
+                            .cells()
+                            .iter()
+                            .zip(after.cells())
+                            .any(|(a, b)| a.kind != b.kind)
+                })
         })
     }
-
     /// Compare a changed session with the previous render inputs.
     pub fn update(&mut self, session: &Session) -> RedrawChanges {
         let scene = &session.scene;
@@ -180,17 +185,22 @@ impl RedrawState {
         let viewport = grid || self.viewport != Some(session.viewport);
         let table_floor = session.table_floor();
         let casts_changed = self.update_table_spells(session);
+        let shared_light = scene.floors().len() > 1
+            && (self.floor_lighting_changed(scene)
+                || spells
+                || casts_changed.into_iter().any(|c| c));
         let table_floors = (scene.floors().len() > 1
             || self
                 .scene
                 .as_ref()
                 .is_some_and(|old| old.floors().len() > 1))
-            && (casts_changed.into_iter().any(|changed| changed)
+            && (shared_light
+                || casts_changed.into_iter().any(|changed| changed)
                 || self.table_projection_changed(scene, table_floor));
         let table_light =
-            table_floors && (casts_changed[0] || self.table_light_changed(scene, table_floor));
+            table_floors && (shared_light || floor_changed || self.table_floor != table_floor);
         self.table_floor = table_floor;
-        let light = kinds || objects || sources || spells;
+        let light = shared_light || kinds || objects || sources || spells;
         let pixels = light || fog;
         if grid || cells || objects || notes || fog || sources || contour_changed || table_floors {
             self.scene = Some(scene.clone());

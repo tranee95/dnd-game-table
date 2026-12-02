@@ -238,7 +238,7 @@ gameplay audio transitions.
    The multilevel projection tracks both adjacent floors and refreshes their display when
    relevant data changes.
 5. The light cache is refreshed when geometry, objects, light sources, zones, ambient
-   light or placed spells change (`spells::light_with_casts`).
+   light or placed spells change. `spells::light_on_floor` combines local ambient and painted zones with radius sources on all floors. `light/floors.rs` connects open stairs, balcony edges, railings and floor openings in both directions and charges the path against each source. Fog and lower-floor depth shading apply after lighting.
 6. Particles are pure functions of time (`particles`), asked every frame in `living.rs`.
 
 Screens: `Screen` decides which systems run. `Start` and library screens draw with

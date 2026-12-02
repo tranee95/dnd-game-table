@@ -8,6 +8,8 @@
 //!
 //! This is the only place that decides light. The app only paints what it gets here.
 
+pub(crate) mod floors;
+
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
@@ -249,17 +251,9 @@ pub(crate) fn compute_scene_lightmap_with_barriers(
     illuminate(barriers, levels, &all_sources)
 }
 
-fn illuminate(scene: &Scene, mut levels: Vec<LightLevel>, sources: &[LightSource]) -> LightMap {
+fn blockers(scene: &Scene) -> impl Fn(CellPos) -> bool + use<> {
     let grid = scene.grid();
     let cols = grid.cols() as usize;
-    for zone in scene.light_zones() {
-        if grid.contains(zone.pos) {
-            levels[zone.pos.y as usize * cols + zone.pos.x as usize] = zone.level;
-        }
-    }
-    if sources.is_empty() {
-        return LightMap { grid, levels };
-    }
     // Index opaque cells once, even when many overlapping props are on the scene.
     let mut blockers: Vec<_> = scene
         .cells()
@@ -273,8 +267,21 @@ fn illuminate(scene: &Scene, mut levels: Vec<LightLevel>, sources: &[LightSource
             blockers[start..start + width as usize].fill(true);
         }
     }
-    let blocks =
-        |cell: CellPos| !grid.contains(cell) || blockers[cell.y as usize * cols + cell.x as usize];
+    move |cell| !grid.contains(cell) || blockers[cell.y as usize * cols + cell.x as usize]
+}
+
+fn illuminate(scene: &Scene, mut levels: Vec<LightLevel>, sources: &[LightSource]) -> LightMap {
+    let grid = scene.grid();
+    let cols = grid.cols() as usize;
+    for zone in scene.light_zones() {
+        if grid.contains(zone.pos) {
+            levels[zone.pos.y as usize * cols + zone.pos.x as usize] = zone.level;
+        }
+    }
+    if sources.is_empty() {
+        return LightMap { grid, levels };
+    }
+    let blocks = blockers(scene);
     for source in sources.iter().filter(|s| grid.contains(s.pos)) {
         let bright = u64::from(source.bright_ft);
         let reach = bright + u64::from(source.dim_ft);
@@ -308,7 +315,7 @@ fn illuminate(scene: &Scene, mut levels: Vec<LightLevel>, sources: &[LightSource
                     continue;
                 };
                 if level > levels[i] {
-                    if ray_clear(source.pos, cell, blocks) {
+                    if ray_clear(source.pos, cell, &blocks) {
                         levels[i] = level;
                     } else {
                         shadow = true;
@@ -317,7 +324,7 @@ fn illuminate(scene: &Scene, mut levels: Vec<LightLevel>, sources: &[LightSource
             }
         }
         if shadow {
-            spread_light(cols, blocks, *source, x_range, y_range, &mut levels);
+            spread_light(cols, &blocks, *source, x_range, y_range, &mut levels);
         }
     }
     LightMap { grid, levels }

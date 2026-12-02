@@ -11,7 +11,7 @@ use table_core::render::{
     LOWER_FACTOR, Palette, TavernView, View, cell_colors, fog_cover, light_shade,
 };
 use table_core::scene::{BalconyCell, Scene};
-use table_core::spells::light_with_casts;
+use table_core::spells::light_on_floor;
 
 use super::{MapRedraw, cell_image, pixels, smooth_cell_image};
 use crate::table::{
@@ -21,10 +21,9 @@ use crate::table::{
 pub(super) const LOWER_DEPTH: f32 = -1.0;
 
 pub(in crate::table) fn floor_light(table: &Table, scene: &Scene) -> LightMap {
-    light_with_casts(
-        scene,
-        &spells::floor_casts(table.session.spells_on_floor(scene.active_floor())),
-    )
+    light_on_floor(scene, |index| {
+        spells::floor_casts(table.session.spells_on_floor(index))
+    })
 }
 
 pub(super) fn update_table_pixels(
