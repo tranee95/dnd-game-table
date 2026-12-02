@@ -1318,9 +1318,14 @@ fn live_audio_follows_show_and_keeps_playing_during_a_letter() {
 
     click_rect(&mut app, layout.audio);
     click(&mut app, 950.0, 156.0); // Restore sound
-    click(&mut app, 320.0, 156.0); // Open the library
-    click(&mut app, 640.0, 224.0); // Select the first recording
-    click(&mut app, 321.0, 668.0); // Play as music on the table
+    app.world_mut()
+        .get_mut::<Window>(gm)
+        .unwrap()
+        .resolution
+        .set(420.0, 448.0);
+    click(&mut app, 105.0, 156.0); // Open the library
+    click(&mut app, 210.0, 224.0); // Select the first recording
+    click(&mut app, 80.0, 360.0); // Play as music on the table
     assert_eq!(current(&app, music).unwrap().track, tracks[0]);
     assert_eq!(current(&app, ambience).unwrap().id, rain);
     assert!(

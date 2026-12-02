@@ -1,6 +1,6 @@
 //! Transient GM playback state. The output keeps each continuous voice by its ID.
 
-use super::{AudioGroup, AudioTransition, SceneAudio, SceneSound, TrackId};
+use super::{AudioGroup, AudioTransition, SceneAudio, SceneSound, SoundId, TrackId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlaybackChannel {
@@ -32,6 +32,7 @@ impl PlaybackChannel {
 pub struct Cue {
     pub id: u64,
     pub track: TrackId,
+    pub assignment: Option<SoundId>,
     pub label: String,
     pub volume: u8,
     pub repeat: bool,
@@ -69,29 +70,31 @@ impl LiveAudio {
                 AudioTransition::FadeOut => self.stop(channel),
                 AudioTransition::Start(id) => {
                     if let Some(sound) = audio.sounds(group).get(&id) {
-                        self.trigger(group, sound);
+                        if let Some(playing) = self.channels[channel.index()]
+                            .as_mut()
+                            .filter(|cue| cue.track == sound.track)
+                        {
+                            playing.assignment = Some(id);
+                        } else {
+                            self.trigger(group, sound, Some(id));
+                        }
                     }
                 }
             }
         }
     }
 
-    pub fn trigger(&mut self, group: AudioGroup, sound: &SceneSound) {
+    pub fn trigger(&mut self, group: AudioGroup, sound: &SceneSound, assignment: Option<SoundId>) {
         let channel = match group {
             AudioGroup::Music => Some(PlaybackChannel::Music),
             AudioGroup::Ambience => Some(PlaybackChannel::Ambience),
             AudioGroup::Effects => None,
         };
-        if channel
-            .and_then(|channel| self.current(channel))
-            .is_some_and(|playing| playing.track == sound.track)
-        {
-            return;
-        }
         self.next_id += 1;
         let cue = Cue {
             id: self.next_id,
             track: sound.track,
+            assignment,
             label: sound.label.clone(),
             volume: sound.volume.min(100),
             repeat: group.repeats(sound),
@@ -114,8 +117,17 @@ impl LiveAudio {
     }
 
     pub fn finished(&mut self, channel: PlaybackChannel, id: u64) {
+        self.restore_after_failed_start(channel, id, None);
+    }
+
+    pub fn restore_after_failed_start(
+        &mut self,
+        channel: PlaybackChannel,
+        id: u64,
+        previous: Option<Cue>,
+    ) {
         if self.current(channel).is_some_and(|cue| cue.id == id) {
-            self.stop(channel);
+            self.channels[channel.index()] = previous;
         }
     }
 

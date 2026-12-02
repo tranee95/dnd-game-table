@@ -329,6 +329,7 @@ fn live_audio_keeps_shared_rain_while_music_fades_and_silence_persists() {
             .scene(tavern)
             .unwrap()
             .sounds(AudioGroup::Effects)[&mug],
+        Some(mug),
     );
     let effects = live.take_effects();
     assert_eq!(effects.len(), 1);
@@ -362,9 +363,9 @@ fn an_explicit_choice_reapplies_settings_for_the_same_recording() {
 
     let mut live = LiveAudio::default();
     let channel = PlaybackChannel::Music;
-    live.trigger(AudioGroup::Music, &original);
+    live.trigger(AudioGroup::Music, &original, None);
     let initial = live.current(channel).unwrap().id;
-    live.trigger(AudioGroup::Music, &repeat);
+    live.trigger(AudioGroup::Music, &repeat, None);
     let playing = live.current(channel).unwrap();
     assert_ne!(playing.id, initial);
     assert_eq!(playing.label, "Loop");

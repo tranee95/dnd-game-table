@@ -238,7 +238,9 @@ atomically writes the campaign with the visit, then changes the live scene and o
 curtain. Scene-specific transitions can hook into the successful confirmation in
 `library_actions::show_campaign_scene`. Only a successful confirmation applies the saved
 music and ambience rules. A repeated request for the same recording in the same channel
-retains the current voice, position and volume. Leaving the campaign map stops playback.
+retains the current voice, position and volume. An explicit sound button starts its own
+assignment with its prepared volume and repeat setting. Leaving the campaign map stops
+playback.
 Creating a scene asks for width and height from 1 to 1000 cells. Empty input uses 30 × 20.
 At distant GM zoom levels one overview texture replaces the individual terrain sprites.
 
@@ -254,6 +256,9 @@ recordings directly from the campaign library. **Silence** mutes all shared play
 including shared previews, while positions advance. Separate private previews keep their
 own output and level. The live playback system in `table/audio/live.rs` owns a shared
 Rodio sink and fades continuous voices in and out. One-shots overlap both channels.
+If a replacement recording cannot open, the previous voice continues. A reported
+shared output failure clears the affected playback and the next play action opens the
+current default output.
 Playback state starts empty on launch and is outside the scene and campaign formats.
 
 ## Saved data

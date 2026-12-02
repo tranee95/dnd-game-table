@@ -342,13 +342,44 @@ impl WindowLayout {
                 15.0,
             );
         }
-        self.list(panel.page_index, rows);
+        let extra_footer = if panel.live && !picking {
+            Self::ROW + 4.0
+        } else {
+            0.0
+        };
+        self.list_at(panel.page_index, rows, Self::LIST_TOP, extra_footer);
         if let Some(id) = panel.selected_track {
-            self.track_actions(id, picking, panel.live);
+            if extra_footer > 0.0 {
+                self.live_track_actions(id);
+            }
+            self.track_actions(id, picking);
         }
     }
 
-    fn track_actions(&mut self, id: TrackId, picking: bool, live: bool) {
+    fn live_track_actions(&mut self, id: TrackId) {
+        self.row(
+            self.footer_y() - Self::ROW - 4.0,
+            [
+                (
+                    crate::tr!("Музыка на стол", "Music to table"),
+                    Action::PlayTrack(id, AudioGroup::Music),
+                    false,
+                ),
+                (
+                    crate::tr!("Фон на стол", "Ambience to table"),
+                    Action::PlayTrack(id, AudioGroup::Ambience),
+                    false,
+                ),
+                (
+                    crate::tr!("Эффект на стол", "Effect to table"),
+                    Action::PlayTrack(id, AudioGroup::Effects),
+                    false,
+                ),
+            ],
+        );
+    }
+
+    fn track_actions(&mut self, id: TrackId, picking: bool) {
         let preview = (
             crate::tr!("Слушать", "Preview"),
             Action::PreviewTrack(id),
@@ -360,30 +391,6 @@ impl WindowLayout {
                 [
                     preview,
                     (crate::tr!("Назначить", "Assign"), Action::Assign(id), true),
-                ],
-            );
-        } else if live {
-            self.row(
-                self.footer_y(),
-                [
-                    preview,
-                    (
-                        crate::tr!("На стол · музыка", "Table · music"),
-                        Action::PlayTrack(id, AudioGroup::Music),
-                        false,
-                    ),
-                    (
-                        crate::tr!("На стол · фон", "Table · ambience"),
-                        Action::PlayTrack(id, AudioGroup::Ambience),
-                        false,
-                    ),
-                    (
-                        crate::tr!("На стол · эффект", "Table · effect"),
-                        Action::PlayTrack(id, AudioGroup::Effects),
-                        false,
-                    ),
-                    (crate::tr!("Правка", "Rename"), Action::EditTrack(id), false),
-                    (crate::tr!("Удалить…", "Delete…"), Action::Delete(id), false),
                 ],
             );
         } else {
@@ -411,7 +418,7 @@ impl WindowLayout {
             let name = group_name(channel.group());
             let label = cue.map_or_else(
                 || format!("{name} · —"),
-                |cue| format!("{name} · {} · {}%", cue.label, cue.volume),
+                |cue| format!("{name} · {}% · {}", cue.volume, cue.label),
             );
             self.line(fit(&label, self.width - 202.0, 16.0), y + 16.0, 16.0);
             if cue.is_some() {
@@ -467,7 +474,7 @@ impl WindowLayout {
                 (
                     format!("{}  ·  {}%", sound.label, sound.volume),
                     Some(Action::PlaySound(id)),
-                    current.is_some_and(|cue| cue.track == sound.track),
+                    current.is_some_and(|cue| cue.assignment == Some(id)),
                 )
             })
             .collect::<Vec<_>>();
@@ -481,7 +488,7 @@ impl WindowLayout {
                 15.0,
             );
         }
-        self.list_at(panel.page_index, rows, 216.0);
+        self.list_at(panel.page_index, rows, 216.0, 0.0);
     }
 
     fn scene(&mut self, panel: &Panel, campaign: &Campaign) {
@@ -737,7 +744,7 @@ impl WindowLayout {
     }
 
     fn list(&mut self, requested_page: usize, rows: Vec<(String, Option<Action>, bool)>) {
-        self.list_at(requested_page, rows, Self::LIST_TOP);
+        self.list_at(requested_page, rows, Self::LIST_TOP, 0.0);
     }
 
     fn list_at(
@@ -745,9 +752,12 @@ impl WindowLayout {
         requested_page: usize,
         rows: Vec<(String, Option<Action>, bool)>,
         top: f32,
+        extra_footer: f32,
     ) {
         #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
-        let size = (((self.height - 108.0 - top) / (Self::ROW + 4.0)).floor() as usize).max(1);
+        let size = (((self.height - 108.0 - extra_footer - top) / (Self::ROW + 4.0)).floor()
+            as usize)
+            .max(1);
         let pages = rows.len().div_ceil(size).max(1);
         let page = requested_page.min(pages - 1);
         let mut y = top;
@@ -760,7 +770,7 @@ impl WindowLayout {
             y += Self::ROW + 4.0;
         }
         if pages > 1 {
-            let y = self.height - 104.0;
+            let y = self.height - 104.0 - extra_footer;
             if page > 0 {
                 self.button("‹", Action::Page(page - 1), Self::LEFT, y, 44.0, false);
             }

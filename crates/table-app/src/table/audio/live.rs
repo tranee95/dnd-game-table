@@ -1,6 +1,9 @@
 //! Shared output for music, ambience and one-shot sounds.
 
+use std::sync::mpsc::{self, Receiver};
+
 use bevy::prelude::*;
+use rodio::cpal::StreamError;
 use rodio::cpal::traits::{DeviceTrait, HostTrait};
 use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player};
 use table_core::audio::{Cue, FADE_SECONDS, PlaybackChannel, audio_path, open_playback};
@@ -14,21 +17,28 @@ pub(in crate::table) struct Playback {
     channels: [Option<Voice>; 2],
     fading: Vec<Voice>,
     effects: Vec<(Player, f32)>,
-    sink: Option<MixerDeviceSink>,
+    sink: Option<SharedSink>,
+}
+
+struct SharedSink {
+    device: MixerDeviceSink,
+    errors: Receiver<StreamError>,
 }
 
 struct Voice {
-    id: u64,
+    cue: Cue,
     player: Player,
     fade: f32,
-    gain: f32,
 }
 
 impl Voice {
     fn update(&mut self, fade: f32, silent: bool) {
         self.fade = fade.clamp(0.0, 1.0);
-        self.player
-            .set_volume(if silent { 0.0 } else { self.fade * self.gain });
+        self.player.set_volume(if silent {
+            0.0
+        } else {
+            self.fade * volume(&self.cue)
+        });
     }
 }
 
@@ -58,15 +68,22 @@ impl Playback {
                         crate::tr!("Общий выход не найден", "Shared output unavailable").to_owned()
                     })?;
                 let id = device.id().map_err(|error| error.to_string())?;
-                let sink = DeviceSinkBuilder::from_device(device)
-                    .and_then(DeviceSinkBuilder::open_stream)
+                let (report_error, errors) = mpsc::channel();
+                let device = DeviceSinkBuilder::from_device(device)
+                    .map_err(|error| error.to_string())?
+                    .with_error_callback(move |error| {
+                        if error != StreamError::BufferUnderrun {
+                            let _ = report_error.send(error);
+                        }
+                    })
+                    .open_stream()
                     .map_err(|error| error.to_string())?;
                 preview.stop_if_private_on(&id);
                 library.live_output = Some(id);
-                slot.insert(sink)
+                slot.insert(SharedSink { device, errors })
             }
         };
-        let player = Player::connect_new(sink.mixer());
+        let player = Player::connect_new(sink.device.mixer());
         player.set_volume(if library.live_audio.silent() {
             0.0
         } else {
@@ -87,41 +104,45 @@ impl Playback {
         let mut changed = false;
         for channel in PlaybackChannel::ALL {
             let index = channel.index();
-            if self.channels[index]
-                .as_ref()
-                .is_some_and(|voice| voice.player.empty())
-                && let Some(voice) = self.channels[index].take()
-            {
-                library.live_audio.finished(channel, voice.id);
+            if let Some(voice) = self.channels[index].take_if(|voice| voice.player.empty()) {
+                library.live_audio.finished(channel, voice.cue.id);
                 changed = true;
             }
             let wanted = library.live_audio.current(channel);
-            if let Some(voice) = &mut self.channels[index] {
-                if let Some(cue) = wanted.filter(|cue| cue.id == voice.id) {
-                    voice.gain = volume(cue);
-                    voice.update(voice.fade + step, silent);
-                    continue;
+            if let Some(voice) = &mut self.channels[index]
+                && let Some(cue) = wanted.filter(|cue| cue.id == voice.cue.id)
+            {
+                if *cue != voice.cue {
+                    voice.cue.clone_from(cue);
                 }
-                if let Some(voice) = self.channels[index].take() {
-                    self.fading.push(voice);
-                }
+                voice.update(voice.fade + step, silent);
+                continue;
             }
-            if let Some(cue) = wanted.cloned() {
+            let next = if let Some(cue) = wanted.cloned() {
                 match self.start(library, preview, file, &cue, 0.0) {
-                    Ok(player) => {
-                        self.channels[index] = Some(Voice {
-                            id: cue.id,
-                            player,
-                            fade: 0.0,
-                            gain: volume(&cue),
-                        });
-                    }
+                    Ok(player) => Some(Voice {
+                        cue,
+                        player,
+                        fade: 0.0,
+                    }),
                     Err(error) => {
-                        library.live_audio.finished(channel, cue.id);
+                        let previous = self.channels[index].as_mut().map(|voice| {
+                            voice.update(voice.fade + step, silent);
+                            voice.cue.clone()
+                        });
+                        library
+                            .live_audio
+                            .restore_after_failed_start(channel, cue.id, previous);
                         report(library, &cue, &error);
                         changed = true;
+                        continue;
                     }
                 }
+            } else {
+                None
+            };
+            if let Some(voice) = std::mem::replace(&mut self.channels[index], next) {
+                self.fading.push(voice);
             }
         }
         self.fading.retain_mut(|voice| {
@@ -164,6 +185,20 @@ impl Playback {
                 ..Self::default()
             };
             library.live_output = None;
+        }
+        if let Some(error) = self
+            .sink
+            .as_ref()
+            .and_then(|sink| sink.errors.try_recv().ok())
+        {
+            *self = Self::default();
+            library.live_audio.stop_all();
+            library.live_output = None;
+            library.live_audio_error = Some(crate::tr_format!(
+                "Общий выход прерван: {error}",
+                "Shared output interrupted: {error}"
+            ));
+            return true;
         }
         let changed = self.update_channels(library, preview, &file, delta / FADE_SECONDS);
         let effects_changed = self.update_effects(library, preview, &file);
@@ -208,5 +243,77 @@ pub(in crate::table) fn update(
         time.delta_secs(),
     ) {
         library.set_changed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+    use rodio::{ChannelCount, SampleRate, mixer, source::SineWave};
+    use table_core::audio::{AudioGroup, AudioTransition, SceneSound};
+    use table_core::files::campaign_from_ron;
+
+    #[test]
+    fn same_rain_keeps_the_player_position_even_if_a_replacement_fails() {
+        let fixture = include_str!("../../../../table-core/tests/fixtures/campaign_v7_audio.ron");
+        let mut campaign = campaign_from_ron(fixture).unwrap();
+        let tavern = campaign.scenes()[0].id;
+        let street = campaign.scenes()[1].id;
+        let sound = SceneSound::new(campaign.audio().search("").next().unwrap());
+        let mut street_rain = sound.clone();
+        street_rain.label = "Downpour".into();
+        let group = AudioGroup::Ambience;
+        for (scene, rain) in [(tavern, sound.clone()), (street, street_rain.clone())] {
+            let id = campaign.set_sound(scene, group, rain).unwrap();
+            assert!(campaign.set_audio_transition(scene, group, AudioTransition::Start(id)));
+            assert!(campaign.set_audio_transition(
+                scene,
+                AudioGroup::Music,
+                AudioTransition::Continue
+            ));
+        }
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut library = Library::new(directory.path());
+        let mut preview = Preview::default();
+        library
+            .live_audio
+            .show_scene(campaign.audio().scene(tavern));
+
+        // Drive the same Rodio player API as the device callback, without a hardware output.
+        let rate = 48_000;
+        let (mixer, mut samples) = mixer::mixer(ChannelCount::MIN, SampleRate::new(rate).unwrap());
+        let player = Player::connect_new(&mixer);
+        player.append(SineWave::new(440.0));
+        assert_eq!(samples.by_ref().take(rate as usize).count(), rate as usize);
+        let before = player.get_pos();
+        assert!(!before.is_zero());
+        let channel = PlaybackChannel::Ambience;
+        let cue = library.live_audio.current(channel).unwrap().clone();
+        let index = channel.index();
+        let mut playback = Playback::default();
+        playback.channels[index] = Some(Voice {
+            cue,
+            player,
+            fade: 1.0,
+        });
+
+        library
+            .live_audio
+            .show_scene(campaign.audio().scene(street));
+        library.campaigns.push(("test".into(), campaign));
+        assert!(!playback.update_channels(&mut library, &mut preview, "test", 0.1));
+        let continuing = playback.channels[index].as_ref().unwrap();
+        assert_eq!(continuing.player.get_pos(), before);
+
+        // The same recording can be picked explicitly, but the fixture has no backing file.
+        library.live_audio.trigger(group, &street_rain, None);
+        assert!(playback.update_channels(&mut library, &mut preview, "test", 0.1));
+        let continuing = playback.channels[index].as_ref().unwrap();
+        assert_eq!(continuing.player.get_pos(), before);
+        assert_eq!(library.live_audio.current(channel), Some(&continuing.cue));
+        assert!(library.live_audio_error.is_some());
     }
 }

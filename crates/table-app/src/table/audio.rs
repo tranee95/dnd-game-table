@@ -378,10 +378,16 @@ impl Panel {
 }
 
 impl Panel {
-    fn trigger(&mut self, library: &mut Library, group: AudioGroup, sound: &SceneSound) {
+    fn trigger(
+        &mut self,
+        library: &mut Library,
+        group: AudioGroup,
+        sound: &SceneSound,
+        assignment: Option<SoundId>,
+    ) {
         self.notice = None;
         library.live_audio_error = None;
-        library.live_audio.trigger(group, sound);
+        library.live_audio.trigger(group, sound, assignment);
     }
 
     fn play_sound(&mut self, library: &mut Library, id: SoundId) {
@@ -390,7 +396,7 @@ impl Panel {
             .and_then(|c| self.sound(c, id))
             .cloned()
         {
-            self.trigger(library, self.group, &sound);
+            self.trigger(library, self.group, &sound, Some(id));
         }
     }
 
@@ -400,7 +406,7 @@ impl Panel {
             .and_then(|c| c.audio().track(id))
             .map(SceneSound::new)
         {
-            self.trigger(library, group, &sound);
+            self.trigger(library, group, &sound, None);
         }
     }
 
@@ -607,7 +613,7 @@ pub(super) fn live_label(library: &Library) -> (String, bool) {
             |cue| {
                 format!(
                     "{} {}%",
-                    super::library_draw::clip(&cue.label, 12),
+                    super::library_draw::clip(&cue.label, 9),
                     cue.volume
                 )
             },
