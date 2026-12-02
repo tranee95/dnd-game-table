@@ -176,3 +176,39 @@ fn woodland_dressing_preserves_forest_fork_and_author_masks() {
         }
     }
 }
+
+#[test]
+fn dungeon_doors_cannot_be_bypassed_inside_the_plan() {
+    use table_core::grid::CellPos;
+    use table_core::scene::CellKind;
+
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    for (width, height, rooms, seed) in [(16, 8, 2, 0), (36, 24, 7, 321), (24, 16, 4, 100)] {
+        let grid = GridSize::new(width, height).unwrap();
+        let plan = Dungeon::new(Options { grid, rooms, seed }, &themes[1], &pack).unwrap();
+        let mut scene = plan.furnish(Density::Dense, 0, &themes[1], &pack);
+        while let Some(object) = scene.objects().last() {
+            scene.remove_object(object.id);
+        }
+        let mut doors = 0;
+        for y in 0..height {
+            for x in 0..width {
+                let pos = CellPos::new(x, y);
+                let mut cell = scene.cell(pos).unwrap();
+                if cell.kind.opening().is_none() {
+                    continue;
+                }
+                doors += 1;
+                let mut barricaded = scene.clone();
+                cell.kind = CellKind::Wall;
+                barricaded.set_cell(pos, cell).unwrap();
+                assert!(
+                    !plan.reaches_goals(&barricaded, &pack),
+                    "{width}x{height}, seed {seed}: door at {pos:?} was bypassed"
+                );
+            }
+        }
+        assert_eq!(doors, rooms * 2);
+    }
+}
