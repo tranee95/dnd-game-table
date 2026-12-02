@@ -334,8 +334,8 @@ mod tests {
         .unwrap();
         library.resources = Some(table_core::pack::SceneResources::new(
             &pack,
-            Default::default(),
-            Default::default(),
+            std::collections::HashSet::new(),
+            std::collections::HashSet::new(),
         ));
         save_scene(&library.dir, "original", &demo_tavern()).unwrap();
         save_scene(&data_scenes_dir(&selected), "selected", &demo_tavern()).unwrap();
