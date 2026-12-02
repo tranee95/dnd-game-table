@@ -21,7 +21,7 @@ use table_core::light::LightLevel;
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::{Prop, tile_offset};
 use table_core::particles::{effect_clock, flow_offset};
-use table_core::render::{Palette, View, cell_colors, fog_cover, light_shade};
+use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
 use table_core::session::Session;
 use table_core::viewport::{GmMapView, GmZoom, ScreenSize, Viewport};
@@ -197,8 +197,11 @@ impl Plugin for TablePlugin {
                     draw::track_map_redraw,
                     redraw_map,
                     map_view::redraw_gm_map,
-                    redraw_tiles,
-                    terrain::redraw_table,
+                    (
+                        redraw_tiles,
+                        draw::floors::redraw_annotations,
+                        terrain::redraw_table,
+                    ),
                     (redraw_gm_props, spells::draw_spells),
                     redraw_grid,
                     update_gm_status,

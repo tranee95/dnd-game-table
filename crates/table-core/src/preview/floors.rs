@@ -1,0 +1,92 @@
+//! GM preview of the selected floor through the same projection as the TV.
+use std::collections::BTreeMap;
+
+use crate::grid::CellPos;
+use crate::render::{BalconyStroke, LOWER_FACTOR, Rgba, TavernView, balcony_strokes};
+use crate::scene::{Cell, Scene};
+use crate::viewport::Viewport;
+
+use super::{FrameView, Picture, PropPicture, frame};
+
+#[must_use]
+pub fn floor_frame<'a>(
+    scene: &Scene,
+    viewport: Viewport,
+    mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
+    prop: impl Fn(&str) -> Option<PropPicture<'a>>,
+) -> Picture {
+    let view = TavernView::new(scene, scene.active_floor());
+    let mut active = frame(scene, viewport, FrameView::LiveFloor, &mini, &prop);
+    let lower = view
+        .lower()
+        .map(|level| frame(level, viewport, FrameView::LiveFloor, &mini, &prop));
+    let mut marks: BTreeMap<CellPos, Vec<BalconyStroke>> = BTreeMap::new();
+    for (pos, mark) in view.overhead() {
+        marks.insert(pos, balcony_strokes(mark, true, false));
+    }
+    for (pos, mark) in view.shown_balcony() {
+        marks
+            .entry(pos)
+            .or_default()
+            .extend(balcony_strokes(mark, false, false));
+    }
+    if lower.is_some() || !marks.is_empty() {
+        project_pixels(scene, viewport, &view, &mut active, lower.as_ref(), &marks);
+    }
+    active
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn project_pixels(
+    scene: &Scene,
+    viewport: Viewport,
+    view: &TavernView<'_>,
+    active: &mut Picture,
+    lower: Option<&Picture>,
+    marks: &BTreeMap<CellPos, Vec<BalconyStroke>>,
+) {
+    let grid = scene.grid();
+    let screen = viewport.screen();
+    let (ox, oy) = viewport.origin_px(grid);
+    let cell = viewport.calibration().cell_px();
+    let sample = |n, extent, size| {
+        u32::try_from((2 * u64::from(n) + 1) * u64::from(extent) / (2 * u64::from(size)))
+            .unwrap_or_default()
+    };
+    for y in 0..active.height {
+        let py = sample(y, screen.height_px.max(1), active.height);
+        for x in 0..active.width {
+            let px = sample(x, screen.width_px.max(1), active.width);
+            let Some(pos) = viewport.cell_at(px, py, grid) else {
+                continue;
+            };
+            let index = ((y * active.width + x) * 4) as usize;
+            let pixel = &mut active.pixels[index..index + 3];
+            if let Some(lower) = lower.filter(|_| !view.active_surface(pos)) {
+                for (target, source) in pixel.iter_mut().zip(&lower.pixels[index..index + 3]) {
+                    *target = u8::try_from(u16::from(*source) * u16::from(LOWER_FACTOR) / 255)
+                        .unwrap_or_default();
+                }
+            }
+            if let Some(strokes) = marks.get(&pos) {
+                let (u, v) = viewport.unturn_pixel(px, py);
+                let local = [
+                    ((u - ox) % cell) as f32 / cell as f32 - 0.5,
+                    ((v - oy) % cell) as f32 / cell as f32 - 0.5,
+                ];
+                for stroke in strokes {
+                    if (0..2).all(|i| (local[i] - stroke.center[i]).abs() <= stroke.size[i] / 2.0) {
+                        let alpha = u16::from(stroke.color[3]);
+                        for (target, &source) in pixel.iter_mut().zip(&stroke.color) {
+                            *target = u8::try_from(
+                                (u16::from(source) * alpha + u16::from(*target) * (255 - alpha))
+                                    / 255,
+                            )
+                            .unwrap_or_default();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

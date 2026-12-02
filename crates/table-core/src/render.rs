@@ -4,6 +4,9 @@
 //! The table and the GM see different things: on the table hidden cells are solid fog and
 //! darkness is dark; the GM sees through fog (dimmed) and never loses the map in darkness.
 
+mod tavern;
+pub use tavern::{BalconyStroke, FloorProjection, LOWER_FACTOR, TavernView, balcony_strokes};
+
 use crate::grid::CellPos;
 use crate::layers::{Layer, Layers};
 use crate::light::{LightLevel, LightMap};
@@ -22,6 +25,7 @@ pub type Rgba = [u8; 4];
 )]
 pub struct RedrawChanges {
     pub gm_contour: bool,
+    pub table_floors: bool,
     pub light: bool,
     pub pixels: bool,
     pub fog: bool,
@@ -39,9 +43,40 @@ pub struct RedrawState {
     spells: Vec<PlacedSpell>,
     viewport: Option<Viewport>,
     lower_contour: bool,
+    table_floor: usize,
+    table_spells: [Vec<PlacedSpell>; 2],
 }
 
 impl RedrawState {
+    fn update_table_spells(&mut self, session: &Session) -> bool {
+        if session.scene.floors().len() < 2 {
+            self.table_spells.iter_mut().for_each(Vec::clear);
+            return false;
+        }
+        let table_floor = session.table_floor();
+        let scene = session.table_scene();
+        let casts = [
+            session.spells_on_floor(table_floor),
+            scene
+                .adjacent_floor(false)
+                .map_or(&[], |floor| session.spells_on_floor(floor)),
+        ];
+        let mut changed = false;
+        for (last, casts) in self.table_spells.iter_mut().zip(casts) {
+            if last.len() != casts.len()
+                || last
+                    .iter()
+                    .zip(casts)
+                    .any(|(a, b)| a.spell != b.spell || a.cells != b.cells)
+            {
+                last.clear();
+                last.extend_from_slice(casts);
+                changed = true;
+            }
+        }
+        changed
+    }
+
     /// Compare a changed session with the previous render inputs.
     pub fn update(&mut self, session: &Session) -> RedrawChanges {
         let scene = &session.scene;
@@ -103,9 +138,28 @@ impl RedrawState {
                 .zip(&session.spells)
                 .any(|(a, b)| a.spell != b.spell || a.cells != b.cells);
         let viewport = grid || self.viewport != Some(session.viewport);
+        let table_floor = session.table_floor();
+        let casts_changed = self.update_table_spells(session);
+        let table_floors = (scene.floors().len() > 1
+            || self
+                .scene
+                .as_ref()
+                .is_some_and(|old| old.floors().len() > 1))
+            && self.scene.as_ref().is_none_or(|old| {
+                self.table_floor != table_floor
+                    || old.floors().len() != scene.floors().len()
+                    || !scene.same_floor(old, table_floor)
+                    || [false, true].into_iter().any(|above| {
+                        let next = scene.at_floor(table_floor).adjacent_floor(above);
+                        next != old.at_floor(table_floor).adjacent_floor(above)
+                            || next.is_some_and(|floor| !scene.same_floor(old, floor))
+                    })
+                    || casts_changed
+            });
+        self.table_floor = table_floor;
         let light = kinds || objects || sources || spells;
         let pixels = light || fog;
-        if grid || cells || objects || notes || fog || sources || contour_changed {
+        if grid || cells || objects || notes || fog || sources || contour_changed || table_floors {
             self.scene = Some(scene.clone());
         }
         if spells {
@@ -119,6 +173,7 @@ impl RedrawState {
             viewport,
             tiles: grid || cells || objects || viewport,
             gm_contour: contour_changed,
+            table_floors,
             gm_map: cells || pixels,
             gm_props: grid || objects || notes || floor_changed,
             grid: viewport,

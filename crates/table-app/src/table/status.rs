@@ -130,10 +130,11 @@ pub(super) fn update_gm_status(
     if table.session.scene.floors().len() > 1 {
         let floor = table.session.scene.floor();
         let name = super::library_draw::clip(&floor.name, 26);
-        let elevation = floor.elevation_ft;
+        let shown = table.session.table_scene();
+        let table_name = super::library_draw::clip(&shown.floor().name, 26);
         notes.push(crate::tr_format!(
-            "{name} · {elevation:+} фут.",
-            "{name} · {elevation:+} ft"
+            "У мастера: {name} · На столе: {table_name}",
+            "GM: {name} · On table: {table_name}"
         ));
     }
     if let Some(note) = table.session.curtain.note() {

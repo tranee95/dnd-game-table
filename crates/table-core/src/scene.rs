@@ -9,6 +9,9 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+mod balcony;
+pub use balcony::{BalconyCell, BalconyEdge, BalconyMark, FloorPosition};
+
 use crate::effects::{EffectId, EffectKind, PlacedEffect};
 use crate::fog::Fog;
 use crate::grid::{CellPos, GridError, GridSize, MAX_SIDE};
@@ -390,6 +393,10 @@ pub struct FloorMap {
     /// Fires, lamps, smoke, flies, birds and wind. Missing in older files.
     #[serde(default)]
     effects: Vec<PlacedEffect>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    balcony: std::collections::BTreeMap<CellPos, BalconyCell>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    floor_positions: Vec<FloorPosition>,
 }
 
 impl FloorMap {
@@ -405,6 +412,8 @@ impl FloorMap {
             light_zones: Vec::new(),
             fog: Fog::default(),
             effects: Vec::new(),
+            balcony: std::collections::BTreeMap::new(),
+            floor_positions: Vec::new(),
         }
     }
 }
@@ -495,6 +504,8 @@ impl TryFrom<SceneIn> for Scene {
                 light_zones: data.light_zones,
                 fog: data.fog,
                 effects: data.effects,
+                balcony: std::collections::BTreeMap::new(),
+                floor_positions: Vec::new(),
             })],
         };
         Ok(Self {
@@ -599,6 +610,24 @@ impl Scene {
         self.floors
             .iter()
             .map(|floor| (floor.cells.as_slice(), floor.objects.as_slice()))
+    }
+
+    #[must_use]
+    pub fn at_floor(&self, index: usize) -> std::borrow::Cow<'_, Self> {
+        if index == self.active_floor || index >= self.floors.len() {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let mut scene = self.clone();
+        scene.active_floor = index;
+        std::borrow::Cow::Owned(scene)
+    }
+
+    pub(crate) fn same_floor(&self, other: &Self, index: usize) -> bool {
+        match (self.floors.get(index), other.floors.get(index)) {
+            (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
+            (None, None) => true,
+            _ => false,
+        }
     }
 
     /// Selects a different floor by its stable index.
@@ -1211,6 +1240,13 @@ impl FloorMap {
         let shift = |p: &mut CellPos| *p = growth.translate(*p);
         self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
         self.notes.iter_mut().for_each(|n| shift(&mut n.pos));
+        self.floor_positions
+            .iter_mut()
+            .for_each(|p| shift(&mut p.pos));
+        self.balcony = std::mem::take(&mut self.balcony)
+            .into_iter()
+            .map(|(pos, value)| (growth.translate(pos), value))
+            .collect();
         self.effects.iter_mut().for_each(|e| shift(&mut e.pos));
         self.lights
             .iter_mut()
@@ -1237,6 +1273,18 @@ impl FloorMap {
         }
         if !self.light_zones.iter().all(|z| grid.contains(z.pos)) {
             return corrupt("a light zone lies outside the scene");
+        }
+        if !self.balcony.keys().all(|&pos| grid.contains(pos)) {
+            return corrupt("a balcony mark lies outside the scene");
+        }
+        let mut positions = std::collections::BTreeSet::new();
+        if !self.floor_positions.iter().all(|p| {
+            grid.contains(p.pos)
+                && !p.label.trim().is_empty()
+                && p.label.chars().count() <= 48
+                && positions.insert(p.pos)
+        }) {
+            return corrupt("invalid or repeated floor position marker");
         }
         self.fog.validate(grid).map_err(SceneError::Corrupt)?;
         let mut ids: Vec<u32> = self

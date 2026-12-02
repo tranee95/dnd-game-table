@@ -70,6 +70,7 @@ struct UndoStep {
 pub struct Session {
     pub scene: Scene,
     pub show_lower_floor: bool,
+    table_floor: usize,
     inactive_floor_spells: std::collections::HashMap<usize, Vec<PlacedSpell>>,
     history: std::collections::VecDeque<UndoStep>,
     before_edit: Option<(Scene, Vec<PlacedSpell>)>,
@@ -140,6 +141,7 @@ impl Session {
     #[must_use]
     pub fn new(scene: Scene, viewport: Viewport) -> Self {
         Self {
+            table_floor: scene.active_floor(),
             scene,
             show_lower_floor: false,
             inactive_floor_spells: std::collections::HashMap::new(),
@@ -196,6 +198,7 @@ impl Session {
         self.before_edit = None;
         self.edit_growth = Growth::default();
         self.carrying = None;
+        self.table_floor = scene.active_floor();
         self.scene = scene;
         self.show_lower_floor = false;
         self.inactive_floor_spells.clear();
@@ -212,7 +215,6 @@ impl Session {
         self.armed_spell = None;
     }
 
-    /// Switches the floor that existing tools edit, preserving the calibrated viewport.
     #[must_use]
     pub const fn active_handout(&self) -> Option<crate::handouts::HandoutId> {
         self.active_handout
@@ -237,6 +239,44 @@ impl Session {
         }
     }
 
+    #[must_use]
+    pub const fn table_floor(&self) -> usize {
+        self.table_floor
+    }
+
+    #[must_use]
+    pub fn table_scene(&self) -> std::borrow::Cow<'_, Scene> {
+        self.scene.at_floor(self.table_floor)
+    }
+
+    #[must_use]
+    pub fn spells_on_floor(&self, floor: usize) -> &[PlacedSpell] {
+        if floor == self.scene.active_floor() {
+            &self.spells
+        } else {
+            self.inactive_floor_spells
+                .get(&floor)
+                .map_or(&[], Vec::as_slice)
+        }
+    }
+
+    pub fn show_selected_floor(&mut self) -> bool {
+        let next = self.scene.active_floor();
+        if next == self.table_floor {
+            return false;
+        }
+        self.table_floor = next;
+        true
+    }
+
+    pub fn mark_floor_position(&mut self, pos: CellPos, label: &str) -> bool {
+        self.begin_edit();
+        let changed = self.scene.set_floor_position(pos, label);
+        self.finish_edit();
+        changed
+    }
+
+    /// Switches the floor that existing tools edit, preserving what players see.
     pub fn select_floor(&mut self, floor: usize) -> bool {
         let previous = self.scene.active_floor();
         if !self.scene.select_floor(floor) {
@@ -284,7 +324,6 @@ impl Session {
         self.stroke_start = None;
         self.brush_last = None;
         self.refused.0.clear();
-        self.curtain.close();
     }
 
     /// The spell commands: taking spells off, and while a spell is chosen, [ and ] size it
@@ -600,6 +639,14 @@ impl Session {
         false
     }
 
+    #[must_use]
+    pub fn has_expired_spells(&self, now: f64) -> bool {
+        self.spells
+            .iter()
+            .chain(self.inactive_floor_spells.values().flatten())
+            .any(|spell| spell.expired(now))
+    }
+
     /// Timed expiration is not an edit.
     pub fn expire_spells(&mut self, now: f64) {
         self.spells.retain(|spell| !spell.expired(now));
@@ -639,8 +686,10 @@ impl Session {
 
     #[must_use]
     pub fn visible_pointer(&self) -> Option<CellPos> {
-        self.pointer
-            .filter(|&cell| self.scene.fog().is_revealed(self.scene.grid(), cell))
+        self.pointer.filter(|&cell| {
+            self.scene.active_floor() == self.table_floor
+                && self.scene.fog().is_revealed(self.scene.grid(), cell)
+        })
     }
 
     /// Does one GM command.
@@ -849,7 +898,11 @@ impl Session {
             | Command::PrepareHandouts
             | Command::ToRegistry
             | Command::AddNoteAt(_)
-            | Command::EditNoteAt(_) => self.wants = Some(command),
+            | Command::EditNoteAt(_)
+            | Command::FloorPosition(_) => self.wants = Some(command),
+            Command::SetBalcony(cell, mark, enabled) => {
+                self.scene.set_balcony_mark(cell, mark, enabled);
+            }
             Command::RemoveNoteAt(cell) => {
                 if let Some(id) = self.scene.note_at(cell).map(|n| n.id) {
                     self.scene.remove_note(id);
@@ -857,7 +910,11 @@ impl Session {
             }
             // Spells are done by `spells::apply` before this match; the menu opens the chosen
             // thing's own list itself.
-            Command::RemoveSpellAt(_) | Command::ClearSpells | Command::MenuFor(..) => {}
+            Command::RemoveSpellAt(_)
+            | Command::ClearSpells
+            | Command::MenuFor(..)
+            | Command::BalconyMenu(_)
+            | Command::BalconySide(..) => {}
             Command::SetLookAt(cell, look) => {
                 if let Some(old) = self.scene.cell(cell) {
                     let _ = self.scene.set_cell(cell, Cell { look, ..old });

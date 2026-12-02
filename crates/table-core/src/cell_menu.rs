@@ -5,7 +5,7 @@
 use crate::grid::CellPos;
 use crate::light::LightLevel;
 use crate::menu::{Command, MenuEntry};
-use crate::scene::{CellKind, Scene};
+use crate::scene::{BalconyCell, BalconyEdge, BalconyMark, CellKind, GateSide, Scene};
 
 /// Something in a cell the right-click menu acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +76,7 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<Me
         return Vec::new();
     };
     let things = things_at(scene, cell, here);
-    match things.as_slice() {
+    let mut entries = match things.as_slice() {
         [] => Vec::new(),
         [one] => thing_menu(scene, cell, *one, here),
         many => {
@@ -89,7 +89,93 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<Me
             }));
             menu
         }
+    };
+    if !things.is_empty() && scene.floors().len() > 1 {
+        if scene.adjacent_floor(false).is_some() {
+            entries.push(item(
+                crate::tr!("Балкон…", "Balcony…"),
+                Command::BalconyMenu(cell),
+            ));
+        }
+        entries.push(item(
+            crate::tr!("Отметить позицию на этаже…", "Mark position on floor…"),
+            Command::FloorPosition(cell),
+        ));
     }
+    entries
+}
+
+/// The editor selects one side of the clicked balcony cell before choosing its edge style.
+#[must_use]
+pub fn balcony_menu(scene: &Scene, cell: CellPos, side: Option<GateSide>) -> Vec<MenuEntry> {
+    let mark = scene.balcony().get(&cell).copied().unwrap_or_default();
+    let mut entries = vec![title(crate::tr!("Балкон", "Balcony"))];
+    if let Some(side) = side {
+        let edge = BalconyCell::SIDES
+            .into_iter()
+            .zip(mark.edges)
+            .find_map(|(candidate, edge)| (side == candidate).then_some(edge))
+            .flatten();
+        for (label, kind, action) in [
+            (
+                crate::tr!("Открытый край", "Open edge"),
+                BalconyEdge::Open,
+                BalconyMark::OpenEdge(side),
+            ),
+            (
+                crate::tr!("Перила", "Railing"),
+                BalconyEdge::Railing,
+                BalconyMark::Railing(side),
+            ),
+            (
+                crate::tr!("Проём", "Opening"),
+                BalconyEdge::Opening,
+                BalconyMark::Opening(side),
+            ),
+        ] {
+            let selected = edge == Some(kind);
+            entries.push(item(
+                if selected {
+                    format!("✓ {label}")
+                } else {
+                    label.to_owned()
+                },
+                Command::SetBalcony(cell, action, !selected),
+            ));
+        }
+        entries.push(item(
+            crate::tr!("Назад", "Back"),
+            Command::BalconyMenu(cell),
+        ));
+    } else {
+        let deck = if mark.deck {
+            crate::tr!("Убрать отметку настила", "Unmark decking")
+        } else {
+            crate::tr!("Отметить настил", "Mark decking")
+        };
+        entries.push(item(
+            deck,
+            Command::SetBalcony(cell, BalconyMark::Deck, !mark.deck),
+        ));
+        let opening = if mark.opening {
+            crate::tr!("Убрать проём в перекрытии", "Remove floor opening")
+        } else {
+            crate::tr!("Проём в перекрытии", "Opening in the floor")
+        };
+        entries.push(item(
+            opening,
+            Command::SetBalcony(cell, BalconyMark::FloorOpening, !mark.opening),
+        ));
+        for (side, name) in [
+            (GateSide::North, crate::tr!("Северный край…", "North edge…")),
+            (GateSide::East, crate::tr!("Восточный край…", "East edge…")),
+            (GateSide::South, crate::tr!("Южный край…", "South edge…")),
+            (GateSide::West, crate::tr!("Западный край…", "West edge…")),
+        ] {
+            entries.push(item(name, Command::BalconySide(cell, side)));
+        }
+    }
+    entries
 }
 
 /// The actions on one thing in the cell.

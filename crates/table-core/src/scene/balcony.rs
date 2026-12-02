@@ -1,0 +1,122 @@
+//! Balcony geometry and miniature positions in the shared grid.
+use super::{CellPos, GateSide, Scene};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BalconyMark {
+    Deck,
+    FloorOpening,
+    OpenEdge(GateSide),
+    Railing(GateSide),
+    Opening(GateSide),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BalconyEdge {
+    Open,
+    Railing,
+    Opening,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BalconyCell {
+    pub deck: bool,
+    pub opening: bool,
+    pub edges: [Option<BalconyEdge>; 4],
+}
+
+impl BalconyCell {
+    pub const SIDES: [GateSide; 4] = [
+        GateSide::North,
+        GateSide::East,
+        GateSide::South,
+        GateSide::West,
+    ];
+
+    fn apply(&mut self, mark: BalconyMark, enabled: bool) {
+        let (side, edge) = match mark {
+            BalconyMark::Deck => {
+                self.deck = enabled;
+                return;
+            }
+            BalconyMark::FloorOpening => {
+                self.opening = enabled;
+                return;
+            }
+            BalconyMark::OpenEdge(side) => (side, BalconyEdge::Open),
+            BalconyMark::Railing(side) => (side, BalconyEdge::Railing),
+            BalconyMark::Opening(side) => (side, BalconyEdge::Opening),
+        };
+        let index = match side {
+            GateSide::North => 0,
+            GateSide::East => 1,
+            GateSide::South => 2,
+            GateSide::West => 3,
+        };
+        if enabled {
+            self.edges[index] = Some(edge);
+        } else if self.edges[index] == Some(edge) {
+            self.edges[index] = None;
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FloorPosition {
+    pub pos: CellPos,
+    pub label: String,
+}
+
+impl Scene {
+    #[must_use]
+    pub fn balcony(&self) -> &std::collections::BTreeMap<CellPos, BalconyCell> {
+        &self.balcony
+    }
+
+    pub fn set_balcony_mark(&mut self, pos: CellPos, mark: BalconyMark, enabled: bool) -> bool {
+        if !self.grid().contains(pos) {
+            return false;
+        }
+        let current = self.balcony.get(&pos).copied().unwrap_or_default();
+        let mut next = current;
+        next.apply(mark, enabled);
+        if next == current {
+            return false;
+        }
+        if next == BalconyCell::default() {
+            self.balcony.remove(&pos);
+        } else {
+            self.balcony.insert(pos, next);
+        }
+        true
+    }
+
+    #[must_use]
+    pub fn floor_positions(&self) -> &[FloorPosition] {
+        &self.floor_positions
+    }
+
+    /// An empty label removes the marker at this floor and cell.
+    pub fn set_floor_position(&mut self, pos: CellPos, label: &str) -> bool {
+        if !self.grid().contains(pos) {
+            return false;
+        }
+        let label: String = label.trim().chars().take(48).collect();
+        if let Some(index) = self.floor_positions.iter().position(|item| item.pos == pos) {
+            if self.floor_positions[index].label == label {
+                return false;
+            }
+            if label.is_empty() {
+                self.floor_positions.remove(index);
+            } else {
+                self.floor_positions[index].label = label;
+            }
+            return true;
+        }
+        if label.is_empty() {
+            return false;
+        }
+        self.floor_positions.push(FloorPosition { pos, label });
+        true
+    }
+}

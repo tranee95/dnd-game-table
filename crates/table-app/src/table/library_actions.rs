@@ -132,6 +132,15 @@ pub(super) fn floor_action(ctx: &mut Ctx, action: FloorAction) {
             ctx.library.dialog = Some(Dialog::floor_panel(session));
             return;
         }
+        FloorAction::Preview => {
+            ctx.library.dialog = Some(Dialog::FloorPreview);
+            return;
+        }
+        FloorAction::ShowOnTable => {
+            session.show_selected_floor();
+            ctx.library.dialog = Some(Dialog::floor_panel(session));
+            return;
+        }
         FloorAction::ToggleContour => {
             session.show_lower_floor = !session.show_lower_floor;
             ctx.library.dialog = None;
@@ -261,7 +270,7 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
         return;
     };
     if !yes {
-        if matches!(dialog, Dialog::FloorValue { .. })
+        if matches!(dialog, Dialog::FloorValue { .. } | Dialog::FloorPreview)
             && let Some(table) = &ctx.table
         {
             ctx.library.dialog = Some(Dialog::floor_panel(&table.session));
@@ -282,6 +291,12 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
                 library.dialog = Some(Dialog::NewScene(draft));
             }
         }
+        Dialog::FloorPreview => {
+            library.dialog = ctx
+                .table
+                .as_deref()
+                .map(|table| Dialog::floor_panel(&table.session));
+        }
         Dialog::Floors(_) => {}
         Dialog::FloorValue {
             action,
@@ -290,6 +305,11 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
             ..
         } => {
             apply_floor_value(ctx, action, text, open_sky);
+        }
+        Dialog::FloorPosition { cell, text } => {
+            if let Some(table) = ctx.table.as_deref_mut() {
+                table.session.mark_floor_position(cell, &text);
+            }
         }
         Dialog::Note { cell, text } => {
             if let Some(table) = ctx.table.as_deref_mut() {
