@@ -8,17 +8,31 @@ pub struct Landing {
     pub cell: CellPos,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StairPosition {
+    pub name: String,
+    pub feet: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Stair {
     pub ends: [Landing; 2],
     pub open: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub positions: Vec<StairPosition>,
     pub manual_ft: Option<u64>,
 }
 
 impl Stair {
+    #[must_use]
+    pub fn ascending(&self, scene: &Scene) -> [Landing; 2] {
+        let mut ends = self.ends;
+        ends.sort_by_key(|end| scene.floors[end.floor].details.elevation_ft);
+        ends
+    }
     pub const MAX_MANUAL_FT: u64 = 5 * u32::MAX as u64;
     #[must_use]
-    pub fn other(self, end: Landing) -> Option<Landing> {
+    pub fn other(&self, end: Landing) -> Option<Landing> {
         match self.ends {
             [a, b] if a == end => Some(b),
             [a, b] if b == end => Some(a),
@@ -26,7 +40,7 @@ impl Stair {
         }
     }
     #[must_use]
-    pub fn feet(self, scene: &Scene) -> u64 {
+    pub fn feet(&self, scene: &Scene) -> u64 {
         self.manual_ft.unwrap_or_else(|| {
             let [a, b] = self.ends;
             let dz = u128::from(
@@ -59,7 +73,7 @@ impl Scene {
         &self.stairs
     }
     #[must_use]
-    pub fn stair_at(&self, end: Landing) -> Option<Stair> {
-        self.stairs.iter().copied().find(|s| s.ends.contains(&end))
+    pub fn stair_at(&self, end: Landing) -> Option<&Stair> {
+        self.stairs.iter().find(|s| s.ends.contains(&end))
     }
 }

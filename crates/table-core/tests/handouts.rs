@@ -136,6 +136,6 @@ fn format_eight_migrates_with_preparation_audio_floors_and_legacy_images() {
     assert_eq!(original.markers(), &[[0, 0]]);
     assert_eq!(campaign.handouts().search("", None).count(), 0);
     let text = campaign_to_ron(&campaign).unwrap();
-    assert!(text.contains("format: 11"));
+    assert!(text.contains("format: 12"));
     assert_eq!(campaign_from_ron(&text).unwrap(), campaign);
 }

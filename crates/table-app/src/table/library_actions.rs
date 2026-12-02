@@ -306,6 +306,11 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
         } => {
             apply_floor_value(ctx, action, text, open_sky);
         }
+        Dialog::StairPosition { cell, feet, text } => {
+            if let Some(table) = ctx.table.as_deref_mut() {
+                table.session.stop_on_stair(cell, &text, feet);
+            }
+        }
         Dialog::FloorPosition { cell, text } => {
             if let Some(table) = ctx.table.as_deref_mut() {
                 table.session.mark_floor_position(cell, &text);

@@ -88,7 +88,7 @@ pub(super) fn update_gm_status(
             cell_name(target),
             table.session.route_feet()
         )
-    } else if table.session.route.is_empty() {
+    } else if table.session.route.is_empty() && table.session.resumed_stair.is_none() {
         table.session.save_note.as_ref().map_or_else(
             || {
                 crate::tr_format!(

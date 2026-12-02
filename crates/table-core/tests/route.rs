@@ -128,7 +128,7 @@ fn legacy_balcony_files_keep_markers_and_new_stairs_round_trip() {
     gm.apply(None, Command::ToggleStair(cell));
     gm.apply(None, Command::StairLength(cell, Some(true)));
     gm.scene.grow_to_include(-1, -1).unwrap();
-    let stair = gm.scene.stairs()[0];
+    let stair = &gm.scene.stairs()[0];
     assert_eq!(stair.manual_ft, Some(15));
     assert!(!stair.open);
     assert!(stair.ends.iter().all(|p| p.cell == CellPos::new(1, 1)));
@@ -241,4 +241,111 @@ fn automatic_route_chooses_shorter_flight_and_manual_route_uses_selected_one() {
     gm.apply(None, Command::TraverseStair(a));
     assert_eq!(gm.route_feet(), 30);
     assert_eq!(gm.table_floor(), 0);
+}
+
+#[test]
+fn lyra_resumes_from_either_landing_without_moving_until_confirmation() {
+    use table_core::files::{scene_from_ron, scene_to_ron};
+    let mut gm = session();
+    let cell = CellPos::new(0, 0);
+    gm.open_scene(
+        scene_from_ron(include_str!("fixtures/scene_v9_stairs.ron")).unwrap(),
+        gm.viewport,
+    );
+    assert!(gm.stop_on_stair(cell, "Lyra", 10));
+    assert!(gm.stop_on_stair(cell, "Mira", 5));
+    gm.apply(None, Command::ClearRoute);
+    for (floor, feet) in [(1, 5), (0, 10)] {
+        gm.select_floor(floor);
+        gm.apply(None, Command::ResumeStair(cell, 0));
+        gm.preview_route(None, Some(cell));
+        assert_eq!(gm.measured_points().last().unwrap().1.feet, feet);
+        assert_eq!(gm.scene.stairs()[0].positions[0].feet, 10);
+    }
+    for (floor, feet) in [(0, 5), (1, 10)] {
+        gm.select_floor(floor);
+        gm.apply(None, Command::ResumeStair(cell, 0));
+        gm.apply(None, Command::TraverseStair(cell));
+        assert_eq!(gm.scene.active_floor(), 1 - floor);
+        assert_eq!(gm.route_feet(), feet);
+        assert_eq!(gm.scene.stairs()[0].positions[0].feet, 10);
+    }
+    assert!(gm.stop_on_stair(cell, "Lyra", 5));
+    assert_eq!(gm.scene.stairs()[0].positions.len(), 2);
+    assert_eq!(gm.scene.stairs()[0].positions[0].feet, 5);
+    gm.apply(None, Command::ResumeStair(cell, 0));
+    gm.apply(None, Command::RoutePoint(cell));
+    gm.apply(None, Command::ConfirmStairExit);
+    assert_eq!(gm.scene.stairs()[0].positions.len(), 1);
+    let saved = scene_from_ron(&scene_to_ron(&gm.scene).unwrap()).unwrap();
+    assert_eq!(saved.stairs()[0].positions[0].name, "Mira");
+}
+
+#[test]
+fn stair_positions_follow_the_table_fog_curtain_and_campaign_copy() {
+    use table_core::files::{campaign_from_ron, campaign_to_ron};
+    let mut campaign = campaign_from_ron(include_str!("fixtures/campaign_v11_stairs.ron")).unwrap();
+    let mut gm = session();
+    let copy = &campaign.scenes()[0];
+    let id = copy.id;
+    gm.open_scene(copy.scene.clone(), gm.viewport);
+    let cell = CellPos::new(0, 0);
+    assert_eq!(gm.scene.stairs()[0].positions, []);
+    assert!(gm.stop_on_stair(cell, "Lyra", 10));
+    assert!(gm.stop_on_stair(cell, "Mira", 5));
+    assert_eq!(gm.table_stair_positions(), []);
+    gm.curtain.toggle();
+    let lower = gm.table_stair_positions();
+    assert_eq!(lower.len(), 1);
+    assert!(lower[0].1.contains("Lyra, 10"));
+    gm.select_floor(1);
+    assert_eq!(lower, gm.table_stair_positions());
+    gm.show_selected_floor();
+    let upper = gm.table_stair_positions();
+    assert!(upper[0].1.contains("Lyra, 5"));
+    assert!(upper[0].1.contains("Mira, 10"));
+    let grid = gm.scene.grid();
+    gm.scene.fog_mut().set_revealed(grid, cell, false);
+    assert_eq!(gm.table_stair_positions(), []);
+    assert_eq!(gm.scene.stairs()[0].positions.len(), 2);
+    gm.select_floor(0);
+    *campaign.scene_mut(id).unwrap() = gm.scene;
+    assert_eq!(
+        campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap(),
+        campaign
+    );
+}
+
+#[test]
+fn a_character_can_only_transfer_to_a_flight_reached_by_the_route() {
+    let mut gm = session();
+    let first = CellPos::new(0, 0);
+    let next = CellPos::new(3, 0);
+    gm.scene.add_floor_above("Gallery").unwrap();
+    for cell in [first, next] {
+        gm.scene
+            .set_cell(
+                cell,
+                Cell {
+                    kind: CellKind::Floor,
+                    ..Cell::default()
+                },
+            )
+            .unwrap();
+        gm.select_floor(0);
+        gm.apply(None, Command::StartStair(cell));
+        gm.select_floor(1);
+        gm.apply(None, Command::FinishStair(cell));
+    }
+    assert!(gm.stop_on_stair(first, "Lyra", 5));
+    assert!(!gm.stop_on_stair(next, "Lyra", 5));
+    gm.apply(None, Command::ResumeStair(first, 0));
+    assert!(!gm.stop_on_stair(next, "Lyra", 5));
+    assert_eq!(gm.scene.stairs()[0].positions.len(), 1);
+    assert_eq!(gm.scene.stairs()[1].positions, []);
+    gm.select_floor(0);
+    gm.apply(None, Command::RoutePoint(next));
+    assert!(gm.stop_on_stair(next, "Lyra", 5));
+    assert_eq!(gm.scene.stairs()[0].positions, []);
+    assert_eq!(gm.scene.stairs()[1].positions[0].name, "Lyra");
 }

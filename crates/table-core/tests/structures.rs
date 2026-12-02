@@ -14,7 +14,7 @@ fn older_files_keep_player_images_and_new_structures_survive_saving() {
     assert_eq!(scene.image_board.as_ref().unwrap().markers(), &[[0, 0]]);
     let campaign = campaign_from_ron(include_str!("fixtures/campaign_with_image_v4.ron")).unwrap();
     assert_eq!(campaign.scenes()[0].scene.image_board, scene.image_board);
-    assert_eq!((SCENE_FORMAT, CAMPAIGN_FORMAT), (9, 11));
+    assert_eq!((SCENE_FORMAT, CAMPAIGN_FORMAT), (10, 12));
 
     let mut scene = Scene::new("structures", GridSize::new(3, 1).unwrap(), ThemeId(0));
     let window = CellPos::new(0, 0);

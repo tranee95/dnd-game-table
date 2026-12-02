@@ -78,6 +78,7 @@ pub struct Session {
     pub route: Vec<CellPos>,
     pub measures: Vec<crate::route::Measure>,
     pub route_preview: Option<(CellPos, Option<crate::route::RouteLeg>)>,
+    pub resumed_stair: Option<(usize, String)>,
     pub pending_stair: Option<crate::scene::Landing>,
     pub route_unreachable: Option<CellPos>,
     pub pointer: Option<CellPos>,
@@ -153,6 +154,7 @@ impl Session {
             edit_growth: Growth::default(),
             route: Vec::new(),
             measures: Vec::new(),
+            resumed_stair: None,
             pending_stair: None,
             route_preview: None,
             route_unreachable: None,
@@ -198,6 +200,7 @@ impl Session {
     pub fn open_scene(&mut self, scene: Scene, viewport: Viewport) {
         self.viewport = viewport;
         self.history.clear();
+        self.resumed_stair = None;
         self.route.clear();
         self.measures.clear();
         self.route_preview = None;
@@ -362,7 +365,11 @@ impl Session {
         if self.pending_stair.take().is_some() {
             return None;
         }
-        if self.carrying.is_none() && (!self.route.is_empty() || self.route_unreachable.is_some()) {
+        if self.carrying.is_none()
+            && (self.resumed_stair.is_some()
+                || !self.route.is_empty()
+                || self.route_unreachable.is_some())
+        {
             return Some(Command::ClearRoute);
         }
         if self.stroke_start.is_some() {
@@ -697,8 +704,16 @@ impl Session {
 
     pub fn preview_route(&mut self, pack: Option<&TexturePack>, cell: Option<CellPos>) {
         self.route_preview = cell
-            .filter(|_| !self.route.is_empty())
+            .filter(|_| self.resumed_stair.is_some() || !self.route.is_empty())
             .map(|cell| (cell, self.route_leg(pack, cell)));
+    }
+
+    fn resumed_exits(&self) -> Option<[(crate::scene::Landing, u64); 2]> {
+        let (index, name) = self.resumed_stair.as_ref()?;
+        let stair = self.scene.stairs().get(*index)?;
+        let pos = stair.positions.iter().find(|p| &p.name == name)?;
+        let [low, high] = stair.ascending(&self.scene);
+        Some([(low, pos.feet), (high, stair.feet(&self.scene) - pos.feet)])
     }
 
     fn route_leg(
@@ -707,6 +722,23 @@ impl Session {
         cell: CellPos,
     ) -> Option<crate::route::RouteLeg> {
         let to = self.scene.landing(cell);
+        if self.route.is_empty() && self.resumed_stair.is_some() {
+            return self
+                .resumed_exits()?
+                .into_iter()
+                .filter_map(|(end, feet)| {
+                    let start = crate::route::Measure {
+                        floor: end.floor,
+                        feet,
+                        expensive: false,
+                    };
+                    let tail = crate::route::find(&self.scene, pack, end, to, start)?;
+                    let mut path = vec![(end.cell, start)];
+                    path.extend(tail);
+                    Some(path)
+                })
+                .min_by_key(|leg| leg.last().map(|p| p.1.feet));
+        }
         let initial = self
             .measures
             .last()
@@ -742,7 +774,7 @@ impl Session {
         let Some(leg) = leg else {
             return false;
         };
-        if self.route.is_empty() {
+        if self.route.is_empty() && self.resumed_stair.is_none() {
             self.route.push(cell);
             self.measures.push(crate::route::Measure {
                 floor: self.scene.active_floor(),
@@ -754,6 +786,123 @@ impl Session {
             self.measures.push(m);
         }
         true
+    }
+
+    #[must_use]
+    pub fn can_stop_on_stair(&self, stair: &crate::scene::Stair) -> bool {
+        let Some((origin, _)) = &self.resumed_stair else {
+            return true;
+        };
+        self.scene
+            .stairs()
+            .get(*origin)
+            .is_some_and(|s| s.ends == stair.ends)
+            || self.route.iter().zip(&self.measures).any(|(&cell, m)| {
+                stair.ends.contains(&crate::scene::Landing {
+                    floor: m.floor,
+                    cell,
+                })
+            })
+    }
+
+    pub fn stop_on_stair(&mut self, cell: CellPos, name: &str, feet: u64) -> bool {
+        let end = self.scene.landing(cell);
+        let Some(i) = self
+            .scene
+            .stairs()
+            .iter()
+            .position(|s| s.ends.contains(&end))
+        else {
+            return false;
+        };
+        let name = name.trim();
+        let length = self.scene.stairs()[i].feet(&self.scene);
+        let origin = self.resumed_stair.as_ref().map_or(i, |(index, _)| *index);
+        if name.is_empty()
+            || feet > length
+            || !feet.is_multiple_of(5)
+            || !self.can_stop_on_stair(&self.scene.stairs()[i])
+            || self
+                .resumed_stair
+                .as_ref()
+                .is_some_and(|(_, character)| character != name)
+            || self
+                .scene
+                .stairs()
+                .iter()
+                .enumerate()
+                .any(|(index, s)| index != origin && s.positions.iter().any(|p| p.name == name))
+        {
+            return false;
+        }
+        let landing = self.scene.stairs()[i].ascending(&self.scene)[usize::from(feet == length)];
+        self.begin_edit();
+        if let Some((old, character)) = &self.resumed_stair
+            && *old != i
+            && let Some(stair) = self.scene.stairs.get_mut(*old)
+        {
+            stair.positions.retain(|p| &p.name != character);
+        }
+        let positions = &mut self.scene.stairs[i].positions;
+        if feet == 0 || feet == length {
+            positions.retain(|p| p.name != name);
+        } else if let Some(p) = positions.iter_mut().find(|p| p.name == name) {
+            p.feet = feet;
+        } else {
+            positions.push(crate::scene::StairPosition {
+                name: name.to_owned(),
+                feet,
+            });
+        }
+        self.finish_edit();
+        self.apply(None, Command::ClearRoute);
+        if feet == 0 || feet == length {
+            self.select_floor(landing.floor);
+            self.view_wants.push(Command::CenterGmOn(landing.cell));
+        }
+        true
+    }
+
+    #[must_use]
+    pub fn table_stair_positions(&self) -> Vec<(CellPos, String)> {
+        if self.curtain.is_closed() {
+            return Vec::new();
+        }
+        let scene = self.scene.at_floor(self.table_floor);
+        scene
+            .stairs()
+            .iter()
+            .filter_map(|stair| {
+                let [low, high] = stair.ascending(&scene);
+                let end = if low.floor == self.table_floor {
+                    low
+                } else {
+                    high
+                };
+                if stair.positions.is_empty()
+                    || end.floor != self.table_floor
+                    || !scene.fog().is_revealed(scene.grid(), end.cell)
+                {
+                    return None;
+                }
+                let label = stair
+                    .positions
+                    .iter()
+                    .map(|p| {
+                        let name = &p.name;
+                        if end == low {
+                            let feet = p.feet;
+                            crate::tr_format!("{name}, {feet} фт вверх", "{name}, {feet} ft up")
+                        } else {
+                            let feet = stair.feet(&scene) - p.feet;
+                            crate::tr_format!("{name}, {feet} фт вниз", "{name}, {feet} ft down")
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Some((end.cell, label))
+            })
+            .collect()
     }
 
     /// GM labels on the viewed floor, including the projected entrance while editing.
@@ -777,7 +926,11 @@ impl Session {
                     "↓"
                 };
                 let ft = stair.feet(&self.scene);
-                Some((end.cell, format!("{arrow} {} · {ft}", dest.name)))
+                let mut label = format!("{arrow} {} · {ft}", dest.name);
+                if !stair.positions.is_empty() {
+                    label.push_str(crate::tr!(" · На лестнице", " · On stairs"));
+                }
+                Some((end.cell, label))
             })
             .collect();
         if let Some(start) = self.pending_stair {
@@ -808,9 +961,18 @@ impl Session {
     pub fn measure_summary(&self) -> String {
         let mut path = self.measured_points().map(|(_, m)| m);
         let Some(mut prev) = path.next() else {
-            return String::new();
+            return self
+                .resumed_stair
+                .as_ref()
+                .map_or_else(String::new, |(_, name)| {
+                    crate::tr_format!("{name} · Маршрут 0 фт", "{name} · Route 0 ft")
+                });
         };
         let mut parts = Vec::new();
+        if prev.feet > 0 {
+            let feet = prev.feet;
+            parts.push(crate::tr_format!("лестница {feet}", "stairs {feet}"));
+        }
         let mut floor_ft = 0;
         let mut partial = None;
         for step in path {
@@ -847,6 +1009,13 @@ impl Session {
             "{sum} = {total} фт · ход 30",
             "{sum} = {total} ft · move 30"
         );
+        if self.resumed_stair.is_some() {
+            let remaining = 30_u64.saturating_sub(total);
+            label.push_str(&crate::tr_format!(
+                " · осталось {remaining} фт",
+                " · {remaining} ft left"
+            ));
+        }
         if let Some((used, length)) = partial {
             label.push_str(&crate::tr_format!(
                 " ({used} из {length} на лестнице)",
@@ -890,6 +1059,9 @@ impl Session {
             Command::Undo => {
                 self.finish_edit();
                 if let Some(edit) = self.history.pop_back() {
+                    if self.resumed_stair.is_some() {
+                        self.apply(pack, Command::ClearRoute);
+                    }
                     if let Some(scene) = edit.scene {
                         scene.restore(&mut self.scene);
                         self.pan_after_growth(edit.growth, -1);
@@ -918,6 +1090,7 @@ impl Session {
                     if self.route.len() == route_len {
                         self.route_unreachable = self.route_unreachable.and_then(restore);
                     } else {
+                        self.resumed_stair = None;
                         self.route.clear();
                         self.measures.clear();
                         self.route_preview = None;
@@ -959,6 +1132,7 @@ impl Session {
                         ends: [start, end],
                         open: true,
                         manual_ft: None,
+                        positions: Vec::new(),
                     });
                     self.pending_stair = None;
                     self.finish_edit();
@@ -968,23 +1142,36 @@ impl Session {
             }
             Command::InspectStair(cell) | Command::TraverseStair(cell) => {
                 let end = self.scene.landing(cell);
-                if let Some(stair) = self.scene.stair_at(end)
+                if let Some(stair) = self.scene.stair_at(end).cloned()
                     && let Some(other) = stair.other(end)
                 {
                     if matches!(command, Command::TraverseStair(_)) {
-                        if !crate::route::accessible(&self.scene, pack, other)
-                            || !self.extend_route(pack, cell)
-                        {
+                        if !crate::route::accessible(&self.scene, pack, other) {
                             self.route_unreachable = Some(cell);
                             return;
                         }
-                        let prev = self.measures.last().copied().unwrap_or_default();
+                        let mut arrival = if self.route.is_empty()
+                            && let Some((_, feet)) = self
+                                .resumed_exits()
+                                .into_iter()
+                                .flatten()
+                                .find(|(exit, _)| *exit == other)
+                        {
+                            crate::route::Measure {
+                                feet,
+                                ..Default::default()
+                            }
+                        } else {
+                            if !self.extend_route(pack, cell) {
+                                return;
+                            }
+                            let mut measured = self.measures.last().copied().unwrap_or_default();
+                            measured.feet += stair.feet(&self.scene);
+                            measured
+                        };
+                        arrival.floor = other.floor;
                         self.route.push(other.cell);
-                        self.measures.push(crate::route::Measure {
-                            floor: other.floor,
-                            feet: prev.feet + stair.feet(&self.scene),
-                            ..prev
-                        });
+                        self.measures.push(arrival);
                     }
                     self.select_floor(other.floor);
                     self.view_wants.push(Command::CenterGmOn(other.cell));
@@ -996,11 +1183,11 @@ impl Session {
                 let end = self.scene.landing(cell);
                 if let Some(i) = self.scene.stairs.iter().position(|s| s.ends.contains(&end)) {
                     self.begin_edit();
-                    let stair = self.scene.stairs[i];
+                    let stair = self.scene.stairs[i].clone();
                     match command {
                         Command::ToggleStair(_) => self.scene.stairs[i].open = !stair.open,
                         Command::StairLength(_, change) => {
-                            self.scene.stairs[i].manual_ft = change.map(|up| {
+                            let manual_ft = change.map(|up| {
                                 if up {
                                     (stair.feet(&self.scene) + 5)
                                         .min(crate::scene::Stair::MAX_MANUAL_FT)
@@ -1008,15 +1195,59 @@ impl Session {
                                     stair.feet(&self.scene).saturating_sub(5).max(5)
                                 }
                             });
+                            let candidate = crate::scene::Stair { manual_ft, ..stair };
+                            if candidate
+                                .positions
+                                .iter()
+                                .all(|p| p.feet < candidate.feet(&self.scene))
+                            {
+                                self.scene.stairs[i] = candidate;
+                            }
                         }
                         _ => {
+                            self.apply(pack, Command::ClearRoute);
                             self.scene.stairs.remove(i);
                         }
                     }
                     self.finish_edit();
                 }
             }
+            Command::StopOnStair(cell, feet) => {
+                if let Some((_, name)) = self.resumed_stair.clone() {
+                    self.stop_on_stair(cell, &name, feet);
+                } else {
+                    self.wants = Some(command);
+                }
+            }
+            Command::ResumeStair(cell, index) => {
+                let end = self.scene.landing(cell);
+                if let Some(i) = self
+                    .scene
+                    .stairs()
+                    .iter()
+                    .position(|s| s.ends.contains(&end))
+                    && let Some(p) = self.scene.stairs()[i].positions.get(index)
+                {
+                    let name = p.name.clone();
+                    self.apply(pack, Command::ClearRoute);
+                    self.set_mode(Command::SetMode(Mode::Route));
+                    self.resumed_stair = Some((i, name));
+                }
+            }
+            Command::ConfirmStairExit => {
+                if !self.route.is_empty()
+                    && let Some((i, name)) = self.resumed_stair.clone()
+                {
+                    self.begin_edit();
+                    if let Some(stair) = self.scene.stairs.get_mut(i) {
+                        stair.positions.retain(|p| p.name != name);
+                    }
+                    self.finish_edit();
+                    self.apply(pack, Command::ClearRoute);
+                }
+            }
             Command::ClearRoute => {
+                self.resumed_stair = None;
                 self.route.clear();
                 self.measures.clear();
                 self.route_preview = None;
@@ -1178,6 +1409,7 @@ impl Session {
             Command::RemoveSpellAt(_)
             | Command::ClearSpells
             | Command::MenuFor(..)
+            | Command::StairScale(_, _)
             | Command::StairMenu(_)
             | Command::BalconyMenu(_)
             | Command::BalconySide(..) => {}

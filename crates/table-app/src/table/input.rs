@@ -288,7 +288,7 @@ pub(super) fn place_on_click(
     let action = table.session.tools.mode().spec().action;
     let hover = (action == ModeAction::Route
         && !menu.blocks_mouse()
-        && !table.session.route.is_empty())
+        && (!table.session.route.is_empty() || table.session.resumed_stair.is_some()))
     .then(|| {
         let window = gm_windows.single().ok()?;
         let cursor = window.cursor_position()?;

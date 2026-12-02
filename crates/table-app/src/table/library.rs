@@ -151,6 +151,11 @@ pub(super) enum Dialog {
         cell: CellPos,
         text: String,
     },
+    StairPosition {
+        cell: CellPos,
+        feet: u64,
+        text: String,
+    },
     FloorPosition {
         cell: CellPos,
         text: String,
@@ -281,6 +286,7 @@ impl Dialog {
             | Self::Players { text }
             | Self::RenameCopy { text, .. }
             | Self::Note { text, .. }
+            | Self::StairPosition { text, .. }
             | Self::FloorPosition { text, .. } => Some(text),
             Self::NewScene(_)
             | Self::Floors(_)
@@ -317,6 +323,7 @@ impl Dialog {
             | Self::Players { text }
             | Self::RenameCopy { text, .. }
             | Self::Note { text, .. }
+            | Self::StairPosition { text, .. }
             | Self::FloorPosition { text, .. } => Some(text),
             Self::Floors(_)
             | Self::FloorPreview
@@ -1442,6 +1449,14 @@ pub(super) fn autosave(
         && let Some(Opened::Campaign { file, id }) = library.open.clone()
     {
         library.audio_panel = Some(super::audio::Panel::new(file, Some(id)));
+        return;
+    }
+    if let Some(Command::StopOnStair(cell, feet)) = wants {
+        library.dialog = Some(Dialog::StairPosition {
+            cell,
+            feet,
+            text: String::new(),
+        });
         return;
     }
     if let Some(Command::FloorPosition(cell)) = wants {

@@ -279,7 +279,7 @@ Playback state starts empty on launch and is outside the scene and campaign form
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 9, `CAMPAIGN_FORMAT` 11). A scene stores a shared grid and independent
+(`SCENE_FORMAT` 10, `CAMPAIGN_FORMAT` 12). A scene stores a shared grid and independent
 floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
 Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
 Standalone format 6 belongs to the experimental large-map build and is refused.
@@ -294,6 +294,13 @@ Scene format 9 and campaign format 11 add one list of bidirectional stairs per s
 Earlier versions load with an empty list. Each stair stores two stable floor indices and
 grid coordinates, openness to light, and an optional manual distance. Straight flights
 derive their length from current elevations and cell centres. Grid growth shifts both ends.
+Scene format 10 and campaign format 12 add named positions to each flight. Existing
+flights load with an empty list. The GM opens **Stair → On stairs** from either landing
+and chooses a distance from the lower floor in 5 ft increments. Selecting a name starts
+a fresh measurement from that position. The route search considers the partial cost to
+either landing. Clearing or previewing the route preserves the saved position. Confirming
+another stop moves it, and confirming exit at the final route cell removes it.
+The table groups names at its displayed landing only when revealed and the curtain is open.
 The GM floor, table floor and outline toggle live in memory.
 
 The GM cell menu **Stair** starts and finishes a flight on walkable landings, adjusts
