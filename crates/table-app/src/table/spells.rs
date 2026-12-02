@@ -128,7 +128,7 @@ pub(super) fn aim_spell(
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    let multiple = table.session.scene.floors().len() > 1 && armed.uses_floor_aim();
+    let multiple = table.session.scene.floors().len() > 1;
     if multiple && menu.blocks_mouse() {
         return;
     }
@@ -165,7 +165,11 @@ pub(super) fn aim_spell(
         }
         return;
     }
-    let origin = aim.origin.unwrap_or_else(|| snap_origin(armed.shape, at));
+    let origin = if multiple {
+        snap_origin(armed.shape, at)
+    } else {
+        aim.origin.unwrap_or_else(|| snap_origin(armed.shape, at))
+    };
     let angle = if aim.origin.is_some() {
         angle_to(origin, at)
     } else {
@@ -222,6 +226,18 @@ fn floor_aim_keys(
     aim: &mut ResMut<SpellAim>,
     table: &mut ResMut<Table>,
 ) -> bool {
+    let mut armed = armed;
+    if matches!(armed.shape, table_core::spells::Shape::Cylinder { .. }) {
+        for (key, up) in [(KeyCode::F8, true), (KeyCode::F7, false)] {
+            if keys.just_pressed(key) {
+                armed.adjust_height(up);
+                table.session.armed_spell = Some(armed);
+                if table.session.spell_target.is_none() {
+                    return true;
+                }
+            }
+        }
+    }
     for (key, up) in [(KeyCode::PageUp, true), (KeyCode::PageDown, false)] {
         if keys.just_pressed(key)
             && let Some(next) = table.session.scene.adjacent_floor(up)
@@ -343,12 +359,7 @@ pub(super) fn draw_spells(
             }
         }
     }
-    if table.session.scene.floors().len() > 1
-        && table
-            .session
-            .armed_spell
-            .is_some_and(table_core::spells::Armed::uses_floor_aim)
-    {
+    if table.session.scene.floors().len() > 1 && table.session.armed_spell.is_some() {
         draw_floor_aim(
             &mut commands,
             &table,
@@ -366,6 +377,47 @@ pub(super) fn draw_spells(
         &on_gm,
         (gm_cell, gm_left, gm_top),
     );
+}
+
+fn draw_aim_arrow(commands: &mut Commands, start: Vec2, end: Vec2) {
+    let color = Color::srgb(1.0, 0.82, 0.25);
+    let Some(direction) = (end - start).try_normalize() else {
+        commands.spawn((
+            SpellDrawing,
+            Sprite::from_color(color, Vec2::splat(7.0)),
+            Transform::from_translation(end.extend(4.4)),
+        ));
+        return;
+    };
+    let base = end - direction * 8.0;
+    for from in [
+        start,
+        base + direction.perp() * 4.0,
+        base - direction.perp() * 4.0,
+    ] {
+        let delta = end - from;
+        commands.spawn((
+            SpellDrawing,
+            Sprite::from_color(color, Vec2::new(delta.length(), 2.0)),
+            Transform::from_translation(((from + end) * 0.5).extend(4.4))
+                .with_rotation(Quat::from_rotation_z(delta.to_angle())),
+        ));
+    }
+}
+
+fn draw_aim_distance(commands: &mut Commands, end: Vec2, drop: i64, range: f32) {
+    use bevy::sprite::Anchor;
+    commands.spawn((
+        SpellDrawing,
+        Text2d::new(table_core::tr_format!(
+            "Δ {drop:+} фт · {range:.1} фт",
+            "Δ {drop:+} ft · {range:.1} ft"
+        )),
+        super::ui_font(15.0),
+        bevy::text::TextBackgroundColor(Color::BLACK),
+        Anchor::BOTTOM_LEFT,
+        Transform::from_translation((end + Vec2::splat(5.0)).extend(4.55)),
+    ));
 }
 
 fn draw_floor_aim(
@@ -399,13 +451,18 @@ fn draw_floor_aim(
                 left + area.origin.x * size - window.width() / 2.0,
                 window.height() / 2.0 - top - area.origin.y * size,
             );
-            let delta = end - start;
-            commands.spawn((
-                SpellDrawing,
-                Sprite::from_color(Color::srgb(1.0, 0.82, 0.25), Vec2::new(delta.length(), 2.0)),
-                Transform::from_translation(((start + end) * 0.5).extend(4.4))
-                    .with_rotation(Quat::from_rotation_z(delta.to_angle())),
-            ));
+            if area.shape.aimed() {
+                let (drop, range) =
+                    table_core::spells::aim_measurements(scene, caster, target, area.origin);
+                draw_aim_distance(commands, end, drop, range);
+            } else if matches!(area.shape, table_core::spells::Shape::Cylinder { .. }) {
+                label.push_str(&table_core::tr_format!(
+                    " · {} · F7/F8: высота",
+                    " · {} · F7/F8: height",
+                    area.shape.size_label()
+                ));
+            }
+            draw_aim_arrow(commands, start, end);
         }
         match &aim.slices {
             Some(Ok(slices)) => {
@@ -425,6 +482,17 @@ fn draw_floor_aim(
                 } else {
                     table_core::tr!(" · Щелчок: закрепить цель", " · Click: lock target")
                 });
+            }
+            Some(Err(_))
+                if target == caster.floor
+                    && aim.preview.is_some_and(|a| {
+                        a.shape.aimed() && a.origin == Point::center(caster.cell)
+                    }) =>
+            {
+                label.push_str(table_core::tr!(
+                    " · Укажите другую клетку",
+                    " · Choose another cell"
+                ));
             }
             Some(Err(hit)) => {
                 label.push_str(&table_core::tr_format!(

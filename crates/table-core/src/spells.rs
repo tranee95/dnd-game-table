@@ -56,14 +56,27 @@ impl Point {
 /// The form of an area and its size in feet, as the spell says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
-    /// A sphere or a cylinder seen from above: a circle of this radius.
-    Sphere { radius_ft: u32 },
+    /// A sphere centered on the chosen floor.
+    Sphere {
+        radius_ft: u32,
+    },
+    Cylinder {
+        radius_ft: u32,
+        height_ft: i32,
+    },
     /// A cube seen from above: a square of this side.
-    Cube { side_ft: u32 },
+    Cube {
+        side_ft: u32,
+    },
     /// A cone as long as this; it is as wide as it is far from its point.
-    Cone { length_ft: u32 },
+    Cone {
+        length_ft: u32,
+    },
     /// A line this long and this wide.
-    Line { length_ft: u32, width_ft: u32 },
+    Line {
+        length_ft: u32,
+        width_ft: u32,
+    },
 }
 
 impl Shape {
@@ -72,6 +85,7 @@ impl Shape {
     pub fn name(self) -> &'static str {
         match self {
             Self::Sphere { .. } => crate::tr!("Сфера", "Sphere"),
+            Self::Cylinder { .. } => crate::tr!("Цилиндр", "Cylinder"),
             Self::Cube { .. } => crate::tr!("Куб", "Cube"),
             Self::Cone { .. } => crate::tr!("Конус", "Cone"),
             Self::Line { .. } => crate::tr!("Линия", "Line"),
@@ -82,7 +96,7 @@ impl Shape {
     #[must_use]
     pub const fn size_ft(self) -> u32 {
         match self {
-            Self::Sphere { radius_ft } => radius_ft,
+            Self::Sphere { radius_ft } | Self::Cylinder { radius_ft, .. } => radius_ft,
             Self::Cube { side_ft } => side_ft,
             Self::Cone { length_ft } | Self::Line { length_ft, .. } => length_ft,
         }
@@ -94,6 +108,10 @@ impl Shape {
         let ft = ft.max(CELL_FT);
         match self {
             Self::Sphere { .. } => Self::Sphere { radius_ft: ft },
+            Self::Cylinder { height_ft, .. } => Self::Cylinder {
+                radius_ft: ft,
+                height_ft,
+            },
             Self::Cube { .. } => Self::Cube { side_ft: ft },
             Self::Cone { .. } => Self::Cone { length_ft: ft },
             Self::Line { width_ft, .. } => Self::Line {
@@ -117,6 +135,13 @@ impl Shape {
                 length_ft,
                 width_ft,
             } => crate::tr_format!("{length_ft}×{width_ft} фт", "{length_ft}×{width_ft} ft"),
+            Self::Cylinder {
+                radius_ft,
+                height_ft,
+            } => crate::tr_format!(
+                "радиус {radius_ft} фт, высота {height_ft:+} фт",
+                "radius {radius_ft} ft, height {height_ft:+} ft"
+            ),
             other => crate::tr_format!("{} фт", "{} ft", other.size_ft()),
         }
     }
@@ -197,7 +222,7 @@ const EPS: f32 = 1e-3;
 #[must_use]
 pub fn snap_origin(shape: Shape, at: Point) -> Point {
     let on_corner = match shape {
-        Shape::Sphere { .. } => true,
+        Shape::Sphere { .. } | Shape::Cylinder { .. } => true,
         Shape::Cube { side_ft } => (side_ft / CELL_FT).is_multiple_of(2),
         Shape::Cone { .. } | Shape::Line { .. } => false,
     };
@@ -206,6 +231,28 @@ pub fn snap_origin(shape: Shape, at: Point) -> Point {
     } else {
         Point::new(at.x.floor() + 0.5, at.y.floor() + 0.5)
     }
+}
+
+/// Signed rise and direct range to a selected floor, both in feet.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn aim_measurements(
+    scene: &Scene,
+    caster: crate::scene::Landing,
+    target: usize,
+    at: Point,
+) -> (i64, f32) {
+    let elevation = |floor| {
+        scene
+            .floors()
+            .nth(floor)
+            .map_or(0, |f| i64::from(f.elevation_ft))
+    };
+    let rise = elevation(target) - elevation(caster.floor);
+    (
+        rise,
+        (5.0 * Point::center(caster.cell).distance(at)).hypot(rise as f32),
+    )
 }
 
 /// The direction from one point to another, for aiming.
@@ -227,7 +274,9 @@ fn inside(area: &Area, center: Point) -> bool {
     let side = dx * sin - dy * cos;
     let across = side.abs();
     match area.shape {
-        Shape::Sphere { radius_ft } => dx.hypot(dy) <= cells_of(radius_ft) + EPS,
+        Shape::Sphere { radius_ft } | Shape::Cylinder { radius_ft, .. } => {
+            dx.hypot(dy) <= cells_of(radius_ft) + EPS
+        }
         Shape::Cube { side_ft } => {
             let half = cells_of(side_ft) / 2.0;
             dx.abs() < half && dy.abs() < half
@@ -253,7 +302,7 @@ fn inside(area: &Area, center: Point) -> bool {
 /// How far the shape can reach from its point of origin, in cells.
 fn extent(shape: Shape) -> f32 {
     match shape {
-        Shape::Sphere { radius_ft } => cells_of(radius_ft),
+        Shape::Sphere { radius_ft } | Shape::Cylinder { radius_ft, .. } => cells_of(radius_ft),
         Shape::Cube { side_ft } => cells_of(side_ft),
         Shape::Cone { length_ft } => cells_of(length_ft) * 1.2,
         Shape::Line {
@@ -777,7 +826,10 @@ pub const SPELLS: [Spell; 14] = [
     Spell {
         name: "Ледяная буря",
         english_name: "Ice Storm",
-        shape: Shape::Sphere { radius_ft: 20 },
+        shape: Shape::Cylinder {
+            radius_ft: 20,
+            height_ft: 40,
+        },
         reach: Reach::Sight,
         lasting: Lasting::Instant,
         burst: Burst::Frost,
@@ -903,13 +955,15 @@ pub struct Armed {
 }
 
 impl Armed {
-    /// Circular spells with a spherical volume. Ice Storm uses a cylinder.
-    #[must_use]
-    pub fn uses_floor_aim(self) -> bool {
-        matches!(self.shape, Shape::Sphere { .. })
-            && SPELLS
-                .get(self.spell)
-                .is_some_and(|spell| spell.english_name != "Ice Storm")
+    /// Adjust the custom cylinder's signed height independently of its radius.
+    pub fn adjust_height(&mut self, up: bool) {
+        if let Shape::Cylinder { height_ft, .. } = &mut self.shape {
+            let step = if up { 5 } else { -5 };
+            *height_ft = (*height_ft + step).clamp(-300, 300);
+            if *height_ft == 0 {
+                *height_ft = step;
+            }
+        }
     }
 
     #[must_use]
@@ -1275,6 +1329,125 @@ mod tests {
             assert!(spell.reach.fits(spell.shape), "{}", spell.name);
             assert_eq!(SPELLS.iter().filter(|s| s.name == spell.name).count(), 1);
         }
+    }
+
+    #[test]
+    fn vertical_cone_has_five_foot_radius_ten_feet_below() {
+        let mut scene = open(14);
+        let pos = CellPos::new(6, 6);
+        let tile = scene.cell(pos).unwrap();
+        scene.add_floor_above("Gallery").unwrap();
+        scene.set_cell(pos, tile).unwrap();
+        let maps = [scene.at_floor(0).into_owned(), scene.clone()];
+        let area = Area {
+            shape: Shape::Cone { length_ft: 30 },
+            reach: Reach::Through,
+            origin: Point::center(pos),
+            angle: 0.0,
+        };
+        let cells = floors::preview(&maps, scene.landing(pos), 0, area).unwrap();
+        assert!(floors::preview(&maps, scene.landing(pos), 1, area).is_err());
+        assert_eq!(cells[0].len(), 5);
+        assert!(cells[0].contains(&CellPos::new(6, 7)));
+        assert!(!cells[0].contains(&CellPos::new(7, 7)));
+    }
+
+    #[test]
+    fn slanted_line_uses_template_length_and_square_section() {
+        let mut scene = open(18);
+        let pos = CellPos::new(6, 6);
+        let tile = scene.cell(pos).unwrap();
+        scene.add_floor_above("Gallery").unwrap();
+        scene.configure_floor("Gallery", 15, crate::scene::Ceiling::Feet(10));
+        scene.set_cell(pos, tile).unwrap();
+        let caster = scene.landing(pos);
+        let point = CellPos::new(10, 6);
+        let maps = [scene.at_floor(0).into_owned(), scene.clone()];
+        let area = Area {
+            shape: Shape::Line {
+                length_ft: 25,
+                width_ft: 5,
+            },
+            reach: Reach::Through,
+            origin: Point::center(point),
+            angle: 0.0,
+        };
+        let (rise, slant) = aim_measurements(&scene, caster, 0, area.origin);
+        assert_eq!(rise, -15);
+        assert!((slant - 25.0).abs() < EPS);
+        let cells = floors::preview(&maps, caster, 0, area).unwrap();
+        assert_eq!(cells[0], vec![point]);
+        let longer = Area {
+            shape: Shape::Line {
+                length_ft: 50,
+                width_ft: 10,
+            },
+            ..area
+        };
+        let cells = floors::preview(&maps, caster, 0, longer).unwrap();
+        assert!(cells[0].contains(&CellPos::new(11, 7)));
+        assert!(!cells[0].contains(&CellPos::new(11, 5)));
+        assert!(!cells[0].contains(&CellPos::new(12, 6)));
+    }
+
+    #[test]
+    fn cylinder_columns_and_cube_stop_at_their_own_height() {
+        use crate::scene::BalconyMark;
+        let mut scene = open(10);
+        let deck = CellPos::new(5, 5);
+        let opening = CellPos::new(4, 5);
+        let tile = scene.cell(deck).unwrap();
+        scene.add_floor_above("Gallery").unwrap();
+        for y in 3..8 {
+            for x in 3..8 {
+                scene.set_cell(CellPos::new(x, y), tile).unwrap();
+            }
+        }
+        scene.set_balcony_mark(deck, BalconyMark::Deck, true);
+        scene.set_balcony_mark(opening, BalconyMark::FloorOpening, true);
+        scene.add_floor_above("Roof").unwrap();
+        scene.set_cell(deck, tile).unwrap();
+        let maps: Vec<_> = (0..3).map(|i| scene.at_floor(i).into_owned()).collect();
+        let shape = |h| Shape::Cylinder {
+            radius_ft: 10,
+            height_ft: h,
+        };
+        let area = Area {
+            shape: shape(-10),
+            reach: Reach::Sight,
+            origin: Point::new(5.0, 5.0),
+            angle: 0.0,
+        };
+        let cast = |base: usize, area| {
+            floors::preview(&maps, maps[base].landing(deck), base, area).unwrap()
+        };
+        let down = cast(1, area);
+        assert!(down[0].contains(&opening));
+        assert!(!down[0].contains(&deck));
+        for h in [10, 15] {
+            let cells = cast(
+                0,
+                Area {
+                    shape: shape(h),
+                    reach: Reach::Through,
+                    ..area
+                },
+            );
+            assert!(cells[0].contains(&deck) && cells[1].contains(&deck));
+            assert_eq!(cells[2].as_slice(), []);
+        }
+        let cube = cast(
+            0,
+            Area {
+                shape: Shape::Cube { side_ft: 15 },
+                origin: Point::center(deck),
+                reach: Reach::Through,
+                ..area
+            },
+        );
+        assert_eq!(cube[0].len(), 9);
+        assert_eq!(cube[1].len(), 8);
+        assert_eq!(cube[2].as_slice(), []);
     }
 
     #[test]

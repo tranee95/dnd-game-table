@@ -320,6 +320,15 @@ impl Session {
         let Some(Ok(slices)) = self.spell_preview(floor, area) else {
             return false;
         };
+        let (from, angle) = if area.shape.aimed() {
+            let Some(caster) = self.spell_caster else {
+                return false;
+            };
+            let from = crate::spells::Point::center(caster.cell);
+            (from, crate::spells::angle_to(from, area.origin))
+        } else {
+            (area.origin, area.angle)
+        };
         self.remember_inactive_spells();
         self.next_cast += 1;
         for (index, cells) in slices
@@ -336,8 +345,8 @@ impl Session {
                 cast_id: Some(self.next_cast),
                 spell: armed.spell,
                 cells,
-                from: area.origin,
-                angle: area.angle,
+                from,
+                angle,
                 cast_at: now,
             });
         }
