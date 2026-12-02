@@ -209,3 +209,29 @@ fn trashing_a_campaign_keeps_its_recordings_with_the_renamed_manifest() {
     );
     assert!(!audio_dir(&campaign_dir, "campaign").exists());
 }
+
+#[test]
+fn mp3_recordings_are_copied_and_measured() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("Music.mp3");
+    // Four MPEG-1 Layer III frames at 128 kbps and 44.1 kHz, with silent side data.
+    let mut frame = vec![0; 417];
+    frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x64]);
+    let bytes = frame.repeat(4);
+    fs::write(&path, &bytes).unwrap();
+    let mut campaign = Campaign::new("Campaign");
+
+    let imported = import_audio(directory.path(), "campaign", &mut campaign, &[path]).unwrap();
+    assert!(imported.failed.is_empty(), "{:?}", imported.failed);
+    let track = campaign.audio().track(imported.added[0]).unwrap();
+    assert_eq!(track.duration_ms(), 104);
+    assert_eq!(
+        fs::read(table_core::audio::audio_path(
+            directory.path(),
+            "campaign",
+            track
+        ))
+        .unwrap(),
+        bytes
+    );
+}
