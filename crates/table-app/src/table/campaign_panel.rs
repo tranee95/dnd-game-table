@@ -53,6 +53,7 @@ pub(super) fn select(library: &mut Library, id: CampaignSceneId) {
 
 fn eligible(screen: Screen, library: &Library) -> bool {
     library.dialog.is_none()
+        && !library.audio_captures_input()
         && library.current_campaign().is_some()
         && (screen == Screen::Campaign
             || (screen == Screen::Edit && matches!(library.open, Some(Opened::Campaign { .. }))))

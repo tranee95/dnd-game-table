@@ -32,7 +32,16 @@ fn experimental_large_map_format_is_reserved_even_for_a_small_grid() {
 
 #[test]
 fn audio_campaign_format_seven_migrates_without_losing_settings() {
-    let campaign = campaign_from_ron(include_str!("fixtures/campaign_v7_audio.ron")).unwrap();
+    use table_core::audio::{AudioGroup, AudioTransition, audio_path};
+    use table_core::store::{load_campaigns, save_campaign, scene_path};
+
+    let root = tempfile::tempdir().unwrap();
+    let file = "hall-campaign";
+    let manifest = scene_path(root.path(), file);
+    std::fs::write(&manifest, include_str!("fixtures/campaign_v7_audio.ron")).unwrap();
+    let (mut original, errors) = load_campaigns(root.path());
+    assert!(errors.is_empty(), "{errors:?}");
+    let mut campaign = original.pop().unwrap().1;
     assert_eq!(campaign.name, "After audio, before floors");
     assert_eq!(campaign.players, ["Mira"]);
     let hall = &campaign.scenes()[0];
@@ -43,13 +52,58 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
     assert_eq!(hall.scene.floors().len(), 1);
     assert_eq!(hall.scene.floor().ceiling, Ceiling::Feet(10));
     assert_eq!(hall.scene.notes()[0].text, "Door to the street");
+    assert!(
+        hall.scene
+            .fog()
+            .is_revealed(hall.scene.grid(), CellPos::new(0, 0))
+    );
+    assert_eq!(campaign.journal()[0].scenes, ["Street", "Hall"]);
+    let hall_id = hall.id;
+    let audio = campaign.audio().clone();
+    let track = audio.search("Rain recording").next().unwrap();
+    assert_eq!(track.duration_ms(), 1_000);
+    let music = audio.scene(hall_id).unwrap();
+    let (&sound, assignment) = music.sounds(AudioGroup::Music).first_key_value().unwrap();
+    assert_eq!(assignment.track, track.id());
+    assert_eq!(assignment.label, "Hall music");
+    assert_eq!(assignment.volume, 37);
+    assert!(assignment.repeat_music);
+    assert_eq!(
+        music.transition(AudioGroup::Music),
+        AudioTransition::Start(sound)
+    );
+    let ambience = audio.scene(street.id).unwrap();
+    let assignment = ambience
+        .sounds(AudioGroup::Ambience)
+        .values()
+        .next()
+        .unwrap();
+    assert_eq!(assignment.track, track.id());
+    assert_eq!(assignment.label, "Street rain");
+    assert_eq!(assignment.volume, 61);
+    assert_eq!(
+        ambience.transition(AudioGroup::Ambience),
+        AudioTransition::FadeOut
+    );
 
-    let text = campaign_to_ron(&campaign).unwrap();
+    let hall_scene = campaign.scene_mut(hall_id).unwrap();
+    assert!(hall_scene.configure_floor("Hall", 0, Ceiling::Feet(20)));
+    assert!(hall_scene.add_floor_above("Gallery").is_some());
+    assert!(hall_scene.configure_floor("Gallery", 10, Ceiling::OpenSky));
+    assert!(hall_scene.select_floor(0));
+
+    let recording = audio_path(root.path(), file, track);
+    std::fs::create_dir_all(recording.parent().unwrap()).unwrap();
+    let recording_bytes = b"Use the existing file without rewriting it";
+    std::fs::write(&recording, recording_bytes).unwrap();
+    save_campaign(root.path(), file, &campaign).unwrap();
+    let text = std::fs::read_to_string(manifest).unwrap();
     assert!(text.contains("format: 8"));
-    for audio in ["Rain recording", "Hall music", "Street rain"] {
-        assert!(text.contains(audio));
-    }
-    assert_eq!(campaign_from_ron(&text).unwrap(), campaign);
+    let (loaded, errors) = load_campaigns(root.path());
+    assert!(errors.is_empty(), "{errors:?}");
+    assert_eq!(loaded[0].1, campaign);
+    assert_eq!(loaded[0].1.audio(), &audio);
+    assert_eq!(std::fs::read(recording).unwrap(), recording_bytes);
 }
 
 #[test]

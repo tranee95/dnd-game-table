@@ -22,7 +22,8 @@ use crate::scene::Scene;
 /// Format 7 stores independent floors on a shared grid.
 pub const SCENE_FORMAT: u32 = 7;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
-/// Format 7 is reserved for the separate campaign-audio change.
+/// Format 6 stores the session plan and the previous location.
+/// Format 7 stores the audio library and scene assignments.
 /// Format 8 supports the new floor data in embedded scenes.
 pub const CAMPAIGN_FORMAT: u32 = 8;
 /// Files bigger than this are refused before parsing.
@@ -181,12 +182,7 @@ pub fn campaign_to_ron(campaign: &Campaign) -> Result<String, FileError> {
 pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
     let format = read_format(text, CAMPAIGN_FORMAT)?;
     let mut campaign = match format {
-        1..=6 | CAMPAIGN_FORMAT => parse::<CampaignFileIn>(text)?.campaign,
-        7 => {
-            return Err(FileError::Invalid(
-                "campaign format 7 requires the campaign-audio build".to_owned(),
-            ));
-        }
+        1..=CAMPAIGN_FORMAT => parse::<CampaignFileIn>(text)?.campaign,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     campaign.validate().map_err(FileError::Invalid)?;

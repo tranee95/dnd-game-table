@@ -2,7 +2,7 @@
 
 use table_core::calibration::Calibration;
 use table_core::campaign::{Campaign, CampaignSceneId, SceneSelection};
-use table_core::files::{campaign_from_ron, campaign_to_ron};
+use table_core::files::{CAMPAIGN_FORMAT, campaign_from_ron, campaign_to_ron};
 use table_core::grid::{CellPos, GridSize};
 use table_core::light::{LightLevel, LightSource};
 use table_core::preview::{MINI, PropPicture, player_frame};
@@ -94,7 +94,11 @@ fn campaign_panel_migrates_format_five() {
     assert_eq!(campaign.previous(), None);
     assert_eq!(campaign.current(), Some(CampaignSceneId(1)));
     assert_eq!(campaign.journal()[0].scenes, ["Таверна"]);
-    assert!(campaign_to_ron(&campaign).unwrap().contains("format: 8"));
+    assert!(
+        campaign_to_ron(&campaign)
+            .unwrap()
+            .contains(&format!("format: {CAMPAIGN_FORMAT}"))
+    );
 }
 
 #[test]

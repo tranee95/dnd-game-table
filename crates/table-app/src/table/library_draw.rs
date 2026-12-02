@@ -29,13 +29,13 @@ use super::settings::{Displays, Settings};
 use super::ui_font;
 use crate::textures::Pack;
 
-const BACK: Color = Color::srgb(0.03, 0.03, 0.04);
+pub(super) const BACK: Color = Color::srgb(0.03, 0.03, 0.04);
 const PANEL: Color = Color::srgb(0.11, 0.1, 0.09);
 const BUTTON: Color = Color::srgb(0.17, 0.155, 0.135);
 const HOVER: Color = Color::srgb(0.27, 0.22, 0.15);
 const ACCENT: Color = Color::srgb(0.55, 0.4, 0.17);
-const TEXT: Color = Color::srgb(0.93, 0.91, 0.86);
-const DIM: Color = Color::srgb(0.62, 0.6, 0.55);
+pub(super) const TEXT: Color = Color::srgb(0.93, 0.91, 0.86);
+pub(super) const DIM: Color = Color::srgb(0.62, 0.6, 0.55);
 const NOTICE_HEIGHT: f32 = 30.0;
 const GREYED: Color = Color::srgb(0.38, 0.37, 0.35);
 const SHADE: Color = Color::srgba(0.0, 0.0, 0.0, 0.6);
@@ -47,10 +47,10 @@ const PREVIEW_HEIGHT: f32 = 150.0;
 pub(super) struct ScreenPart;
 
 /// Window pixels, top-left origin, to the GM camera's world: origin in the middle, y up.
-struct Pen<'w, 's, 'a> {
+pub(super) struct Pen<'w, 's, 'a> {
     commands: &'a mut Commands<'w, 's>,
-    width: f32,
-    height: f32,
+    pub(super) width: f32,
+    pub(super) height: f32,
     /// Depth of the text drawn next: over its own backs, under what lies above them.
     z: f32,
 }
@@ -60,7 +60,7 @@ impl Pen<'_, '_, '_> {
         Transform::from_xyz(x - self.width / 2.0, self.height / 2.0 - y, z)
     }
 
-    fn rect(&mut self, r: TileRect, color: Color, z: f32) {
+    pub(super) fn rect(&mut self, r: TileRect, color: Color, z: f32) {
         let at = self.at(r.x + r.w / 2.0, r.y + r.h / 2.0, z);
         self.commands.spawn((
             ScreenPart,
@@ -70,7 +70,15 @@ impl Pen<'_, '_, '_> {
         ));
     }
 
-    fn text(&mut self, text: &str, x: f32, y: f32, size: f32, color: Color, anchor: Anchor) {
+    pub(super) fn text(
+        &mut self,
+        text: &str,
+        x: f32,
+        y: f32,
+        size: f32,
+        color: Color,
+        anchor: Anchor,
+    ) {
         let at = self.at(x, y, self.z);
         self.commands.spawn((
             ScreenPart,
@@ -98,7 +106,7 @@ impl Pen<'_, '_, '_> {
     }
 
     /// A button: its back, lit when the mouse is over it, and the label in the middle.
-    fn button(&mut self, r: TileRect, label: &str, lit: bool) {
+    pub(super) fn button(&mut self, r: TileRect, label: &str, lit: bool) {
         self.rect(r, if lit { HOVER } else { BUTTON }, 11.0);
         self.text(
             label,
@@ -189,6 +197,10 @@ pub(super) fn draw_screens(
         height: window.height(),
         z: 12.0,
     };
+    if let Some(panel) = &library.audio_panel {
+        panel.draw(&mut pen, &library, window.cursor_position());
+        return;
+    }
     match *screen {
         Screen::Start if settings.open => draw_settings(&mut pen, &settings, &displays, &library),
         Screen::Start => draw_start(&mut pen, &library, logo.as_deref()),
@@ -513,10 +525,26 @@ fn draw_page(
         draw_search(pen, library);
     }
     let lines = search_rect(pen.width);
+    let line_width = page
+        .buttons
+        .iter()
+        .find(|(button, _, _)| {
+            *button == super::library::Button::Campaign(table_core::screens::CampaignButton::Audio)
+        })
+        .map_or(lines.w, |(_, _, rect)| rect.x - MARGIN - 12.0);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let line_limit = (line_width / 7.0) as usize;
     for (i, line) in page.lines.iter().enumerate() {
         #[allow(clippy::cast_precision_loss)]
         let y = lines.y + 9.0 + i as f32 * 19.0;
-        pen.text(&clip(line, 140), MARGIN, y, 14.0, DIM, Anchor::CENTER_LEFT);
+        pen.text(
+            &clip(line, line_limit),
+            MARGIN,
+            y,
+            14.0,
+            DIM,
+            Anchor::CENTER_LEFT,
+        );
     }
     if page.tiles.is_empty() {
         pen.text(

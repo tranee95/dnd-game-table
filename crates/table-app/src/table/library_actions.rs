@@ -16,7 +16,8 @@ use table_core::screens::{
     CampaignButton, FloorAction, RegistryButton, TileAction, ceiling_height, new_scene_size,
 };
 use table_core::store::{
-    free_file_name, import_scene, restore_scene, save_campaign, save_scene, trash_scene,
+    free_file_name, import_scene, restore_scene, save_campaign, save_scene, trash_campaign,
+    trash_scene,
 };
 
 use super::library::{Button, Ctx, Dialog, Library, Opened, Screen, navigate};
@@ -319,7 +320,7 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
             }
         }
         Dialog::DeleteCampaign { file, name } => {
-            library.notice = Some(match trash_scene(&library.campaigns_dir, &file) {
+            library.notice = Some(match trash_campaign(&library.campaigns_dir, &file) {
                 Ok(()) => crate::tr_format!(
                     "Кампания «{name}» в корзине папки «Кампании»",
                     "Campaign “{name}” moved to the trash"
@@ -571,6 +572,12 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
                 .map(|(_, c)| c.players.join(", "))
                 .unwrap_or_default();
             library.dialog = Some(Dialog::Players { text });
+        }
+        Button::Campaign(CampaignButton::Audio) => {
+            if let Some(file) = library.campaign.clone() {
+                library.menu = None;
+                library.audio_panel = Some(super::audio::Panel::new(file, None));
+            }
         }
         Button::Campaign(CampaignButton::Continue) => {
             if let Some(id) = library.current_campaign().and_then(|(_, c)| c.current()) {

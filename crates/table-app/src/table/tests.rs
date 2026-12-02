@@ -49,6 +49,7 @@ fn editor() -> (App, Entity) {
         .init_resource::<gm_menu::GmMenu>()
         .init_resource::<panel::GmPanel>()
         .init_resource::<map_view::GmMapState>()
+        .insert_non_send(super::audio::Preview::default())
         .add_message::<KeyboardInput>()
         .add_message::<MouseWheel>()
         .add_message::<FileDragAndDrop>()
@@ -750,4 +751,103 @@ fn paint_floor(app: &mut App, window: Entity, cell: CellPos) {
         .unwrap()
         .set_cursor_position(Some(Vec2::new(x, y)));
     click_map(app);
+}
+
+#[test]
+fn campaign_audio_actions_open_in_the_gm_window_and_save_the_scene_settings() {
+    use table_core::audio::{AudioGroup, AudioTransition, import_audio};
+    use table_core::campaign::Campaign;
+    use table_core::screens::{CampaignButton, campaign_buttons};
+    use table_core::store::load_campaigns;
+
+    let (mut app, window) = editor();
+    let directory = tempfile::tempdir().unwrap();
+    let recording = directory.path().join("Bell.wav");
+    std::fs::write(
+        &recording,
+        b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\x01\0",
+    )
+    .unwrap();
+    let mut library = library::Library::new(directory.path());
+    let mut campaign = Campaign::new("Campaign");
+    let scene = demo_tavern();
+    let scene_id = campaign.add_scene_copy(&scene, None);
+    let track = import_audio(&library.campaigns_dir, "demo", &mut campaign, &[recording])
+        .unwrap()
+        .added[0];
+    library.campaign = Some("demo".into());
+    library.campaigns.push(("demo".into(), campaign));
+    app.insert_resource(library)
+        .insert_resource(Screen::Campaign)
+        .init_resource::<Time>()
+        .add_systems(
+            Update,
+            library::autosave
+                .after(library::screen_input)
+                .run_if(resource_equals(Screen::Edit)),
+        );
+    app.update();
+
+    let click = |app: &mut App, x, y| {
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(x, y)));
+        click_map(app);
+    };
+    let (_, _, button) = campaign_buttons(1280.0, false)
+        .into_iter()
+        .find(|(button, _, _)| *button == CampaignButton::Audio)
+        .unwrap();
+    click(
+        &mut app,
+        button.x + button.w / 2.0,
+        button.y + button.h / 2.0,
+    );
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .audio_captures_input()
+    );
+    press(&mut app, window, KeyCode::Escape, "");
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Campaign);
+
+    app.insert_resource(Screen::Edit);
+    app.world_mut().resource_mut::<library::Library>().open = Some(library::Opened::Campaign {
+        file: "demo".into(),
+        id: scene_id,
+    });
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .apply(None, Command::SceneAudio);
+    app.update();
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .audio_captures_input()
+    );
+
+    click(&mut app, 640.0, 668.0); // Assign recording
+    press(&mut app, window, KeyCode::KeyB, "bell");
+    click(&mut app, 640.0, 224.0); // Search result
+    click(&mut app, 950.0, 668.0); // Assign
+    click(&mut app, 796.0, 668.0); // Edit
+    press(&mut app, window, KeyCode::KeyT, " Toll");
+    click(&mut app, 640.0, 274.0); // Loop
+    click(&mut app, 640.0, 668.0); // Save
+    click(&mut app, 1080.0, 188.0); // Start selected
+
+    let dir = &app.world().resource::<library::Library>().campaigns_dir;
+    let (loaded, errors) = load_campaigns(dir);
+    assert!(errors.is_empty(), "{errors:?}");
+    let audio = loaded[0].1.audio().scene(scene_id).unwrap();
+    let (&button, assignment) = audio.sounds(AudioGroup::Music).first_key_value().unwrap();
+    assert_eq!(assignment.track, track);
+    assert_eq!(assignment.label, "Bell Toll");
+    assert!(AudioGroup::Music.repeats(assignment));
+    assert_eq!(
+        audio.transition(AudioGroup::Music),
+        AudioTransition::Start(button)
+    );
 }
