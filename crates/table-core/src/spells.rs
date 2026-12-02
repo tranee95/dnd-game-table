@@ -1278,6 +1278,26 @@ mod tests {
     }
 
     #[test]
+    fn vertical_cone_has_five_foot_radius_ten_feet_below() {
+        let mut scene = open(14);
+        let pos = CellPos::new(6, 6);
+        let tile = scene.cell(pos).unwrap();
+        scene.add_floor_above("Gallery").unwrap();
+        scene.set_cell(pos, tile).unwrap();
+        let maps = [scene.at_floor(0).into_owned(), scene.clone()];
+        let area = Area {
+            shape: Shape::Cone { length_ft: 30 },
+            reach: Reach::Through,
+            origin: Point::center(pos),
+            angle: 0.0,
+        };
+        let cells = floors::preview(&maps, scene.landing(pos), 0, area).unwrap();
+        assert_eq!(cells[0].len(), 5);
+        assert!(cells[0].contains(&CellPos::new(6, 7)));
+        assert!(!cells[0].contains(&CellPos::new(7, 7)));
+    }
+
+    #[test]
     fn gallery_fireball_checks_throw_separately_from_spread() {
         use crate::scene::BalconyMark;
         let mut scene = open(14);
