@@ -160,7 +160,7 @@ cells relies on the fog layer covering everything**, except where core filters f
 filtered by the fog in core, not only covered by z order.
 The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
 The GM can enable a faint outline of the nearest lower floor through **Scene → Floors**.
-Core supplies the edges of that floor’s terrain and only the GM map draws them.
+Core supplies the edges of that floor’s terrain and the GM map draws them in one texture.
 Selecting another floor preserves the viewport and closes the curtain.
 The plus and minus buttons next to the minimap change that same calibration.
 The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed.
@@ -186,7 +186,8 @@ replacing its image or returning to the battle map closes the curtain.
    `library::autosave` through `session.wants`. Keys: `table_core::keys::command_for_key`.
    The new-scene dialog sets the initial floor's ceiling. The **Scene → Floors** panel edits
    names, elevations and ceilings, creates empty upper floors and selects adjacent floors
-   by elevation. Switching floors clears the current route, selection and undo history.
+   by elevation. The new floor is selected after checking that its scene or campaign still
+   fits the file limit. Switching floors clears the current route, selection and undo history.
    Active spells stay assigned to their floors in the open session.
 3. At the end of `TableSet::Input`, `spells::expire_spells` removes instantaneous spells
    when their casting flash ends (1.6 seconds). The GM removes ongoing spell areas using

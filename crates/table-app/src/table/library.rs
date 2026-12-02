@@ -110,7 +110,7 @@ pub(super) enum Dialog {
         action: FloorAction,
         text: String,
         open_sky: bool,
-        invalid: bool,
+        error: Option<String>,
     },
     DeleteScene {
         file: String,
@@ -227,10 +227,10 @@ impl Dialog {
                 SceneField::Ceiling => {}
             },
             Self::FloorValue {
-                open_sky, invalid, ..
+                open_sky, error, ..
             } if field == SceneField::OpenSky => {
                 *open_sky = !*open_sky;
-                *invalid = false;
+                *error = None;
             }
             _ => {}
         }
@@ -287,11 +287,11 @@ impl Dialog {
             }
             Self::FloorValue {
                 text,
-                invalid,
+                error,
                 open_sky,
                 ..
             } => {
-                *invalid = false;
+                *error = None;
                 (!*open_sky).then_some(text)
             }
             Self::RenameScene { text, .. }

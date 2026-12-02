@@ -92,7 +92,16 @@ fn lower_floor_outline_is_only_invalidated_for_the_gm() {
         Calibration::default(),
     );
     let mut session = Session::new(scene, viewport);
-    assert!(session.add_floor_above("Gallery"));
+    assert_eq!(
+        session.try_add_floor_above("Too large", |_| Err("file limit")),
+        Err("file limit")
+    );
+    assert_eq!(session.scene.floors().len(), 1);
+    assert!(
+        session
+            .try_add_floor_above("Gallery", |_| Ok::<(), ()>(()))
+            .unwrap()
+    );
     let mut redraw = RedrawState::default();
     redraw.update(&session);
     session.show_lower_floor = true;

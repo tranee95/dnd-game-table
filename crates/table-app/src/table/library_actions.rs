@@ -7,6 +7,7 @@ use std::sync::mpsc::TryRecvError;
 
 use bevy::prelude::*;
 use table_core::campaign::{Campaign, CampaignSceneId, date_of};
+use table_core::files::{FileError, campaign_to_ron, scene_to_ron};
 use table_core::grid::GridSize;
 use table_core::light::LightLevel;
 use table_core::registry::parse_tags;
@@ -147,7 +148,7 @@ pub(super) fn floor_action(ctx: &mut Ctx, action: FloorAction) {
         action,
         text,
         open_sky,
-        invalid: false,
+        error: None,
     });
 }
 
@@ -157,8 +158,8 @@ fn apply_floor_value(ctx: &mut Ctx, action: FloorAction, text: String, open_sky:
     };
     let session = &mut table.session;
     session.finish_edit();
-    let valid = if action == FloorAction::Add {
-        session.add_floor_above(&text)
+    let result = if action == FloorAction::Add {
+        session.try_add_floor_above(&text, |scene| check_floor_save(ctx.library, scene))
     } else {
         let mut floor = session.scene.floor().clone();
         let parsed = match action {
@@ -182,18 +183,63 @@ fn apply_floor_value(ctx: &mut Ctx, action: FloorAction, text: String, open_sky:
                 .scene
                 .configure_floor(&floor.name, floor.elevation_ft, floor.ceiling);
         session.finish_edit();
-        valid
+        Ok(valid)
     };
-    ctx.library.dialog = Some(if valid {
-        Dialog::floor_panel(session)
-    } else {
-        Dialog::FloorValue {
-            action,
-            text,
-            open_sky,
-            invalid: true,
+    let error = match result {
+        Ok(true) => {
+            ctx.library.dialog = Some(Dialog::floor_panel(session));
+            return;
         }
+        Ok(false) => floor_input_error(action).to_owned(),
+        Err(FileError::TooLarge { .. }) => crate::tr!(
+            "С новым этажом файл превысит предел 64 МиБ",
+            "The new floor would exceed the 64 MiB file limit"
+        )
+        .to_owned(),
+        Err(error) => crate::tr_format!(
+            "Не удалось добавить этаж: {error}",
+            "Could not add floor: {error}"
+        ),
+    };
+    ctx.library.dialog = Some(Dialog::FloorValue {
+        action,
+        text,
+        open_sky,
+        error: Some(error),
     });
+}
+
+fn check_floor_save(library: &Library, candidate: &Scene) -> Result<(), FileError> {
+    let Some(Opened::Campaign { file, id }) = &library.open else {
+        return scene_to_ron(candidate).map(drop);
+    };
+    let missing = || FileError::Invalid("campaign scene is missing".to_owned());
+    let mut campaign = library
+        .campaigns
+        .iter()
+        .find(|(key, _)| key == file)
+        .map(|(_, campaign)| campaign.clone())
+        .ok_or_else(missing)?;
+    *campaign.scene_mut(*id).ok_or_else(missing)? = candidate.clone();
+    campaign_to_ron(&campaign).map(drop)
+}
+
+fn floor_input_error(action: FloorAction) -> &'static str {
+    match action {
+        FloorAction::Elevation => crate::tr!(
+            "Укажите целую отметку, свободную на этой сцене",
+            "Enter an unused whole-foot elevation"
+        ),
+        FloorAction::Ceiling => crate::tr!(
+            "Введите положительную высоту в футах",
+            "Enter a positive height in feet"
+        ),
+        FloorAction::Add => crate::tr!(
+            "Введите имя и проверьте отметку текущего этажа",
+            "Enter a name and check the current floor elevation"
+        ),
+        _ => crate::tr!("Введите имя этажа", "Enter a floor name"),
+    }
 }
 
 /// Changes the open campaign and writes it.

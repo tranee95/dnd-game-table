@@ -600,6 +600,7 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     press(&mut app, window, KeyCode::KeyH, "Hall");
     press(&mut app, window, KeyCode::Enter, "");
     press(&mut app, window, KeyCode::Escape, "");
+    app.update();
     paint_floor(&mut app, window, CellPos::new(3, 3));
     open_floors(&mut app, window);
     floor_button(&mut app, window, FloorAction::Add);
@@ -626,7 +627,7 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
         session.scene.cell(CellPos::new(3, 3)).unwrap().kind,
         CellKind::Void
     );
-    paint_floor(&mut app, window, CellPos::new(4, 3));
+    paint_floor(&mut app, window, CellPos::new(8, 4));
 
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
@@ -638,7 +639,7 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     let mut copy = loaded[0].1.scenes()[0].scene.clone();
     assert_eq!(copy.floor().name, "Hall");
     assert_eq!(copy.floor().ceiling, Ceiling::Feet(20));
-    assert_eq!(copy.cell(CellPos::new(4, 3)).unwrap().kind, CellKind::Void);
+    assert_eq!(copy.cell(CellPos::new(8, 4)).unwrap().kind, CellKind::Void);
     assert!(copy.select_floor(1));
     assert_eq!(copy.floor().name, "Gallery");
     assert_eq!(copy.floor().elevation_ft, 10);

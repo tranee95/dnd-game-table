@@ -219,13 +219,24 @@ impl Session {
         true
     }
 
-    pub fn add_floor_above(&mut self, name: &str) -> bool {
+    /// Prepares an empty floor and switches only after its candidate scene passes the check.
+    ///
+    /// # Errors
+    /// Propagates the check's error without changing the open scene.
+    pub fn try_add_floor_above<E>(
+        &mut self,
+        name: &str,
+        check: impl FnOnce(&Scene) -> Result<(), E>,
+    ) -> Result<bool, E> {
         let previous = self.scene.active_floor();
-        if self.scene.add_floor_above(name).is_none() {
-            return false;
+        let mut candidate = self.scene.clone();
+        if candidate.add_floor_above(name).is_none() {
+            return Ok(false);
         }
+        check(&candidate)?;
+        self.scene = candidate;
         self.reset_for_floor(previous);
-        true
+        Ok(true)
     }
 
     fn reset_for_floor(&mut self, previous: usize) {

@@ -785,26 +785,10 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
             draw_field(pen, f, text, "", true);
         }
         let hint = if let Dialog::FloorValue {
-            action,
-            invalid: true,
-            ..
+            error: Some(error), ..
         } = dialog
         {
-            match action {
-                FloorAction::Elevation => crate::tr!(
-                    "Укажите целую отметку, свободную на этой сцене",
-                    "Enter an unused whole-foot elevation"
-                ),
-                FloorAction::Ceiling => crate::tr!(
-                    "Введите положительную высоту в футах",
-                    "Enter a positive height in feet"
-                ),
-                FloorAction::Add => crate::tr!(
-                    "Введите имя и проверьте отметку текущего этажа",
-                    "Enter a name and check the current floor elevation"
-                ),
-                _ => crate::tr!("Введите имя этажа", "Enter a floor name"),
-            }
+            error
         } else {
             crate::tr!(
                 "Enter: готово, Esc: отмена",
