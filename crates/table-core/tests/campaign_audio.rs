@@ -347,3 +347,27 @@ fn live_audio_keeps_shared_rain_while_music_fades_and_silence_persists() {
     live.finished(ambience, rain_voice);
     assert!(live.current(ambience).is_none());
 }
+
+#[test]
+fn an_explicit_choice_reapplies_settings_for_the_same_recording() {
+    use table_core::audio::{LiveAudio, PlaybackChannel};
+
+    let campaign = campaign_from_ron(include_str!("fixtures/campaign_v7_audio.ron")).unwrap();
+    let mut original = SceneSound::new(campaign.audio().search("").next().unwrap());
+    original.volume = 20;
+    let mut repeat = original.clone();
+    repeat.label = "Loop".into();
+    repeat.volume = 80;
+    repeat.repeat_music = true;
+
+    let mut live = LiveAudio::default();
+    let channel = PlaybackChannel::Music;
+    live.trigger(AudioGroup::Music, &original);
+    let initial = live.current(channel).unwrap().id;
+    live.trigger(AudioGroup::Music, &repeat);
+    let playing = live.current(channel).unwrap();
+    assert_ne!(playing.id, initial);
+    assert_eq!(playing.label, "Loop");
+    assert_eq!(playing.volume, 80);
+    assert!(playing.repeat);
+}
