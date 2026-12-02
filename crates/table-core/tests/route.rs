@@ -73,3 +73,26 @@ fn route_goes_around_a_closed_door_and_never_cuts_its_corner() {
             .all(|leg| { leg[0].x.abs_diff(leg[1].x).max(leg[0].y.abs_diff(leg[1].y)) == 1 })
     );
 }
+
+#[test]
+fn hall_stair_gallery_costs_35_feet_and_keeps_tv_downstairs() {
+    let mut gm = session();
+    let pos = |x| CellPos::new(x, 2);
+    let gallery = gm.scene.add_floor_above("Gallery").unwrap();
+    for x in 4..=6 {
+        gm.scene.set_cell(pos(x), Cell { kind: CellKind::Floor, ..Cell::default() }).unwrap();
+    }
+    gm.select_floor(0);
+    gm.apply(None, Command::StartStair(pos(2)));
+    gm.select_floor(gallery);
+    gm.apply(None, Command::FinishStair(pos(4)));
+    for (from, start, to, end) in [(0, 0, gallery, 6), (gallery, 6, 0, 0)] {
+        gm.apply(None, Command::ClearRoute);
+        gm.select_floor(from);
+        gm.apply(None, Command::RoutePoint(pos(start)));
+        gm.select_floor(to);
+        gm.apply(None, Command::RoutePoint(pos(end)));
+        assert_eq!(gm.route_feet(), 35);
+        assert_eq!(gm.table_floor(), 0);
+    }
+}
