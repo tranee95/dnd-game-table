@@ -610,12 +610,9 @@ pub(super) fn setup_library(
         && let Some(pack) = pack
     {
         let seeded = seed_library(&library.dir, &pack.def).and_then(|starter| {
-            let Some(atlas) = crate::textures::find_dir("assets", "packs/dndavid/pack.ron")
-                .map(|assets| assets.join("scene-atlas"))
-                .filter(|dir| dir.is_dir())
-            else {
-                return Ok(starter);
-            };
+            let atlas = crate::textures::find_dir("assets", "packs/dndavid/pack.ron")
+                .ok_or("Missing assets directory for the scene atlas")?
+                .join("scene-atlas");
             table_core::demo::starter::install_atlas(&library.dir, &atlas)
                 .map(|added| starter || added)
         });

@@ -113,7 +113,9 @@ impl Settings {
         let mut preferences = self.preferences.clone();
         preferences.data_dir = folder;
         if self.save(preferences) {
+            let resources = library.resources.take();
             *library = Library::new(self.data_dir());
+            library.resources = resources;
             library.reload();
         }
     }

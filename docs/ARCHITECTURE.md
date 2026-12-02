@@ -284,7 +284,7 @@ original objects, effects, lights and note. Ground patches and plant clusters ar
 authored into the templates and stay editable after installation.
 The client also seeds the native RON scenes in `assets/scene-atlas` into the default
 registry. Floor ornaments use the Rug placement rule and leave movement, lighting and spell areas open.
-Each template filename supplies a stable installation receipt, so a later
+Each entry in the atlas catalog pairs a permanent receipt ID with its template filename, so a later
 release can add entries while preserving edits and deletions in the playing library.
 
 ## Where to add things

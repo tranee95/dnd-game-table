@@ -242,27 +242,34 @@ pub fn seed_library(dir: &Path, pack: &TexturePack) -> Result<bool, String> {
     Ok(installed)
 }
 
-/// Installs native scene files supplied with the client once per stable file stem.
+/// Installs native scene files supplied with the client once per permanent catalog ID.
 ///
 /// # Errors
 /// Returns the template path and error if a scene cannot be read or installed.
 pub fn install_atlas(dir: &Path, templates: &Path) -> Result<bool, String> {
     let mut installed = false;
-    let mut paths = fs::read_dir(templates)
-        .map_err(|e| e.to_string())?
-        .map(|entry| entry.map(|entry| entry.path()))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())?;
-    paths.sort();
-    for path in paths {
-        if path.extension().is_none_or(|ext| ext != "ron") {
-            continue;
+    let catalog = templates.join("catalog.ron");
+    let source = fs::read_to_string(&catalog).map_err(|e| format!("{}: {e}", catalog.display()))?;
+    let entries: Vec<(String, String)> =
+        ron::from_str(&source).map_err(|e| format!("{}: {e}", catalog.display()))?;
+    let mut ids = std::collections::HashSet::new();
+    for (key, filename) in entries {
+        if key.is_empty()
+            || !key
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            || !ids.insert(key.clone())
+        {
+            return Err(format!("invalid or duplicate atlas ID: {key}"));
         }
-        let stem = path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .ok_or("invalid atlas file name")?;
-        let id = format!("atlas-{stem}");
+        let asset = Path::new(&filename);
+        if asset.file_name() != Some(asset.as_os_str())
+            || asset.extension().is_none_or(|ext| ext != "ron")
+        {
+            return Err(format!("invalid atlas filename: {filename}"));
+        }
+        let path = templates.join(asset);
+        let id = format!("atlas-{key}");
         if dir
             .join(".starter-scenes")
             .join(&id)
