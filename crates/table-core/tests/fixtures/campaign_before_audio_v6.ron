@@ -1,0 +1,37 @@
+(
+    format: 6,
+    campaign: (
+        name: "Before audio with a plan",
+        players: ["Ari"],
+        scenes: [(
+            id: (1),
+            source: None,
+            scene: (
+                name: "Street",
+                theme: (0),
+                grid: (cols: 1, rows: 1),
+                cells: [(kind: Floor, theme: (0), look: 0)],
+                objects: [],
+                notes: [],
+                next_id: 1,
+            ),
+        ), (
+            id: (2),
+            source: Some("tavern"),
+            scene: (
+                name: "Tavern",
+                theme: (0),
+                grid: (cols: 1, rows: 1),
+                cells: [(kind: Floor, theme: (0), look: 0)],
+                objects: [],
+                notes: [],
+                next_id: 1,
+            ),
+        )],
+        journal: [(date: "2026-12-02", scenes: ["Street"])],
+        current: Some((2)),
+        previous: Some((1)),
+        today: [(2), (1)],
+        next_id: 3,
+    ),
+)

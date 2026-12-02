@@ -149,3 +149,63 @@ fn campaign_format_five_migrates_with_an_empty_audio_library() {
         })
     ));
 }
+
+#[test]
+fn migrating_format_six_preserves_the_session_plan_and_previous_location() {
+    let old = campaign_from_ron(include_str!("fixtures/campaign_before_audio_v6.ron")).unwrap();
+    let tavern = old.scenes()[1].id;
+    let street = old.scenes()[0].id;
+    assert_eq!(old.today(), &[tavern, street]);
+    assert_eq!(old.previous(), Some(street));
+    assert_eq!(old.current(), Some(tavern));
+    assert!(old.audio().search("").next().is_none());
+    let latest = campaign_to_ron(&old).unwrap();
+    assert!(latest.contains("format: 7"));
+    assert_eq!(campaign_from_ron(&latest).unwrap(), old);
+}
+
+#[test]
+fn a_failed_metadata_save_rolls_back_the_import() {
+    let workspace = tempfile::tempdir().unwrap();
+    let source = workspace.path().join("Rain.wav");
+    fs::write(&source, wav()).unwrap();
+    // Blocking the final RON path fails the save after the recording has been copied.
+    fs::create_dir(scene_path(workspace.path(), "campaign")).unwrap();
+    let mut campaign = Campaign::new("Campaign");
+    assert!(import_audio(workspace.path(), "campaign", &mut campaign, &[source]).is_err());
+    assert!(campaign.audio().search("").next().is_none());
+    assert_eq!(
+        fs::read_dir(audio_dir(workspace.path(), "campaign"))
+            .unwrap()
+            .count(),
+        0
+    );
+}
+
+#[test]
+fn trashing_a_campaign_keeps_its_recordings_with_the_renamed_manifest() {
+    let workspace = tempfile::tempdir().unwrap();
+    let source = workspace.path().join("Rain.wav");
+    let campaign_dir = workspace.path().join("campaigns");
+    let trash = campaign_dir.join("trash");
+    fs::write(&source, wav()).unwrap();
+    fs::create_dir_all(&trash).unwrap();
+    let mut campaign = Campaign::new("Campaign");
+    save_campaign(&trash, "campaign", &Campaign::new("First campaign")).unwrap();
+    let report = import_audio(&campaign_dir, "campaign", &mut campaign, &[source]).unwrap();
+
+    table_core::store::trash_campaign(&campaign_dir, "campaign").unwrap();
+    let (trashed, errors) = load_campaigns(&trash);
+    assert!(errors.is_empty());
+    let (file, restored) = trashed
+        .iter()
+        .find(|(_, item)| item.name == "Campaign")
+        .unwrap();
+    let track = restored.audio().track(report.added[0]).unwrap();
+    assert_ne!(file, "campaign");
+    assert_eq!(
+        fs::read(table_core::audio::audio_path(&trash, file, track)).unwrap(),
+        wav()
+    );
+    assert!(!audio_dir(&campaign_dir, "campaign").exists());
+}
