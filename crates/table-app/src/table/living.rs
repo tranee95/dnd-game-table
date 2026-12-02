@@ -163,6 +163,7 @@ fn spell_lists(
     now: f64,
     list: &mut Vec<Particle>,
     visible: impl Fn(&[CellPos]) -> Vec<CellPos>,
+    player_art: Option<&Art>,
 ) {
     for (n, placed) in spells.iter().enumerate() {
         #[allow(clippy::cast_possible_truncation)]
@@ -187,7 +188,47 @@ fn spell_lists(
             }
             ps
         };
-        list.extend(all(&shown));
+        let mut particles = all(&shown);
+        if let Some(art) = player_art
+            && placed.cast_id.is_some()
+            && !particles.is_empty()
+        {
+            let cells = shown.into_iter().collect();
+            particles.retain_mut(|p| {
+                art.0
+                    .get(&p.look)
+                    .is_some_and(|(_, aspect)| p.fit_spell_cells(*aspect, &cells))
+            });
+        }
+        list.extend(particles);
+    }
+}
+
+fn player_spell_particles(
+    table: &Table,
+    t: f32,
+    now: f64,
+    table_all: &mut Vec<Particle>,
+    art: &Art,
+) {
+    let view =
+        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
+    for surface in std::iter::once(view.active()).chain(view.lower()) {
+        let floor = surface.active_floor();
+        spell_lists(
+            table.session.spells_on_floor(floor),
+            t,
+            now,
+            table_all,
+            |cells| {
+                cells
+                    .iter()
+                    .copied()
+                    .filter(|&pos| view.shows_spell_cell(floor, pos))
+                    .collect()
+            },
+            Some(art),
+        );
     }
 }
 
@@ -224,30 +265,14 @@ pub(super) fn animate_effects(
     let mut table_all = table_all;
     let mut gm_all = gm_all;
     let now = time.elapsed_secs_f64();
-    let view =
-        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
-    for surface in std::iter::once(view.active()).chain(view.lower()) {
-        let floor = surface.active_floor();
-        spell_lists(
-            table.session.spells_on_floor(floor),
-            t,
-            now,
-            &mut table_all,
-            |cells| {
-                cells
-                    .iter()
-                    .copied()
-                    .filter(|&pos| view.shows_spell_cell(floor, pos))
-                    .collect()
-            },
-        );
-    }
+    player_spell_particles(&table, t, now, &mut table_all, &art);
     spell_lists(
         &table.session.spells,
         t,
         now,
         &mut gm_all,
         <[CellPos]>::to_vec,
+        None,
     );
     let lists = [&table_all, &gm_all];
     // Table: world (0, 0) is the table's top-left pixel, y going down as -y.

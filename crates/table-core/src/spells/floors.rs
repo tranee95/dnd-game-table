@@ -37,16 +37,31 @@ fn blocked(map: &Scene, pos: CellPos) -> bool {
     })
 }
 
-fn elevation(map: &Scene) -> f32 {
-    map.floor().elevation_ft as f32 / 5.0
+fn elevation(map: &Scene) -> f64 {
+    f64::from(map.floor().elevation_ft) / 5.0
 }
 
 fn distance(maps: &[Scene], a: usize, p: Point, b: usize, q: Point) -> f32 {
     p.distance(q)
-        .hypot(elevation(&maps[a]) - elevation(&maps[b]))
+        .hypot((elevation(&maps[a]) - elevation(&maps[b])) as f32)
 }
 
-fn aperture(upper: &Scene, pos: CellPos, toward: Point) -> bool {
+fn crosses_edge(pos: CellPos, side: GateSide, start: Point, end: Point) -> bool {
+    let (x, y) = (pos.x as f32, pos.y as f32);
+    let (dx, dy) = (end.x - start.x, end.y - start.y);
+    let (gap, direction, along, change, low) = match side {
+        GateSide::North => (start.y - y, -dy, start.x, dx, x),
+        GateSide::South => (y + 1.0 - start.y, dy, start.x, dx, x),
+        GateSide::West => (start.x - x, -dx, start.y, dy, y),
+        GateSide::East => (x + 1.0 - start.x, dx, start.y, dy, y),
+    };
+    if direction <= 0.0 || !(0.0..=direction).contains(&gap) {
+        return false;
+    }
+    (low..=low + 1.0).contains(&(along + change * (gap / direction)))
+}
+
+fn aperture(upper: &Scene, pos: CellPos, start: Point, end: Point) -> bool {
     if blocked(upper, pos) {
         return false;
     }
@@ -55,18 +70,12 @@ fn aperture(upper: &Scene, pos: CellPos, toward: Point) -> bool {
         || upper
             .stairs()
             .iter()
-            .any(|s| s.open && s.ends.contains(&upper.landing(pos)))
+            .any(|s| s.open && s.ascending(upper)[1] == upper.landing(pos))
     {
         return true;
     }
     for (side, edge) in BalconyCell::SIDES.into_iter().zip(mark.edges) {
-        let outward = match side {
-            GateSide::North => -toward.y,
-            GateSide::South => toward.y,
-            GateSide::East => toward.x,
-            GateSide::West => -toward.x,
-        };
-        if outward > 0.0
+        if crosses_edge(pos, side, start, end)
             && edge.is_some()
             && side.neighbor(pos).is_some_and(|n| {
                 upper.grid().contains(n)
@@ -107,22 +116,22 @@ fn segment(
         {
             continue;
         }
-        let outside = if dz > 0.0 { -1.0 } else { 1.0 };
-        let direction = Point::new(dx * outside, dy * outside);
-        let t = (height_at_floor - start_height) / dz;
+        let lower_end = if dz > 0.0 { from } else { to };
+        let t = ((height_at_floor - start_height) / dz) as f32;
         // At an intersection approach from inside the ray segment.
         let crossing = |t: f32| cell(at(t.clamp(0.00001, 0.99999)));
         let pos = crossing(t);
-        if !aperture(upper, pos, direction) {
+        if !aperture(upper, pos, at(t), lower_end) {
             return Err(upper.landing(pos));
         }
         if let Some(lower) = upper.adjacent_floor(false)
             && let Ceiling::Feet(height) = maps[lower].floor().ceiling
         {
-            let ceiling = elevation(&maps[lower]) + cells_of(height);
+            let ceiling = elevation(&maps[lower]) + f64::from(height) / 5.0;
             if ceiling < height_at_floor && ceiling > start_height.min(end_height) {
-                let cp = crossing((ceiling - start_height) / dz);
-                if !aperture(upper, cp, direction) {
+                let ceiling_t = ((ceiling - start_height) / dz) as f32;
+                let cp = crossing(ceiling_t);
+                if !aperture(upper, cp, at(ceiling_t), lower_end) {
                     return Err(maps[lower].landing(cp));
                 }
             }
@@ -134,7 +143,7 @@ fn segment(
     let mut previous: Option<(usize, CellPos)> = None;
     for pair in cuts.windows(2) {
         let mid = pair[0].midpoint(pair[1]);
-        let height_at_floor = start_height + dz * mid;
+        let height_at_floor = start_height + dz * f64::from(mid);
         let map = maps
             .iter()
             .filter(|m| elevation(m) <= height_at_floor)
@@ -189,7 +198,17 @@ pub fn preview(
     let Shape::Sphere { radius_ft } = area.shape else {
         return Ok(result);
     };
-    let radius = cells_of(radius_ft);
+    sphere_slices(maps, target, area, cells_of(radius_ft), &mut result);
+    Ok(result)
+}
+
+fn sphere_slices(
+    maps: &[Scene],
+    target: usize,
+    area: Area,
+    radius: f32,
+    result: &mut [Vec<CellPos>],
+) {
     let starts = super::start_cells(&maps[target], area.origin);
     let allowed_start = |p: Point| {
         let dx = p.x - area.origin.x;
@@ -256,7 +275,8 @@ pub fn preview(
                     let pos = CellPos::new(x, y);
                     let dest = other.landing(pos);
                     let to = Point::center(pos);
-                    let total = spent + cost(distance(maps, node.floor, from, floor, to));
+                    let total =
+                        spent.saturating_add(cost(distance(maps, node.floor, from, floor, to)));
                     if total > cost(radius)
                         || best.get(&dest).is_some_and(|&old| old <= total)
                         || blocked(other, pos)
@@ -272,9 +292,8 @@ pub fn preview(
             }
         }
     }
-    for cells in &mut result {
+    for cells in result {
         cells.sort_unstable();
         cells.dedup();
     }
-    Ok(result)
 }

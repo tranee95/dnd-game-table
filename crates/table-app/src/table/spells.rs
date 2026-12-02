@@ -90,10 +90,11 @@ pub(super) struct SpellAim {
 }
 
 /// A drawn cell of a spell; the placed ones breathe.
-#[derive(Component)]
-pub(super) struct AimHint;
+#[derive(Component, Default)]
+pub(super) struct SpellDrawing;
 
 #[derive(Component)]
+#[require(SpellDrawing)]
 pub(super) struct SpellCell {
     color: [f32; 3],
     /// Placed spells breathe in their own time; the preview stays still.
@@ -134,37 +135,8 @@ pub(super) fn aim_spell(
     if !multiple && aim.target.is_some() {
         *aim = SpellAim::default();
     }
-    if multiple {
-        for (key, up) in [(KeyCode::PageUp, true), (KeyCode::PageDown, false)] {
-            if keys.just_pressed(key)
-                && let Some(next) = table.session.scene.adjacent_floor(up)
-            {
-                table.session.select_floor(next);
-            }
-        }
-        if let Some((target, area)) = table.session.spell_target {
-            let area = Area {
-                shape: armed.shape,
-                reach: armed.reach,
-                ..area
-            };
-            if table.session.spell_target != Some((target, area)) {
-                table.session.spell_target = Some((target, area));
-            }
-            if keys.just_pressed(KeyCode::Enter)
-                && table.session.apply_spell_target(time.elapsed_secs_f64())
-            {
-                *aim = SpellAim::default();
-            } else if keys.just_pressed(KeyCode::Backspace) {
-                table.session.spell_target = None;
-            } else if aim.target != Some(target) || aim.preview != Some(area) || table.is_changed()
-            {
-                aim.preview = Some(area);
-                aim.target = Some(target);
-                aim.slices = table.session.spell_preview(target, area);
-            }
-            return;
-        }
+    if multiple && floor_aim_keys(&keys, time.elapsed_secs_f64(), armed, &mut aim, &mut table) {
+        return;
     }
     let grid = table.session.scene.grid();
     let Some(at) = window
@@ -233,6 +205,7 @@ pub(super) fn aim_spell(
     // Walls of force already on the map stop the new spell too.
     let cells = covered(&with_casts(&table.session.scene, &casts(&table)), &area);
     table.session.spells.push(PlacedSpell {
+        cast_id: None,
         spell: armed.spell,
         cells,
         from: origin,
@@ -240,6 +213,43 @@ pub(super) fn aim_spell(
         cast_at: time.elapsed_secs_f64(),
     });
     aim.origin = None;
+}
+
+fn floor_aim_keys(
+    keys: &ButtonInput<KeyCode>,
+    now: f64,
+    armed: table_core::spells::Armed,
+    aim: &mut ResMut<SpellAim>,
+    table: &mut ResMut<Table>,
+) -> bool {
+    for (key, up) in [(KeyCode::PageUp, true), (KeyCode::PageDown, false)] {
+        if keys.just_pressed(key)
+            && let Some(next) = table.session.scene.adjacent_floor(up)
+        {
+            table.session.select_floor(next);
+        }
+    }
+    if let Some((target, area)) = table.session.spell_target {
+        let area = Area {
+            shape: armed.shape,
+            reach: armed.reach,
+            ..area
+        };
+        if table.session.spell_target != Some((target, area)) {
+            table.session.spell_target = Some((target, area));
+        }
+        if keys.just_pressed(KeyCode::Enter) && table.session.apply_spell_target(now) {
+            **aim = SpellAim::default();
+        } else if keys.just_pressed(KeyCode::Backspace) {
+            table.session.spell_target = None;
+        } else if aim.target != Some(target) || aim.preview != Some(area) || table.is_changed() {
+            aim.preview = Some(area);
+            aim.target = Some(target);
+            aim.slices = table.session.spell_preview(target, area);
+        }
+        return true;
+    }
+    false
 }
 
 /// Removes finished flashes before redrawing the map.
@@ -258,7 +268,7 @@ pub(super) fn draw_spells(
     table: Res<Table>,
     aim: Res<SpellAim>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
-    old: Query<Entity, Or<(With<SpellCell>, With<AimHint>)>>,
+    old: Query<Entity, With<SpellDrawing>>,
 ) {
     if !table.is_changed() && !aim.is_changed() && !gm_view.is_changed() {
         return;
@@ -391,7 +401,7 @@ fn draw_floor_aim(
             );
             let delta = end - start;
             commands.spawn((
-                AimHint,
+                SpellDrawing,
                 Sprite::from_color(Color::srgb(1.0, 0.82, 0.25), Vec2::new(delta.length(), 2.0)),
                 Transform::from_translation(((start + end) * 0.5).extend(4.4))
                     .with_rotation(Quat::from_rotation_z(delta.to_angle())),
@@ -425,7 +435,7 @@ fn draw_floor_aim(
                     hit.cell.y + 1
                 ));
                 commands.spawn((
-                    AimHint,
+                    SpellDrawing,
                     Sprite::from_color(Color::srgba(1.0, 0.12, 0.1, 0.7), Vec2::splat(size)),
                     Transform::from_translation(on_gm(hit.cell).extend(4.45)),
                 ));
@@ -435,12 +445,13 @@ fn draw_floor_aim(
     }
     let map = super::editor_layout(window).map;
     commands.spawn((
-        AimHint,
+        SpellDrawing,
         Text2d::new(label),
+        bevy::text::TextBounds::new_horizontal((map.w - 12.0).max(1.0)),
         Anchor::TOP_LEFT,
         super::ui_font(15.0),
         TextColor(Color::WHITE),
-        TextBackgroundColor(Color::srgba(0.05, 0.06, 0.08, 0.92)),
+        bevy::text::TextBackgroundColor(Color::srgba(0.05, 0.06, 0.08, 0.92)),
         Transform::from_xyz(
             map.x + 6.0 - window.width() / 2.0,
             window.height() / 2.0 - map.y - 4.0,

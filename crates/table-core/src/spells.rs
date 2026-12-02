@@ -872,6 +872,8 @@ pub const SPELLS: [Spell; 14] = [
 /// A spell on the map.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacedSpell {
+    /// Shared by every floor slice of a single cast.
+    pub cast_id: Option<u64>,
     pub spell: usize,
     pub cells: Vec<CellPos>,
     /// Where it started and where it pointed, for its flash.
@@ -1301,9 +1303,21 @@ mod tests {
             BalconyMark::OpenEdge(crate::scene::GateSide::West),
             true,
         );
+        // Both offsets have the same open west-facing edge. Their horizontal
+        // distances are ~14.6 and ~17.7 ft on the plane 10 ft above the origin.
+        let inside = CellPos::new(8, 7);
+        let outside = CellPos::new(9, 6);
+        for pos in [inside, outside] {
+            scene.set_balcony_mark(
+                pos,
+                BalconyMark::OpenEdge(crate::scene::GateSide::West),
+                true,
+            );
+        }
         let maps = [scene.at_floor(0).into_owned(), scene.clone()];
         let cells = floors::preview(&maps, scene.landing(caster), 0, area).unwrap();
         assert!(cells[upper].contains(&target));
+        assert!(cells[upper].contains(&inside));
         assert!(!cells[upper].contains(&CellPos::new(9, 6)));
         assert!(cells[0].contains(&CellPos::new(9, 6)));
         // Direct rays cannot reach sealed decking, but the wave can turn at the edge.
@@ -1346,6 +1360,12 @@ mod tests {
             assert_eq!(session.spells.len(), 1);
             assert!((session.spells[0].cast_at - 12.0).abs() < f64::EPSILON);
         }
+        session.begin_edit();
+        session.apply(None, crate::menu::Command::RemoveSpellAt(caster));
+        assert!(session.spells_on_floor(0).is_empty() && session.spells_on_floor(upper).is_empty());
+        session.apply(None, crate::menu::Command::Undo);
+        assert_eq!(session.spells_on_floor(0).len(), 1);
+        assert_eq!(session.spells_on_floor(upper).len(), 1);
         session.expire_spells(15.0);
         assert!(session.spells_on_floor(0).is_empty() && session.spells_on_floor(upper).is_empty());
     }
@@ -1391,6 +1411,63 @@ mod tests {
         assert!(!view.shows_spell_cell(1, opening));
         assert!(!view.shows_spell_cell(0, deck));
         assert!(!view.shows_spell_cell(1, deck));
+    }
+
+    #[test]
+    fn a_throw_must_exit_through_the_marked_side() {
+        use crate::scene::{BalconyMark, GateSide};
+        let mut scene = open(10);
+        let pos = CellPos::new(4, 4);
+        let tile = scene.cell(pos).unwrap();
+        scene.add_floor_above("Edge").unwrap();
+        scene.set_cell(pos, tile).unwrap();
+        scene.set_balcony_mark(pos, BalconyMark::OpenEdge(GateSide::East), true);
+        let maps = [scene.at_floor(0).into_owned(), scene.clone()];
+        for (x, y) in [(4.8, 4.5), (5.0, 1.0)] {
+            assert!(
+                floors::preview(
+                    &maps,
+                    scene.landing(pos),
+                    0,
+                    sphere(20, x, y, Reach::Spread)
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn an_upstairs_landing_does_not_pierce_the_floor_below() {
+        use crate::scene::{Ceiling, Stair};
+        let mut scene = open(8);
+        let pos = CellPos::new(4, 4);
+        let tile = scene.cell(pos).unwrap();
+        let low = scene.landing(pos);
+        scene.add_floor_above("Middle").unwrap();
+        scene.set_cell(pos, tile).unwrap();
+        let middle = scene.landing(pos);
+        scene.add_floor_above("Top").unwrap();
+        scene.set_cell(pos, tile).unwrap();
+        let top = scene.landing(pos);
+        scene.stairs.push(Stair {
+            ends: [middle, top],
+            open: true,
+            positions: vec![],
+            manual_ft: None,
+        });
+        let maps = || {
+            (0..3)
+                .map(|i| scene.at_floor(i).into_owned())
+                .collect::<Vec<_>>()
+        };
+        let area = sphere(20, 4.0, 4.0, Reach::Spread);
+        assert!(floors::preview(&maps(), low, 1, area).is_err());
+        assert!(floors::preview(&maps(), middle, 2, area).is_ok());
+        scene.configure_floor("Distant", 3_000_000, Ceiling::OpenSky);
+        let maps = (0..3)
+            .map(|i| scene.at_floor(i).into_owned())
+            .collect::<Vec<_>>();
+        assert!(floors::preview(&maps, middle, 1, area).unwrap()[2].is_empty());
     }
 
     fn cells(list: &[(u32, u32)]) -> Vec<CellPos> {
@@ -1594,6 +1671,7 @@ mod tests {
         let flash_ends = cast_at + f64::from(crate::particles::BURST_SECS);
         for (spell, definition) in SPELLS.iter().enumerate() {
             let placed = PlacedSpell {
+                cast_id: None,
                 spell,
                 cells: vec![CellPos::new(1, 1)],
                 from: Point::new(1.0, 1.0),

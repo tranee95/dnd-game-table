@@ -55,10 +55,13 @@ fn extend_axis(size: u32, pos: i64, before: u32, after: u32) -> (u32, u32) {
     (size + leading + trailing.min(room - leading), leading)
 }
 
+type FloorSpells = std::collections::HashMap<usize, Vec<PlacedSpell>>;
+
 #[derive(Debug)]
 struct UndoStep {
     scene: Option<crate::scene::UndoEdit>,
     spells: Option<Vec<PlacedSpell>>,
+    inactive: Option<FloorSpells>,
     growth: Growth,
 }
 
@@ -73,7 +76,9 @@ pub struct Session {
     pub spell_caster: Option<crate::scene::Landing>,
     pub spell_target: Option<(usize, crate::spells::Area)>,
     table_floor: usize,
-    inactive_floor_spells: std::collections::HashMap<usize, Vec<PlacedSpell>>,
+    inactive_floor_spells: FloorSpells,
+    before_inactive: Option<FloorSpells>,
+    next_cast: u64,
     history: std::collections::VecDeque<UndoStep>,
     before_edit: Option<(Scene, Vec<PlacedSpell>)>,
     edit_growth: Growth,
@@ -152,7 +157,9 @@ impl Session {
             show_lower_floor: false,
             spell_caster: None,
             spell_target: None,
-            inactive_floor_spells: std::collections::HashMap::new(),
+            inactive_floor_spells: FloorSpells::default(),
+            before_inactive: None,
+            next_cast: 0,
             history: std::collections::VecDeque::new(),
             before_edit: None,
             edit_growth: Growth::default(),
@@ -211,6 +218,7 @@ impl Session {
         self.route_unreachable = None;
         self.pointer = None;
         self.before_edit = None;
+        self.before_inactive = None;
         self.edit_growth = Growth::default();
         self.carrying = None;
         self.table_floor = scene.active_floor();
@@ -312,6 +320,8 @@ impl Session {
         let Some(Ok(slices)) = self.spell_preview(floor, area) else {
             return false;
         };
+        self.remember_inactive_spells();
+        self.next_cast += 1;
         for (index, cells) in slices
             .into_iter()
             .enumerate()
@@ -323,6 +333,7 @@ impl Session {
                 self.inactive_floor_spells.entry(index).or_default()
             };
             spells.push(PlacedSpell {
+                cast_id: Some(self.next_cast),
                 spell: armed.spell,
                 cells,
                 from: area.origin,
@@ -391,6 +402,7 @@ impl Session {
             .insert(previous, std::mem::replace(&mut self.spells, spells));
         self.history.clear();
         self.before_edit = None;
+        self.before_inactive = None;
         self.edit_growth = Growth::default();
         self.route_unreachable = None;
         self.pointer = None;
@@ -406,8 +418,25 @@ impl Session {
     fn apply_spell_command(&mut self, command: Command) -> bool {
         let placing_spell = matches!(self.placing, Some(Placing::Spell(_)));
         match command {
-            Command::RemoveSpellAt(cell) => self.spells.retain(|s| !s.cells.contains(&cell)),
-            Command::ClearSpells => self.spells.clear(),
+            Command::RemoveSpellAt(_) | Command::ClearSpells => {
+                let remove = |spell: &PlacedSpell| match command {
+                    Command::RemoveSpellAt(cell) => spell.cells.contains(&cell),
+                    _ => true,
+                };
+                let ids: std::collections::HashSet<_> = self
+                    .spells
+                    .iter()
+                    .filter(|s| remove(s))
+                    .filter_map(|s| s.cast_id)
+                    .collect();
+                if !ids.is_empty() {
+                    self.remember_inactive_spells();
+                    for spells in self.inactive_floor_spells.values_mut() {
+                        spells.retain(|s| s.cast_id.is_none_or(|id| !ids.contains(&id)));
+                    }
+                }
+                self.spells.retain(|s| !remove(s));
+            }
             Command::BrushBigger | Command::BrushSmaller | Command::TurnProp if placing_spell => {
                 if let Some(armed) = self.armed_spell.as_mut() {
                     match command {
@@ -588,6 +617,12 @@ impl Session {
         self.sync_tools();
     }
 
+    fn remember_inactive_spells(&mut self) {
+        if self.before_edit.is_some() && self.before_inactive.is_none() {
+            self.before_inactive = Some(self.inactive_floor_spells.clone());
+        }
+    }
+
     pub fn begin_edit(&mut self) {
         if self.before_edit.is_none() {
             self.before_edit = Some((self.scene.clone(), self.spells.clone()));
@@ -714,9 +749,13 @@ impl Session {
             scene: (scene != self.scene)
                 .then(|| crate::scene::UndoEdit::between(scene, &self.scene)),
             spells: (spells != self.spells).then_some(spells),
+            inactive: self
+                .before_inactive
+                .take()
+                .filter(|old| old != &self.inactive_floor_spells),
             growth: std::mem::take(&mut self.edit_growth),
         };
-        if step.scene.is_some() || step.spells.is_some() {
+        if step.scene.is_some() || step.spells.is_some() || step.inactive.is_some() {
             if self.history.len() == UNDO_LIMIT {
                 self.history.pop_front();
             }
@@ -1131,6 +1170,9 @@ impl Session {
                         scene.restore(&mut self.scene);
                         self.pan_after_growth(edit.growth, -1);
                         self.restore_inactive_spell_positions(edit.growth);
+                    }
+                    if let Some(inactive) = edit.inactive {
+                        self.inactive_floor_spells = inactive;
                     }
                     if let Some(spells) = edit.spells {
                         self.spells = spells;
@@ -1955,6 +1997,7 @@ mod tests {
     fn spells_can_be_taken_off_one_by_one_or_all_at_once() {
         let mut s = session();
         let spell = |cells: Vec<CellPos>| PlacedSpell {
+            cast_id: None,
             spell: 0,
             cells,
             from: crate::spells::Point::new(0.0, 0.0),
@@ -2086,6 +2129,7 @@ mod tests {
         s.save_note = Some("не вышло".to_owned());
         s.apply(None, Command::ArmSpell(0));
         s.spells.push(PlacedSpell {
+            cast_id: None,
             spell: 0,
             cells: Vec::new(),
             from: crate::spells::Point::new(0.0, 0.0),

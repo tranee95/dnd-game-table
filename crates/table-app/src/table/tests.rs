@@ -136,7 +136,17 @@ fn fireball_from_gallery_is_previewed_before_applying_once() {
             .set_cursor_position(Some(Vec2::new(left + x * step, top + y * step)));
     };
     cursor(&mut app, 6.5, 6.5);
+    app.update();
     click_map(&mut app);
+    assert_eq!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .spell_caster
+            .unwrap()
+            .cell,
+        caster
+    );
     press(&mut app, window, KeyCode::PageDown, "");
     cursor(&mut app, 5.05, 6.05);
     click_map(&mut app);
