@@ -643,7 +643,7 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     assert!(copy.select_floor(1));
     assert_eq!(copy.floor().name, "Gallery");
     assert_eq!(copy.floor().elevation_ft, 10);
-    assert_eq!(copy.cell(CellPos::new(4, 3)).unwrap().kind, CellKind::Floor);
+    assert_eq!(copy.cell(CellPos::new(8, 4)).unwrap().kind, CellKind::Floor);
 }
 
 fn open_floors(app: &mut App, window: Entity) {
