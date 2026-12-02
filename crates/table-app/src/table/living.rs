@@ -224,13 +224,24 @@ pub(super) fn animate_effects(
     let mut table_all = table_all;
     let mut gm_all = gm_all;
     let now = time.elapsed_secs_f64();
-    spell_lists(
-        table.session.spells_on_floor(table.session.table_floor()),
-        t,
-        now,
-        &mut table_all,
-        |cells| table_core::spells::shown_cells(&table_scene, cells),
-    );
+    let view =
+        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
+    for surface in std::iter::once(view.active()).chain(view.lower()) {
+        let floor = surface.active_floor();
+        spell_lists(
+            table.session.spells_on_floor(floor),
+            t,
+            now,
+            &mut table_all,
+            |cells| {
+                cells
+                    .iter()
+                    .copied()
+                    .filter(|&pos| view.shows_spell_cell(floor, pos))
+                    .collect()
+            },
+        );
+    }
     spell_lists(
         &table.session.spells,
         t,

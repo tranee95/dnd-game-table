@@ -70,6 +70,8 @@ struct UndoStep {
 pub struct Session {
     pub scene: Scene,
     pub show_lower_floor: bool,
+    pub spell_caster: Option<crate::scene::Landing>,
+    pub spell_target: Option<(usize, crate::spells::Area)>,
     table_floor: usize,
     inactive_floor_spells: std::collections::HashMap<usize, Vec<PlacedSpell>>,
     history: std::collections::VecDeque<UndoStep>,
@@ -148,6 +150,8 @@ impl Session {
             table_floor: scene.active_floor(),
             scene,
             show_lower_floor: false,
+            spell_caster: None,
+            spell_target: None,
             inactive_floor_spells: std::collections::HashMap::new(),
             history: std::collections::VecDeque::new(),
             before_edit: None,
@@ -225,6 +229,8 @@ impl Session {
         self.save_note = None;
         self.spells.clear();
         self.armed_spell = None;
+        self.spell_caster = None;
+        self.spell_target = None;
     }
 
     #[must_use]
@@ -270,6 +276,63 @@ impl Session {
                 .get(&floor)
                 .map_or(&[], Vec::as_slice)
         }
+    }
+
+    #[must_use]
+    pub fn spell_preview(
+        &self,
+        floor: usize,
+        area: crate::spells::Area,
+    ) -> Option<Result<Vec<Vec<CellPos>>, crate::scene::Landing>> {
+        use crate::spells::{Cast, SPELLS, with_casts};
+        let caster = self.spell_caster?;
+        let maps: Vec<_> = (0..self.scene.floors().len())
+            .map(|i| {
+                let casts: Vec<_> = self
+                    .spells_on_floor(i)
+                    .iter()
+                    .filter_map(|spell| {
+                        SPELLS.get(spell.spell).map(|definition| Cast {
+                            lasting: definition.lasting,
+                            cells: &spell.cells,
+                        })
+                    })
+                    .collect();
+                with_casts(&self.scene.at_floor(i), &casts)
+            })
+            .collect();
+        Some(crate::spells::floors::preview(&maps, caster, floor, area))
+    }
+
+    /// Consumes one confirmed aim and places its simultaneous slices.
+    pub fn apply_spell_target(&mut self, now: f64) -> bool {
+        let (Some((floor, area)), Some(armed)) = (self.spell_target, self.armed_spell) else {
+            return false;
+        };
+        let Some(Ok(slices)) = self.spell_preview(floor, area) else {
+            return false;
+        };
+        for (index, cells) in slices
+            .into_iter()
+            .enumerate()
+            .filter(|(_, cells)| !cells.is_empty())
+        {
+            let spells = if index == self.scene.active_floor() {
+                &mut self.spells
+            } else {
+                self.inactive_floor_spells.entry(index).or_default()
+            };
+            spells.push(PlacedSpell {
+                spell: armed.spell,
+                cells,
+                from: area.origin,
+                angle: area.angle,
+                cast_at: now,
+            });
+        }
+        self.spell_caster = None;
+        self.spell_target = None;
+        true
     }
 
     pub fn show_selected_floor(&mut self) -> bool {
@@ -426,6 +489,8 @@ impl Session {
             self.look = look;
         }
         if placing != self.placing {
+            self.spell_caster = None;
+            self.spell_target = None;
             self.armed_spell = match placing {
                 Some(Placing::Spell(i)) => Armed::new(i),
                 _ => None,
