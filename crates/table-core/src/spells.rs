@@ -1434,7 +1434,7 @@ mod tests {
                 },
             );
             assert!(cells[0].contains(&deck) && cells[1].contains(&deck));
-            assert!(cells[2].is_empty());
+            assert_eq!(cells[2].as_slice(), []);
         }
         let cube = cast(
             0,
@@ -1447,7 +1447,7 @@ mod tests {
         );
         assert_eq!(cube[0].len(), 9);
         assert_eq!(cube[1].len(), 8);
-        assert!(cube[2].is_empty());
+        assert_eq!(cube[2].as_slice(), []);
     }
 
     #[test]
