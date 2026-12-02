@@ -31,6 +31,28 @@ fn experimental_large_map_format_is_reserved_even_for_a_small_grid() {
 }
 
 #[test]
+fn audio_campaign_format_seven_migrates_without_losing_settings() {
+    let campaign = campaign_from_ron(include_str!("fixtures/campaign_v7_audio.ron")).unwrap();
+    assert_eq!(campaign.name, "After audio, before floors");
+    assert_eq!(campaign.players, ["Mira"]);
+    let hall = &campaign.scenes()[0];
+    let street = &campaign.scenes()[1];
+    assert_eq!(campaign.current(), Some(hall.id));
+    assert_eq!(campaign.previous(), Some(street.id));
+    assert_eq!(campaign.today(), &[street.id, hall.id]);
+    assert_eq!(hall.scene.floors().len(), 1);
+    assert_eq!(hall.scene.floor().ceiling, Ceiling::Feet(10));
+    assert_eq!(hall.scene.notes()[0].text, "Door to the street");
+
+    let text = campaign_to_ron(&campaign).unwrap();
+    assert!(text.contains("format: 8"));
+    for audio in ["Rain recording", "Hall music", "Street rain"] {
+        assert!(text.contains(audio));
+    }
+    assert_eq!(campaign_from_ron(&text).unwrap(), campaign);
+}
+
+#[test]
 fn gallery_edits_and_growth_keep_floors_independent_and_aligned() {
     let mut scene = scene_from_ron(include_str!("fixtures/scene_v5.ron")).unwrap();
     assert!(scene.configure_floor("Hall", 0, Ceiling::Feet(20)));

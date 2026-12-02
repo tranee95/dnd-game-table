@@ -1,0 +1,167 @@
+(
+    format: 7,
+    campaign: (
+        name: "After audio, before floors",
+        players: [
+            "Mira",
+        ],
+        scenes: [
+            (
+                id: (1),
+                source: Some("hall"),
+                scene: (
+                    name: "Hall",
+                    theme: (0),
+                    grid: (
+                        cols: 2,
+                        rows: 1,
+                    ),
+                    cells: [
+                        (
+                            kind: Floor,
+                            theme: (0),
+                            look: 0,
+                        ),
+                        (
+                            kind: Void,
+                            theme: (0),
+                            look: 0,
+                        ),
+                    ],
+                    objects: [],
+                    notes: [
+                        (
+                            id: (1),
+                            pos: (
+                                x: 0,
+                                y: 0,
+                            ),
+                            text: "Door to the street",
+                        ),
+                    ],
+                    next_id: 2,
+                    ambient: Dark,
+                    lights: [],
+                    light_zones: [],
+                    fog: (
+                        revealed: (
+                            len: 2,
+                            runs: [
+                                (0, 1),
+                            ],
+                        ),
+                        areas: [],
+                        next_area: 0,
+                    ),
+                    effects: [],
+                    tags: [],
+                ),
+            ),
+            (
+                id: (2),
+                source: None,
+                scene: (
+                    name: "Street",
+                    theme: (0),
+                    grid: (
+                        cols: 2,
+                        rows: 1,
+                    ),
+                    cells: [
+                        (
+                            kind: Void,
+                            theme: (0),
+                            look: 0,
+                        ),
+                        (
+                            kind: Void,
+                            theme: (0),
+                            look: 0,
+                        ),
+                    ],
+                    objects: [],
+                    notes: [],
+                    next_id: 1,
+                    ambient: Dark,
+                    lights: [],
+                    light_zones: [],
+                    fog: (
+                        revealed: (
+                            len: 0,
+                            runs: [],
+                        ),
+                        areas: [],
+                        next_area: 0,
+                    ),
+                    effects: [],
+                    tags: [],
+                ),
+            ),
+        ],
+        journal: [
+            (
+                date: "2026-12-02",
+                scenes: [
+                    "Street",
+                    "Hall",
+                ],
+            ),
+        ],
+        current: Some((1)),
+        previous: Some((2)),
+        today: [
+            (2),
+            (1),
+        ],
+        next_id: 3,
+        audio: (
+            tracks: [
+                (
+                    id: (1),
+                    name: "Rain recording",
+                    file: "track-6szbhvrQB7rA.audio",
+                    duration_ms: 1000,
+                ),
+            ],
+            scenes: {
+                (1): (
+                    music: (
+                        sounds: {
+                            (2): (
+                                track: (1),
+                                label: "Hall music",
+                                volume: 37,
+                                repeat_music: true,
+                            ),
+                        },
+                        transition: Start((2)),
+                    ),
+                    ambience: (
+                        sounds: {},
+                        transition: Continue,
+                    ),
+                    effects: {},
+                ),
+                (2): (
+                    music: (
+                        sounds: {},
+                        transition: Continue,
+                    ),
+                    ambience: (
+                        sounds: {
+                            (3): (
+                                track: (1),
+                                label: "Street rain",
+                                volume: 61,
+                                repeat_music: false,
+                            ),
+                        },
+                        transition: FadeOut,
+                    ),
+                    effects: {},
+                ),
+            },
+            next_id: 3,
+        ),
+    ),
+)
