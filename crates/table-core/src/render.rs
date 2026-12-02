@@ -185,18 +185,17 @@ impl RedrawState {
         let viewport = grid || self.viewport != Some(session.viewport);
         let table_floor = session.table_floor();
         let casts_changed = self.update_table_spells(session);
-        let shared_light = scene.floors().len() > 1
-            && (self.floor_lighting_changed(scene)
-                || spells
-                || casts_changed.into_iter().any(|c| c));
-        let table_floors = (scene.floors().len() > 1
+        let multilevel = scene.floors().len() > 1
             || self
                 .scene
                 .as_ref()
-                .is_some_and(|old| old.floors().len() > 1))
-            && (shared_light
-                || casts_changed.into_iter().any(|changed| changed)
-                || self.table_projection_changed(scene, table_floor));
+                .is_some_and(|old| old.floors().len() > 1);
+        let shared_light = multilevel
+            && (self.floor_lighting_changed(scene)
+                || spells
+                || casts_changed.into_iter().any(|changed| changed));
+        let table_floors =
+            multilevel && (shared_light || self.table_projection_changed(scene, table_floor));
         let table_light =
             table_floors && (shared_light || floor_changed || self.table_floor != table_floor);
         self.table_floor = table_floor;
