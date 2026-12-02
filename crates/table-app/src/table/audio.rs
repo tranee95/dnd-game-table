@@ -1,6 +1,7 @@
-//! Campaign audio library and scene preparation in the GM window.
+//! Campaign audio library, scene preparation and live controls in the GM window.
 
 mod layout;
+mod live;
 mod preview;
 
 use std::sync::{Mutex, mpsc};
@@ -19,12 +20,14 @@ use table_core::store::save_campaign;
 use super::library::Library;
 use super::library_draw::Pen;
 use layout::{Action, WindowLayout};
+pub(super) use live::{Playback, update as update_playback};
 pub(super) use preview::Output;
 
 pub(super) use preview::Preview;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Page {
+    Live,
     Library,
     Scene,
     PickTrack,
@@ -47,6 +50,7 @@ pub(super) struct Panel {
     scene: Option<CampaignSceneId>,
     page: Page,
     return_to: Page,
+    live: bool,
     group: AudioGroup,
     page_index: usize,
     selected_track: Option<TrackId>,
@@ -76,6 +80,7 @@ impl Panel {
             scene,
             page,
             return_to: page,
+            live: false,
             group: AudioGroup::Music,
             page_index: 0,
             selected_track: None,
@@ -92,6 +97,13 @@ impl Panel {
             pointer: None,
             picker: None,
         }
+    }
+
+    pub(super) fn live(file: String, scene: CampaignSceneId) -> Self {
+        let mut panel = Self::new(file, Some(scene));
+        panel.live = true;
+        panel.switch(Page::Live);
+        panel
     }
 
     fn switch(&mut self, page: Page) {
@@ -188,13 +200,7 @@ impl Panel {
             && let Some(cursor) = window.cursor_position()
             && let Some(campaign) = panel.campaign(library)
         {
-            let ui = WindowLayout::new(
-                &panel,
-                campaign,
-                library.audio_output.as_ref(),
-                window.width(),
-                window.height(),
-            );
+            let ui = WindowLayout::new(&panel, campaign, library, window.width(), window.height());
             if let Some(action) = ui.hit(cursor) {
                 stay = panel.activate(action, library, preview);
             }
@@ -211,14 +217,7 @@ impl Panel {
     fn hit(&self, library: &Library, window: &Window) -> Option<Action> {
         let point = window.cursor_position()?;
         let campaign = self.campaign(library)?;
-        WindowLayout::new(
-            self,
-            campaign,
-            library.audio_output.as_ref(),
-            window.width(),
-            window.height(),
-        )
-        .hit(point)
+        WindowLayout::new(self, campaign, library, window.width(), window.height()).hit(point)
     }
 
     fn idle(library: &mut Library, window: &Window) -> (bool, bool) {
@@ -245,14 +244,7 @@ impl Panel {
 
     pub(super) fn draw(&self, pen: &mut Pen, library: &Library, cursor: Option<Vec2>) {
         if let Some(campaign) = self.campaign(library) {
-            WindowLayout::new(
-                self,
-                campaign,
-                library.audio_output.as_ref(),
-                pen.width,
-                pen.height,
-            )
-            .draw(pen, cursor);
+            WindowLayout::new(self, campaign, library, pen.width, pen.height).draw(pen, cursor);
         }
     }
 
@@ -366,7 +358,13 @@ impl Panel {
             return;
         };
         let path = audio_path(&library.campaigns_dir, &self.file, track);
-        match preview.play(library.audio_output.as_ref(), &path, volume) {
+        match preview.play(
+            library.audio_output.as_ref(),
+            &path,
+            volume,
+            library.live_output.as_ref(),
+            library.live_audio.silent(),
+        ) {
             Ok(()) => {
                 self.notice = Some(crate::tr_format!(
                     "Запущено прослушивание «{}»",
@@ -380,13 +378,50 @@ impl Panel {
 }
 
 impl Panel {
+    fn trigger(&mut self, library: &mut Library, group: AudioGroup, sound: &SceneSound) {
+        self.notice = None;
+        library.live_audio_error = None;
+        library.live_audio.trigger(group, sound);
+    }
+
+    fn play_sound(&mut self, library: &mut Library, id: SoundId) {
+        if let Some(sound) = self
+            .campaign(library)
+            .and_then(|c| self.sound(c, id))
+            .cloned()
+        {
+            self.trigger(library, self.group, &sound);
+        }
+    }
+
+    fn play_track(&mut self, library: &mut Library, id: TrackId, group: AudioGroup) {
+        if let Some(sound) = self
+            .campaign(library)
+            .and_then(|c| c.audio().track(id))
+            .map(SceneSound::new)
+        {
+            self.trigger(library, group, &sound);
+        }
+    }
+
     /// Returns whether the panel should remain open.
     fn activate(&mut self, action: Action, library: &mut Library, preview: &mut Preview) -> bool {
         match action {
-            Action::Back if matches!(self.page, Page::Library | Page::Scene) => return false,
+            Action::Back if matches!(self.page, Page::Live | Page::Library | Page::Scene) => {
+                return false;
+            }
             Action::Back => self.switch(self.return_to),
             Action::Library => self.switch(Page::Library),
             Action::Scene => self.switch(Page::Scene),
+            Action::Live => {
+                preview.stop();
+                self.switch(Page::Live);
+            }
+            Action::ToggleSilence => library.live_audio.toggle_silence(),
+            Action::Volume(channel, delta) => library.live_audio.adjust_volume(channel, delta),
+            Action::Fade(channel) => library.live_audio.stop(channel),
+            Action::PlaySound(id) => self.play_sound(library, id),
+            Action::PlayTrack(id, group) => self.play_track(library, id, group),
             Action::Group(group) => {
                 self.group = group;
                 self.selected_sound = None;
@@ -399,10 +434,10 @@ impl Panel {
             Action::Import => self.start_picker(library),
             Action::Report => self.open_subpage(Page::Report),
             Action::Outputs => {
-                self.refresh_outputs();
+                self.refresh_outputs(library);
                 self.open_subpage(Page::Outputs);
             }
-            Action::RefreshOutputs => self.refresh_outputs(),
+            Action::RefreshOutputs => self.refresh_outputs(library),
             Action::Output(index) => {
                 preview.stop();
                 library.audio_output = index.and_then(|index| self.outputs.get(index).cloned());
@@ -467,8 +502,8 @@ impl Panel {
         true
     }
 
-    fn refresh_outputs(&mut self) {
-        match Output::list() {
+    fn refresh_outputs(&mut self, library: &Library) {
+        match Output::list(library.live_output.as_ref()) {
             Ok(outputs) => {
                 self.outputs = outputs;
                 self.notice = None;
@@ -554,4 +589,37 @@ impl Panel {
             self.switch(Page::Library);
         }
     }
+}
+
+pub(super) fn live_label(library: &Library) -> (String, bool) {
+    use table_core::audio::PlaybackChannel;
+
+    let live = &library.live_audio;
+    if live.silent() {
+        return (
+            crate::tr!("Звук · Тишина", "Audio · Silence").to_owned(),
+            true,
+        );
+    }
+    let label = |channel| {
+        live.current(channel).map_or_else(
+            || "—".to_owned(),
+            |cue| {
+                format!(
+                    "{} {}%",
+                    super::library_draw::clip(&cue.label, 12),
+                    cue.volume
+                )
+            },
+        )
+    };
+    let music = label(PlaybackChannel::Music);
+    let ambience = label(PlaybackChannel::Ambience);
+    (
+        crate::tr_format!(
+            "Звук · {music} / {ambience}",
+            "Audio · {music} / {ambience}"
+        ),
+        false,
+    )
 }

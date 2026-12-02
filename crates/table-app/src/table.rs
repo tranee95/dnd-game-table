@@ -101,6 +101,7 @@ impl Plugin for TablePlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .insert_non_send(audio::Preview::default())
+            .insert_non_send(audio::Playback::default())
             .init_resource::<gm_menu::GmMenu>()
             .init_resource::<gm_bar::GmBar>()
             .init_resource::<panel::GmPanel>()
@@ -148,6 +149,7 @@ impl Plugin for TablePlugin {
                     library::autosave
                         .run_if(resource_equals(Screen::Edit))
                         .run_if(resource_exists::<Table>),
+                    audio::update_playback,
                     library::show_screen,
                     library_draw::draw_screens,
                 )

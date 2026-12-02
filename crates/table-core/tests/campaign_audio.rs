@@ -225,6 +225,11 @@ fn mp3_recordings_are_copied_and_measured() {
     let bytes = frame.repeat(4);
     fs::write(&path, &bytes).unwrap();
     let mut campaign = Campaign::new("Campaign");
+    let once = table_core::audio::open_playback(&path, false)
+        .unwrap()
+        .count();
+    let repeated = table_core::audio::open_playback(&path, true).unwrap();
+    assert_eq!(repeated.take(2 * once).count(), 2 * once);
 
     let imported = import_audio(directory.path(), "campaign", &mut campaign, &[path]).unwrap();
     assert!(imported.failed.is_empty(), "{:?}", imported.failed);
@@ -304,6 +309,8 @@ fn live_audio_keeps_shared_rain_while_music_fades_and_silence_persists() {
         assert!(campaign.set_audio_transition(scene, group, rule));
     }
 
+    let wav_loop = table_core::audio::open_playback(&recordings[0], true).unwrap();
+    assert_eq!(wav_loop.take(16_000).count(), 16_000);
     let mut live = LiveAudio::default();
     let music_channel = PlaybackChannel::Music;
     let ambience = PlaybackChannel::Ambience;

@@ -96,6 +96,8 @@ Screens, files, library
   repeats, and short sounds play once. Music and ambience separately store whether to keep
   the current recording, start an assigned button, or fade out when the scene is shown.
   A recording may be assigned to multiple scenes, and deleting a scene removes its assignments.
+  `audio::LiveAudio` resolves those choices and holds the current music and ambience voices,
+  pending one-shot sounds, live volumes and the shared mute flag in memory.
 - `preferences` (application settings RON, settings page layout, display assignment and
   Russian/English interface strings). UI labels use the active language when drawn.
 
@@ -234,7 +236,9 @@ calibrated, turned terrain and props with the scene's light and fog. Cancel disc
 keeps the active map and journal. Confirmation flushes outstanding edits to the outgoing scene,
 atomically writes the campaign with the visit, then changes the live scene and opens the
 curtain. Scene-specific transitions can hook into the successful confirmation in
-`library_actions::show_campaign_scene`.
+`library_actions::show_campaign_scene`. Only a successful confirmation applies the saved
+music and ambience rules. A repeated request for the same recording in the same channel
+retains the current voice, position and volume. Leaving the campaign map stops playback.
 Creating a scene asks for width and height from 1 to 1000 cells. Empty input uses 30 × 20.
 At distant GM zoom levels one overview texture replaces the individual terrain sprites.
 
@@ -243,8 +247,14 @@ in a campaign scene opens the editor for its groups and transitions. The overlay
 input and draws on the GM screen layer. Preview is explicit and uses the system default
 device for shared audio. The GM can select a separate device for private preview for the
 current app run. If that device is unavailable or has become the shared output, preview
-reports an error. The campaign audio API exposes the saved transition choices to the
-gameplay audio controls.
+reports an error. On a campaign map, **Audio** next to **Scenes** shows the current
+voices and opens live controls in the GM window. The panel lets the GM switch music
+and ambience, adjust their levels independently, trigger one-shot sounds, and play
+recordings directly from the campaign library. **Silence** mutes all shared playback,
+including shared previews, while positions advance. Separate private previews keep their
+own output and level. The live playback system in `table/audio/live.rs` owns a shared
+Rodio sink and fades continuous voices in and out. One-shots overlap both channels.
+Playback state starts empty on launch and is outside the scene and campaign formats.
 
 ## Saved data
 

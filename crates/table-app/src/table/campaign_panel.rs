@@ -53,7 +53,7 @@ pub(super) fn select(library: &mut Library, id: CampaignSceneId) {
 
 fn eligible(screen: Screen, library: &Library) -> bool {
     library.dialog.is_none()
-        && !library.audio_captures_input()
+        && library.audio_panel.is_none()
         && !library.handouts_capture_input()
         && library.current_campaign().is_some()
         && (screen == Screen::Campaign
@@ -174,10 +174,19 @@ pub(super) fn input(
         if !screen.is_changed()
             && window.focused
             && mouse.just_pressed(MouseButton::Left)
-            && cursor.is_some_and(|at| hit(layout.tab, at))
+            && let Some(at) = cursor
         {
-            library.scene_panel.open = true;
-            library.menu = None;
+            if hit(layout.tab, at) {
+                library.scene_panel.open = true;
+                library.menu = None;
+            } else if *screen == Screen::Edit
+                && hit(layout.audio, at)
+                && let Some(Opened::Campaign { file, id }) = library.open.clone()
+            {
+                library.audio_panel = Some(super::audio::Panel::live(file, id));
+                library.menu = None;
+                mouse.reset(MouseButton::Left);
+            }
         }
         return;
     }
@@ -452,6 +461,10 @@ pub(super) fn draw(
     if !panel.open {
         cache.frame = None;
         pen.button(layout.tab, crate::tr!("Сцены", "Scenes"), BUTTON);
+        if *screen == Screen::Edit {
+            let (label, active) = super::audio::live_label(&library);
+            pen.button(layout.audio, &label, if active { ACTIVE } else { BUTTON });
+        }
         return;
     }
 

@@ -1,7 +1,7 @@
 //! Audio decoding shared by import and playback.
 
 use std::fs::File;
-use std::io::{self, Read, Seek};
+use std::io::{self, BufReader, Read, Seek};
 use std::path::Path;
 use std::time::Duration;
 
@@ -17,9 +17,27 @@ const MAX_MP3_BYTES: u64 = 128 * 1024 * 1024;
 /// # Errors
 /// The file could not be opened, had no recognizable audio, or exceeded the MP3 size limit.
 pub fn open_audio(path: &Path) -> io::Result<Box<dyn Source + Send>> {
+    open_playback(path, false)
+}
+
+/// Opens a recording for one-shot or continuous playback without retaining decoded samples.
+///
+/// # Errors
+/// The file could not be opened, had no recognizable audio, or exceeded the MP3 size limit.
+pub fn open_playback(path: &Path, repeat: bool) -> io::Result<Box<dyn Source + Send>> {
     let file = File::open(path)?;
-    match Decoder::try_from(file) {
-        Ok(source) => Ok(Box::new(source)),
+    let len = file.metadata()?.len();
+    let decoder = Decoder::builder()
+        .with_data(BufReader::new(file))
+        .with_byte_len(len)
+        .with_seekable(true);
+    let source: Result<Box<dyn Source + Send>, _> = if repeat {
+        decoder.build_looped().map(|source| Box::new(source) as _)
+    } else {
+        decoder.build().map(|source| Box::new(source) as _)
+    };
+    match source {
+        Ok(source) => Ok(source),
         Err(error) => {
             let mut file = File::open(path)?;
             let mut header = [0; 3];
@@ -27,7 +45,7 @@ pub fn open_audio(path: &Path) -> io::Result<Box<dyn Source + Send>> {
                 && (&header == b"ID3" || header[0] == 0xff && header[1] & 0xe0 == 0xe0)
             {
                 file.rewind()?;
-                return Ok(Box::new(Mp3::open(file)?));
+                return Ok(Box::new(Mp3::open(file, repeat)?));
             }
             Err(io::Error::new(io::ErrorKind::InvalidData, error))
         }
@@ -41,10 +59,11 @@ struct Mp3 {
     rate: SampleRate,
     index: usize,
     count: usize,
+    repeat: bool,
 }
 
 impl Mp3 {
-    fn open(file: File) -> io::Result<Self> {
+    fn open(file: File, repeat: bool) -> io::Result<Self> {
         if file.metadata()?.len() > MAX_MP3_BYTES {
             return Err(io::Error::other("MP3 exceeds the 128 MiB limit"));
         }
@@ -60,6 +79,7 @@ impl Mp3 {
             rate: SampleRate::MIN,
             index: 0,
             count: 0,
+            repeat,
         };
         source.read_frame();
         if source.count == 0 {
@@ -106,6 +126,11 @@ impl Iterator for Mp3 {
         self.index += 1;
         if self.index == self.count {
             self.read_frame();
+            if self.count == 0 && self.repeat {
+                let input = std::mem::replace(&mut self.input, DecoderOwned::new(Vec::new()));
+                self.input = DecoderOwned::new(input.into_inner());
+                self.read_frame();
+            }
         }
         Some(sample)
     }
