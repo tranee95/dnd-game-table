@@ -93,7 +93,7 @@ impl Pen<'_, '_, '_> {
         ));
     }
 
-    fn image(&mut self, image: Handle<Image>, r: TileRect, z: f32) {
+    pub(super) fn image(&mut self, image: Handle<Image>, r: TileRect, z: f32) {
         let at = self.at(r.x + r.w / 2.0, r.y + r.h / 2.0, z);
         self.commands.spawn((
             ScreenPart,
@@ -109,7 +109,7 @@ impl Pen<'_, '_, '_> {
 
     /// A button: its back, lit when the mouse is over it, and the label in the middle.
     pub(super) fn button(&mut self, r: TileRect, label: &str, lit: bool) {
-        self.rect(r, if lit { HOVER } else { BUTTON }, 11.0);
+        self.rect(r, if lit { HOVER } else { BUTTON }, self.z - 1.0);
         self.text(
             label,
             r.x + r.w / 2.0,
@@ -173,6 +173,7 @@ pub(super) fn draw_screens(
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     old: Query<Entity, With<ScreenPart>>,
     mut drawn_for: Local<Option<(u32, u32)>>,
+    mut thumbnails: Local<super::handouts::Thumbnails>,
 ) {
     let (Some(mut library), Ok(window)) = (library, gm_windows.single()) else {
         return;
@@ -199,6 +200,11 @@ pub(super) fn draw_screens(
         height: window.height(),
         z: 12.0,
     };
+    if let Some(panel) = &library.handouts.panel {
+        pen.z = 40.0;
+        panel.draw(&mut pen, &library, &mut images, &mut thumbnails);
+        return;
+    }
     if let Some(panel) = &library.audio_panel {
         panel.draw(&mut pen, &library, window.cursor_position());
         return;
@@ -534,7 +540,8 @@ fn draw_page(
         .buttons
         .iter()
         .find(|(button, _, _)| {
-            *button == super::library::Button::Campaign(table_core::screens::CampaignButton::Audio)
+            *button
+                == super::library::Button::Campaign(table_core::screens::CampaignButton::Handouts)
         })
         .map_or(lines.w, |(_, _, rect)| rect.x - MARGIN - 12.0);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]

@@ -351,6 +351,7 @@ pub enum CampaignButton {
     AddScene,
     Players,
     Audio,
+    Handouts,
     /// Opens the scene play stopped on.
     Continue,
     Back,
@@ -390,19 +391,28 @@ pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, 
         ),
     ]);
     let mut buttons = with_back(width, CampaignButton::Back, labels);
-    let label = crate::tr!("Аудио", "Audio");
-    let w = button_width(label);
     let search = search_rect(width);
-    buttons.push((
-        CampaignButton::Audio,
-        label.to_owned(),
-        TileRect {
-            x: width - MARGIN - w,
-            y: search.y,
-            w,
-            h: search.h,
-        },
-    ));
+    let mut right = width - MARGIN;
+    for (button, label) in [
+        (CampaignButton::Audio, crate::tr!("Аудио", "Audio")),
+        (
+            CampaignButton::Handouts,
+            crate::tr!("Раздаточные материалы", "Handouts"),
+        ),
+    ] {
+        let w = button_width(label);
+        buttons.push((
+            button,
+            label.to_owned(),
+            TileRect {
+                x: right - w,
+                y: search.y,
+                w,
+                h: search.h,
+            },
+        ));
+        right -= w + 8.0;
+    }
     buttons
 }
 
@@ -857,6 +867,7 @@ mod tests {
                 CampaignButton::AddScene,
                 CampaignButton::Players,
                 CampaignButton::Audio,
+                CampaignButton::Handouts,
             ]
         );
         let right_end = inside[3].2;

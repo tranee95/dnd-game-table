@@ -25,7 +25,8 @@ pub const SCENE_FORMAT: u32 = 7;
 /// Format 6 stores the session plan and the previous location.
 /// Format 7 stores the audio library and scene assignments.
 /// Format 8 supports the new floor data in embedded scenes.
-pub const CAMPAIGN_FORMAT: u32 = 8;
+/// Format 9 adds campaign handouts and scene links. Older saves default to an empty library.
+pub const CAMPAIGN_FORMAT: u32 = 9;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -374,21 +375,21 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 8", "format: 9")),
-            Err(FileError::Newer { found: 9, .. })
+            campaign_from_ron(&text.replace("format: 9", "format: 10")),
+            Err(FileError::Newer { found: 10, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
 
-    /// A format 1 campaign still loads, and new ones are written as format 8: a program that
+    /// A format 1 campaign still loads, and new ones are written as format 9: a program that
     /// does not know a field refuses the file instead of dropping the field on its next save.
     #[test]
-    fn campaigns_are_written_as_format_8_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_9_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 8"), "{text}");
+        assert!(text.contains("format: 9"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 8", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 9", "format: 1")).unwrap(),
             c
         );
     }

@@ -587,6 +587,15 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
                 library.audio_panel = Some(super::audio::Panel::new(file, None));
             }
         }
+        Button::Campaign(CampaignButton::Handouts) => {
+            if let Some(file) = library.campaign.clone() {
+                library.menu = None;
+                library.handouts.panel = Some(super::handouts::Panel::new(
+                    file,
+                    super::handouts::Mode::Registry,
+                ));
+            }
+        }
         Button::Campaign(CampaignButton::Continue) => {
             if let Some(id) = library.current_campaign().and_then(|(_, c)| c.current()) {
                 super::campaign_panel::select(ctx.library, id);

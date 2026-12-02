@@ -10,6 +10,7 @@ use table_core::session::Session;
 use table_core::viewport::{ScreenSize, Viewport};
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn campaign_handouts_show_and_return_without_changing_the_battle() {
     let mut scene = scene_from_ron(include_str!("fixtures/scene_with_image_v4.ron")).unwrap();
     let upper = scene.add_floor_above("Gallery").unwrap();
@@ -136,7 +137,7 @@ fn format_eight_migrates_with_preparation_audio_floors_and_legacy_images() {
     let campaign = campaign_from_ron(include_str!("fixtures/campaign_v8_handouts.ron")).unwrap();
     assert_eq!(campaign.today(), &[CampaignSceneId(2), CampaignSceneId(1)]);
     assert_eq!(campaign.previous(), Some(CampaignSceneId(2)));
-    assert_eq!(campaign.audio().tracks().len(), 1);
+    assert_eq!(campaign.audio().search("").count(), 1);
     assert_eq!(campaign.scenes()[0].scene.floors().len(), 2);
     assert!(
         !campaign.scenes()[0]

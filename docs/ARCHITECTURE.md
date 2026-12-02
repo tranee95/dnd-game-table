@@ -86,6 +86,11 @@ Screens, files, library
   `SceneSelection`), `campaign_panel` (scene panel layout), `store` (registry folder on disk, trash,
   import), `files` (RON formats with a version, atomic write), `pack` (texture packs:
   `pack.ron`, themes, props), `logo`, `demo` (built-in tavern).
+- `handouts` stores campaign image cards, private titles and comments, and ordered scene
+  links. A link owns its initial image view and its numbered markers. A map card keeps
+  one party marker shared across its appearances. `Session::active_handout` tracks the
+  current live presentation. `HandoutPicture` supplies only the player-facing image,
+  frame and public marks to the renderer.
 - The campaign's audio library and saved scene assignments live in the `audio` module.
   `CampaignAudio` owns stable recording and button IDs. Music can repeat, ambience always
   repeats, and short sounds play once. Music and ambience separately store whether to keep
@@ -178,8 +183,21 @@ round numbered markers with the left button and removes them with the right butt
 GM's footer lists these controls. Both windows show the same image focus and relative
 zoom. Image markers use source pixels,
 independent of the scene grid and fog. Only the current image crop and its visible
-markers are drawn for players, and only with the curtain open. Entering the presentation,
-replacing its image or returning to the battle map closes the curtain.
+markers are drawn for players, and only with the curtain open. Entering the legacy
+scene-image presentation, replacing its image or returning from it closes the curtain.
+
+The campaign screen opens the handout registry with batch PNG/JPEG import and metadata
+editing. **Scene → Scene handouts** opens the current scene's ordered links. From there
+the GM can attach cards from the campaign and privately prepare the crop and numbered
+markers. **Scene → Campaign handouts** opens the live picker over the scene, with
+prepared cards first and the rest of the registry below. The picker is on the GM
+screen layer. A card click displays its image immediately using `table/image_board.rs`,
+which also handles the legacy image. The TV uses the picture and public marks only.
+The GM can place or move the map's party marker with **Party is here**. The live picker,
+presentation and return leave the scene and its table viewport in place, using the
+existing curtain on top of either picture or map. Showing a handout runs no scene
+visit or audio transition. The scene confirmation remains the entry point for
+gameplay audio transitions.
 
 ## Data flow
 
@@ -231,12 +249,14 @@ gameplay audio controls.
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 7, `CAMPAIGN_FORMAT` 8). A scene stores a shared grid and independent
+(`SCENE_FORMAT` 7, `CAMPAIGN_FORMAT` 9). A scene stores a shared grid and independent
 floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
 Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
 Standalone format 6 belongs to the experimental large-map build and is refused.
 Campaign format 7 introduced the audio library and scene assignments. Format 8 keeps
-these settings and stores independent floor maps in the campaign copies.
+these settings and stores independent floor maps in the campaign copies. Format 9 adds
+campaign-owned handouts and their links by scene ID. Earlier campaigns load with an
+empty handout registry. Existing scene images and their markers keep their original entry.
 Scenes reopen on their original floor. The selected floor and outline toggle live in memory.
 Campaign format 6 adds ordered scene IDs for
 **For today** and the previous location ID. Earlier campaigns start with an empty selection
@@ -248,7 +268,11 @@ bumps the format with a migration and a fixture (see `AGENTS.md`). Writes that e
 The optional scene image is stored in the scene or the campaign's scene copy as base64
 encoded PNG or JPEG, together with its dimensions and marker positions. Formats 1 through 3
 load with no scene image. The import limits are 12 MiB, 8192 pixels per side and 32 million
-pixels total. Zoom, pan and the active presentation are session state.
+pixels total. The same limits apply to handouts, which are also embedded once per
+card in the campaign RON. The 64 MiB campaign file limit includes these images.
+Handout links save normalized focus and relative zoom, and store markers in source
+pixels. Live pan and zoom are transient. Batch import validates images off the UI
+thread and commits the accepted cards together in one campaign save.
 
 The default data folder is `DnD Table` under the user's Documents folder (Windows profile or
 OneDrive, else `XDG_DOCUMENTS_DIR`, else `~/Documents`). Changing it opens another library

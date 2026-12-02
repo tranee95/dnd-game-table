@@ -358,6 +358,7 @@ pub(super) struct Library {
     pub dialog: Option<Dialog>,
     pub generator: Option<super::generator::Generator>,
     pub audio_panel: Option<super::audio::Panel>,
+    pub handouts: super::handouts::HandoutUi,
     pub audio_output: Option<super::audio::Output>,
     /// Consume the Escape or click that closed audio before the editor reads it.
     pub audio_panel_closed: bool,
@@ -395,6 +396,7 @@ impl Library {
             dialog: None,
             generator: None,
             audio_panel: None,
+            handouts: super::handouts::HandoutUi::default(),
             audio_output: None,
             audio_panel_closed: false,
             note_text_history: std::collections::VecDeque::new(),
@@ -406,6 +408,12 @@ impl Library {
             autosave: Autosave::default(),
             picker: None,
         }
+    }
+
+    pub fn handouts_capture_input(&self) -> bool {
+        self.handouts.panel.is_some()
+            || self.handouts.closed_this_frame
+            || self.handouts.preparing.is_some()
     }
 
     pub fn audio_captures_input(&self) -> bool {
@@ -1075,7 +1083,7 @@ fn import_dropped(
 
 /// The registry and campaign screens: typing, the wheel, clicks on buttons and tiles, the
 /// right button's menu, and files dropped on the window.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn screen_input(
     mut commands: Commands,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
@@ -1102,6 +1110,22 @@ pub(super) fn screen_input(
         &mut commands,
     ) {
         wheel.clear();
+        dropped.clear();
+        return;
+    }
+    if library.handouts.closed_this_frame {
+        library.handouts.closed_this_frame = false;
+    }
+    if library.handouts.panel.is_some() {
+        super::handouts::panel_input(
+            &mut library,
+            table.as_deref_mut(),
+            (entity, window, icon),
+            &mouse,
+            &mut keys,
+            &mut wheel,
+            &mut commands,
+        );
         dropped.clear();
         return;
     }
@@ -1384,6 +1408,10 @@ pub(super) fn autosave(
     let wants = table.bypass_change_detection().session.wants.take();
     if wants == Some(Command::Floors) {
         library.dialog = Some(Dialog::floor_panel(&table.session));
+        return;
+    }
+    if let Some(Command::CampaignHandouts | Command::PrepareHandouts) = wants {
+        super::handouts::open_for_scene(&mut library, wants == Some(Command::PrepareHandouts));
         return;
     }
     if wants == Some(Command::SceneAudio)

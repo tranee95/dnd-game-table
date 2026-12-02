@@ -115,6 +115,8 @@ pub enum Command {
     /// Switches between the battle map and the scene's player-facing image.
     ToggleImageBoard,
     SceneAudio,
+    CampaignHandouts,
+    PrepareHandouts,
     /// Opens the menu of one thing in the cell, chosen from a few.
     MenuFor(CellPos, crate::cell_menu::Thing),
     /// Shows another of its theme's textures in this one cell.
@@ -360,6 +362,16 @@ impl Menu {
                 crate::tr!("Звук сцены", "Scene audio"),
                 "",
                 Command::SceneAudio,
+            );
+            self.item(
+                crate::tr!("Материалы кампании", "Campaign handouts"),
+                "",
+                Command::CampaignHandouts,
+            );
+            self.item(
+                crate::tr!("Материалы сцены", "Scene handouts"),
+                "",
+                Command::PrepareHandouts,
             );
         }
         if let Some((c, CellKind::Door { open, .. })) = here {

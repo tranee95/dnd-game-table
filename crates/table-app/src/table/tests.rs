@@ -851,3 +851,281 @@ fn campaign_audio_actions_open_in_the_gm_window_and_save_the_scene_settings() {
         AudioTransition::Start(button)
     );
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() {
+    use bevy::camera::visibility::RenderLayers;
+    use table_core::campaign::Campaign;
+    use table_core::handouts::{HandoutKind, PanelLayout};
+    use table_core::registry::TileRect;
+    use table_core::screens::{CampaignButton, campaign_buttons};
+    use table_core::store::load_campaigns;
+
+    let (mut app, gm) = editor();
+    let directory = tempfile::tempdir().unwrap();
+    let png = directory.path().join("City map.png");
+    let jpeg = directory.path().join("The culprit.jpg");
+    let broken = directory.path().join("Broken.png");
+    for (path, format) in [
+        (&png, image::ImageFormat::Png),
+        (&jpeg, image::ImageFormat::Jpeg),
+    ] {
+        image::save_buffer_with_format(
+            path,
+            &[75; 8 * 4 * 3],
+            8,
+            4,
+            image::ColorType::Rgb8,
+            format,
+        )
+        .unwrap();
+    }
+    std::fs::write(&broken, b"invalid image").unwrap();
+    let mut lib = library::Library::new(directory.path());
+    let mut campaign = Campaign::new("City");
+    let scene_id = campaign.add_scene_copy(&demo_tavern(), None);
+    lib.campaign = Some("city".into());
+    lib.campaigns.push(("city".into(), campaign));
+    let camera = app.world_mut().spawn((Camera2d, Transform::IDENTITY)).id();
+    let tv = app.world_mut().spawn(Window::default()).id();
+    let cover = app
+        .world_mut()
+        .spawn((library::TableCover, Visibility::Inherited))
+        .id();
+    {
+        let mut table = app.world_mut().resource_mut::<Table>();
+        table.window = tv;
+        table.camera = camera;
+    }
+    app.insert_resource(lib)
+        .insert_resource(Screen::Campaign)
+        .init_resource::<Time>()
+        .init_resource::<super::image_board::Presentation>()
+        .add_systems(
+            Update,
+            (
+                library::autosave.run_if(resource_equals(Screen::Edit)),
+                super::image_board::handle_input,
+                super::image_board::draw,
+                library::show_curtain,
+            )
+                .chain()
+                .after(input::place_on_click),
+        );
+    app.update();
+
+    let click = |app: &mut App, x, y| {
+        app.world_mut()
+            .get_mut::<Window>(gm)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(x, y)));
+        click_map(app);
+    };
+    let click_rect =
+        |app: &mut App, rect: TileRect| click(app, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
+    let button = campaign_buttons(1280.0, false)
+        .into_iter()
+        .find(|(button, _, _)| *button == CampaignButton::Handouts)
+        .unwrap()
+        .2;
+    click_rect(&mut app, button);
+    app.world_mut()
+        .resource_mut::<library::Library>()
+        .handouts
+        .panel
+        .as_mut()
+        .unwrap()
+        .accept_files(&[png.clone(), broken, jpeg.clone()]);
+    app.update();
+    std::fs::remove_file(&png).unwrap();
+    std::fs::remove_file(&jpeg).unwrap();
+    let dir = app
+        .world()
+        .resource::<library::Library>()
+        .campaigns_dir
+        .clone();
+    let (files, errors) = load_campaigns(&dir);
+    assert!(errors.is_empty());
+    let imported = files[0].1.handouts();
+    assert_eq!(imported.search("", None).count(), 2);
+    let map = imported.search("City", None).next().unwrap().id();
+    let portrait = imported.search("culprit", None).next().unwrap().id();
+
+    {
+        let mut lib = app.world_mut().resource_mut::<library::Library>();
+        let campaign = &mut lib.campaigns[0].1;
+        assert!(
+            campaign
+                .handouts_mut()
+                .edit(map, "City Map", HandoutKind::Map, "Secret gate")
+        );
+        assert!(campaign.handouts_mut().edit(
+            portrait,
+            "The culprit",
+            HandoutKind::Portrait,
+            "The miller"
+        ));
+        let spare = campaign.handouts().card(portrait).unwrap().image().clone();
+        for index in 0..12 {
+            assert!(
+                campaign
+                    .handouts_mut()
+                    .add(format!("Letter {index}"), HandoutKind::Note, spare.clone())
+                    .is_some()
+            );
+        }
+    }
+    press(&mut app, gm, KeyCode::Escape, "");
+    app.insert_resource(Screen::Edit);
+    app.world_mut().resource_mut::<library::Library>().open = Some(library::Opened::Campaign {
+        file: "city".into(),
+        id: scene_id,
+    });
+    let (battle, player_view) = {
+        let mut table = app.world_mut().resource_mut::<Table>();
+        table.session.scene.add_floor_above("Gallery").unwrap();
+        table.session.apply(None, Command::TurnClockwise);
+        table.session.apply(None, Command::ToggleCurtain);
+        table.session.apply(None, Command::PrepareHandouts);
+        (table.session.scene.clone(), table.session.viewport)
+    };
+    app.update();
+    let layout = PanelLayout::new(1280.0, 720.0, false);
+    click(&mut app, layout.panel.x + 70.0, layout.panel.y + 108.0); // From campaign
+    click_rect(&mut app, layout.row(0)); // Attach city map
+    click(&mut app, layout.panel.x + 70.0, layout.panel.y + 108.0); // Scene selection
+    click_rect(&mut app, layout.row(0)); // Prepare its frame
+
+    let tv_contents = |app: &mut App| {
+        let world = app.world_mut();
+        let mut query = world.query_filtered::<(&RenderLayers, Option<&Text2d>, Option<&Sprite>), With<super::image_board::BoardPart>>();
+        let tv = RenderLayers::layer(super::TABLE_LAYER);
+        query
+            .iter(world)
+            .filter(|(layer, _, _)| layer.intersects(&tv))
+            .fold((0, Vec::new()), |(count, mut labels), (_, text, sprite)| {
+                labels.extend(text.map(|text| text.0.clone()));
+                labels.sort_unstable();
+                (
+                    count
+                        + usize::from(
+                            sprite.is_some_and(|sprite| sprite.image != Handle::default()),
+                        ),
+                    labels,
+                )
+            })
+    };
+    assert_eq!(tv_contents(&mut app), (0, vec![]));
+
+    let click_board_button = |app: &mut App, label: &str| {
+        let world = app.world_mut();
+        let mut buttons =
+            world.query_filtered::<(&Text2d, &Transform), With<super::image_board::BoardPart>>();
+        let (_, pos) = buttons
+            .iter(world)
+            .find(|(text, _)| text.0 == label)
+            .unwrap();
+        let pos = pos.translation;
+        click(app, 640.0 + pos.x, 360.0 - pos.y);
+    };
+    click(&mut app, 600.0, 350.0);
+    click_board_button(
+        &mut app,
+        crate::tr!("Сохранить начальный кадр", "Save initial frame"),
+    );
+    click_board_button(
+        &mut app,
+        crate::tr!("К материалам сцены", "Back to scene handouts"),
+    );
+    press(&mut app, gm, KeyCode::Escape, "");
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .apply(None, Command::CampaignHandouts);
+    app.update();
+    click_rect(&mut app, layout.row(0));
+    assert_eq!(
+        app.world().resource::<Table>().session.active_handout(),
+        Some(map)
+    );
+    assert_eq!(
+        app.world().get::<Visibility>(cover),
+        Some(&Visibility::Hidden)
+    );
+    assert_eq!(tv_contents(&mut app), (2, vec!["1".into()]));
+
+    click_board_button(&mut app, crate::tr!("Группа здесь", "Party is here"));
+    click(&mut app, 540.0, 360.0);
+    click(&mut app, 730.0, 360.0);
+    assert_eq!(tv_contents(&mut app), (3, vec!["1".into(), "●".into()]));
+
+    click_board_button(
+        &mut app,
+        crate::tr!("Материалы кампании", "Campaign handouts"),
+    );
+    app.world_mut().write_message(MouseWheel {
+        unit: MouseScrollUnit::Line,
+        x: 0.0,
+        y: -1.0,
+        window: gm,
+    });
+    app.update();
+    assert_eq!(
+        app.world().resource::<Table>().session.active_handout(),
+        Some(map)
+    );
+    assert_eq!(tv_contents(&mut app), (3, vec!["1".into(), "●".into()]));
+    press(&mut app, gm, KeyCode::KeyC, "Culprit");
+    assert_eq!(tv_contents(&mut app), (3, vec!["1".into(), "●".into()]));
+    click_rect(&mut app, layout.row(0));
+    assert_eq!(
+        app.world().resource::<Table>().session.active_handout(),
+        Some(portrait)
+    );
+    assert_eq!(tv_contents(&mut app), (1, vec![]));
+
+    click_board_button(
+        &mut app,
+        crate::tr!("Материалы кампании", "Campaign handouts"),
+    );
+    click_rect(&mut app, layout.row(0));
+    assert_eq!(tv_contents(&mut app), (3, vec!["1".into(), "●".into()]));
+    click_board_button(&mut app, crate::tr!("Вернуться к карте", "Return to map"));
+    assert_eq!(tv_contents(&mut app), (0, vec![]));
+    let session = &app.world().resource::<Table>().session;
+    assert_eq!(session.scene, battle);
+    assert_eq!(session.viewport, player_view);
+    assert!(!session.curtain.is_closed());
+
+    press(&mut app, gm, KeyCode::Space, " ");
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .apply(None, Command::CampaignHandouts);
+    app.update();
+    click_rect(&mut app, layout.row(0));
+    assert_eq!(
+        app.world().get::<Visibility>(cover),
+        Some(&Visibility::Inherited)
+    );
+    assert_eq!(tv_contents(&mut app), (0, vec![]));
+    press(&mut app, gm, KeyCode::Escape, "");
+    let session = &app.world().resource::<Table>().session;
+    assert_eq!(session.scene, battle);
+    assert_eq!(session.viewport, player_view);
+    assert!(session.curtain.is_closed());
+
+    let (files, errors) = load_campaigns(&dir);
+    assert!(errors.is_empty());
+    assert_eq!(
+        files[0]
+            .1
+            .handouts()
+            .picture(scene_id, map)
+            .unwrap()
+            .party
+            .unwrap()[0],
+        4
+    );
+}

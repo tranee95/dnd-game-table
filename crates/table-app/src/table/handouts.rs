@@ -1,0 +1,830 @@
+//! GM-only registry, scene selection and preparation for campaign handouts.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, mpsc};
+
+use bevy::input::ButtonState;
+use bevy::input::keyboard::KeyboardInput;
+use bevy::input::mouse::MouseWheel;
+use bevy::prelude::*;
+use bevy::sprite::Anchor;
+use bevy::window::CursorIcon;
+use table_core::campaign::{Campaign, CampaignSceneId};
+use table_core::files::MAX_FILE_BYTES;
+use table_core::handouts::{Handout, HandoutId, HandoutKind, PanelLayout};
+use table_core::image_board::ImageBoard;
+use table_core::registry::TileRect;
+use table_core::screens::edit_text;
+use table_core::store::save_campaign;
+
+use super::Table;
+use super::image_board;
+use super::library::{Library, Opened, set_cursor};
+use super::library_draw::{BACK, DIM, Pen, TEXT, clip};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
+    Registry,
+    Show(CampaignSceneId),
+    Prepare(CampaignSceneId),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Field {
+    Search,
+    Name,
+    Comment,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Back,
+    Import,
+    Search,
+    Filter,
+    List,
+    Earlier,
+    Later,
+    Card(HandoutId),
+    Move(HandoutId, isize),
+    Detach(HandoutId),
+    Field(Field),
+    Kind,
+    Save,
+}
+
+struct Metadata {
+    id: HandoutId,
+    name: String,
+    comment: String,
+    kind: HandoutKind,
+}
+
+#[derive(Default)]
+struct Batch {
+    items: Vec<(String, ImageBoard)>,
+    skipped: usize,
+    error: Option<String>,
+}
+
+#[derive(Default)]
+pub(super) struct HandoutUi {
+    pub panel: Option<Panel>,
+    pub preparing: Option<HandoutId>,
+    pub closed_this_frame: bool,
+    pub restart: bool,
+}
+
+pub(super) struct Panel {
+    file: String,
+    mode: Mode,
+    query: String,
+    kind: Option<HandoutKind>,
+    linked_only: bool,
+    top: usize,
+    focus: Field,
+    metadata: Option<Metadata>,
+    picker: Option<Mutex<mpsc::Receiver<Batch>>>,
+    hover: Option<Action>,
+    notice: Option<String>,
+}
+
+pub(super) fn open_for_scene(library: &mut Library, prepare: bool) {
+    let Some(Opened::Campaign { file, id }) = library.open.clone() else {
+        return;
+    };
+    let mode = if prepare {
+        Mode::Prepare(id)
+    } else {
+        Mode::Show(id)
+    };
+    library.handouts.panel = Some(Panel::new(file, mode));
+}
+
+pub(super) fn campaign<'a>(library: &'a Library, file: &str) -> Option<&'a Campaign> {
+    library
+        .campaigns
+        .iter()
+        .find(|(name, _)| name == file)
+        .map(|(_, campaign)| campaign)
+}
+
+/// Publish all handout changes through the same atomic campaign save as scene preparation.
+pub(super) fn change_campaign(
+    library: &mut Library,
+    file: &str,
+    edit: impl FnOnce(&mut Campaign) -> bool,
+) -> Result<bool, String> {
+    let (_, campaign) = library
+        .campaigns
+        .iter_mut()
+        .find(|(name, _)| name == file)
+        .ok_or(crate::tr!("Кампания недоступна", "Campaign is unavailable"))?;
+    let mut next = campaign.clone();
+    if !edit(&mut next) {
+        return Ok(false);
+    }
+    save_campaign(&library.campaigns_dir, file, &next).map_err(|error| error.to_string())?;
+    *campaign = next;
+    Ok(true)
+}
+
+impl Panel {
+    pub(super) fn new(file: String, mode: Mode) -> Self {
+        Self {
+            file,
+            mode,
+            query: String::new(),
+            kind: None,
+            linked_only: matches!(mode, Mode::Prepare(_)),
+            top: 0,
+            focus: Field::Search,
+            metadata: None,
+            picker: None,
+            hover: None,
+            notice: None,
+        }
+    }
+
+    fn edit_campaign(
+        &mut self,
+        library: &mut Library,
+        edit: impl FnOnce(&mut Campaign) -> bool,
+    ) -> bool {
+        match change_campaign(library, &self.file, edit) {
+            Ok(changed) => changed,
+            Err(error) => {
+                self.notice = Some(crate::tr_format!(
+                    "Ошибка сохранения · {error}",
+                    "Save failed · {error}"
+                ));
+                false
+            }
+        }
+    }
+
+    fn cards<'a>(&self, campaign: &'a Campaign) -> Vec<&'a Handout> {
+        let library = campaign.handouts();
+        let matches: Vec<_> = library.search(&self.query, self.kind).collect();
+        let scene = match self.mode {
+            Mode::Registry => return matches,
+            Mode::Show(scene) | Mode::Prepare(scene) => scene,
+        };
+        let links = library.links(scene);
+        let linked: Vec<_> = links
+            .iter()
+            .filter_map(|link| matches.iter().copied().find(|card| card.id() == link.id()))
+            .collect();
+        if self.linked_only {
+            return linked;
+        }
+        let others = matches
+            .into_iter()
+            .filter(|card| !links.iter().any(|link| link.id() == card.id()));
+        if matches!(self.mode, Mode::Prepare(_)) {
+            return others.collect();
+        }
+        linked.into_iter().chain(others).collect()
+    }
+
+    fn start_picker(&mut self) {
+        if self.picker.is_some() {
+            return;
+        }
+        let (send, receive) = mpsc::channel();
+        std::thread::spawn(move || {
+            let paths = image_board::image_dialog().pick_files().unwrap_or_default();
+            let _ = send.send(stage(&paths));
+        });
+        self.notice = None;
+        self.picker = Some(Mutex::new(receive));
+    }
+
+    fn publish_batch(&mut self, batch: Batch, library: &mut Library) {
+        let Batch {
+            items,
+            skipped,
+            error,
+        } = batch;
+        let imported = items.len();
+        if imported > 0
+            && !self.edit_campaign(library, |campaign| {
+                for (name, image) in items {
+                    if campaign
+                        .handouts_mut()
+                        .add(name, HandoutKind::Note, image)
+                        .is_none()
+                    {
+                        return false;
+                    }
+                }
+                true
+            })
+        {
+            return;
+        }
+        if imported > 0 || skipped > 0 {
+            let error = error.unwrap_or_default();
+            self.notice = Some(crate::tr_format!(
+                "Добавлено: {imported} · Пропущено: {skipped} · {error}",
+                "Imported: {imported} · Skipped: {skipped} · {error}"
+            ));
+        }
+    }
+
+    fn hit(&self, library: &Library, window: &Window) -> Option<Action> {
+        let point = window.cursor_position()?;
+        let campaign = campaign(library, &self.file)?;
+        self.layout(campaign, window.width(), window.height())
+            .controls
+            .into_iter()
+            .find(|control| control.rect.contains(point.x, point.y))
+            .map(|control| control.action)
+    }
+
+    fn type_key(&mut self, key: &KeyboardInput) {
+        let text = key.text.as_deref().unwrap_or_default();
+        let backspace = key.key_code == KeyCode::Backspace;
+        match (self.focus, self.metadata.as_mut()) {
+            (Field::Name, Some(card)) => edit_text(&mut card.name, text, backspace),
+            (Field::Comment, Some(card)) => edit_text(&mut card.comment, text, backspace),
+            (_, Some(_)) => {}
+            (_, None) => {
+                let original = self.query.clone();
+                edit_text(&mut self.query, text, backspace);
+                if self.query != original {
+                    self.top = 0;
+                }
+            }
+        }
+    }
+
+    fn select(&mut self, id: HandoutId, library: &mut Library, table: Option<&mut Table>) -> bool {
+        match self.mode {
+            Mode::Registry => {
+                if let Some(card) =
+                    campaign(library, &self.file).and_then(|c| c.handouts().card(id))
+                {
+                    self.metadata = Some(Metadata {
+                        id,
+                        name: card.name().into(),
+                        comment: card.comment().into(),
+                        kind: card.kind(),
+                    });
+                    self.focus = Field::Name;
+                }
+                true
+            }
+            Mode::Prepare(_) if self.linked_only => {
+                library.handouts.preparing = Some(id);
+                false
+            }
+            Mode::Prepare(scene) => {
+                if self.edit_campaign(library, |c| c.attach_handout(scene, id)) {
+                    self.notice = Some(
+                        crate::tr!("Добавлено в подборку сцены", "Added to this scene").into(),
+                    );
+                }
+                true
+            }
+            Mode::Show(_) => {
+                let collection = campaign(library, &self.file).map(Campaign::handouts);
+                if let (Some(table), Some(collection)) = (table, collection)
+                    && table.session.show_handout(collection, id)
+                {
+                    library.handouts.restart = true;
+                    return false;
+                }
+                true
+            }
+        }
+    }
+
+    fn activate(
+        &mut self,
+        action: Action,
+        library: &mut Library,
+        table: Option<&mut Table>,
+        max_top: usize,
+    ) -> bool {
+        let mut stay = true;
+        match action {
+            Action::Back => {
+                stay = self.metadata.take().is_some();
+                self.focus = Field::Search;
+            }
+            Action::Import => self.start_picker(),
+            Action::Search => self.focus = Field::Search,
+            Action::Filter => {
+                self.kind = self.kind.map_or(Some(HandoutKind::Note), next_kind);
+                self.top = 0;
+            }
+            Action::List => {
+                self.linked_only = !self.linked_only;
+                self.top = 0;
+            }
+            Action::Earlier => self.top = self.top.saturating_sub(1).min(max_top),
+            Action::Later => self.top = (self.top + 1).min(max_top),
+            Action::Card(id) => stay = self.select(id, library, table),
+            Action::Move(id, step) => {
+                if let Mode::Prepare(scene) = self.mode {
+                    self.edit_campaign(library, |c| c.handouts_mut().move_by(scene, id, step));
+                }
+            }
+            Action::Detach(id) => {
+                if let Mode::Prepare(scene) = self.mode {
+                    self.edit_campaign(library, |c| c.handouts_mut().detach(scene, id));
+                }
+            }
+            Action::Field(field) => self.focus = field,
+            Action::Kind => {
+                if let Some(card) = &mut self.metadata {
+                    card.kind = next_kind(card.kind).unwrap_or(HandoutKind::Note);
+                }
+            }
+            Action::Save => self.save_metadata(library),
+        }
+        stay
+    }
+
+    fn save_metadata(&mut self, library: &mut Library) {
+        let Some(card) = self.metadata.take() else {
+            return;
+        };
+        if card.name.trim().is_empty() {
+            self.notice = Some(crate::tr!("Введите название", "Enter a name").into());
+            self.metadata = Some(card);
+        } else if self.edit_campaign(library, |c| {
+            c.handouts_mut()
+                .edit(card.id, &card.name, card.kind, &card.comment)
+        }) {
+            self.focus = Field::Search;
+            self.notice = None;
+        } else {
+            self.metadata = Some(card);
+        }
+    }
+}
+
+fn next_kind(kind: HandoutKind) -> Option<HandoutKind> {
+    let order = HandoutKind::ALL;
+    let index = order.iter().position(|&item| item == kind)?;
+    order.get(index + 1).copied()
+}
+
+fn stage(paths: &[PathBuf]) -> Batch {
+    let mut batch = Batch::default();
+    let mut bytes = 0;
+    for path in paths {
+        let name = path
+            .file_stem()
+            .and_then(|name| name.to_str())
+            .filter(|name| !name.trim().is_empty())
+            .unwrap_or(crate::tr!("Изображение", "Image"))
+            .to_owned();
+        match image_board::load_handout(path) {
+            Ok(board) if bytes + board.bytes().len().div_ceil(3) * 4 <= MAX_FILE_BYTES => {
+                bytes += board.bytes().len().div_ceil(3) * 4;
+                batch.items.push((name, board));
+            }
+            Ok(_) => {
+                batch.skipped += 1;
+                batch.error.get_or_insert_with(|| {
+                    crate::tr!("Лимит сохранения 64 МиБ", "64 MiB save limit").into()
+                });
+            }
+            Err(error) => {
+                batch.skipped += 1;
+                batch
+                    .error
+                    .get_or_insert_with(|| format!("{} · {error}", file_name(path)));
+            }
+        }
+    }
+    batch
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn panel_input(
+    library: &mut ResMut<Library>,
+    table: Option<&mut Table>,
+    (entity, window, icon): (Entity, &Window, Option<&CursorIcon>),
+    mouse: &ButtonInput<MouseButton>,
+    keys: &mut MessageReader<KeyboardInput>,
+    wheel: &mut MessageReader<MouseWheel>,
+    commands: &mut Commands,
+) {
+    let Some(mut panel) = library.bypass_change_detection().handouts.panel.take() else {
+        return;
+    };
+    let batch = panel
+        .picker
+        .as_mut()
+        .and_then(|picker| picker.get_mut().ok())
+        .and_then(|receiver| match receiver.try_recv() {
+            Ok(batch) => Some(batch),
+            Err(mpsc::TryRecvError::Empty) => None,
+            Err(mpsc::TryRecvError::Disconnected) => Some(Batch::default()),
+        });
+    let input: Vec<_> = keys
+        .read()
+        .filter(|key| window.focused && key.window == entity && key.state == ButtonState::Pressed)
+        .collect();
+    let scroll: f32 = wheel
+        .read()
+        .filter(|event| window.focused && event.window == entity)
+        .map(|event| event.y)
+        .sum();
+    let hover = panel.hit(library, window);
+    let click = (window.focused && mouse.just_pressed(MouseButton::Left))
+        .then_some(hover)
+        .flatten();
+    let changed = batch.is_some() || !input.is_empty() || scroll != 0.0 || hover != panel.hover;
+    let mut stay = true;
+    if let Some(batch) = batch {
+        panel.picker = None;
+        panel.publish_batch(batch, library);
+    }
+    for key in input {
+        match key.key_code {
+            KeyCode::Escape => {
+                stay = panel.activate(Action::Back, library, None, 0);
+                break;
+            }
+            KeyCode::Enter | KeyCode::NumpadEnter if panel.metadata.is_some() => {
+                panel.save_metadata(library);
+            }
+            _ => panel.type_key(key),
+        }
+    }
+    if stay && let Some(campaign) = campaign(library, &panel.file) {
+        let max_top = panel
+            .layout(campaign, window.width(), window.height())
+            .max_top;
+        if let Some(action) = click {
+            stay = panel.activate(action, library, table, max_top);
+        } else if scroll > 0.0 {
+            panel.top = panel.top.saturating_sub(1).min(max_top);
+        } else if scroll < 0.0 {
+            panel.top = (panel.top + 1).min(max_top);
+        }
+    }
+    panel.hover = panel.hit(library, window);
+    set_cursor(commands, entity, icon, stay && panel.hover.is_some());
+    if stay {
+        library.bypass_change_detection().handouts.panel = Some(panel);
+    } else {
+        library.handouts.closed_this_frame = true;
+    }
+    if changed || click.is_some() {
+        library.set_changed();
+    }
+}
+
+struct Control {
+    rect: TileRect,
+    label: String,
+    action: Action,
+}
+
+struct Layout<'a> {
+    position: PanelLayout,
+    controls: Vec<Control>,
+    cards: Vec<(&'a Handout, TileRect)>,
+    max_top: usize,
+}
+
+impl Layout<'_> {
+    fn button(&mut self, x: f32, y: f32, w: f32, label: impl Into<String>, action: Action) {
+        let rect = TileRect {
+            x: self.position.panel.x + x,
+            y: self.position.panel.y + y,
+            w,
+            h: 32.0,
+        };
+        self.controls.push(Control {
+            rect,
+            label: label.into(),
+            action,
+        });
+    }
+}
+
+impl Panel {
+    fn layout<'a>(&self, campaign: &'a Campaign, width: f32, height: f32) -> Layout<'a> {
+        let position = PanelLayout::new(width, height, self.mode == Mode::Registry);
+        let w = position.panel.w;
+        let mut layout = Layout {
+            position,
+            controls: Vec::new(),
+            cards: Vec::new(),
+            max_top: 0,
+        };
+        layout.button(
+            w - 92.0,
+            8.0,
+            80.0,
+            crate::tr!("Закрыть", "Close"),
+            Action::Back,
+        );
+        if let Some(card) = &self.metadata {
+            self.metadata_controls(&mut layout, card, w);
+            return layout;
+        }
+        let query = if self.query.is_empty() {
+            crate::tr!("Поиск по названию или типу", "Search by name or type").into()
+        } else {
+            clip(&self.query, 29)
+        };
+        layout.button(12.0, 49.0, w - 160.0, query, Action::Search);
+        let filter = self
+            .kind
+            .map_or(crate::tr!("Все типы", "All types"), HandoutKind::label);
+        layout.button(w - 142.0, 49.0, 130.0, filter, Action::Filter);
+        match self.mode {
+            Mode::Registry => {
+                let label = if self.picker.is_some() {
+                    crate::tr!("Загрузка…", "Importing…")
+                } else {
+                    crate::tr!("Импорт PNG/JPEG", "Import PNG/JPEG")
+                };
+                layout.button(12.0, 91.0, 165.0, label, Action::Import);
+            }
+            Mode::Prepare(_) | Mode::Show(_) => {
+                let (first, second) = if matches!(self.mode, Mode::Prepare(_)) {
+                    (
+                        crate::tr!("Подборка сцены", "Scene selection"),
+                        crate::tr!("Из кампании", "From campaign"),
+                    )
+                } else {
+                    (
+                        crate::tr!("Все материалы", "All handouts"),
+                        crate::tr!("Подборка сцены", "Scene selection"),
+                    )
+                };
+                let label = if self.linked_only == matches!(self.mode, Mode::Prepare(_)) {
+                    second
+                } else {
+                    first
+                };
+                layout.button(12.0, 91.0, 165.0, label, Action::List);
+            }
+        }
+        let cards = self.cards(campaign);
+        layout.max_top = cards.len().saturating_sub(position.visible);
+        let top = self.top.min(layout.max_top);
+        if layout.max_top > 0 {
+            layout.button(w - 94.0, 91.0, 38.0, "↑", Action::Earlier);
+            layout.button(w - 50.0, 91.0, 38.0, "↓", Action::Later);
+        }
+        let editing = matches!(self.mode, Mode::Prepare(_)) && self.linked_only;
+        for (index, card) in cards
+            .into_iter()
+            .skip(top)
+            .take(position.visible)
+            .enumerate()
+        {
+            let id = card.id();
+            let row = position.row(index);
+            let rect = TileRect {
+                w: if editing { row.w - 120.0 } else { row.w },
+                ..row
+            };
+            layout.cards.push((card, rect));
+            layout.controls.push(Control {
+                rect,
+                label: String::new(),
+                action: Action::Card(id),
+            });
+            if editing {
+                let y = row.y - position.panel.y + 8.0;
+                layout.button(w - 122.0, y, 32.0, "↑", Action::Move(id, -1));
+                layout.button(w - 86.0, y, 32.0, "↓", Action::Move(id, 1));
+                layout.button(w - 50.0, y, 38.0, "×", Action::Detach(id));
+            }
+        }
+        layout
+    }
+
+    fn metadata_controls(&self, layout: &mut Layout<'_>, card: &Metadata, width: f32) {
+        let status = |field| if self.focus == field { "▏" } else { "" };
+        let name = clip(&card.name, 39);
+        let comment = clip(&card.comment, 39);
+        layout.button(
+            12.0,
+            52.0,
+            width - 24.0,
+            crate::tr_format!(
+                "Название · {name}{}",
+                "Name · {name}{}",
+                status(Field::Name)
+            ),
+            Action::Field(Field::Name),
+        );
+        layout.button(
+            12.0,
+            94.0,
+            width - 24.0,
+            crate::tr_format!(
+                "Комментарий мастера · {comment}{}",
+                "GM comment · {comment}{}",
+                status(Field::Comment)
+            ),
+            Action::Field(Field::Comment),
+        );
+        layout.button(12.0, 136.0, 150.0, card.kind.label(), Action::Kind);
+        layout.button(
+            174.0,
+            136.0,
+            100.0,
+            crate::tr!("Сохранить", "Save"),
+            Action::Save,
+        );
+    }
+
+    #[allow(clippy::too_many_lines)]
+    pub(super) fn draw(
+        &self,
+        pen: &mut Pen,
+        library: &Library,
+        images: &mut Assets<Image>,
+        thumbnails: &mut Thumbnails,
+    ) {
+        let Some(campaign) = campaign(library, &self.file) else {
+            return;
+        };
+        thumbnails.for_campaign(&self.file);
+        let layout = self.layout(campaign, pen.width, pen.height);
+        let panel = layout.position.panel;
+        pen.rect(panel, BACK, 38.0);
+        let title = match (self.mode, self.linked_only) {
+            (Mode::Registry, _) => crate::tr!("Раздаточные материалы", "Handouts"),
+            (Mode::Show(_), false) => crate::tr!("Материалы кампании", "Campaign handouts"),
+            (_, true) => crate::tr!("Подборка сцены", "Scene selection"),
+            (Mode::Prepare(_), false) => crate::tr!("Из кампании", "From campaign"),
+        };
+        pen.text(
+            title,
+            panel.x + 12.0,
+            panel.y + 24.0,
+            17.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+        for control in layout.controls {
+            pen.button(
+                control.rect,
+                &control.label,
+                self.hover == Some(control.action),
+            );
+        }
+        if let Some(card) = self
+            .metadata
+            .as_ref()
+            .and_then(|metadata| campaign.handouts().card(metadata.id))
+        {
+            thumbnails.draw(
+                pen,
+                images,
+                card,
+                TileRect {
+                    x: panel.x + 12.0,
+                    y: panel.y + 186.0,
+                    w: panel.w - 24.0,
+                    h: (panel.h - 246.0).clamp(1.0, 170.0),
+                },
+            );
+        }
+        for (card, rect) in layout.cards {
+            thumbnails.draw(
+                pen,
+                images,
+                card,
+                TileRect {
+                    x: rect.x + 4.0,
+                    y: rect.y + 4.0,
+                    w: 64.0,
+                    h: 40.0,
+                },
+            );
+            let limit = if matches!(self.mode, Mode::Prepare(_)) && self.linked_only {
+                29
+            } else {
+                44
+            };
+            pen.text(
+                &clip(card.name(), limit),
+                rect.x + 78.0,
+                rect.y + 15.0,
+                16.0,
+                TEXT,
+                Anchor::CENTER_LEFT,
+            );
+            pen.text(
+                card.kind().label(),
+                rect.x + 78.0,
+                rect.y + 34.0,
+                13.0,
+                DIM,
+                Anchor::CENTER_LEFT,
+            );
+        }
+        let hint = match (self.mode, self.linked_only) {
+            (Mode::Registry, _) => crate::tr!(
+                "Нажмите карточку, чтобы изменить данные мастера",
+                "Click a card to edit its GM details"
+            ),
+            (Mode::Show(_), _) => crate::tr!(
+                "Нажмите карточку, чтобы показать на ТВ",
+                "Click a card to show it on the TV"
+            ),
+            (Mode::Prepare(_), true) => crate::tr!(
+                "Карточка открывает кадр и метки · × убирает привязку",
+                "Click to edit frame and markers · × unlinks"
+            ),
+            (Mode::Prepare(_), false) => crate::tr!(
+                "Нажмите карточку, чтобы добавить её к сцене",
+                "Click a card to attach it to this scene"
+            ),
+        };
+        pen.text(
+            &clip(self.notice.as_deref().unwrap_or(hint), 63),
+            panel.x + 12.0,
+            panel.y + panel.h - 25.0,
+            13.0,
+            DIM,
+            Anchor::CENTER_LEFT,
+        );
+    }
+}
+
+struct Thumbnail {
+    bytes: Arc<[u8]>,
+    texture: Option<(Handle<Image>, Vec2)>,
+}
+
+#[derive(Default)]
+pub(super) struct Thumbnails {
+    file: String,
+    images: BTreeMap<HandoutId, Thumbnail>,
+}
+
+impl Thumbnails {
+    fn for_campaign(&mut self, file: &str) {
+        if self.file != file {
+            self.file = file.into();
+            self.images.clear();
+        }
+    }
+
+    fn draw(
+        &mut self,
+        pen: &mut Pen,
+        images: &mut Assets<Image>,
+        card: &Handout,
+        mut rect: TileRect,
+    ) {
+        let bytes = card.image().shared_bytes();
+        let thumb = self
+            .images
+            .entry(card.id())
+            .or_insert_with(|| Self::make(images, Arc::clone(&bytes)));
+        if !Arc::ptr_eq(&thumb.bytes, &bytes) {
+            *thumb = Self::make(images, bytes);
+        }
+        if let Some((image, size)) = &thumb.texture {
+            let scale = (rect.w / size.x).min(rect.h / size.y);
+            let target = *size * scale;
+            rect.x += (rect.w - target.x) * 0.5;
+            rect.y += (rect.h - target.y) * 0.5;
+            rect.w = target.x;
+            rect.h = target.y;
+            pen.image(image.clone(), rect, 39.5);
+        }
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn make(images: &mut Assets<Image>, bytes: Arc<[u8]>) -> Thumbnail {
+        let texture = image_board::thumbnail(&bytes)
+            .ok()
+            .map(|(image, [w, h])| (images.add(image), Vec2::new(w as f32, h as f32)));
+        Thumbnail { bytes, texture }
+    }
+}
+
+#[cfg(test)]
+impl Panel {
+    pub(super) fn accept_files(&mut self, paths: &[PathBuf]) {
+        let (send, receive) = mpsc::channel();
+        assert!(send.send(stage(paths)).is_ok());
+        self.picker = Some(Mutex::new(receive));
+    }
+}
