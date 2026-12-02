@@ -4,10 +4,10 @@ use table_core::calibration::Calibration;
 use table_core::campaign::{Campaign, CampaignSceneId, SceneSelection};
 use table_core::files::{campaign_from_ron, campaign_to_ron};
 use table_core::grid::{CellPos, GridSize};
-use table_core::light::LightLevel;
-use table_core::preview::{PropPicture, player_frame};
+use table_core::light::{LightLevel, LightSource};
+use table_core::preview::{MINI, PropPicture, player_frame};
 use table_core::render::Palette;
-use table_core::scene::{Blocks, NewObject, Rotation, Scene, ThemeId};
+use table_core::scene::{Blocks, Cell, CellKind, NewObject, Rotation, Scene, ThemeId};
 use table_core::viewport::{ScreenSize, Viewport};
 
 #[test]
@@ -142,4 +142,73 @@ fn player_frame_turns_the_table_crop_and_hides_props_under_fog() {
     };
     assert_eq!(sample(px / 2), &prop[..4]);
     assert_eq!(sample(3 * px / 2), &Palette::default().fog);
+}
+
+#[test]
+fn player_frame_masks_secret_doors_and_keeps_scene_lights_and_openings() {
+    let grid = GridSize::new(3, 1).unwrap();
+    let mut scene = Scene::new("Dark room", grid, ThemeId(0));
+    scene.fog_mut().set_all(grid, true);
+    let torch = CellPos::new(0, 0);
+    let secret = CellPos::new(1, 0);
+    let door = CellPos::new(2, 0);
+    scene
+        .set_cell(
+            torch,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    scene.add_light(LightSource::torch(torch)).unwrap();
+    for (pos, secret) in [(secret, true), (door, false)] {
+        scene
+            .set_cell(
+                pos,
+                Cell {
+                    kind: CellKind::Door {
+                        open: false,
+                        secret,
+                    },
+                    ..Cell::default()
+                },
+            )
+            .unwrap();
+    }
+    let calibration = Calibration::default();
+    let px = calibration.cell_px();
+    let viewport = Viewport::new(
+        ScreenSize {
+            width_px: 3 * px,
+            height_px: px,
+        },
+        calibration,
+    );
+    let floor = [130, 200, 160, 255];
+    let wall = [255, 0, 255, 255];
+    let floor_mini = vec![floor; (MINI * MINI) as usize];
+    let wall_mini = vec![wall; (MINI * MINI) as usize];
+    let frame = player_frame(
+        &scene,
+        viewport,
+        |_, cell| {
+            Some(if cell.kind == CellKind::Wall {
+                &wall_mini
+            } else {
+                &floor_mini
+            })
+        },
+        |_| None,
+    );
+    let sample = |x| {
+        let offset = ((px / 2 * frame.width + x) * 4) as usize;
+        &frame.pixels[offset..offset + 4]
+    };
+    assert_eq!(sample(px / 2), floor);
+    let secret_pixel = sample(3 * px / 2);
+    assert!(secret_pixel[0] > 0);
+    assert_eq!(secret_pixel[0], secret_pixel[2]);
+    assert_eq!(secret_pixel[1], 0);
+    assert_ne!(sample(5 * px / 2), floor);
 }

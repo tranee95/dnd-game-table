@@ -2,10 +2,11 @@
 //! its texture, or a plain colour when there is no texture pack.
 
 use crate::grid::{CellPos, GridSize};
-use crate::light::compute_lightmap;
 use crate::render::{Palette, Rgba, View, cell_colors, light_factor};
-use crate::scene::{Cell, MapObject, Rotation, Scene};
+use crate::scene::{Cell, CellKind, MapObject, Rotation, Scene};
+use crate::spells::light_with_casts;
 use crate::viewport::Viewport;
+use crate::walls::wall_sample;
 
 /// Side in pixels of a texture's shrunk copy, and the most a cell takes in a preview.
 pub const MINI: u32 = 8;
@@ -59,9 +60,10 @@ pub fn player_frame<'a>(
     let scaled = |v| (u64::from(v) * u64::from(PREVIEW_MAX) / u64::from(longest)).max(1);
     let width = u32::try_from(scaled(screen_width)).unwrap_or(1);
     let height = u32::try_from(scaled(screen_height)).unwrap_or(1);
-    let light = compute_lightmap(scene, scene.ambient, &[]);
+    let light = light_with_casts(scene, &[]);
+    let seen = scene.table_view();
     let palette = Palette::default();
-    let flat = cell_colors(scene, &light, &palette, View::Table);
+    let flat = cell_colors(&seen, &light, &palette, View::Table);
     let (ox, oy) = viewport.origin_px(grid);
     let cell_px = viewport.calibration().cell_px();
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
@@ -81,13 +83,24 @@ pub fn player_frame<'a>(
             };
             let mut color = flat[(pos.y * grid.cols() + pos.x) as usize];
             if scene.fog().is_revealed(grid, pos)
-                && let Some(cell) = scene.cell(pos)
-                && let Some(texture) = mini(pos, cell)
+                && let Some(cell) = seen.cell(pos)
+                && matches!(
+                    cell.kind,
+                    CellKind::Floor | CellKind::Wall | CellKind::Breach
+                )
             {
+                let (sample, turned) = wall_sample(&seen, pos, cell.kind);
                 let (u, v) = viewport.unturn_pixel(x, y);
                 let col = (u - ox) % cell_px * MINI / cell_px;
                 let row = (v - oy) % cell_px * MINI / cell_px;
-                if let Some(texel) = texture.get((row * MINI + col) as usize) {
+                let (col, row) = if turned {
+                    (row, MINI - 1 - col)
+                } else {
+                    (col, row)
+                };
+                if let Some(texel) =
+                    mini(sample, cell).and_then(|pixels| pixels.get((row * MINI + col) as usize))
+                {
                     let factor = light_factor(light.get(pos));
                     color = texel.map(|c| u8::try_from(u16::from(c) * factor / 256).unwrap_or(c));
                     color[3] = 255;
@@ -289,7 +302,7 @@ pub fn preview<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::{CellKind, ThemeId};
+    use crate::scene::ThemeId;
 
     const RED: Rgba = [200, 0, 0, 255];
     const BLUE: Rgba = [0, 0, 200, 255];
