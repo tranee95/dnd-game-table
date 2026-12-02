@@ -161,6 +161,21 @@ fn fireball_from_gallery_is_previewed_before_applying_once() {
     assert_eq!(s.spells.len(), 1);
     assert_eq!(s.spells_on_floor(0).len(), 1);
     assert!(s.spells[0].cells.contains(&caster));
+
+    let session = &mut app.world_mut().resource_mut::<Table>().session;
+    session.apply(None, Command::ArmSpell(6)); // Burning Hands
+    session.apply(None, Command::TurnProp); // Through the solid gallery floor
+    cursor(&mut app, 6.5, 6.5);
+    click_map(&mut app);
+    press(&mut app, window, KeyCode::PageDown, "");
+    click_map(&mut app);
+    press(&mut app, window, KeyCode::PageUp, "");
+    press(&mut app, window, KeyCode::Enter, "");
+    let s = &app.world().resource::<Table>().session;
+    assert_eq!(s.table_floor(), 1);
+    let cone = s.spells_on_floor(0).last().unwrap();
+    assert_eq!(cone.spell, 6);
+    assert_eq!(cone.cells.len(), 5);
 }
 
 fn click_map(app: &mut App) {

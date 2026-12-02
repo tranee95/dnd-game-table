@@ -183,6 +183,15 @@ pub fn preview(
     if target >= maps.len() || !can_cast_from(source, caster.cell) {
         return Err(caster);
     }
+    if area.shape.aimed() {
+        return Ok(volume_slices(
+            maps,
+            caster.floor,
+            Point::center(caster.cell),
+            target,
+            area,
+        ));
+    }
     segment(
         maps,
         caster.floor,
@@ -190,6 +199,9 @@ pub fn preview(
         target,
         area.origin,
     )?;
+    if !matches!(area.shape, Shape::Sphere { .. }) {
+        return Ok(volume_slices(maps, target, area.origin, target, area));
+    }
     let mut result = vec![Vec::new(); maps.len()];
     result[target] = covered(&maps[target], &area)
         .into_iter()
@@ -200,6 +212,111 @@ pub fn preview(
     };
     sphere_slices(maps, target, area, cells_of(radius_ft), &mut result);
     Ok(result)
+}
+
+/// Components of a unit direction in the horizontal plane and in elevation.
+struct Axis {
+    east: f32,
+    south: f32,
+    horizontal: f32,
+    vertical: f32,
+}
+
+impl Axis {
+    fn new(from: Point, to: Point, dz: f32) -> Option<Self> {
+        let (dx, dy) = (to.x - from.x, to.y - from.y);
+        let run = dx.hypot(dy);
+        let length = run.hypot(dz);
+        if length == 0.0 {
+            return None;
+        }
+        let (east, south) = if run == 0.0 {
+            (1.0, 0.0)
+        } else {
+            (dx / run, dy / run)
+        };
+        Some(Self {
+            east,
+            south,
+            horizontal: run / length,
+            vertical: dz / length,
+        })
+    }
+
+    fn contains(&self, shape: Shape, dx: f32, dy: f32, dz: f32) -> bool {
+        let forward = dx * self.east + dy * self.south;
+        let along = forward * self.horizontal + dz * self.vertical;
+        let side = dx * self.south - dy * self.east;
+        let thickness = dz * self.horizontal - forward * self.vertical;
+        let eps = super::EPS;
+        if along <= eps || along > cells_of(shape.size_ft()) + eps {
+            return false;
+        }
+        match shape {
+            Shape::Cone { .. } => side.hypot(thickness) <= along / 2.0 + eps,
+            Shape::Line { width_ft, .. } => {
+                let half = cells_of(width_ft) / 2.0;
+                let within = |v| (-half - eps..half - eps).contains(&v);
+                within(side) && within(thickness)
+            }
+            _ => false,
+        }
+    }
+}
+
+fn volume_slices(
+    maps: &[Scene],
+    base: usize,
+    origin: Point,
+    target: usize,
+    area: Area,
+) -> Vec<Vec<CellPos>> {
+    let height = |floor| (elevation(&maps[floor]) - elevation(&maps[base])) as f32;
+    let axis = Axis::new(origin, area.origin, height(target));
+    let radius = super::extent(area.shape);
+    maps.iter()
+        .enumerate()
+        .map(|(i, map)| {
+            let mut slice = Vec::new();
+            let dz = height(i);
+            for y in (origin.y - radius).max(0.0) as u32
+                ..=((origin.y + radius) as u32).min(map.grid().rows() - 1)
+            {
+                for x in (origin.x - radius).max(0.0) as u32
+                    ..=((origin.x + radius) as u32).min(map.grid().cols() - 1)
+                {
+                    let pos = CellPos::new(x, y);
+                    let p = Point::center(pos);
+                    let in_volume = match area.shape {
+                        Shape::Cylinder { height_ft, .. } => {
+                            let end = height_ft as f32 / 5.0;
+                            (end.min(0.0)..=end.max(0.0)).contains(&dz) && super::inside(&area, p)
+                        }
+                        Shape::Cube { side_ft } => {
+                            (0.0..=cells_of(side_ft)).contains(&dz) && super::inside(&area, p)
+                        }
+                        _ => axis.as_ref().is_some_and(|a| {
+                            a.contains(area.shape, p.x - origin.x, p.y - origin.y, dz)
+                        }),
+                    };
+                    if !in_volume || !playable(map, pos) {
+                        continue;
+                    }
+                    let from = if matches!(area.shape, Shape::Cylinder { .. }) {
+                        p
+                    } else {
+                        origin
+                    };
+                    if area.reach == Reach::Through
+                        || (!blocked(map, pos) && segment(maps, base, from, i, p).is_ok())
+                    {
+                        slice.push(pos);
+                    }
+                }
+            }
+            slice
+        })
+        .collect()
 }
 
 fn sphere_slices(
