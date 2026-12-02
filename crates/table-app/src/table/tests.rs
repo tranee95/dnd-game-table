@@ -646,6 +646,48 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     assert_eq!(copy.cell(CellPos::new(8, 4)).unwrap().kind, CellKind::Floor);
 }
 
+#[test]
+fn holding_a_library_click_does_not_paint_the_opened_scene() {
+    let (mut app, window) = editor();
+    let root = tempfile::tempdir().unwrap();
+    let mut library = library::Library::new(root.path());
+    std::fs::create_dir_all(&library.dir).unwrap();
+    let scene = Scene::new("Hall", GridSize::new(14, 10).unwrap(), ThemeId(0));
+    table_core::store::save_scene(&library.dir, "hall", &scene).unwrap();
+    library.reload();
+    app.insert_resource(library)
+        .insert_resource(Screen::Registry)
+        .init_resource::<Time>()
+        .add_systems(
+            Update,
+            (super::editor::grow_map, super::editor::draw_scene)
+                .chain()
+                .after(input::place_on_click)
+                .run_if(in_edit),
+        );
+    app.update();
+
+    let tile = table_core::screens::tiles_layout(1280.0, 720.0, 1, 0.0).rect(0);
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(
+            tile.x + tile.w / 2.0,
+            tile.y + tile.h / 2.0,
+        )));
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Edit);
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .clear_just_pressed(MouseButton::Left);
+    app.update();
+    let opened = &app.world().resource::<Table>().session.scene;
+    assert!(opened.same_content(&scene));
+}
+
 fn open_floors(app: &mut App, window: Entity) {
     use table_core::menu::{MenuInfo, MenuLayout};
     use table_core::toolbar::menu_bar;
