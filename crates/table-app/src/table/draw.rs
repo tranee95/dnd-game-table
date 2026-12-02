@@ -497,8 +497,8 @@ pub(super) fn redraw_tiles(
             &table,
             &pack,
             lower,
-            |_| true,
-            |_| true,
+            |pos| view.lower_revealed(pos),
+            |object| view.show_lower_object(object),
             floors::LOWER_DEPTH,
         );
         floors::spawn_lower_shade(&mut commands, &mut images, &table, lower);

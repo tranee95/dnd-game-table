@@ -114,14 +114,28 @@ impl<'a> TavernView<'a> {
         if self.lower.is_none() {
             return true;
         }
+        Self::object_cells(object).any(|pos| self.is_active_revealed(pos))
+            && Self::object_cells(object)
+                .all(|pos| self.active_surface(pos) || self.is_active_revealed(pos))
+    }
+
+    /// Lower objects with wholly concealed footprints must not leave a visible outline.
+    #[must_use]
+    pub fn show_lower_object(&self, object: &MapObject) -> bool {
+        Self::object_cells(object).any(|pos| self.lower_revealed(pos))
+    }
+
+    #[must_use]
+    pub fn lower_revealed(&self, pos: CellPos) -> bool {
+        self.lower()
+            .is_some_and(|scene| scene.fog().is_revealed(scene.grid(), pos))
+    }
+
+    fn object_cells(object: &MapObject) -> impl Iterator<Item = CellPos> + '_ {
         let (width, height) = object.footprint();
-        let cells = || {
-            (0..height).flat_map(|dy| {
-                (0..width).map(move |dx| CellPos::new(object.pos.x + dx, object.pos.y + dy))
-            })
-        };
-        cells().any(|pos| self.is_active_revealed(pos))
-            && cells().all(|pos| self.active_surface(pos) || self.is_active_revealed(pos))
+        (0..height).flat_map(move |dy| {
+            (0..width).map(move |dx| CellPos::new(object.pos.x + dx, object.pos.y + dy))
+        })
     }
 
     fn is_active_revealed(&self, pos: CellPos) -> bool {

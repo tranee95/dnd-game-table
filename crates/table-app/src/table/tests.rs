@@ -653,11 +653,13 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     assert_eq!(session.viewport, viewport);
     assert!(session.curtain.is_closed());
     press(&mut app, window, KeyCode::Escape, "");
+    app.update();
     paint_floor(&mut app, window, CellPos::new(8, 4));
     paint_floor(&mut app, window, same_cell);
     open_floor_position(&mut app, window, same_cell);
     press(&mut app, window, KeyCode::KeyS, "Scout");
     press(&mut app, window, KeyCode::Enter, "");
+    app.update();
     open_floors(&mut app, window);
     floor_button(&mut app, window, FloorAction::Below);
     assert_eq!(
@@ -671,9 +673,11 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     );
     floor_button(&mut app, window, FloorAction::ShowOnTable);
     press(&mut app, window, KeyCode::Escape, "");
+    app.update();
     open_floor_position(&mut app, window, same_cell);
     press(&mut app, window, KeyCode::KeyC, "Companion");
     press(&mut app, window, KeyCode::Enter, "");
+    app.update();
 
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
