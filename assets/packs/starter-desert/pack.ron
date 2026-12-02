@@ -1,0 +1,18 @@
+(
+    name: "Песчаные земли",
+    credits: (author: "DnD Table contributors, assisted by OpenAI image generation", source: "https://openai.com/index/introducing-4o-image-generation/", terms: "CC0 1.0 Universal"),
+    cell_px: 64,
+    materials: [
+        (id: "desert_floor", name: "Жёлтый плитняк", name_en: Some("Ochre paving"), kind: Floor, file: "desert_floor.png"),
+        (id: "desert_gravel", name: "Каменистый песок", name_en: Some("Gravelly sand"), kind: Floor, file: "desert_gravel.png"),
+        (id: "desert_wall", name: "Кладка из песчаника", name_en: Some("Sandstone blocks"), kind: Wall, file: "desert_wall.png"),
+        (id: "desert_dunes", name: "Дюны", name_en: Some("Dunes"), kind: Outside, file: "desert_dunes.png"),
+    ],
+    themes: [
+        (name: "Песчаные земли", name_en: Some("Desert"), floor: ["desert_floor", "desert_gravel"], wall: ["desert_wall"], outside: ["desert_dunes"]),
+    ],
+    props: [
+        (id: "grain_sacks", name: "Мешки с зерном", name_en: Some("Grain sacks"), category: "container", file: "grain_sacks.png", width: 1, height: 1, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "agave_rosette", name: "Агава", name_en: Some("Agave"), category: "nature", file: "agave_rosette.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+    ],
+)

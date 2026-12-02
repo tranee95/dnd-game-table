@@ -1,0 +1,20 @@
+(
+    name: "Лесные окраины",
+    credits: (author: "DnD Table contributors, assisted by OpenAI image generation", source: "https://openai.com/index/introducing-4o-image-generation/", terms: "CC0 1.0 Universal"),
+    cell_px: 64,
+    materials: [
+        (id: "forest_path", name: "Лесная тропа", name_en: Some("Woodland path"), kind: Floor, file: "forest_path.png"),
+        (id: "forest_planks", name: "Светлые доски", name_en: Some("Light timber boards"), kind: Floor, file: "forest_planks.png"),
+        (id: "forest_wall", name: "Мшистый гранит", name_en: Some("Mossy granite"), kind: Wall, file: "forest_wall.png"),
+        (id: "forest_needle", name: "Хвоя и мох", name_en: Some("Pine needles and moss"), kind: Outside, file: "forest_needle.png"),
+    ],
+    themes: [
+        (name: "Лесные окраины", name_en: Some("Woodland"), floor: ["forest_path", "forest_planks"], wall: ["forest_wall"], outside: ["forest_needle"]),
+    ],
+    props: [
+        (id: "split_firewood", name: "Поленница", name_en: Some("Stacked firewood"), category: "container", file: "split_firewood.png", width: 1, height: 1, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "woodland_fern", name: "Папоротник", name_en: Some("Woodland fern"), category: "nature", file: "woodland_fern.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "timber_stairs", name: "Деревянная лестница", name_en: Some("Timber stairs"), category: "structure", file: "timber_stairs.png", width: 1, height: 3, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "ridge_tent", name: "Походная палатка", name_en: Some("Ridge tent"), category: "camp", file: "ridge_tent.png", width: 2, height: 3, blocks: (movement: true, light: true, areas: false), placement: Ground),
+    ],
+)

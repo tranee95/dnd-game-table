@@ -1,0 +1,19 @@
+(
+    name: "Вулканические земли",
+    credits: (author: "DnD Table contributors, assisted by OpenAI image generation", source: "https://openai.com/index/introducing-4o-image-generation/", terms: "CC0 1.0 Universal"),
+    cell_px: 64,
+    materials: [
+        (id: "volcanic_floor", name: "Базальтовые плиты", name_en: Some("Basalt slabs"), kind: Floor, file: "volcanic_floor.png"),
+        (id: "volcanic_wall", name: "Базальтовая скала", name_en: Some("Basalt rock"), kind: Wall, file: "volcanic_wall.png"),
+        (id: "volcanic_ash", name: "Пепел и шлак", name_en: Some("Ash and cinders"), kind: Outside, file: "volcanic_ash.png"),
+        (id: "volcanic_lava", name: "Лавовый поток", name_en: Some("Lava flow"), kind: Outside, file: "volcanic_lava.png", flow: true),
+    ],
+    themes: [
+        (name: "Вулканические земли", name_en: Some("Volcanic lands"), floor: ["volcanic_floor"], wall: ["volcanic_wall"], outside: ["volcanic_ash", "volcanic_lava"]),
+    ],
+    props: [
+        (id: "grinding_wheel", name: "Точильный круг", name_en: Some("Grinding wheel"), category: "furniture", file: "grinding_wheel.png", width: 1, height: 1, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "iron_ingots", name: "Железные слитки", name_en: Some("Iron ingots"), category: "decor", file: "iron_ingots.png", width: 1, height: 1, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "arcane_portal", name: "Магический портал", name_en: Some("Arcane portal"), category: "portal", file: "arcane_portal.png", width: 2, height: 2, blocks: (movement: false, light: false, areas: false), placement: Ground),
+    ],
+)

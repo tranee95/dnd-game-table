@@ -4,6 +4,10 @@
 //! whole number of cells wide and high, so a cell always shows one exact square of it and
 //! neighbouring cells continue the picture without seams.
 
+pub mod generation;
+mod resources;
+pub use resources::SceneResources;
+
 use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};

@@ -1,0 +1,8 @@
+[
+    (id: "starter_desert", name: "Песчаные земли", name_en: "Desert", zones: [
+        (id: "courtyard", materials: ["desert_floor", "desert_wall"], props: ["well", "bed", "barrels_row", "agave_rosette", "grain_sacks"]),
+        (id: "market", materials: ["desert_floor", "desert_gravel", "desert_wall"], props: ["table_long_chairs", "table_round_four", "crate", "apple_basket", "grain_sacks", "camp_kettle", "loading_ramp", "produce_stall", "pottery_stall"]),
+        (id: "caravan_trail", materials: ["desert_gravel", "desert_dunes", "coast_sand"], props: ["travel_bedroll", "agave_rosette", "grain_sacks", "rope_coil", "ridge_tent"]),
+        (id: "tomb", materials: ["desert_floor", "desert_wall", "coast_wall"], props: ["chapel_altar", "cage", "votive_candles", "grand_steps", "ladder_shaft", "grave_slab", "rune_mosaic", "star_chart"]),
+    ]),
+]

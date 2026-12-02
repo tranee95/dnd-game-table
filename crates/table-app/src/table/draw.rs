@@ -1,6 +1,9 @@
 //! Drawing the open scene on the table and in the GM map: the cell pictures, tiles, doors,
 //! wall lines, props, note marks and grid lines.
 
+#[path = "portal_motion.rs"]
+pub(super) mod portal_motion;
+
 use table_core::render::{RedrawChanges, RedrawState};
 
 // These files were cut from `table.rs` and share its imports and constants.
@@ -190,12 +193,16 @@ pub(super) fn redraw_gm_props(
             continue;
         };
         let (size, turn, center) = prop_sprite(object, tile, cell);
+        let portal = pack
+            .def
+            .prop(&object.prop)
+            .is_some_and(|p| p.category == "portal");
         let (x, y) = (
             left + center.x - window.width() / 2.0,
             window.height() / 2.0 - (top + center.y),
         );
         if let Some(shadow) = pack.outlines.get(&object.prop) {
-            commands.spawn((
+            let mut sprite = commands.spawn((
                 GmProp,
                 Sprite {
                     image: shadow.image.clone(),
@@ -204,8 +211,9 @@ pub(super) fn redraw_gm_props(
                 },
                 Transform::from_xyz(x, y, -0.55).with_rotation(turn),
             ));
+            portal_motion::mark(&mut sprite, portal, turn);
         }
-        commands.spawn((
+        let mut sprite = commands.spawn((
             GmProp,
             Sprite {
                 image: tile.image.clone(),
@@ -219,6 +227,7 @@ pub(super) fn redraw_gm_props(
             )
             .with_rotation(turn),
         ));
+        portal_motion::mark(&mut sprite, portal, turn);
     }
 }
 
@@ -530,9 +539,13 @@ pub(super) fn redraw_tiles(
             continue;
         };
         let (size, turn, center) = prop_sprite(object, tile, cell);
+        let portal = pack
+            .def
+            .prop(&object.prop)
+            .is_some_and(|p| p.category == "portal");
         let (x, y) = (left + center.x, -(top + center.y));
         if let Some(shadow) = pack.outlines.get(&object.prop) {
-            commands.spawn((
+            let mut sprite = commands.spawn((
                 TileSprite,
                 Sprite {
                     image: shadow.image.clone(),
@@ -542,8 +555,9 @@ pub(super) fn redraw_tiles(
                 Transform::from_xyz(x, y, Z_OUTLINES).with_rotation(turn),
                 RenderLayers::layer(TABLE_LAYER),
             ));
+            portal_motion::mark(&mut sprite, portal, turn);
         }
-        commands.spawn((
+        let mut sprite = commands.spawn((
             TileSprite,
             Sprite {
                 image: tile.image.clone(),
@@ -553,6 +567,7 @@ pub(super) fn redraw_tiles(
             Transform::from_xyz(x, y, Z_PROPS + prop_lift(i)).with_rotation(turn),
             RenderLayers::layer(TABLE_LAYER),
         ));
+        portal_motion::mark(&mut sprite, portal, turn);
     }
 }
 

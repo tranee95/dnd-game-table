@@ -1,0 +1,18 @@
+(
+    name: "Болотная низина",
+    credits: (author: "DnD Table contributors, assisted by OpenAI image generation", source: "https://openai.com/index/introducing-4o-image-generation/", terms: "CC0 1.0 Universal"),
+    cell_px: 64,
+    materials: [
+        (id: "marsh_stones", name: "Сырые плиты", name_en: Some("Wet slabs"), kind: Floor, file: "marsh_stones.png"),
+        (id: "marsh_wall", name: "Сырая скала", name_en: Some("Wet masonry"), kind: Wall, file: "marsh_wall.png"),
+        (id: "marsh_reeds", name: "Кочки и камыш", name_en: Some("Peat and reeds"), kind: Outside, file: "marsh_reeds.png"),
+        (id: "marsh_water", name: "Болотная протока", name_en: Some("Bogwater"), kind: Outside, file: "marsh_water.png", flow: true),
+    ],
+    themes: [
+        (name: "Болотная низина", name_en: Some("Marsh"), floor: ["marsh_stones"], wall: ["marsh_wall"], outside: ["marsh_reeds", "marsh_water"]),
+    ],
+    props: [
+        (id: "reed_clump", name: "Рогоз", name_en: Some("Cattails"), category: "nature", file: "reed_clump.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "wide_timber_bridge", name: "Широкий дощатый мост", name_en: Some("Wide timber bridge"), category: "crossing", file: "wide_timber_bridge.png", width: 4, height: 2, blocks: (movement: false, light: false, areas: false), placement: Crossing),
+    ],
+)

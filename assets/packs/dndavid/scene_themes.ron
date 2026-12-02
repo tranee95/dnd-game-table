@@ -1,0 +1,101 @@
+// Zone IDs describe where the listed pack.ron assets fit.
+// The pack supplies material kinds, prop placement rules and all image filenames.
+[
+    (
+        id: "tavern_house",
+        name: "Таверна и дом",
+        name_en: "Tavern and house",
+        zones: [
+            (id: "common_room", materials: ["wood_warm", "wood_court", "wall_sandstone"], props: [
+                "bar_counter", "table_round_chairs", "table_round_four", "table_long_chairs",
+                "table_long", "table_wood_round", "bench", "chair", "stool_stump",
+            ]),
+            (id: "kitchen", materials: ["wood_court", "stone_tiles", "wall_sandstone"], props: [
+                "cauldron", "desk", "table_wood_round", "crate", "crate_small",
+            ]),
+            (id: "bedroom", materials: ["wood_warm", "wood_carved", "rug_blue", "wall_sandstone"], props: [
+                "bed", "table_round_red", "chair",
+            ]),
+            (id: "storeroom", materials: ["wood_court", "wood_grey", "wall_sandstone"], props: [
+                "vase", "barrel", "barrels_row", "crate", "crate_small", "desk",
+            ]),
+            (id: "courtyard", materials: ["meadow", "grass", "road_stone"], props: [
+                "tree_bright", "tree_small", "bush", "rose_bush",
+            ]),
+            (id: "well_yard", materials: ["cobble", "dirt"], props: ["well"]),
+            (id: "approach", materials: ["road_stone", "trail_dirt"]),
+            (id: "flooded", materials: ["water_floor"]),
+        ],
+    ),
+    (
+        id: "stone_dungeon",
+        name: "Каменное подземелье",
+        name_en: "Stone dungeon",
+        zones: [
+            (id: "hall", materials: ["stone_tiles", "wall_grey"], props: [
+                "column_stone", "statue_stone", "throne", "flag_crimson", "flag_blue",
+            ]),
+            (id: "corridor", materials: ["cobble", "wall_grey"]),
+            (id: "guardroom", materials: ["cobble", "wall_grey"], props: [
+                "table_round_chairs", "table_long_chairs", "bench", "chair", "bed",
+            ]),
+            (id: "storeroom", materials: ["wood_grey", "wall_grey"], props: [
+                "vase", "barrel", "barrels_row", "crate", "crate_small", "desk",
+            ]),
+            (id: "prison", materials: ["cobble", "wall_grey"], props: [
+                "cage", "wall_shackles", "skull_bones",
+            ]),
+            (id: "collapsed_passage", materials: ["cobble", "wall_grey"], props: [
+                "rocks_stone", "ruins_stone",
+            ]),
+            (id: "surrounding_rock", materials: ["rock_brown", "earth_dark"]),
+            (id: "entrance_ground", materials: ["dirt", "road_stone"]),
+            (id: "flooded", materials: ["water_floor"]),
+            (id: "flooded_crossing", materials: ["water_floor"], props: ["wood_bridge", "stone_bridge"]),
+        ],
+    ),
+    (
+        id: "crypt_cave",
+        name: "Склеп и пещера",
+        name_en: "Crypt and cave",
+        zones: [
+            (id: "burial_chamber", materials: ["bricks_dark", "wall_moss"], props: [
+                "skeleton_bones", "skull_bones", "column_stone", "statue_stone", "ruins_stone",
+            ]),
+            (id: "cave_passage", materials: ["cave_floor", "wall_moss"], props: ["rocks_stone"]),
+            (id: "abandoned_cell", materials: ["bricks_dark", "wall_moss"], props: [
+                "wall_shackles", "cage", "skeleton_bones",
+            ]),
+            (id: "surrounding_rock", materials: ["rock_grey", "rock_brown", "earth_dark"]),
+            (id: "marsh_entrance", materials: ["dirt", "swamp"], props: ["tree_dead_2"]),
+            (id: "flooded", materials: ["swamp_floor", "water_floor"]),
+            (id: "flooded_crossing", materials: ["swamp_floor", "water_floor"], props: ["stone_bridge"]),
+        ],
+    ),
+    (
+        id: "roads_crossings",
+        name: "Дороги и переправы",
+        name_en: "Roads and crossings",
+        zones: [
+            (id: "road", materials: ["road_stone", "trail_dirt", "road_sand"]),
+            (id: "woodland_edge", materials: ["grass", "meadow", "dirt"], props: [
+                "tree_green", "tree_small", "tree_bright", "bush", "stump", "stump_big",
+            ]),
+            (id: "riverbank", materials: ["road_sand", "dirt", "meadow"], props: ["rocks_stone"]),
+            (id: "river_channel", materials: ["water"]),
+            (id: "bridge_crossing", materials: ["water"], props: ["wood_bridge", "stone_bridge"]),
+            (id: "boat_landing", materials: ["water", "wood_grey"], props: ["rowboat"]),
+            (id: "deep_berth", materials: ["water"], props: ["sailing_ship"]),
+            (id: "cargo_shed", materials: ["wood_grey", "wall_grey"], props: [
+                "barrel", "barrels_row", "crate", "crate_small", "desk",
+            ]),
+            (id: "checkpoint", materials: ["cobble", "wall_grey", "road_stone"], props: [
+                "spikes", "flag_crimson", "flag_blue", "bench",
+            ]),
+            (id: "roadside_ruins", materials: ["dirt", "rock_grey", "wall_moss"], props: [
+                "rocks_stone", "ruins_stone", "column_stone", "statue_stone",
+            ]),
+            (id: "marsh_bank", materials: ["swamp", "dirt"], props: ["tree_dead_2"]),
+        ],
+    ),
+]

@@ -1,0 +1,9 @@
+[
+    (id: "starter_frost", name: "Морозное нагорье", name_en: "Frost highlands", zones: [
+        (id: "keep_hall", materials: ["frost_hall", "frost_wall"], props: ["throne", "table_long", "bench", "book_lectern", "votive_candles", "grand_steps", "ladder_shaft", "stone_rosette", "dragon_inlay"]),
+        (id: "fortified_courtyard", materials: ["frost_hall", "frost_wall", "frost_ground"], props: ["well", "spikes", "split_firewood", "grinding_wheel", "loading_ramp", "iron_hatch", "wide_stone_bridge", "archery_target"]),
+        (id: "snow_approach", materials: ["frost_ground"], props: ["tree_green", "tree_small", "rope_coil", "travel_bedroll", "wide_stone_bridge", "ridge_tent"]),
+        (id: "winter_lodge", materials: ["forest_planks", "frost_wall"], props: ["bed", "barrel", "table_round_four", "camp_kettle", "split_firewood", "travel_bedroll", "grain_sacks", "timber_stairs", "oak_hatch", "rag_doll"]),
+        (id: "chapel", materials: ["frost_hall", "frost_wall"], props: ["chapel_altar", "bench", "book_lectern", "votive_candles", "grand_steps", "grave_slab", "stone_rosette"]),
+    ]),
+]

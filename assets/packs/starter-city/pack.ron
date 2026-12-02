@@ -1,0 +1,31 @@
+(
+    name: "Старый город",
+    credits: (author: "DnD Table contributors, assisted by OpenAI image generation", source: "https://openai.com/index/introducing-4o-image-generation/", terms: "CC0 1.0 Universal"),
+    cell_px: 64,
+    materials: [
+        (id: "city_pavers", name: "Мокрый булыжник", name_en: Some("Wet cobbles"), kind: Floor, file: "city_cobbles.png"),
+        (id: "city_oak", name: "Тёмный дуб", name_en: Some("Dark oak"), kind: Floor, file: "city_oak.png"),
+        (id: "city_wall", name: "Старая кладка", name_en: Some("Old masonry"), kind: Wall, file: "city_masonry.png"),
+        (id: "city_street", name: "Мощёная улица", name_en: Some("Paved street"), kind: Outside, file: "city_cobbles.png"),
+    ],
+    themes: [
+        (name: "Старый город", name_en: Some("Old town"), floor: ["city_pavers","city_oak"], wall: ["city_wall"], outside: ["city_street"]),
+    ],
+    props: [
+        (id: "weapon_rack", name: "Стойка с оружием", name_en: Some("Weapon rack"), category: "furniture", file: "weapon_rack.png", width: 2, height: 2, blocks: (movement: true, light: false, areas: false), placement: AgainstWall),
+        (id: "anvil", name: "Наковальня", name_en: Some("Anvil"), category: "furniture", file: "anvil.png", width: 1, height: 1, blocks: (movement: true, light: false, areas: false)),
+        (id: "chapel_altar", name: "Каменный алтарь", name_en: Some("Stone altar"), category: "furniture", file: "chapel_altar.png", width: 2, height: 1, blocks: (movement: true, light: false, areas: false), surface: true),
+        (id: "apple_basket", name: "Корзина яблок", name_en: Some("Apple basket"), category: "container", file: "apple_basket.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "book_lectern", name: "Книжный аналой", name_en: Some("Book lectern"), category: "furniture", file: "book_lectern.png", width: 1, height: 1, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "votive_candles", name: "Свечи на блюде", name_en: Some("Votive candles"), category: "decor", file: "votive_candles.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "grand_steps", name: "Широкая каменная лестница", name_en: Some("Broad stone stairs"), category: "structure", file: "grand_steps.png", width: 3, height: 3, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "oak_hatch", name: "Дубовый люк", name_en: Some("Oak trapdoor"), category: "structure", file: "oak_hatch.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "iron_hatch", name: "Чугунный люк", name_en: Some("Iron manhole"), category: "structure", file: "iron_hatch.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "produce_stall", name: "Фруктовая лавка", name_en: Some("Produce stall"), category: "furniture", file: "produce_stall.png", width: 4, height: 2, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "pottery_stall", name: "Гончарная лавка", name_en: Some("Pottery stall"), category: "furniture", file: "pottery_stall.png", width: 4, height: 2, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "archery_target", name: "Соломенная мишень", name_en: Some("Straw target"), category: "obstacle", file: "archery_target.png", width: 1, height: 1, blocks: (movement: true, light: false, areas: false), placement: Ground),
+        (id: "rag_doll", name: "Тряпичная кукла", name_en: Some("Rag doll"), category: "decor", file: "rag_doll.png", width: 1, height: 1, blocks: (movement: false, light: false, areas: false), placement: Ground),
+        (id: "stone_rosette", name: "Каменная розетка", name_en: Some("Stone rosette"), category: "inlay", file: "stone_rosette.png", width: 2, height: 2, blocks: (movement: false, light: false, areas: false), placement: Rug),
+        (id: "dragon_inlay", name: "Драконий герб", name_en: Some("Dragon crest"), category: "inlay", file: "dragon_inlay.png", width: 3, height: 3, blocks: (movement: false, light: false, areas: false), placement: Rug),
+    ],
+)

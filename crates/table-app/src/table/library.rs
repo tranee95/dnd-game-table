@@ -17,7 +17,7 @@ use bevy::window::{
     CursorIcon, FileDragAndDrop, PrimaryWindow, SystemCursorIcon, WindowCloseRequested,
 };
 use table_core::campaign::{Campaign, CampaignSceneId};
-use table_core::demo::demo_tavern;
+use table_core::demo::starter::seed_library;
 use table_core::grid::CellPos;
 use table_core::menu::Command;
 use table_core::registry::{SceneEntry, TileRect, filtered};
@@ -28,7 +28,7 @@ use table_core::screens::{
     data_scenes_dir, dialog_rects, edit_text, escape_step, header_buttons, hit, menu_rects,
     start_buttons, tile_actions, tiles_layout,
 };
-use table_core::store::{TRASH, free_file_name, load_campaigns, load_registry, save_scene};
+use table_core::store::{TRASH, load_campaigns, load_registry};
 
 use super::library_actions::{
     answer_dialog, button_pressed, import_files, poll_picker, start_picker, tile_pressed,
@@ -170,7 +170,7 @@ pub(super) enum Hover {
 }
 
 /// The scene open on the map, and where it is saved.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) enum Opened {
     Registry(String),
     Campaign { file: String, id: CampaignSceneId },
@@ -179,6 +179,8 @@ pub(super) enum Opened {
 /// The scenes, campaigns and the state of their screens.
 #[derive(Resource)]
 pub(super) struct Library {
+    pub resources: Option<table_core::pack::SceneResources>,
+    pub unavailable: HashMap<Opened, String>,
     pub dir: PathBuf,
     pub campaigns_dir: PathBuf,
     pub scenes: Vec<(SceneEntry, Scene)>,
@@ -211,6 +213,8 @@ pub(super) struct Library {
 impl Library {
     pub(super) fn new(root: &std::path::Path) -> Self {
         Self {
+            resources: None,
+            unavailable: HashMap::new(),
             dir: data_scenes_dir(root),
             campaigns_dir: data_campaigns_dir(root),
             scenes: Vec::new(),
@@ -242,6 +246,34 @@ impl Library {
         self.scenes = scenes;
         self.trash = trash;
         self.campaigns = campaigns;
+        self.unavailable.clear();
+        if let Some(resources) = &self.resources {
+            let registry = self
+                .scenes
+                .iter()
+                .map(|(entry, scene)| (Opened::Registry(entry.file.clone()), scene));
+            let copies = self.campaigns.iter().flat_map(|(file, campaign)| {
+                campaign.scenes().iter().map(move |s| {
+                    (
+                        Opened::Campaign {
+                            file: file.clone(),
+                            id: s.id,
+                        },
+                        &s.scene,
+                    )
+                })
+            });
+            for (key, scene) in registry.chain(copies) {
+                let missing = resources.missing(scene);
+                if !missing.is_empty() {
+                    let ids = missing.into_iter().collect::<Vec<_>>().join(", ");
+                    self.unavailable.insert(
+                        key,
+                        crate::tr_format!("Недоступна: {ids}", "Unavailable: {ids}"),
+                    );
+                }
+            }
+        }
         self.previews.clear();
         self.menu = None;
         let list: Vec<String> = errors
@@ -374,7 +406,12 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
         .map(|(e, s)| TileItem {
             key: e.file.clone(),
             name: e.name.clone(),
-            about: about(e, themes),
+            about: library
+                .unavailable
+                .get(&Opened::Registry(e.file.clone()))
+                .filter(|_| mode != RegistryMode::Trash)
+                .cloned()
+                .unwrap_or_else(|| about(e, themes)),
             scene: Some(s),
             marked: false,
         })
@@ -488,7 +525,14 @@ fn campaign_page(library: &Library, width: f32) -> Page<'_> {
         .map(|s| TileItem {
             key: s.id.0.to_string(),
             name: s.scene.name.clone(),
-            about: format!("{}×{}", s.scene.grid().cols(), s.scene.grid().rows()),
+            about: library
+                .unavailable
+                .get(&Opened::Campaign {
+                    file: file.clone(),
+                    id: s.id,
+                })
+                .cloned()
+                .unwrap_or_else(|| format!("{}×{}", s.scene.grid().cols(), s.scene.grid().rows())),
             scene: Some(&s.scene),
             marked: campaign.current() == Some(s.id),
         })
@@ -547,29 +591,54 @@ pub(super) fn theme_names(pack: Option<&Pack>) -> Vec<String> {
     .unwrap_or_default()
 }
 
-/// Reads the registry and campaigns at start. An empty registry gets the demo tavern, so
-/// there is something to open. Also hangs the black cover over the table, shown until a
-/// scene is open.
-pub(super) fn setup_library(mut commands: Commands, settings: Res<super::settings::Settings>) {
+/// Creates the default library on first run and hangs the table cover.
+pub(super) fn setup_library(
+    mut commands: Commands,
+    mut screen: ResMut<Screen>,
+    settings: Res<super::settings::Settings>,
+    pack: Option<Res<Pack>>,
+) {
     let mut library = Library::new(settings.data_dir());
-    library.reload();
+    library.resources = pack.as_deref().map(|p| {
+        table_core::pack::SceneResources::new(
+            &p.def,
+            p.tiles.keys().cloned().collect(),
+            p.props.keys().cloned().collect(),
+        )
+    });
     if settings.preferences.data_dir.is_none()
-        && library.scenes.is_empty()
-        && library.trash.is_empty()
+        && let Some(pack) = pack
     {
-        let demo = demo_tavern();
-        let file = free_file_name(&library.dir, &demo.name);
-        match save_scene(&library.dir, &file, &demo) {
-            Ok(()) => library.reload(),
+        let seeded = seed_library(&library.dir, &pack.def).and_then(|starter| {
+            let Some(atlas) = crate::textures::find_dir("assets", "packs/dndavid/pack.ron")
+                .map(|assets| assets.join("scene-atlas"))
+                .filter(|dir| dir.is_dir())
+            else {
+                return Ok(starter);
+            };
+            table_core::demo::starter::install_atlas(&library.dir, &atlas)
+                .map(|added| starter || added)
+        });
+        match seeded {
+            Ok(true) => *screen = Screen::Registry,
+            Ok(false) => {}
             Err(e) => {
+                warn!("could not create starter scenes: {e}");
                 library.notice = Some(crate::tr_format!(
-                    "Папка сцен недоступна: {e}",
-                    "Scene folder is unavailable: {e}"
+                    "Не удалось добавить стартовые сцены: {e}",
+                    "Could not add starter scenes: {e}"
                 ));
             }
         }
     }
-    info!("scene registry: {}", library.dir.display());
+    library.reload();
+    info!(
+        scenes = library.scenes.len(),
+        unavailable = library.unavailable.len(),
+        ?screen,
+        "scene registry: {}",
+        library.dir.display()
+    );
     commands.insert_resource(library);
     commands.spawn((
         TableCover,

@@ -50,6 +50,7 @@ mod pointer;
 mod rulers;
 mod settings;
 mod spells;
+mod startup;
 mod status;
 mod terrain;
 #[cfg(test)]
@@ -114,16 +115,19 @@ impl Plugin for TablePlugin {
                 Startup,
                 (
                     setup_gm_window,
+                    startup::show_loading,
                     load_pack,
                     living::make_art.after(load_pack),
                     gm_bar::make_icons,
-                    library::setup_library,
+                    library::setup_library.after(load_pack),
                     logo::load_logo.after(library::setup_library),
                 ),
             )
             .configure_sets(
                 Update,
-                (TableSet::Screens, TableSet::Input, TableSet::Redraw).chain(),
+                (TableSet::Screens, TableSet::Input, TableSet::Redraw)
+                    .chain()
+                    .run_if(resource_exists::<startup::Ready>),
             )
             .configure_sets(
                 Update,
@@ -132,7 +136,6 @@ impl Plugin for TablePlugin {
             .add_systems(
                 Update,
                 (
-                    settings::refresh_displays,
                     library::show_screen,
                     settings::settings_input.run_if(resource_equals(Screen::Start)),
                     library::start_input.run_if(resource_equals(Screen::Start)),
@@ -140,7 +143,6 @@ impl Plugin for TablePlugin {
                     library::autosave
                         .run_if(resource_equals(Screen::Edit))
                         .run_if(resource_exists::<Table>),
-                    library::handle_close,
                     library_draw::draw_screens,
                 )
                     .chain()
@@ -191,7 +193,11 @@ impl Plugin for TablePlugin {
                     map_view::show_refusals,
                     living::animate_effects,
                     (aids::draw_route, aids::draw_pointer),
-                    (flow_water, spells::glow_spells),
+                    (
+                        flow_water,
+                        draw::portal_motion::animate,
+                        spells::glow_spells,
+                    ),
                     (library::show_curtain, image_board::draw),
                 )
                     .chain()
@@ -200,9 +206,14 @@ impl Plugin for TablePlugin {
             .add_systems(
                 Update,
                 (
-                    open_table_window
-                        .run_if(not(resource_exists::<Table>))
-                        .after(TableSet::Screens),
+                    (
+                        settings::refresh_displays,
+                        open_table_window.run_if(not(resource_exists::<Table>)),
+                        startup::finish.run_if(not(resource_exists::<startup::Ready>)),
+                        library::handle_close,
+                    )
+                        .chain()
+                        .before(TableSet::Screens),
                     window::apply_display_settings
                         .after(TableSet::Screens)
                         .before(TableSet::Input)

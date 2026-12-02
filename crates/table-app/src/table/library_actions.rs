@@ -266,6 +266,10 @@ fn new_campaign(library: &mut Library, name: &str, screen: &mut Screen) {
 
 /// Puts a scene on the map and remembers where it is saved.
 fn show_on_map(ctx: &mut Ctx, scene: Scene, opened: Opened, editing: bool) {
+    if let Some(reason) = ctx.library.unavailable.get(&opened) {
+        ctx.library.notice = Some(reason.clone());
+        return;
+    }
     let Some(table) = ctx.table.as_deref_mut() else {
         return;
     };
@@ -295,6 +299,13 @@ fn play(ctx: &mut Ctx, id: CampaignSceneId) {
     let Some(file) = ctx.library.campaign.clone() else {
         return;
     };
+    if let Some(reason) = ctx.library.unavailable.get(&Opened::Campaign {
+        file: file.clone(),
+        id,
+    }) {
+        ctx.library.notice = Some(reason.clone());
+        return;
+    }
     let today = date_of(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

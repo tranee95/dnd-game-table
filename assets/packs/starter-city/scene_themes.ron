@@ -1,0 +1,8 @@
+[
+    (id: "starter_city", name: "Старый город", name_en: "Old town", zones: [
+        (id: "public_square", materials: ["city_pavers", "city_street"], props: ["well", "barrels_row", "crate", "apple_basket", "grain_sacks", "rope_coil", "grand_steps", "iron_hatch", "produce_stall", "pottery_stall", "archery_target", "stone_rosette"]),
+        (id: "tavern", materials: ["city_oak", "forest_planks", "city_wall"], props: ["bar_counter", "table_round_chairs", "bench", "apple_basket", "grain_sacks", "camp_kettle", "split_firewood", "timber_stairs", "oak_hatch", "rag_doll"]),
+        (id: "chapel", materials: ["city_pavers", "frost_hall", "city_wall"], props: ["chapel_altar", "bench", "book_lectern", "votive_candles", "grand_steps", "grave_slab", "stone_rosette", "dragon_inlay"]),
+        (id: "smithy", materials: ["city_pavers", "city_oak", "city_wall", "volcanic_floor"], props: ["anvil", "weapon_rack", "barrel", "grinding_wheel", "iron_ingots", "split_firewood", "loading_ramp", "iron_hatch"]),
+    ]),
+]
