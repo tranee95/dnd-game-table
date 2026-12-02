@@ -42,6 +42,11 @@ fn installing_an_atlas_preserves_edits_and_adds_future_entries() {
     fs::create_dir(&templates).unwrap();
     let scene = demo::demo_tavern();
     let source = files::scene_to_ron(&scene).unwrap();
+    fs::write(
+        templates.join("catalog.ron"),
+        r#"[("guild-hall", "guild-hall.ron")]"#,
+    )
+    .unwrap();
     fs::write(templates.join("guild-hall.ron"), &source).unwrap();
     assert!(demo::starter::install_atlas(&library, &templates).unwrap());
     let (entries, errors) = store::load_registry(&library);
@@ -49,6 +54,23 @@ fn installing_an_atlas_preserves_edits_and_adds_future_entries() {
     assert_eq!(entries.len(), 1);
     let saved = store::scene_path(&library, &entries[0].0.file);
     fs::write(&saved, "personal edit").unwrap();
+    fs::rename(
+        templates.join("guild-hall.ron"),
+        templates.join("renamed.ron"),
+    )
+    .unwrap();
+    fs::write(
+        templates.join("catalog.ron"),
+        r#"[("guild-hall", "renamed.ron")]"#,
+    )
+    .unwrap();
+    assert!(!demo::starter::install_atlas(&library, &templates).unwrap());
+    fs::write(
+        templates.join("catalog.ron"),
+        r#"[("guild-hall", "renamed.ron"), ("second-floor", "second-floor.ron")]"#,
+    )
+    .unwrap();
+    assert!(demo::starter::install_atlas(&library, &templates).is_err());
     fs::write(templates.join("second-floor.ron"), source).unwrap();
     assert!(demo::starter::install_atlas(&library, &templates).unwrap());
     assert!(!demo::starter::install_atlas(&library, &templates).unwrap());
