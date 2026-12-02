@@ -272,7 +272,8 @@ pixels total. The same limits apply to handouts, which are also embedded once pe
 card in the campaign RON. The 64 MiB campaign file limit includes these images.
 Handout links save normalized focus and relative zoom, and store markers in source
 pixels. Live pan and zoom are transient. Batch import validates images off the UI
-thread and commits the accepted cards together in one campaign save.
+thread, fits valid cards to the remaining campaign space and commits the accepted
+cards together in one campaign save.
 
 The default data folder is `DnD Table` under the user's Documents folder (Windows profile or
 OneDrive, else `XDG_DOCUMENTS_DIR`, else `~/Documents`). Changing it opens another library

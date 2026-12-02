@@ -930,13 +930,16 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         .unwrap()
         .2;
     click_rect(&mut app, button);
-    app.world_mut()
-        .resource_mut::<library::Library>()
-        .handouts
-        .panel
-        .as_mut()
-        .unwrap()
-        .accept_files(&[png.clone(), broken, jpeg.clone()]);
+    {
+        let mut library = app.world_mut().resource_mut::<library::Library>();
+        let snapshot = library.campaigns[0].1.clone();
+        library
+            .handouts
+            .panel
+            .as_mut()
+            .unwrap()
+            .accept_files(snapshot, &[png.clone(), broken, jpeg.clone()]);
+    }
     app.update();
     std::fs::remove_file(&png).unwrap();
     std::fs::remove_file(&jpeg).unwrap();
@@ -1069,6 +1072,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         x: 0.0,
         y: -1.0,
         window: gm,
+        phase: TouchPhase::Moved,
     });
     app.update();
     assert_eq!(

@@ -11,9 +11,8 @@ use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::CursorIcon;
 use table_core::campaign::{Campaign, CampaignSceneId};
-use table_core::files::MAX_FILE_BYTES;
-use table_core::handouts::{Handout, HandoutId, HandoutKind, PanelLayout};
-use table_core::image_board::ImageBoard;
+use table_core::files::{FileError, add_handouts_within_save_limit};
+use table_core::handouts::{Handout, HandoutId, HandoutKind, Handouts, PanelLayout};
 use table_core::registry::TileRect;
 use table_core::screens::edit_text;
 use table_core::store::save_campaign;
@@ -63,10 +62,18 @@ struct Metadata {
 
 #[derive(Default)]
 struct Batch {
-    items: Vec<(String, ImageBoard)>,
+    handouts: Option<ImportedHandouts>,
+    imported: usize,
     skipped: usize,
     error: Option<String>,
 }
+
+struct ImportedHandouts {
+    before: Handouts,
+    after: Handouts,
+}
+
+type BatchResult = Result<Batch, FileError>;
 
 #[derive(Default)]
 pub(super) struct HandoutUi {
@@ -85,7 +92,7 @@ pub(super) struct Panel {
     top: usize,
     focus: Field,
     metadata: Option<Metadata>,
-    picker: Option<Mutex<mpsc::Receiver<Batch>>>,
+    picker: Option<Mutex<mpsc::Receiver<BatchResult>>>,
     hover: Option<Action>,
     notice: Option<String>,
 }
@@ -188,42 +195,73 @@ impl Panel {
         linked.into_iter().chain(others).collect()
     }
 
-    fn start_picker(&mut self) {
+    fn start_picker(&mut self, library: &Library) {
         if self.picker.is_some() {
             return;
         }
+        let Some(snapshot) = campaign(library, &self.file).cloned() else {
+            return;
+        };
         let (send, receive) = mpsc::channel();
         std::thread::spawn(move || {
             let paths = image_board::image_dialog().pick_files().unwrap_or_default();
-            let _ = send.send(stage(&paths));
+            let _ = send.send(stage(snapshot, &paths));
         });
         self.notice = None;
         self.picker = Some(Mutex::new(receive));
     }
 
-    fn publish_batch(&mut self, batch: Batch, library: &mut Library) {
+    fn publish_batch(&mut self, result: BatchResult, library: &mut Library) {
+        let batch = match result {
+            Ok(batch) => batch,
+            Err(error) => {
+                self.notice = Some(crate::tr_format!(
+                    "Ошибка импорта · {error}",
+                    "Import failed · {error}"
+                ));
+                return;
+            }
+        };
         let Batch {
-            items,
-            skipped,
-            error,
+            handouts,
+            imported,
+            mut skipped,
+            mut error,
         } = batch;
-        let imported = items.len();
-        if imported > 0
-            && !self.edit_campaign(library, |campaign| {
-                for (name, image) in items {
-                    if campaign
-                        .handouts_mut()
-                        .add(name, HandoutKind::Note, image)
-                        .is_none()
-                    {
-                        return false;
-                    }
+        let mut committed = Ok(imported);
+        if let Some(handouts) = handouts {
+            let saved = self.edit_campaign(library, |campaign| {
+                if campaign.handouts() == &handouts.before {
+                    *campaign.handouts_mut() = handouts.after;
+                    return true;
                 }
-                true
-            })
-        {
-            return;
+                // The GM can edit a card while the worker reads the selected files.
+                let cards = handouts
+                    .after
+                    .search("", None)
+                    .filter(|card| handouts.before.card(card.id()).is_none())
+                    .map(|card| (card.name().to_owned(), card.image().clone()));
+                committed = add_handouts_within_save_limit(campaign, cards);
+                committed.as_ref().is_ok_and(|&count| count > 0)
+            });
+            match committed {
+                Ok(count) if count > 0 && !saved => return,
+                Err(ref cause) => {
+                    self.notice = Some(crate::tr_format!(
+                        "Ошибка импорта · {cause}",
+                        "Import failed · {cause}"
+                    ));
+                    return;
+                }
+                _ => {}
+            }
         }
+        let committed = committed.unwrap_or_default();
+        if committed < imported {
+            skipped += imported - committed;
+            error = Some(save_limit_notice(error));
+        }
+        let imported = committed;
         if imported > 0 || skipped > 0 {
             let error = error.unwrap_or_default();
             self.notice = Some(crate::tr_format!(
@@ -314,7 +352,7 @@ impl Panel {
                 stay = self.metadata.take().is_some();
                 self.focus = Field::Search;
             }
-            Action::Import => self.start_picker(),
+            Action::Import => self.start_picker(library),
             Action::Search => self.focus = Field::Search,
             Action::Filter => {
                 self.kind = self.kind.map_or(Some(HandoutKind::Note), next_kind);
@@ -373,10 +411,14 @@ fn next_kind(kind: HandoutKind) -> Option<HandoutKind> {
     order.get(index + 1).copied()
 }
 
-fn stage(paths: &[PathBuf]) -> Batch {
+fn stage(mut campaign: Campaign, paths: &[PathBuf]) -> BatchResult {
     let mut batch = Batch::default();
-    let mut bytes = 0;
-    for path in paths {
+    if paths.is_empty() {
+        return Ok(batch);
+    }
+    let before = campaign.handouts().clone();
+    let mut decoded = 0;
+    let items = paths.iter().filter_map(|path| {
         let name = path
             .file_stem()
             .and_then(|name| name.to_str())
@@ -384,25 +426,35 @@ fn stage(paths: &[PathBuf]) -> Batch {
             .unwrap_or(crate::tr!("Изображение", "Image"))
             .to_owned();
         match image_board::load_handout(path) {
-            Ok(board) if bytes + board.bytes().len().div_ceil(3) * 4 <= MAX_FILE_BYTES => {
-                bytes += board.bytes().len().div_ceil(3) * 4;
-                batch.items.push((name, board));
-            }
-            Ok(_) => {
-                batch.skipped += 1;
-                batch.error.get_or_insert_with(|| {
-                    crate::tr!("Лимит сохранения 64 МиБ", "64 MiB save limit").into()
-                });
+            Ok(board) => {
+                decoded += 1;
+                Some((name, board))
             }
             Err(error) => {
                 batch.skipped += 1;
                 batch
                     .error
                     .get_or_insert_with(|| format!("{} · {error}", file_name(path)));
+                None
             }
         }
+    });
+    let imported = add_handouts_within_save_limit(&mut campaign, items)?;
+    if imported < decoded {
+        batch.skipped += decoded - imported;
+        batch.error = Some(save_limit_notice(batch.error));
     }
-    batch
+    batch.imported = imported;
+    batch.handouts = (imported > 0).then(|| ImportedHandouts {
+        before,
+        after: campaign.handouts().clone(),
+    });
+    Ok(batch)
+}
+
+fn save_limit_notice(error: Option<String>) -> String {
+    let limit = crate::tr!("Лимит сохранения 64 МиБ", "64 MiB save limit");
+    error.map_or_else(|| limit.into(), |error| format!("{limit} · {error}"))
 }
 
 fn file_name(path: &Path) -> String {
@@ -432,7 +484,7 @@ pub(super) fn panel_input(
         .and_then(|receiver| match receiver.try_recv() {
             Ok(batch) => Some(batch),
             Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => Some(Batch::default()),
+            Err(mpsc::TryRecvError::Disconnected) => Some(Ok(Batch::default())),
         });
     let input: Vec<_> = keys
         .read()
@@ -822,9 +874,53 @@ impl Thumbnails {
 
 #[cfg(test)]
 impl Panel {
-    pub(super) fn accept_files(&mut self, paths: &[PathBuf]) {
+    pub(super) fn accept_files(&mut self, snapshot: Campaign, paths: &[PathBuf]) {
         let (send, receive) = mpsc::channel();
-        assert!(send.send(stage(paths)).is_ok());
+        assert!(send.send(stage(snapshot, paths)).is_ok());
         self.picker = Some(Mutex::new(receive));
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use table_core::image_board::ImageBoard;
+    use table_core::store::load_campaigns;
+
+    #[test]
+    fn import_preserves_metadata_edited_while_worker_was_running() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut library = Library::new(directory.path());
+        let mut campaign = Campaign::new("Demo");
+        let image = ImageBoard::new(vec![42], [1, 1]).unwrap();
+        let existing = campaign
+            .handouts_mut()
+            .add("Existing", HandoutKind::Note, image.clone())
+            .unwrap();
+        let before = campaign.handouts().clone();
+        let mut after = before.clone();
+        assert!(after.add("Imported", HandoutKind::Note, image).is_some());
+        assert!(campaign.handouts_mut().edit(
+            existing,
+            "New title",
+            HandoutKind::Artifact,
+            "Private"
+        ));
+        library.campaigns.push(("demo".into(), campaign));
+        Panel::new("demo".into(), Mode::Registry).publish_batch(
+            Ok(Batch {
+                handouts: Some(ImportedHandouts { before, after }),
+                imported: 1,
+                ..default()
+            }),
+            &mut library,
+        );
+        let (saved, errors) = load_campaigns(&library.campaigns_dir);
+        assert!(errors.is_empty());
+        let handouts = saved[0].1.handouts();
+        assert_eq!(handouts.card(existing).unwrap().name(), "New title");
+        assert_eq!(handouts.card(existing).unwrap().comment(), "Private");
+        assert_eq!(handouts.search("Imported", None).count(), 1);
     }
 }
