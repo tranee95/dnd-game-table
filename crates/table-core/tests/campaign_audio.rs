@@ -52,7 +52,10 @@ fn shared_audio_survives_saving_and_moving_a_campaign_without_the_original() {
     assert_eq!(report.added.len(), 1);
     assert_eq!(report.failed.len(), 1);
     assert_eq!(report.failed[0].path, broken);
-    assert!(!report.failed[0].reason.is_empty());
+    assert_eq!(
+        report.failed[0].reason,
+        "The format of the data has not been recognized."
+    );
     let id = report.added[0];
     assert_eq!(campaign.audio().track(id).unwrap().duration_ms(), 1_000);
     assert!(campaign.audio_mut().rename(id, "Ливень"));
