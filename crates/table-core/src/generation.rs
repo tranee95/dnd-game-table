@@ -56,6 +56,12 @@ pub struct SizeError {
     pub rooms: u16,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GenerationError {
+    Size(SizeError),
+    Disconnected,
+}
+
 /// Suggested room count for a quick encounter, based on usable space.
 #[must_use]
 pub fn default_rooms(grid: GridSize) -> u16 {
@@ -75,13 +81,14 @@ impl Dungeon {
     /// Fixes geometry, protected cells, material patches and light before any furniture.
     ///
     /// # Errors
-    /// Returns a feasible grid and room count when the request exceeds the generator's capacity.
+    /// Returns a feasible grid and room count when the request exceeds the generator's capacity,
+    /// or a layout error if planned targets cannot be connected.
     pub fn new(
         options: Options,
         theme: &SceneTheme,
         pack: &TexturePack,
-    ) -> Result<Self, SizeError> {
-        let geometry = Geometry::new(options)?;
+    ) -> Result<Self, GenerationError> {
+        let geometry = Geometry::new(options).map_err(GenerationError::Size)?;
         let grid = options.grid;
         let fields = Fields::new(options.seed, grid);
         let wall = material(theme, pack, "hall", CellKind::Wall, 0.0).unwrap_or(Cell {
@@ -168,7 +175,9 @@ impl Dungeon {
             geometry,
             base,
         };
-        debug_assert!(plan.reaches_goals(&plan.base, pack));
+        if !plan.reaches_goals(&plan.base, pack) {
+            return Err(GenerationError::Disconnected);
+        }
         Ok(plan)
     }
 

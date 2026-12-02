@@ -284,6 +284,11 @@ fn problem_message(problem: Problem) -> String {
             "Check the size, number of rooms and seed."
         )
         .to_owned(),
+        Problem::Layout => crate::tr!(
+            "Не удалось соединить комнаты. Попробуйте другой seed.",
+            "Could not connect the rooms. Try another seed."
+        )
+        .to_owned(),
         Problem::Save => crate::tr!(
             "Сохранить сцену не удалось. Повторите попытку.",
             "Could not save the scene. Try again."

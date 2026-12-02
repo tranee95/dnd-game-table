@@ -2,7 +2,9 @@
 
 use bevy::input::{ButtonState, keyboard::KeyboardInput};
 use bevy::prelude::*;
-use table_core::generation::{DUNGEON_THEME, Density, Dungeon, Options, SizeError, default_rooms};
+use table_core::generation::{
+    DUNGEON_THEME, Density, Dungeon, GenerationError, Options, SizeError, default_rooms,
+};
 use table_core::grid::GridSize;
 use table_core::pack::generation::SceneTheme;
 use table_core::registry::TileRect;
@@ -45,6 +47,7 @@ pub(super) struct Draft {
 pub(super) enum Problem {
     Input,
     Size(SizeError),
+    Layout,
     Save,
 }
 
@@ -241,7 +244,8 @@ impl Generator {
                     variant: 0,
                 });
             }
-            Err(error) => self.problem = Some(Problem::Size(error)),
+            Err(GenerationError::Size(error)) => self.problem = Some(Problem::Size(error)),
+            Err(GenerationError::Disconnected) => self.problem = Some(Problem::Layout),
         }
     }
 

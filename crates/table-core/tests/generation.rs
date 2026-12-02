@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
-use table_core::generation::{Density, Dungeon, Options, SizeError};
+use table_core::generation::{Density, Dungeon, GenerationError, Options, SizeError};
 use table_core::grid::GridSize;
 use table_core::pack::{TexturePack, generation::scene_themes_from_ron, pack_from_ron};
 use table_core::placement::misplaced;
@@ -80,7 +80,9 @@ fn dungeon_generation_suggests_a_feasible_size() {
         rooms: 7,
         seed: 321,
     };
-    let Err(SizeError { suggested, .. }) = Dungeon::new(options, theme, &pack) else {
+    let Err(GenerationError::Size(SizeError { suggested, .. })) =
+        Dungeon::new(options, theme, &pack)
+    else {
         panic!("seven rooms unexpectedly fit");
     };
     assert!(

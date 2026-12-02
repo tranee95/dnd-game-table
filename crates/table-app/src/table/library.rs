@@ -882,20 +882,22 @@ pub(super) fn screen_input(
         return;
     }
     if library.generator.is_some() {
-        let mut ctx = Ctx {
-            library: &mut library,
-            table: table.as_deref_mut(),
-            screen: &mut screen,
-        };
-        generator_input(
-            &mut ctx,
-            pack.as_deref(),
+        let action = generator_input(
+            &mut library,
             &mut commands,
             (entity, window, icon),
             &keyboard,
             &mouse,
             &mut keys,
         );
+        if let Some(action) = action {
+            let mut ctx = Ctx {
+                library: &mut library,
+                table: table.as_deref_mut(),
+                screen: &mut screen,
+            };
+            generator_action(&mut ctx, action, pack.as_deref());
+        }
         wheel.clear();
         dropped.clear();
         return;
@@ -985,7 +987,7 @@ pub(super) struct Ctx<'a, 'w> {
 }
 
 fn poll_screen_files(
-    library: &mut Library,
+    library: &mut ResMut<Library>,
     screen: Screen,
     dropped: &mut MessageReader<FileDragAndDrop>,
 ) {
@@ -1022,36 +1024,29 @@ fn open_generator(ctx: &mut Ctx, pack: Option<&Pack>) {
 }
 
 fn generator_input(
-    ctx: &mut Ctx,
-    pack: Option<&Pack>,
+    library: &mut ResMut<Library>,
     commands: &mut Commands,
     (entity, window, icon): (Entity, &Window, Option<&CursorIcon>),
     keyboard: &ButtonInput<KeyCode>,
     mouse: &ButtonInput<MouseButton>,
     keys: &mut MessageReader<KeyboardInput>,
-) {
-    let Some(generator) = &ctx.library.generator else {
-        return;
-    };
+) -> Option<super::generator::Action> {
+    let generator = library.generator.as_ref()?;
     let layout = super::generator::Layout::new(window.width(), window.height(), generator);
     let hover = window
         .cursor_position()
         .and_then(|pos| layout.action_at(pos));
     set_cursor(commands, entity, icon, hover.is_some());
     let ctrl = super::input::ctrl_active(keyboard);
-    if let Some(action) = keys
-        .read()
-        .filter(|key| key.state == ButtonState::Pressed)
-        .find_map(|key| ctx.library.generator.as_mut()?.key(key, ctrl))
+    keys.read()
+        .filter(|key| key.window == entity && key.state == ButtonState::Pressed)
+        .find_map(|key| library.generator.as_mut()?.key(key, ctrl))
         .or_else(|| {
             mouse
                 .just_pressed(MouseButton::Left)
                 .then_some(hover)
                 .flatten()
         })
-    {
-        generator_action(ctx, action, pack);
-    }
 }
 
 fn generator_action(ctx: &mut Ctx, action: super::generator::Action, pack: Option<&Pack>) {

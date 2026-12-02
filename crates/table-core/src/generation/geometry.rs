@@ -122,9 +122,10 @@ impl Geometry {
         let sizes = |side: u32, slots: u32, at: u32, sample: u64| {
             let begin = at * side / slots;
             let span = (at + 1) * side / slots - begin;
-            let room = 5 + u32::try_from(sample % u64::from((span - 7).min(9))).unwrap_or(0);
+            // Leave a separate wall between room floors and the slot divider carrying corridors.
+            let room = 4 + u32::try_from(sample % u64::from((span - 7).min(10))).unwrap_or(0);
             let offset =
-                1 + u32::try_from((sample >> 32) % u64::from(span - room - 1)).unwrap_or(0);
+                2 + u32::try_from((sample >> 32) % u64::from(span - room - 3)).unwrap_or(0);
             (begin + offset, begin + offset + room - 1)
         };
         let reverse = key & 1 == 0;

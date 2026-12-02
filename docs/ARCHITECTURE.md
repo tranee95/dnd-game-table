@@ -269,7 +269,7 @@ It uses the catalog held in `textures::Pack`. Custom dimensions are in cells.
 **One table screen** uses whole cells from the separate display's current viewport
 and calibration, including its turn. The outline in the draft marks that viewport
 at the new scene's origin. The theme card and draft use the shipped tile and prop
-PNGs through `preview::draft_frame`.
+PNG images through `preview::draft_frame`.
 
 `table-core::generation` first fixes rooms, doors, corridor widths, the entrance
 and exit and the floor that stays clear. It derives separate keys for geometry,
