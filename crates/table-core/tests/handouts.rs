@@ -77,13 +77,10 @@ fn campaign_handouts_show_and_return_without_changing_the_battle() {
         campaign.handouts().picture(tavern, map).unwrap().markers,
         &[[190, 100]]
     );
-    assert!(
-        campaign
-            .handouts()
-            .picture(gate, map)
-            .unwrap()
-            .markers
-            .is_empty()
+    let empty: &[[u32; 2]] = &[];
+    assert_eq!(
+        campaign.handouts().picture(gate, map).unwrap().markers,
+        empty
     );
     assert_eq!(
         campaign.handouts().picture(gate, map).unwrap().view,
@@ -114,13 +111,9 @@ fn campaign_handouts_show_and_return_without_changing_the_battle() {
     session.return_from_handout();
     assert!(session.curtain.is_closed());
     assert!(campaign.handouts_mut().detach(tavern, map));
-    assert!(
-        campaign
-            .handouts()
-            .picture(tavern, map)
-            .unwrap()
-            .markers
-            .is_empty()
+    assert_eq!(
+        campaign.handouts().picture(tavern, map).unwrap().markers,
+        empty
     );
     assert_eq!(campaign.handouts().links(gate)[0].id(), map);
 
@@ -139,15 +132,8 @@ fn format_eight_migrates_with_preparation_audio_floors_and_legacy_images() {
     assert_eq!(campaign.previous(), Some(CampaignSceneId(2)));
     assert_eq!(campaign.audio().search("").count(), 1);
     assert_eq!(campaign.scenes()[0].scene.floors().len(), 2);
-    assert!(
-        !campaign.scenes()[0]
-            .scene
-            .image_board
-            .as_ref()
-            .unwrap()
-            .markers()
-            .is_empty()
-    );
+    let original = campaign.scenes()[0].scene.image_board.as_ref().unwrap();
+    assert_eq!(original.markers(), &[[0, 0]]);
     assert_eq!(campaign.handouts().search("", None).count(), 0);
     let text = campaign_to_ron(&campaign).unwrap();
     assert!(text.contains("format: 9"));
