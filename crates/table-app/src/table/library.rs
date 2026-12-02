@@ -1127,6 +1127,9 @@ pub(super) fn screen_input(
                 screen: &mut screen,
             };
             generator_action(&mut ctx, action, pack.as_deref());
+            if *ctx.screen == Screen::Edit {
+                mouse.reset(MouseButton::Left);
+            }
         }
         wheel.clear();
         dropped.clear();
