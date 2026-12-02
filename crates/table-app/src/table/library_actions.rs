@@ -7,11 +7,14 @@ use std::sync::mpsc::TryRecvError;
 
 use bevy::prelude::*;
 use table_core::campaign::{Campaign, CampaignSceneId, date_of};
+use table_core::files::{FileError, campaign_to_ron, scene_to_ron};
 use table_core::grid::GridSize;
 use table_core::light::LightLevel;
 use table_core::registry::parse_tags;
-use table_core::scene::{Scene, ThemeId};
-use table_core::screens::{CampaignButton, RegistryButton, TileAction, new_scene_size};
+use table_core::scene::{Ceiling, Scene, ThemeId};
+use table_core::screens::{
+    CampaignButton, FloorAction, RegistryButton, TileAction, ceiling_height, new_scene_size,
+};
 use table_core::store::{
     free_file_name, import_scene, restore_scene, save_campaign, save_scene, trash_campaign,
     trash_scene,
@@ -115,6 +118,131 @@ fn store_campaign(library: &mut Library, file: &str) -> bool {
     }
 }
 
+pub(super) fn floor_action(ctx: &mut Ctx, action: FloorAction) {
+    let Some(table) = ctx.table.as_deref_mut() else {
+        return;
+    };
+    let session = &mut table.session;
+    let floor = session.scene.floor();
+    let (text, open_sky) = match action {
+        FloorAction::Below | FloorAction::Above => {
+            if let Some(next) = session.scene.adjacent_floor(action == FloorAction::Above) {
+                session.select_floor(next);
+            }
+            ctx.library.dialog = Some(Dialog::floor_panel(session));
+            return;
+        }
+        FloorAction::ToggleContour => {
+            session.show_lower_floor = !session.show_lower_floor;
+            ctx.library.dialog = None;
+            return;
+        }
+        FloorAction::Add => (String::new(), false),
+        FloorAction::Rename => (floor.name.clone(), false),
+        FloorAction::Elevation => (floor.elevation_ft.to_string(), false),
+        FloorAction::Ceiling => match floor.ceiling {
+            Ceiling::Feet(height) => (height.to_string(), false),
+            Ceiling::OpenSky => (String::new(), true),
+        },
+    };
+    ctx.library.dialog = Some(Dialog::FloorValue {
+        action,
+        text,
+        open_sky,
+        error: None,
+    });
+}
+
+fn apply_floor_value(ctx: &mut Ctx, action: FloorAction, text: String, open_sky: bool) {
+    let Some(table) = ctx.table.as_deref_mut() else {
+        return;
+    };
+    let session = &mut table.session;
+    session.finish_edit();
+    let result = if action == FloorAction::Add {
+        session.try_add_floor_above(&text, |scene| check_floor_save(ctx.library, scene))
+    } else {
+        let mut floor = session.scene.floor().clone();
+        let parsed = match action {
+            FloorAction::Rename => {
+                floor.name.clone_from(&text);
+                true
+            }
+            FloorAction::Elevation => text.trim().parse().is_ok_and(|feet| {
+                floor.elevation_ft = feet;
+                true
+            }),
+            FloorAction::Ceiling => ceiling_height(&text, open_sky).is_some_and(|ceiling| {
+                floor.ceiling = ceiling;
+                true
+            }),
+            _ => false,
+        };
+        session.begin_edit();
+        let valid = parsed
+            && session
+                .scene
+                .configure_floor(&floor.name, floor.elevation_ft, floor.ceiling);
+        session.finish_edit();
+        Ok(valid)
+    };
+    let error = match result {
+        Ok(true) => {
+            ctx.library.dialog = Some(Dialog::floor_panel(session));
+            return;
+        }
+        Ok(false) => floor_input_error(action).to_owned(),
+        Err(FileError::TooLarge { .. }) => crate::tr!(
+            "С новым этажом файл превысит предел 64 МиБ",
+            "The new floor would exceed the 64 MiB file limit"
+        )
+        .to_owned(),
+        Err(error) => crate::tr_format!(
+            "Не удалось добавить этаж: {error}",
+            "Could not add floor: {error}"
+        ),
+    };
+    ctx.library.dialog = Some(Dialog::FloorValue {
+        action,
+        text,
+        open_sky,
+        error: Some(error),
+    });
+}
+
+fn check_floor_save(library: &Library, candidate: &Scene) -> Result<(), FileError> {
+    let Some(Opened::Campaign { file, id }) = &library.open else {
+        return scene_to_ron(candidate).map(drop);
+    };
+    let missing = || FileError::Invalid("campaign scene is missing".to_owned());
+    let mut campaign = library
+        .campaigns
+        .iter()
+        .find(|(key, _)| key == file)
+        .map(|(_, campaign)| campaign.clone())
+        .ok_or_else(missing)?;
+    *campaign.scene_mut(*id).ok_or_else(missing)? = candidate.clone();
+    campaign_to_ron(&campaign).map(drop)
+}
+
+fn floor_input_error(action: FloorAction) -> &'static str {
+    match action {
+        FloorAction::Elevation => crate::tr!(
+            "Укажите целую отметку, свободную на этой сцене",
+            "Enter an unused whole-foot elevation"
+        ),
+        FloorAction::Ceiling => crate::tr!(
+            "Введите положительную высоту в футах",
+            "Enter a positive height in feet"
+        ),
+        FloorAction::Add => crate::tr!(
+            "Введите имя и проверьте отметку текущего этажа",
+            "Enter a name and check the current floor elevation"
+        ),
+        _ => crate::tr!("Введите имя этажа", "Enter a floor name"),
+    }
+}
+
 /// Changes the open campaign and writes it.
 fn change_campaign(library: &mut Library, change: impl FnOnce(&mut Campaign)) {
     let Some(file) = library.campaign.clone() else {
@@ -133,20 +261,35 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
         return;
     };
     if !yes {
+        if matches!(dialog, Dialog::FloorValue { .. })
+            && let Some(table) = &ctx.table
+        {
+            ctx.library.dialog = Some(Dialog::floor_panel(&table.session));
+        }
         return;
     }
     let library = &mut *ctx.library;
     let screen = &mut *ctx.screen;
     match dialog {
-        Dialog::NewScene { text, .. } => {
-            if let Some(grid) = new_scene_size(&text) {
-                new_scene(ctx, grid);
+        Dialog::NewScene(mut draft) => {
+            if let (Some(grid), Some(ceiling)) = (
+                new_scene_size(&draft.size),
+                ceiling_height(&draft.ceiling, draft.open_sky),
+            ) {
+                new_scene(ctx, grid, ceiling);
             } else {
-                library.dialog = Some(Dialog::NewScene {
-                    text,
-                    invalid: true,
-                });
+                draft.invalid = true;
+                library.dialog = Some(Dialog::NewScene(draft));
             }
+        }
+        Dialog::Floors(_) => {}
+        Dialog::FloorValue {
+            action,
+            text,
+            open_sky,
+            ..
+        } => {
+            apply_floor_value(ctx, action, text, open_sky);
         }
         Dialog::Note { cell, text } => {
             if let Some(table) = ctx.table.as_deref_mut() {
@@ -314,7 +457,11 @@ pub(super) fn show_campaign_scene(ctx: &mut Ctx, now: f64) -> bool {
         return false;
     }
     if ctx.library.open.is_some()
-        && ctx.library.saved_copy.as_ref() != Some(&table.session.scene)
+        && ctx
+            .library
+            .saved_copy
+            .as_ref()
+            .is_none_or(|scene| !scene.same_content(&table.session.scene))
         && !write_open_scene(ctx.library, table, now)
     {
         ctx.library
@@ -354,8 +501,9 @@ pub(super) fn show_campaign_scene(ctx: &mut Ctx, now: f64) -> bool {
 }
 
 /// Makes an empty scene under a free name, saves it and opens it.
-fn new_scene(ctx: &mut Ctx, grid: GridSize) {
+fn new_scene(ctx: &mut Ctx, grid: GridSize, ceiling: Ceiling) {
     let mut scene = Scene::new(crate::tr!("Новая сцена", "New scene"), grid, ThemeId(0));
+    scene.configure_floor("1", 0, ceiling);
     // A new scene is built in the open; the GM hides parts of it for the players later.
     scene.fog_mut().set_all(grid, true);
     scene.ambient = LightLevel::Bright;
@@ -405,10 +553,7 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
     let library = &mut *ctx.library;
     match button {
         Button::Registry(RegistryButton::NewScene) => {
-            ctx.library.dialog = Some(Dialog::NewScene {
-                text: String::new(),
-                invalid: false,
-            });
+            ctx.library.dialog = Some(Dialog::NewScene(super::library::NewScene::default()));
         }
         Button::Registry(RegistryButton::Generate) => (),
         Button::Registry(RegistryButton::Import) => start_picker(library),
@@ -555,6 +700,7 @@ pub(super) fn write_open_scene(library: &mut Library, table: &mut Table, now: f6
         Some(Opened::Campaign { file, id }) => {
             if let Some(scene) = library.campaign_mut(&file).and_then(|c| c.scene_mut(id)) {
                 *scene = table.session.scene.clone();
+                scene.select_floor(0);
             }
             library.previews.clear();
             match library.campaigns.iter().find(|(f, _)| *f == file) {

@@ -4,7 +4,7 @@ use std::fs;
 
 use table_core::audio::{AudioGroup, AudioTransition, SceneSound, audio_dir, import_audio};
 use table_core::campaign::Campaign;
-use table_core::files::{FileError, campaign_from_ron, campaign_to_ron};
+use table_core::files::{CAMPAIGN_FORMAT, FileError, campaign_from_ron, campaign_to_ron};
 use table_core::grid::GridSize;
 use table_core::scene::{Scene, ThemeId};
 use table_core::store::{load_campaigns, save_campaign, scene_path};
@@ -142,15 +142,17 @@ fn campaign_format_five_migrates_with_an_empty_audio_library() {
     assert!(campaign.audio().search("").next().is_none());
     assert!(campaign.audio().scene(campaign.scenes()[0].id).is_none());
     let text = campaign_to_ron(&campaign).unwrap();
-    assert!(text.contains("format: 7"));
+    let header = format!("format: {CAMPAIGN_FORMAT}");
+    assert!(text.contains(&header));
     assert_eq!(campaign_from_ron(&text).unwrap(), campaign);
-    assert!(matches!(
-        campaign_from_ron(&text.replace("format: 7", "format: 8")),
+    let next_format = CAMPAIGN_FORMAT + 1;
+    assert_eq!(
+        campaign_from_ron(&text.replace(&header, &format!("format: {next_format}"))),
         Err(FileError::Newer {
-            found: 8,
-            supported: 7
+            found: next_format,
+            supported: CAMPAIGN_FORMAT
         })
-    ));
+    );
 }
 
 #[test]
@@ -163,7 +165,7 @@ fn migrating_format_six_preserves_the_session_plan_and_previous_location() {
     assert_eq!(old.current(), Some(tavern));
     assert!(old.audio().search("").next().is_none());
     let latest = campaign_to_ron(&old).unwrap();
-    assert!(latest.contains("format: 7"));
+    assert!(latest.contains(&format!("format: {CAMPAIGN_FORMAT}")));
     assert_eq!(campaign_from_ron(&latest).unwrap(), old);
 }
 

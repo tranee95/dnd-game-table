@@ -21,6 +21,7 @@ pub type Rgba = [u8; 4];
     reason = "Layers can be invalidated independently."
 )]
 pub struct RedrawChanges {
+    pub gm_contour: bool,
     pub light: bool,
     pub pixels: bool,
     pub fog: bool,
@@ -37,6 +38,7 @@ pub struct RedrawState {
     scene: Option<Scene>,
     spells: Vec<PlacedSpell>,
     viewport: Option<Viewport>,
+    lower_contour: bool,
 }
 
 impl RedrawState {
@@ -47,11 +49,27 @@ impl RedrawState {
             .scene
             .as_ref()
             .is_none_or(|old| old.grid() != scene.grid());
-        let cells = self
+        let floor_changed = self
             .scene
             .as_ref()
-            .is_none_or(|old| old.cells() != scene.cells());
-        let kinds = grid
+            .is_none_or(|old| old.active_floor() != scene.active_floor());
+        let contour_changed = self.lower_contour != session.show_lower_floor
+            || session.show_lower_floor
+                && self.scene.as_ref().is_none_or(|old| {
+                    match (old.lower_floor_cells(), scene.lower_floor_cells()) {
+                        (Some(old), Some(new)) => !std::ptr::eq(old, new) && old != new,
+                        (None, None) => false,
+                        _ => true,
+                    }
+                });
+        self.lower_contour = session.show_lower_floor;
+        let cells = floor_changed
+            || self
+                .scene
+                .as_ref()
+                .is_none_or(|old| old.cells() != scene.cells());
+        let kinds = floor_changed
+            || grid
             || cells
                 && self.scene.as_ref().is_some_and(|old| {
                     old.cells()
@@ -87,7 +105,7 @@ impl RedrawState {
         let viewport = grid || self.viewport != Some(session.viewport);
         let light = kinds || objects || sources || spells;
         let pixels = light || fog;
-        if grid || cells || objects || notes || fog || sources {
+        if grid || cells || objects || notes || fog || sources || contour_changed {
             self.scene = Some(scene.clone());
         }
         if spells {
@@ -100,11 +118,50 @@ impl RedrawState {
             fog,
             viewport,
             tiles: grid || cells || objects || viewport,
+            gm_contour: contour_changed,
             gm_map: cells || pixels,
-            gm_props: grid || objects || notes,
+            gm_props: grid || objects || notes || floor_changed,
             grid: viewport,
         }
     }
+}
+
+/// Boundary segments of the nearest lower floor, in common grid coordinates.
+pub fn lower_floor_edges(
+    scene: &Scene,
+    cols: std::ops::Range<u32>,
+    rows: std::ops::Range<u32>,
+) -> impl Iterator<Item = (CellPos, CellPos)> + '_ {
+    let grid = scene.grid();
+    let lower = scene.lower_floor_cells();
+    let kind = move |x, y| {
+        let pos = CellPos::new(x, y);
+        let cell = lower
+            .filter(|_| grid.contains(pos))
+            .and_then(|cells| cells.get((y * grid.cols() + x) as usize));
+        cell.map_or(0, |cell| match cell.kind {
+            CellKind::Void => 0,
+            CellKind::Floor | CellKind::Breach => 1,
+            _ => 2,
+        })
+    };
+    rows.flat_map(move |y| cols.clone().map(move |x| (x, y)))
+        .filter(move |_| lower.is_some())
+        .flat_map(move |(x, y)| {
+            let at = kind(x, y);
+            let nw = CellPos::new(x, y);
+            let ne = CellPos::new(x + 1, y);
+            let sw = CellPos::new(x, y + 1);
+            let se = CellPos::new(x + 1, y + 1);
+            [
+                (x == 0 && at != 0).then_some((nw, sw)),
+                (y == 0 && at != 0).then_some((nw, ne)),
+                (at != kind(x + 1, y)).then_some((ne, se)),
+                (at != kind(x, y + 1)).then_some((sw, se)),
+            ]
+            .into_iter()
+            .flatten()
+        })
 }
 
 /// Base colours of cell kinds in full light.

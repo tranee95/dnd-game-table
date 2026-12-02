@@ -16,13 +16,16 @@ use table_core::preferences::{Language, SettingButton, settings_gear, settings_l
 use table_core::preview::preview;
 use table_core::registry::TileRect;
 use table_core::render::{Palette, View, cell_colors};
-use table_core::scene::Scene;
+use table_core::scene::{Ceiling, Scene};
+use table_core::screens::{FloorAction, SceneField, floor_panel_buttons, new_scene_fields};
 use table_core::screens::{
-    HEADER_HEIGHT, MARGIN, StartItem, dialog_rects, menu_rects, search_rect, start_buttons,
-    tiles_layout, title_left,
+    HEADER_HEIGHT, MARGIN, StartItem, menu_rects, search_rect, start_buttons, tiles_layout,
+    title_left,
 };
 
-use super::library::{Dialog, Hover, Library, Page, SCREEN_LAYER, Screen, page, theme_names};
+use super::library::{
+    Dialog, FloorPanel, Hover, Library, NewScene, Page, SCREEN_LAYER, Screen, page, theme_names,
+};
 use super::logo::Logo;
 use super::settings::{Displays, Settings};
 use super::ui_font;
@@ -690,10 +693,20 @@ fn draw_menu(pen: &mut Pen, library: &Library, page: &Page) {
 /// The question a dialog asks, what it says under it, and its "yes" button.
 fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
     match dialog {
-        Dialog::NewScene { .. } => (
-            crate::tr!("Ширина × высота в клетках", "Width × height in cells").to_owned(),
+        Dialog::NewScene(_) => (
+            crate::tr!("Новая сцена", "New scene").to_owned(),
             "",
             crate::tr!("Создать", "Create"),
+        ),
+        Dialog::Floors(_) => (
+            crate::tr!("Этажи", "Floors").to_owned(),
+            "",
+            crate::tr!("Закрыть", "Close"),
+        ),
+        Dialog::FloorValue { action, .. } => (
+            floor_action_title(*action).to_owned(),
+            "",
+            crate::tr!("Готово", "Done"),
         ),
         Dialog::DeleteScene { name, .. } => (
             crate::tr_format!("Удалить «{}»?", "Delete “{}”?", clip(name, 28)),
@@ -773,58 +786,54 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
         SHADE,
         30.0,
     );
-    let (r, answers) = dialog_rects(pen.width, pen.height);
+    let (r, answers) = dialog.rects(pen.width, pen.height);
     pen.rect(r, PANEL, 31.0);
     pen.z = 33.0;
     let (title, body, yes) = dialog_words(dialog);
     let x = r.x + MARGIN;
     pen.text(&title, x, r.y + 32.0, 19.0, TEXT, Anchor::CENTER_LEFT);
     pen.text(body, x, r.y + 70.0, 14.0, DIM, Anchor::CENTER_LEFT);
-    if let Some(text) = dialog.text() {
-        let f = TileRect {
+    if let Dialog::NewScene(draft) = dialog {
+        draw_new_scene_fields(pen, r, draft, library.hover);
+    } else if let Dialog::Floors(panel) = dialog {
+        draw_floor_panel(pen, r, panel, library.hover);
+    } else if let Some(text) = dialog.text() {
+        let mut f = TileRect {
             x,
             y: r.y + 58.0,
             w: r.w - 2.0 * MARGIN,
             h: 36.0,
         };
-        pen.rect(f, BACK, 32.0);
-        // The end of a long line stays in view.
-        let shown: String = {
-            let n = text.chars().count();
-            text.chars().skip(n.saturating_sub(44)).collect()
-        };
-        pen.text(
-            &format!("{shown}|"),
-            f.x + 10.0,
-            f.y + 18.0,
-            15.0,
-            TEXT,
-            Anchor::CENTER_LEFT,
-        );
-        let hint = if let Dialog::NewScene { invalid, .. } = dialog {
-            let max = table_core::grid::MAX_SIDE;
-            let (cols, rows) = table_core::screens::DEFAULT_SCENE_SIZE;
-            if *invalid {
-                crate::tr_format!(
-                    "Введите ширину × высоту от 1 до {max} клеток",
-                    "Enter a width and height from 1 to {max} cells"
-                )
-            } else {
-                crate::tr_format!(
-                    "От 1 до {max} клеток. По умолчанию {cols} × {rows}",
-                    "1 to {max} cells. Default {cols} × {rows}"
-                )
-            }
+        let toggle = dialog.ceiling_toggle(r);
+        if let Some((checked, toggle_rect)) = toggle {
+            f.w = toggle_rect.x - f.x - 12.0;
+            draw_toggle(
+                pen,
+                toggle_rect,
+                checked,
+                library.hover == Some(Hover::SceneField(SceneField::OpenSky)),
+            );
+            draw_ceiling_field(pen, f, text, checked, true);
+        } else {
+            draw_field(pen, f, text, "", true);
+        }
+        let hint = if let Dialog::FloorValue {
+            error: Some(error), ..
+        } = dialog
+        {
+            error
         } else {
             crate::tr!(
                 "Enter: готово, Esc: отмена",
                 "Enter to confirm, Esc to cancel"
             )
-            .to_owned()
         };
-        pen.text(&hint, x, r.y + 112.0, 12.0, DIM, Anchor::CENTER_LEFT);
+        pen.text(hint, x, r.y + 112.0, 12.0, DIM, Anchor::CENTER_LEFT);
     }
     for (is_yes, b) in answers {
+        if !is_yes && matches!(dialog, Dialog::Floors(_)) {
+            continue;
+        }
         let lit = library.hover == Some(Hover::Answer(is_yes));
         let back = if is_yes { ACCENT } else { BUTTON };
         pen.rect(b, if lit { HOVER } else { back }, 32.0);
@@ -842,6 +851,177 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
             Anchor::CENTER,
         );
     }
+}
+
+fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene, hover: Option<Hover>) {
+    let [(_, size), (_, ceiling), (_, sky)] = new_scene_fields(r);
+    let (cols, rows) = table_core::screens::DEFAULT_SCENE_SIZE;
+    pen.text(
+        crate::tr!("Ширина × высота в клетках", "Width × height in cells"),
+        size.x,
+        size.y - 9.0,
+        13.0,
+        DIM,
+        Anchor::CENTER_LEFT,
+    );
+    draw_field(
+        pen,
+        size,
+        &draft.size,
+        &format!("{cols} × {rows}"),
+        draft.focus == SceneField::Size,
+    );
+    pen.text(
+        crate::tr!("Высота потолка, футы", "Ceiling height, feet"),
+        ceiling.x,
+        ceiling.y - 9.0,
+        13.0,
+        DIM,
+        Anchor::CENTER_LEFT,
+    );
+    draw_ceiling_field(
+        pen,
+        ceiling,
+        &draft.ceiling,
+        draft.open_sky,
+        draft.focus == SceneField::Ceiling,
+    );
+    draw_toggle(
+        pen,
+        sky,
+        draft.open_sky,
+        hover == Some(Hover::SceneField(SceneField::OpenSky)),
+    );
+    if draft.invalid {
+        let max = table_core::grid::MAX_SIDE;
+        let hint = crate::tr_format!(
+            "Стороны от 1 до {max} клеток, потолок выше 0 футов",
+            "Sides must be 1–{max} cells and ceiling higher than 0 feet"
+        );
+        pen.text(&hint, size.x, r.y + 173.0, 12.0, DIM, Anchor::CENTER_LEFT);
+    }
+}
+
+fn draw_ceiling_field(pen: &mut Pen, r: TileRect, text: &str, open_sky: bool, active: bool) {
+    if open_sky {
+        draw_field(pen, r, "", "—", false);
+    } else {
+        draw_field(
+            pen,
+            r,
+            text,
+            &table_core::scene::DEFAULT_CEILING_FT.to_string(),
+            active,
+        );
+    }
+}
+
+fn draw_field(pen: &mut Pen, r: TileRect, text: &str, placeholder: &str, active: bool) {
+    pen.rect(r, if active { BUTTON } else { BACK }, 32.0);
+    let shown: String = text
+        .chars()
+        .skip(text.chars().count().saturating_sub(34))
+        .collect();
+    let value = if shown.is_empty() {
+        placeholder
+    } else {
+        &shown
+    };
+    let cursor = if active { "|" } else { "" };
+    pen.text(
+        &format!("{value}{cursor}"),
+        r.x + 10.0,
+        r.y + r.h / 2.0,
+        15.0,
+        if shown.is_empty() { DIM } else { TEXT },
+        Anchor::CENTER_LEFT,
+    );
+}
+
+fn draw_toggle(pen: &mut Pen, r: TileRect, checked: bool, hover: bool) {
+    let label = crate::tr!("Под открытым небом", "Open sky");
+    draw_dialog_button(pen, r, &marked(label, checked), true, hover);
+}
+
+fn marked(label: &str, checked: bool) -> String {
+    let mark = if checked { "✓" } else { "□" };
+    format!("{mark}  {label}")
+}
+
+fn floor_action_title(action: FloorAction) -> &'static str {
+    match action {
+        FloorAction::Below => crate::tr!("Этаж ниже", "Floor below"),
+        FloorAction::Above => crate::tr!("Этаж выше", "Floor above"),
+        FloorAction::Add => crate::tr!("Добавить этаж выше", "Add floor above"),
+        FloorAction::Rename => crate::tr!("Имя этажа", "Floor name"),
+        FloorAction::Elevation => crate::tr!("Отметка пола, футы", "Floor elevation, feet"),
+        FloorAction::Ceiling => crate::tr!("Высота потолка, футы", "Ceiling height, feet"),
+        FloorAction::ToggleContour => crate::tr!("Контур нижнего этажа", "Lower floor outline"),
+    }
+}
+
+fn draw_floor_panel(pen: &mut Pen, r: TileRect, panel: &FloorPanel, hover: Option<Hover>) {
+    let floor = &panel.floor;
+    let name = clip(&floor.name, 33);
+    let elevation = floor.elevation_ft;
+    let ceiling = match floor.ceiling {
+        Ceiling::Feet(feet) => crate::tr_format!("Потолок {feet} фут.", "Ceiling {feet} ft"),
+        Ceiling::OpenSky => crate::tr!("Под открытым небом", "Open sky").to_owned(),
+    };
+    pen.text(
+        &name,
+        r.x + MARGIN,
+        r.y + 58.0,
+        17.0,
+        TEXT,
+        Anchor::CENTER_LEFT,
+    );
+    let details = crate::tr_format!(
+        "Пол {elevation:+} фут.  ·  {ceiling}",
+        "Floor {elevation:+} ft  ·  {ceiling}"
+    );
+    pen.text(
+        &details,
+        r.x + MARGIN,
+        r.y + 81.0,
+        13.0,
+        DIM,
+        Anchor::CENTER_LEFT,
+    );
+    for (action, rect) in floor_panel_buttons(r) {
+        let title = floor_action_title(action);
+        let label = if action == FloorAction::ToggleContour {
+            marked(title, panel.contour && panel.below)
+        } else {
+            title.to_owned()
+        };
+        draw_dialog_button(
+            pen,
+            rect,
+            &label,
+            panel.enabled(action),
+            hover == Some(Hover::Floor(action)),
+        );
+    }
+}
+
+fn draw_dialog_button(pen: &mut Pen, r: TileRect, label: &str, enabled: bool, hover: bool) {
+    let back = if hover {
+        HOVER
+    } else if enabled {
+        BUTTON
+    } else {
+        BACK
+    };
+    pen.rect(r, back, 32.0);
+    pen.text(
+        label,
+        r.x + r.w / 2.0,
+        r.y + r.h / 2.0,
+        13.0,
+        if enabled { TEXT } else { DIM },
+        Anchor::CENTER,
+    );
 }
 
 fn draw_notice(pen: &mut Pen, library: &Library) {

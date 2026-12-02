@@ -3,8 +3,11 @@
 //! puts down. The wheel zooms about the mouse and Alt + wheel resizes the brush. Alt with
 //! the left button or the middle button drags the map. The GM's view is kept in [`GmView`].
 
+use bevy::asset::RenderAssetUsages;
+use bevy::image::ImageSampler;
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::grid::CellPos;
@@ -16,7 +19,7 @@ use table_core::pack::tile_offset;
 use table_core::palette::effect_look;
 use table_core::placement;
 use table_core::render::{Palette, View, cell_colors, gm_overview, gm_shade};
-use table_core::scene::CellKind;
+use table_core::scene::{CellKind, Scene};
 use table_core::toolbar::Rect as UiRect;
 use table_core::tools::Mode;
 use table_core::viewport::{GmMapView, GmZoom};
@@ -258,10 +261,12 @@ pub(super) fn redraw_gm_map(
     let frame_changed = redraw.0.viewport && gm_view.table_frame;
     let pack_changed = pack.as_ref().is_some_and(Res::is_changed);
     let layout_changed = state.drawn_for.as_ref() != Some(&key);
-    if !(redraw.0.gm_map || frame_changed || pack_changed || layout_changed) {
+    if !(redraw.0.gm_map || redraw.0.gm_contour || frame_changed || pack_changed || layout_changed)
+    {
         return;
     }
-    let rebuild_geometry = redraw.0.tiles || frame_changed || pack_changed || layout_changed;
+    let rebuild_geometry =
+        redraw.0.tiles || redraw.0.gm_contour || frame_changed || pack_changed || layout_changed;
     let started = std::time::Instant::now();
     state.drawn_for = Some(key);
     if rebuild_geometry {
@@ -322,6 +327,9 @@ pub(super) fn redraw_gm_map(
         (x1.ceil() as u32).min(grid.cols()),
         (y1.ceil() as u32).min(grid.rows()),
     );
+    if rebuild_geometry && table.session.show_lower_floor {
+        draw_lower_floor_outline(&mut commands, &mut images, scene, &view, window);
+    }
     if textured && let Some(pack) = pack.as_deref() {
         let floor = gm_view.layers.shows(Layer::Floor);
         let walls = gm_view.layers.shows(Layer::Walls);
@@ -552,6 +560,75 @@ pub(super) fn redraw_gm_map(
             "Slow GM map rebuild"
         );
     }
+}
+
+/// Draws one GM-only texture regardless of the number of lower-floor edges.
+fn draw_lower_floor_outline(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    scene: &Scene,
+    view: &GmMapView,
+    window: &Window,
+) {
+    if scene.adjacent_floor(false).is_none() {
+        return;
+    }
+    let grid = scene.grid();
+    let (cell, left, top) = view.fit(grid);
+    let (x0, y0, x1, y1) = view.visible(grid);
+    let size = Vec2::new((x1 - x0) * cell, (y1 - y0) * cell);
+    if size.x <= 0.0 || size.y <= 0.0 {
+        return;
+    }
+    // Rasterize at window scale with a bounded texture even for a dense overview.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let texture_extent = |pixels: f32| pixels.ceil().clamp(1.0, 4096.0) as u32;
+    let (width, height) = (texture_extent(size.x), texture_extent(size.y));
+    let pitch = width as usize;
+    let mut pixels = vec![0; pitch * height as usize * 4];
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let axis = |start: f32, end: f32, pixels: u32, value: f32| {
+        let t = ((value - start) / (end - start)).clamp(0.0, 1.0);
+        #[allow(clippy::cast_precision_loss)]
+        let index = (t * pixels as f32) as u32;
+        index.min(pixels - 1) as usize
+    };
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let edges = table_core::render::lower_floor_edges(
+        scene,
+        (x0 as u32).saturating_sub(1)..x1.ceil() as u32,
+        (y0 as u32).saturating_sub(1)..y1.ceil() as u32,
+    );
+    for (start, end) in edges {
+        #[allow(clippy::cast_precision_loss)]
+        let (x, y, right, bottom) = (start.x as f32, start.y as f32, end.x as f32, end.y as f32);
+        if right < x0 || bottom < y0 || x > x1 || y > y1 {
+            continue;
+        }
+        let first = axis(y0, y1, height, y) * pitch + axis(x0, x1, width, x);
+        let last = axis(y0, y1, height, bottom) * pitch + axis(x0, x1, width, right);
+        let stride = if start.x == end.x { pitch } else { 1 };
+        for index in (first..=last).step_by(stride) {
+            pixels[index * 4..index * 4 + 4].copy_from_slice(&[196, 217, 240, 115]);
+        }
+    }
+    let mut image = Image::new(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.sampler = ImageSampler::nearest();
+    let mut sprite = Sprite::from_image(images.add(image));
+    sprite.custom_size = Some(size);
+    let x = left + x0 * cell + (size.x - window.width()) / 2.0;
+    let y = (window.height() - size.y) / 2.0 - top - y0 * cell;
+    commands.spawn((GmTile, sprite, Transform::from_xyz(x, y, Z_GRID + 0.01)));
 }
 
 /// A see-through picture of the prop or effect the left button puts down, on the cell under
