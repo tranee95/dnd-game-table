@@ -78,6 +78,24 @@ impl RedrawState {
         changed
     }
 
+    fn table_projection_changed(&self, scene: &Scene, table_floor: usize) -> bool {
+        self.scene.as_ref().is_none_or(|old| {
+            if self.table_floor != table_floor
+                || old.floors().len() != scene.floors().len()
+                || !scene.same_floor(old, table_floor)
+            {
+                return true;
+            }
+            let previous = old.at_floor(table_floor);
+            let current = scene.at_floor(table_floor);
+            [false, true].into_iter().any(|above| {
+                let next = current.adjacent_floor(above);
+                next != previous.adjacent_floor(above)
+                    || next.is_some_and(|floor| !scene.same_floor(old, floor))
+            })
+        })
+    }
+
     fn table_light_changed(&self, scene: &Scene, table_floor: usize) -> bool {
         self.scene.as_ref().is_none_or(|old| {
             if self.table_floor != table_floor {
@@ -167,17 +185,8 @@ impl RedrawState {
                 .scene
                 .as_ref()
                 .is_some_and(|old| old.floors().len() > 1))
-            && self.scene.as_ref().is_none_or(|old| {
-                self.table_floor != table_floor
-                    || old.floors().len() != scene.floors().len()
-                    || !scene.same_floor(old, table_floor)
-                    || [false, true].into_iter().any(|above| {
-                        let next = scene.at_floor(table_floor).adjacent_floor(above);
-                        next != old.at_floor(table_floor).adjacent_floor(above)
-                            || next.is_some_and(|floor| !scene.same_floor(old, floor))
-                    })
-                    || casts_changed.into_iter().any(|changed| changed)
-            });
+            && (casts_changed.into_iter().any(|changed| changed)
+                || self.table_projection_changed(scene, table_floor));
         let table_light =
             table_floors && (casts_changed[0] || self.table_light_changed(scene, table_floor));
         self.table_floor = table_floor;
