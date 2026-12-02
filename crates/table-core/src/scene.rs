@@ -590,7 +590,7 @@ impl Scene {
         &self.details
     }
 
-    #[must_use]
+    #[must_use = "use the iterator to inspect the scene's floors"]
     pub fn floors(&self) -> impl ExactSizeIterator<Item = &FloorDetails> {
         self.floors.iter().map(|map| &map.details)
     }
