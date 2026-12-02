@@ -1566,6 +1566,7 @@ fn evening_on_the_stairs(app: &mut App) {
     session.scene.ambient = LightLevel::Dark;
     session.select_floor(1);
     session.scene.ambient = LightLevel::Dark;
+    assert_eq!(session.scene.floor_positions()[0].label, "Mira");
     assert_eq!(
         light_on_floor(&session.scene.at_floor(0), |_| vec![]).get(pos),
         LightLevel::Dark
@@ -1597,6 +1598,22 @@ fn evening_generated_scene(app: &mut App, gm: Entity) {
     use super::generator::{Action, Layout};
     use bevy::ecs::system::RunSystemOnce;
     use table_core::screens::{RegistryButton, RegistryMode, header_buttons};
+    for _ in 0..2 {
+        if app
+            .world()
+            .resource::<library::Library>()
+            .audio_panel
+            .is_some()
+        {
+            press(app, gm, KeyCode::Escape, "");
+        }
+    }
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .audio_panel
+            .is_none()
+    );
     app.world_mut().run_system_once(load_pack).unwrap();
     app.world_mut()
         .get_mut::<Window>(gm)
@@ -1604,6 +1621,7 @@ fn evening_generated_scene(app: &mut App, gm: Entity) {
         .resolution
         .set(1280.0, 800.0);
     app.insert_resource(Screen::Registry);
+    app.update();
     let open = header_buttons(1280.0, RegistryMode::Browse, 0)
         .into_iter()
         .find(|(button, _, _)| *button == RegistryButton::Generate)

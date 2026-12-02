@@ -405,6 +405,21 @@ fn draw_aim_arrow(commands: &mut Commands, start: Vec2, end: Vec2) {
     }
 }
 
+fn draw_aim_distance(commands: &mut Commands, end: Vec2, drop: i64, range: f32) {
+    use bevy::sprite::Anchor;
+    commands.spawn((
+        SpellDrawing,
+        Text2d::new(table_core::tr_format!(
+            "Δ {drop:+} фт · {range:.1} фт",
+            "Δ {drop:+} ft · {range:.1} ft"
+        )),
+        super::ui_font(15.0),
+        bevy::text::TextBackgroundColor(Color::BLACK),
+        Anchor::BOTTOM_LEFT,
+        Transform::from_translation((end + Vec2::splat(5.0)).extend(4.55)),
+    ));
+}
+
 fn draw_floor_aim(
     commands: &mut Commands,
     table: &Table,
@@ -439,17 +454,7 @@ fn draw_floor_aim(
             if area.shape.aimed() {
                 let (drop, range) =
                     table_core::spells::aim_measurements(scene, caster, target, area.origin);
-                commands.spawn((
-                    SpellDrawing,
-                    Text2d::new(table_core::tr_format!(
-                        "Δ {drop:+} фт · {range:.1} фт",
-                        "Δ {drop:+} ft · {range:.1} ft"
-                    )),
-                    super::ui_font(15.0),
-                    bevy::text::TextBackgroundColor(Color::BLACK),
-                    Anchor::BOTTOM_LEFT,
-                    Transform::from_translation((end + Vec2::splat(5.0)).extend(4.55)),
-                ));
+                draw_aim_distance(commands, end, drop, range);
             } else if matches!(area.shape, table_core::spells::Shape::Cylinder { .. }) {
                 label.push_str(&table_core::tr_format!(
                     " · {} · F7/F8: высота",
