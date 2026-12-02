@@ -32,7 +32,7 @@
         name: "Каменное подземелье",
         name_en: "Stone dungeon",
         zones: [
-            (id: "hall", materials: ["stone_tiles", "wall_grey"], props: [
+            (id: "hall", materials: ["stone_tiles", "wall_grey", "cobble"], props: [
                 "column_stone", "statue_stone", "throne", "flag_crimson", "flag_blue",
             ]),
             (id: "corridor", materials: ["cobble", "wall_grey"]),

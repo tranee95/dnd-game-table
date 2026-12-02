@@ -1,6 +1,8 @@
 //! Draws the start menu, the registry and the campaign screens in the GM window, and a
 //! dialog over the map, again only when what they show changed.
 
+mod generator;
+
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::image::ImageSampler;
@@ -211,6 +213,9 @@ pub(super) fn draw_screens(
             };
             // Not a change to redraw for: the pictures are drawn already.
             library.bypass_change_detection().previews.extend(made);
+            if let (Some(state), Some(pack)) = (&library.generator, pack.as_deref()) {
+                generator::draw(&mut pen, state, pack, &mut images);
+            }
         }
     }
 }

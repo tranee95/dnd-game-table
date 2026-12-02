@@ -14,6 +14,7 @@ pub mod edit;
 pub mod effects;
 pub mod files;
 pub mod fog;
+pub mod generation;
 pub mod grid;
 pub mod image_board;
 pub mod keys;

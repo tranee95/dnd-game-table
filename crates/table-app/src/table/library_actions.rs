@@ -355,20 +355,27 @@ pub(super) fn show_campaign_scene(ctx: &mut Ctx, now: f64) -> bool {
 
 /// Makes an empty scene under a free name, saves it and opens it.
 fn new_scene(ctx: &mut Ctx, grid: GridSize) {
-    let file = free_file_name(&ctx.library.dir, crate::tr!("Новая сцена", "New scene"));
-    let mut scene = Scene::new(file.clone(), grid, ThemeId(0));
+    let mut scene = Scene::new(crate::tr!("Новая сцена", "New scene"), grid, ThemeId(0));
     // A new scene is built in the open; the GM hides parts of it for the players later.
     scene.fog_mut().set_all(grid, true);
     scene.ambient = LightLevel::Bright;
+    save_new_scene(ctx, scene);
+}
+
+/// Saves a newly prepared scene and opens it in the editor with the curtain closed.
+pub(super) fn save_new_scene(ctx: &mut Ctx, mut scene: Scene) -> bool {
+    let file = free_file_name(&ctx.library.dir, &scene.name);
+    scene.name.clone_from(&file);
     if let Err(e) = save_scene(&ctx.library.dir, &file, &scene) {
         ctx.library.notice = Some(crate::tr_format!(
             "Не вышло создать сцену: {e}",
             "Could not create scene: {e}"
         ));
-        return;
+        return false;
     }
     ctx.library.reload();
     open_registry_scene(ctx, &file);
+    true
 }
 
 /// Copies a registry scene into the open campaign and prepares its preview.
@@ -403,6 +410,7 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
                 invalid: false,
             });
         }
+        Button::Registry(RegistryButton::Generate) => (),
         Button::Registry(RegistryButton::Import) => start_picker(library),
         Button::Registry(RegistryButton::Trash) => {
             navigate(library, ctx.screen, Nav::open_trash);
