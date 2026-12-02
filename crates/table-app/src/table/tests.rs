@@ -1525,52 +1525,7 @@ fn stair_menu_and_route_hover_keep_the_hall_on_the_player_table() {
     click_map(&mut app);
     assert_eq!(app.world().resource::<Table>().session.route_feet(), 35);
 
-    let cell = pos(4);
-    let menu = stair_click(&mut app, window, cell, Command::StairScale(cell, 0));
-    let menu = scale_click(
-        &mut app,
-        window,
-        cell,
-        menu,
-        0,
-        Command::StairScale(cell, 5),
-    );
-    let menu = scale_click(
-        &mut app,
-        window,
-        cell,
-        menu,
-        5,
-        Command::StairScale(cell, 10),
-    );
-    scale_click(
-        &mut app,
-        window,
-        cell,
-        menu,
-        10,
-        Command::StopOnStair(cell, 10),
-    );
-    assert!(matches!(
-        app.world().resource::<library::Library>().dialog,
-        Some(library::Dialog::StairPosition { .. })
-    ));
-    press(&mut app, window, KeyCode::KeyL, "Лира");
-    press(&mut app, window, KeyCode::Enter, "");
-    app.update();
-    assert_eq!(
-        app.world().resource::<Table>().session.scene.stairs()[0].positions[0].feet,
-        10
-    );
-    let menu = stair_click(&mut app, window, cell, Command::StairScale(cell, 0));
-    scale_click(
-        &mut app,
-        window,
-        cell,
-        menu,
-        0,
-        Command::ResumeStair(cell, 0),
-    );
+    stop_and_resume_from_scale(&mut app, window, pos(4));
     hover(&mut app, 4);
     let gm = &app.world().resource::<Table>().session;
     assert_eq!(gm.measured_points().last().unwrap().1.feet, 5);
@@ -1606,11 +1561,25 @@ fn confirmed_stair_stop_autosaves_without_another_input() {
     let gm = &mut app.world_mut().resource_mut::<Table>().session;
     gm.apply(None, Command::ResumeStair(cell, 0));
     gm.apply(None, Command::StopOnStair(cell, 5));
+    assert_eq!(gm.scene.stairs()[0].positions[0].feet, 5);
     app.update();
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .autosave
+            .pending()
+    );
     app.world_mut()
         .resource_mut::<Time>()
         .advance_by(std::time::Duration::from_secs(3));
     app.update();
+    assert_eq!(app.world().resource::<Table>().session.save_note, None);
+    assert!(
+        !app.world()
+            .resource::<library::Library>()
+            .autosave
+            .pending()
+    );
     let saved = scene_from_ron(&std::fs::read_to_string(path).unwrap()).unwrap();
     assert_eq!(saved.stairs()[0].positions[0].feet, 5);
 }
@@ -1661,4 +1630,24 @@ fn scale_click(
         .set_cursor_position(Some(Vec2::new(x + 12.0, y + ROW_HEIGHT / 2.0)));
     click_map(app);
     layout
+}
+
+fn stop_and_resume_from_scale(app: &mut App, window: Entity, cell: CellPos) {
+    let menu = stair_click(app, window, cell, Command::StairScale(cell, 0));
+    let menu = scale_click(app, window, cell, menu, 0, Command::StairScale(cell, 5));
+    let menu = scale_click(app, window, cell, menu, 5, Command::StairScale(cell, 10));
+    scale_click(app, window, cell, menu, 10, Command::StopOnStair(cell, 10));
+    assert!(matches!(
+        app.world().resource::<library::Library>().dialog,
+        Some(library::Dialog::StairPosition { .. })
+    ));
+    press(app, window, KeyCode::KeyL, "Лира");
+    press(app, window, KeyCode::Enter, "");
+    app.update();
+    assert_eq!(
+        app.world().resource::<Table>().session.scene.stairs()[0].positions[0].feet,
+        10
+    );
+    let menu = stair_click(app, window, cell, Command::StairScale(cell, 0));
+    scale_click(app, window, cell, menu, 0, Command::ResumeStair(cell, 0));
 }
