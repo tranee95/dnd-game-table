@@ -173,7 +173,12 @@ fn stage_one(folder: &Path, source: &Path) -> io::Result<PendingAudio> {
         .rand_bytes(12)
         .tempfile_in(folder)?;
     io::copy(&mut input, &mut copy)?;
-    let duration_ms = measure(copy.path())?;
+    let duration_ms = std::panic::catch_unwind(|| measure(copy.path())).map_err(|_| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "audio decoder rejected the file",
+        )
+    })??;
     copy.as_file().sync_all()?;
     let file = copy
         .path()
@@ -197,24 +202,30 @@ fn stage_one(folder: &Path, source: &Path) -> io::Result<PendingAudio> {
 }
 
 fn measure(path: &Path) -> io::Result<u64> {
-    let mut source = open_audio(path)?;
-    let duration = if let Some(duration) = source.total_duration() {
-        if source.next().is_none() {
-            return Err(io::Error::other("audio contains no samples"));
-        }
-        duration
+    let source = open_audio(path)?;
+    let declared = source.total_duration();
+    let channels = source.channels();
+    let rate = source.sample_rate();
+    let count = if declared.is_some() {
+        source.count()
     } else {
-        // Count decoded samples at a fixed rate without buffering the decoded recording.
-        let channels = source.channels();
-        let rate = source.sample_rate();
-        let count = UniformSourceIterator::new(source, channels, rate).count();
-        if count == 0 {
-            return Err(io::Error::other("audio contains no samples"));
-        }
-        #[allow(clippy::cast_precision_loss)]
-        let seconds = count as f64 / (f64::from(rate.get()) * f64::from(channels.get()));
-        Duration::from_secs_f64(seconds)
+        UniformSourceIterator::new(source, channels, rate).count()
     };
+    if count == 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "audio contains no samples",
+        ));
+    }
+    #[allow(clippy::cast_precision_loss)]
+    let seconds = count as f64 / (f64::from(rate.get()) * f64::from(channels.get()));
+    let duration = Duration::from_secs_f64(seconds);
+    if declared.is_some_and(|length| length.saturating_sub(duration) > Duration::from_micros(1)) {
+        return Err(io::Error::new(
+            io::ErrorKind::UnexpectedEof,
+            "audio ends before its declared duration",
+        ));
+    }
     Ok(u64::try_from(duration.as_millis().max(1)).unwrap_or(u64::MAX))
 }
 
