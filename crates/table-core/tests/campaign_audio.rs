@@ -235,3 +235,25 @@ fn mp3_recordings_are_copied_and_measured() {
         bytes
     );
 }
+
+#[test]
+fn an_incomplete_recording_is_reported_alongside_a_successful_import() {
+    let directory = tempfile::tempdir().unwrap();
+    let incomplete = directory.path().join("Incomplete.wav");
+    let complete = directory.path().join("Complete.wav");
+    let bytes = wav();
+    fs::write(&incomplete, &bytes[..bytes.len() / 2]).unwrap();
+    fs::write(&complete, &bytes).unwrap();
+
+    let mut campaign = Campaign::new("Campaign");
+    let report = import_audio(
+        directory.path(),
+        "campaign",
+        &mut campaign,
+        &[incomplete.clone(), complete],
+    )
+    .unwrap();
+    assert_eq!(report.added.len(), 1);
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].path, incomplete);
+}
