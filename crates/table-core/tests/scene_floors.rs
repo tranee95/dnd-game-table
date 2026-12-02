@@ -290,6 +290,23 @@ fn tavern_projection_uses_only_revealed_hall_cells_and_upper_balcony_geometry() 
     scene.fog_mut().set_all(grid, false);
     scene.fog_mut().set_revealed(grid, room, true);
     scene.select_floor(gallery);
+    scene
+        .set_cell(
+            room,
+            Cell {
+                kind: CellKind::Wall,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    scene.fog_mut().set_revealed(grid, room, false);
+    assert!(!TavernView::new(&scene, gallery).draw_active_tile(room));
+    assert!(
+        table_core::walls::wall_outline_visible(&scene, 0.1, |pos| {
+            TavernView::new(&scene, gallery).draw_active_tile(pos)
+        })
+        .is_empty()
+    );
     assert!(scene.set_cell(room, Cell::default()).is_ok());
     let above = TavernView::new(&scene, gallery);
     assert_eq!(above.cell(deck), FloorProjection::Active);
@@ -330,8 +347,10 @@ fn floors_from_previous_formats_keep_contents_and_can_save_geometry_and_position
     assert!(scene.balcony()[&shifted].deck);
     assert_eq!(scene.floor_positions()[0].pos, shifted);
     let standalone = scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap();
-    assert_eq!(standalone, scene);
+    assert!(standalone.same_content(&scene));
+    assert_eq!(standalone.active_floor(), 0);
     assert_eq!(standalone.floor_positions()[0].label, "Companion");
+    assert!(scene.select_floor(0));
     *campaign.scene_mut(id).unwrap() = scene;
     let embedded = campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap();
     assert_eq!(embedded, campaign);

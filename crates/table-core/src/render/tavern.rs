@@ -59,6 +59,9 @@ impl<'a> TavernView<'a> {
 
     #[must_use]
     pub fn active_surface(&self, pos: CellPos) -> bool {
+        if self.lower.is_none() {
+            return true;
+        }
         let cell = self.active.cell(pos);
         let opening = cell.is_some_and(|cell| cell.kind == CellKind::Floor)
             && self
@@ -66,7 +69,13 @@ impl<'a> TavernView<'a> {
                 .balcony()
                 .get(&pos)
                 .is_some_and(|mark| mark.opening);
-        self.lower.is_none() || (cell.is_some_and(|cell| cell.kind != CellKind::Void) && !opening)
+        cell.is_some_and(|cell| cell.kind != CellKind::Void) && !opening
+    }
+
+    /// Hidden tiles and their outlines must stay out of the transparent cutaway.
+    #[must_use]
+    pub fn draw_active_tile(&self, pos: CellPos) -> bool {
+        self.lower.is_none() || (self.active_surface(pos) && self.is_active_revealed(pos))
     }
 
     fn visible_overhead(&self, upper: &Scene, pos: CellPos, mark: BalconyCell) -> bool {
@@ -106,12 +115,13 @@ impl<'a> TavernView<'a> {
             return true;
         }
         let (width, height) = object.footprint();
-        (0..height).all(|dy| {
-            (0..width).all(|dx| {
-                let pos = CellPos::new(object.pos.x + dx, object.pos.y + dy);
-                self.active_surface(pos) || self.is_active_revealed(pos)
+        let cells = || {
+            (0..height).flat_map(|dy| {
+                (0..width).map(move |dx| CellPos::new(object.pos.x + dx, object.pos.y + dy))
             })
-        })
+        };
+        cells().any(|pos| self.is_active_revealed(pos))
+            && cells().all(|pos| self.active_surface(pos) || self.is_active_revealed(pos))
     }
 
     fn is_active_revealed(&self, pos: CellPos) -> bool {

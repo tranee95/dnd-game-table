@@ -299,7 +299,7 @@ pub(super) fn redraw_gm_map(
         state.overview_layers = Some(gm_view.layers);
     } else if state.overview_layers.take().is_some()
         && pack.is_none()
-        && let Some(light) = light.0.as_ref()
+        && let Some(light) = light.gm.as_deref()
         && let Some(mut image) = images.get_mut(&table.gm_image)
     {
         image.data = Some(pixels(cell_colors(
@@ -456,7 +456,7 @@ pub(super) fn redraw_gm_map(
         // Light and fog over either the tiles or the overview, one texel per cell.
         let lit = gm_view.layers.shows(Layer::Light);
         let fog = gm_view.layers.shows(Layer::Fog);
-        if let Some(map) = light.0.as_ref() {
+        if let Some(map) = light.gm.as_deref() {
             let handle = match &state.shade {
                 Some((_, handle)) => handle.clone(),
                 None => images.add(cell_image(scene)),

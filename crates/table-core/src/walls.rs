@@ -88,6 +88,17 @@ pub fn wall_outline(scene: &Scene, thickness: f32) -> Vec<Strip> {
     wall_outline_region(scene, thickness, 0..grid.cols(), 0..grid.rows())
 }
 
+/// Outlines only walls accepted by the projection, including at cutaway boundaries.
+#[must_use]
+pub fn wall_outline_visible(
+    scene: &Scene,
+    thickness: f32,
+    visible: impl Fn(CellPos) -> bool,
+) -> Vec<Strip> {
+    let grid = scene.grid();
+    wall_outline_in(scene, thickness, 0..grid.cols(), 0..grid.rows(), visible)
+}
+
 /// Outlines walls in the given cell ranges, consulting neighbours across their edges.
 #[must_use]
 pub fn wall_outline_region(
@@ -95,6 +106,16 @@ pub fn wall_outline_region(
     thickness: f32,
     xs: std::ops::Range<u32>,
     ys: std::ops::Range<u32>,
+) -> Vec<Strip> {
+    wall_outline_in(scene, thickness, xs, ys, |_| true)
+}
+
+fn wall_outline_in(
+    scene: &Scene,
+    thickness: f32,
+    xs: std::ops::Range<u32>,
+    ys: std::ops::Range<u32>,
+    visible: impl Fn(CellPos) -> bool,
 ) -> Vec<Strip> {
     let grid = scene.grid();
     let (cols, rows) = (i64::from(grid.cols()), i64::from(grid.rows()));
@@ -107,9 +128,8 @@ pub fn wall_outline_region(
         let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
             return false;
         };
-        scene
-            .cell(CellPos::new(x, y))
-            .is_some_and(|c| c.kind == CellKind::Wall)
+        let pos = CellPos::new(x, y);
+        scene.cell(pos).is_some_and(|c| c.kind == CellKind::Wall) && visible(pos)
     };
     // A wall side gets the line when the cell beyond it is inside the scene and not a wall.
     let open = |x: i64, y: i64| inside(x, y) && !wall(x, y);

@@ -25,7 +25,7 @@ use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
 use table_core::session::Session;
 use table_core::viewport::{GmMapView, GmZoom, ScreenSize, Viewport};
-use table_core::walls::{WALL_LINE, wall_outline};
+use table_core::walls::{WALL_LINE, wall_outline_visible};
 
 use table_core::menu::{Command, Placing};
 use table_core::tools::ModeAction;

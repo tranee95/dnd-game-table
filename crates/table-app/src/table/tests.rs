@@ -631,6 +631,7 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
         session.scene.cell(CellPos::new(3, 3)).unwrap().kind,
         CellKind::Void
     );
+    open_floors(&mut app, window);
     floor_button(&mut app, window, FloorAction::Preview);
     assert!(matches!(
         app.world().resource::<library::Library>().dialog,
@@ -651,6 +652,7 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     assert_eq!(session.table_scene().floor().name, "Gallery");
     assert_eq!(session.viewport, viewport);
     assert!(session.curtain.is_closed());
+    press(&mut app, window, KeyCode::Escape, "");
     paint_floor(&mut app, window, CellPos::new(8, 4));
     paint_floor(&mut app, window, same_cell);
     open_floor_position(&mut app, window, same_cell);

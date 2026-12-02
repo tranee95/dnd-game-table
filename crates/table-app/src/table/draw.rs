@@ -256,23 +256,36 @@ pub(super) fn redraw_map(
         let _ = images.insert(&table.shade_image, smooth_cell_image(scene));
     }
     if changes.light {
-        light_cache.0 = Some(spells::light(&table));
+        light_cache.gm = Some(std::sync::Arc::new(spells::light(&table)));
     }
     let palette = Palette::default();
-    let table_dirty = changes.table_floors
-        || changes.viewport
-        || pack_changed
-        || (scene.floors().len() == 1 && changes.pixels);
-    if table_dirty {
-        light_cache.1 = Some(floors::update_table_pixels(
+    let single = scene.floors().len() == 1;
+    let table_light_changed = changes.table_light || (single && changes.light);
+    if table_light_changed {
+        light_cache.table = if table.session.table_floor() == scene.active_floor() {
+            light_cache.gm.clone()
+        } else {
+            Some(std::sync::Arc::new(floors::floor_light(
+                &table,
+                &table.session.table_scene(),
+            )))
+        };
+    }
+    let shade_changed = changes.table_floors || table_light_changed || pack_changed;
+    let fog_changed = changes.table_floors || (single && changes.fog) || pack_changed;
+    if (shade_changed || fog_changed)
+        && let Some(light) = light_cache.table.as_deref()
+    {
+        floors::update_table_pixels(
             &table,
             pack.is_some(),
             &mut images,
-            &palette,
-        ));
+            light,
+            (shade_changed, fog_changed),
+        );
     }
     if changes.pixels
-        && let Some(light) = light_cache.0.as_ref()
+        && let Some(light) = light_cache.gm.as_deref()
         && let Some(mut image) = images.get_mut(&table.gm_image)
     {
         image.data = Some(pixels(cell_colors(scene, light, &palette, View::Gm)));
@@ -437,10 +450,11 @@ fn spawn_wall_line(
     top: f32,
     cell: f32,
     depth: f32,
+    visible: impl Fn(CellPos) -> bool,
 ) {
     let [red, green, blue] = OUTLINE_RGB;
     let line = Color::srgba_u8(red, green, blue, OUTLINE_ALPHA);
-    for strip in wall_outline(scene, WALL_LINE) {
+    for strip in wall_outline_visible(scene, WALL_LINE, visible) {
         commands.spawn((
             TileSprite,
             Sprite::from_color(line, Vec2::new(strip.width * cell, strip.height * cell)),
@@ -494,7 +508,7 @@ pub(super) fn redraw_tiles(
         &table,
         &pack,
         view.active(),
-        |pos| view.active_surface(pos),
+        |pos| view.draw_active_tile(pos),
         |object| view.show_active_object(object),
         0.0,
     );
@@ -571,7 +585,7 @@ fn draw_floor_tiles(
             }
         }
     }
-    spawn_wall_line(commands, scene, left, top, cell, depth);
+    spawn_wall_line(commands, scene, left, top, cell, depth, draw_cell);
     for (i, object) in scene.objects().iter().enumerate() {
         if !draw_object(object) {
             continue;

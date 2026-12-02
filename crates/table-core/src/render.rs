@@ -26,6 +26,7 @@ pub type Rgba = [u8; 4];
 pub struct RedrawChanges {
     pub gm_contour: bool,
     pub table_floors: bool,
+    pub table_light: bool,
     pub light: bool,
     pub pixels: bool,
     pub fog: bool,
@@ -48,10 +49,10 @@ pub struct RedrawState {
 }
 
 impl RedrawState {
-    fn update_table_spells(&mut self, session: &Session) -> bool {
+    fn update_table_spells(&mut self, session: &Session) -> [bool; 2] {
         if session.scene.floors().len() < 2 {
             self.table_spells.iter_mut().for_each(Vec::clear);
-            return false;
+            return [false; 2];
         }
         let table_floor = session.table_floor();
         let scene = session.table_scene();
@@ -61,8 +62,8 @@ impl RedrawState {
                 .adjacent_floor(false)
                 .map_or(&[], |floor| session.spells_on_floor(floor)),
         ];
-        let mut changed = false;
-        for (last, casts) in self.table_spells.iter_mut().zip(casts) {
+        let mut changed = [false; 2];
+        for ((last, casts), changed) in self.table_spells.iter_mut().zip(casts).zip(&mut changed) {
             if last.len() != casts.len()
                 || last
                     .iter()
@@ -71,10 +72,31 @@ impl RedrawState {
             {
                 last.clear();
                 last.extend_from_slice(casts);
-                changed = true;
+                *changed = true;
             }
         }
         changed
+    }
+
+    fn table_light_changed(&self, scene: &Scene, table_floor: usize) -> bool {
+        self.scene.as_ref().is_none_or(|old| {
+            if self.table_floor != table_floor {
+                return true;
+            }
+            let before = old.at_floor(table_floor);
+            let after = scene.at_floor(table_floor);
+            before.grid() != after.grid()
+                || before.ambient != after.ambient
+                || before.lights() != after.lights()
+                || before.light_zones() != after.light_zones()
+                || before.objects() != after.objects()
+                || before.effects() != after.effects()
+                || before
+                    .cells()
+                    .iter()
+                    .zip(after.cells())
+                    .any(|(a, b)| a.kind != b.kind)
+        })
     }
 
     /// Compare a changed session with the previous render inputs.
@@ -154,8 +176,10 @@ impl RedrawState {
                         next != old.at_floor(table_floor).adjacent_floor(above)
                             || next.is_some_and(|floor| !scene.same_floor(old, floor))
                     })
-                    || casts_changed
+                    || casts_changed.into_iter().any(|changed| changed)
             });
+        let table_light =
+            table_floors && (casts_changed[0] || self.table_light_changed(scene, table_floor));
         self.table_floor = table_floor;
         let light = kinds || objects || sources || spells;
         let pixels = light || fog;
@@ -174,6 +198,7 @@ impl RedrawState {
             tiles: grid || cells || objects || viewport,
             gm_contour: contour_changed,
             table_floors,
+            table_light,
             gm_map: cells || pixels,
             gm_props: grid || objects || notes || floor_changed,
             grid: viewport,

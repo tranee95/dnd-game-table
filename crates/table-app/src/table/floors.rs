@@ -31,46 +31,54 @@ pub(super) fn update_table_pixels(
     table: &Table,
     textured: bool,
     images: &mut Assets<Image>,
-    palette: &Palette,
-) -> LightMap {
+    light: &LightMap,
+    (shade_changed, fog_changed): (bool, bool),
+) {
     let view = TavernView::new(&table.session.scene, table.session.table_floor());
     let active = view.active();
-    let light = floor_light(table, active);
+    let palette = Palette::default();
     if textured {
-        let mut shade = light_shade(active, &light);
-        let mut fog = fog_cover(active, palette);
-        if view.lower().is_some() {
-            let cols = active.grid().cols() as usize;
-            for (index, (shade, fog)) in shade.iter_mut().zip(&mut fog).enumerate() {
-                let pos = CellPos::new(
-                    u32::try_from(index % cols).unwrap_or_default(),
-                    u32::try_from(index / cols).unwrap_or_default(),
-                );
-                if !view.active_surface(pos) {
-                    *shade = [0; 4];
-                    *fog = [0; 4];
+        let dirty = [
+            (
+                &table.shade_image,
+                shade_changed.then(|| light_shade(active, light)),
+            ),
+            (
+                &table.fog_image,
+                fog_changed.then(|| fog_cover(active, &palette)),
+            ),
+        ];
+        for (handle, data) in dirty {
+            let (Some(mut image), Some(mut data)) = (images.get_mut(handle), data) else {
+                continue;
+            };
+            if view.lower().is_some() {
+                let cols = active.grid().cols() as usize;
+                for (idx, color) in data.iter_mut().enumerate() {
+                    let pos = CellPos::new(
+                        u32::try_from(idx % cols).unwrap_or_default(),
+                        u32::try_from(idx / cols).unwrap_or_default(),
+                    );
+                    if !view.active_surface(pos) {
+                        *color = [0; 4];
+                    }
                 }
             }
-        }
-        for (handle, data) in [(&table.shade_image, shade), (&table.fog_image, fog)] {
-            if let Some(mut image) = images.get_mut(handle) {
-                image.data = Some(pixels(data));
-            }
+            image.data = Some(pixels(data));
         }
     } else if let Some(mut image) = images.get_mut(&table.map_image) {
-        let mut colors = cell_colors(&active.table_view(), &light, palette, View::Table);
+        let mut colors = cell_colors(&active.table_view(), light, &palette, View::Table);
         if let Some(lower) = view.lower() {
             let lower_colors = cell_colors(
                 &lower.table_view(),
                 &floor_light(table, lower),
-                palette,
+                &palette,
                 View::Table,
             );
             view.compose(&mut colors, &lower_colors);
         }
         image.data = Some(pixels(colors));
     }
-    light
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -171,10 +179,15 @@ pub(in crate::table) fn redraw_annotations(
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     old: Query<Entity, With<FloorAnnotation>>,
     redraw: Res<MapRedraw>,
+    mut gm_size: Local<Option<(u32, u32)>>,
 ) {
-    if !table.is_changed() && !gm_view.is_changed() && !redraw.0.viewport {
+    let gm_window = gm_windows.single().ok();
+    let dimensions = gm_window.map(|window| (window.width().to_bits(), window.height().to_bits()));
+    if !table.is_changed() && !gm_view.is_changed() && !redraw.0.viewport && *gm_size == dimensions
+    {
         return;
     }
+    *gm_size = dimensions;
     for entity in &old {
         commands.entity(entity).despawn();
     }
@@ -205,7 +218,7 @@ pub(in crate::table) fn redraw_annotations(
         paint.position(at(position.pos), &position.label);
     }
 
-    let Ok(window) = gm_windows.single() else {
+    let Some(window) = gm_window else {
         return;
     };
     let scene = &table.session.scene;

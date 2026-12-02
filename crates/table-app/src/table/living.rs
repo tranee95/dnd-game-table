@@ -3,6 +3,7 @@
 //! sprites, on the table and in the GM's map preview.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -44,7 +45,10 @@ pub(super) struct Art(pub(super) HashMap<Look, (Handle<Image>, f32)>);
 
 /// The light of the last redraw, so living things in the dark are dim too.
 #[derive(Resource, Default)]
-pub(super) struct LightCache(pub Option<LightMap>, pub Option<LightMap>);
+pub(super) struct LightCache {
+    pub gm: Option<Arc<LightMap>>,
+    pub table: Option<Arc<LightMap>>,
+}
 
 /// A pooled sprite drawing one particle; `gm` is true in the GM's map preview.
 #[derive(Component)]
@@ -269,8 +273,8 @@ pub(super) fn animate_effects(
             continue;
         };
         let (at, size) = place(p, *aspect, origin, cell);
-        let light = if living.gm { &light.0 } else { &light.1 };
-        let shown = brightness(p.look, light.as_ref(), p.x, p.y);
+        let light = if living.gm { &light.gm } else { &light.table };
+        let shown = brightness(p.look, light.as_deref(), p.x, p.y);
         if sprite.image != *image {
             sprite.image = image.clone();
         }
