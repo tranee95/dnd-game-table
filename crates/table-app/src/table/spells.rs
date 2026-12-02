@@ -12,8 +12,8 @@ use table_core::grid::CellPos;
 use table_core::light::LightMap;
 use table_core::menu::Placing;
 use table_core::spells::{
-    Area, Burst, Cast, Lasting, PlacedSpell, Point, SPELLS, angle_to, covered, light_with_casts,
-    snap_origin, with_casts,
+    Area, Burst, Cast, Lasting, PlacedSpell, Point, SPELLS, angle_to, covered, snap_origin,
+    with_casts,
 };
 
 use super::gm_menu::GmMenu;
@@ -75,7 +75,7 @@ pub(super) fn floor_casts(spells: &[PlacedSpell]) -> Vec<Cast<'_>> {
 
 /// Light of the map with its spells: darkness, and walls of fire that hide and burn.
 pub(super) fn light(table: &Table) -> LightMap {
-    light_with_casts(&table.session.scene, &casts(table))
+    super::draw::floors::floor_light(table, &table.session.scene)
 }
 const PREVIEW_ALPHA: f32 = 0.3;
 

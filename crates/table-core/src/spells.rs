@@ -649,12 +649,52 @@ pub fn with_casts(scene: &Scene, casts: &[Cast]) -> Scene {
 /// the darkness they spread.
 #[must_use]
 pub fn light_with_casts(scene: &Scene, casts: &[Cast]) -> LightMap {
-    let blocked = with_casts(scene, casts);
-    let mut sources = scene.light_sources();
-    for cast in casts {
-        sources.extend(cast.cells.iter().filter_map(|&c| cast.lasting.light(c)));
+    light_on_floor(scene, |index| {
+        if index == scene.active_floor() {
+            casts.to_vec()
+        } else {
+            Vec::new()
+        }
+    })
+}
+
+/// Lighting for the selected floor using spells at their own elevations.
+#[must_use]
+pub fn light_on_floor<'a>(scene: &Scene, floor_casts: impl Fn(usize) -> Vec<Cast<'a>>) -> LightMap {
+    let mut floors = Vec::new();
+    let mut sources = Vec::new();
+    let target = scene.active_floor();
+    let casts = floor_casts(target);
+    for index in 0..scene.floors().len() {
+        let level = scene.at_floor(index);
+        let other;
+        let spells = if index == target {
+            &casts
+        } else {
+            other = floor_casts(index);
+            &other
+        };
+        let mut lights = level.light_sources();
+        for spell in spells {
+            lights.extend(
+                spell
+                    .cells
+                    .iter()
+                    .filter_map(|&cell| spell.lasting.light(cell)),
+            );
+        }
+        sources.push(lights);
+        floors.push(with_casts(&level, spells));
     }
-    let mut light = compute_scene_lightmap_with_barriers(scene, &blocked, scene.ambient, &sources);
+    let mut light = compute_scene_lightmap_with_barriers(
+        scene,
+        &floors[target],
+        scene.ambient,
+        &sources[target],
+    );
+    if floors.len() > 1 {
+        crate::light::floors::illuminate(&mut light, target, &floors, &sources);
+    }
     for cast in casts.iter().filter(|c| c.lasting == Lasting::Darkness) {
         for &pos in cast.cells {
             light.darken(pos);

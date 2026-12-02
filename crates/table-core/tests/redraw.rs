@@ -105,3 +105,22 @@ fn notes_and_light_do_not_rebuild_unrelated_geometry() {
         }
     );
 }
+
+#[test]
+fn reopening_the_single_floor_hall_drops_gallery_light_from_both_views() {
+    use table_core::light::LightSource;
+    use table_core::scene::BalconyMark;
+    let mut gm = tavern();
+    let original = gm.scene.clone();
+    let pos = CellPos::new(2, 2);
+    gm.scene.add_floor_above("Gallery").unwrap();
+    gm.scene.add_light(LightSource::torch(pos)).unwrap();
+    gm.scene
+        .set_balcony_mark(pos, BalconyMark::FloorOpening, true);
+    gm.select_floor(0);
+    let mut redraw = RedrawState::default();
+    redraw.update(&gm);
+    gm.open_scene(original, gm.viewport);
+    let changes = redraw.update(&gm);
+    assert!(changes.light && changes.table_light);
+}
