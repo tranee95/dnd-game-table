@@ -149,7 +149,7 @@ fn generator_registry_actions_preview_reroll_and_save_with_curtain_closed() {
     let alternate = draft(&app);
     assert_ne!(cells(&alternate), cells(&first));
     let dir = app.world().resource::<Library>().dir.clone();
-    assert!(load_registry(&dir).0.is_empty());
+    assert_eq!(load_registry(&dir).0.as_slice(), []);
     assert_eq!(app.world().resource::<Table>().session.scene, old);
 
     control(&mut app, window, Action::Create);

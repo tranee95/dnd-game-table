@@ -28,8 +28,8 @@ fn dungeon_generation_preserves_paths_and_repeats_seeds() {
         for scene in [&sparse, &first, &second] {
             scene.validate().unwrap();
             assert!(plan.reaches_goals(scene, &pack));
-            assert!(misplaced(scene, &pack.props).is_empty());
-            assert!(!scene.lights().is_empty());
+            assert_eq!(misplaced(scene, &pack.props).as_slice(), []);
+            assert_ne!(scene.lights(), []);
         }
         for y in 0..height {
             for x in 0..width {
