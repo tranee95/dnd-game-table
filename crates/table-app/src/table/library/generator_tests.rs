@@ -27,9 +27,13 @@ fn click(app: &mut App, window: Entity, rect: table_core::registry::TileRect) {
         .resource_mut::<ButtonInput<MouseButton>>()
         .press(MouseButton::Left);
     app.update();
-    app.world_mut()
-        .resource_mut::<ButtonInput<MouseButton>>()
-        .reset(MouseButton::Left);
+    let world = app.world_mut();
+    let opened_editor = *world.resource::<Screen>() == Screen::Edit;
+    let mut mouse = world.resource_mut::<ButtonInput<MouseButton>>();
+    if opened_editor {
+        assert!(!mouse.pressed(MouseButton::Left));
+    }
+    mouse.reset(MouseButton::Left);
 }
 
 fn control(app: &mut App, window: Entity, action: Action) {
