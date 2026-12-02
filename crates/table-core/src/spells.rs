@@ -1346,6 +1346,7 @@ mod tests {
             angle: 0.0,
         };
         let cells = floors::preview(&maps, scene.landing(pos), 0, area).unwrap();
+        assert!(floors::preview(&maps, scene.landing(pos), 1, area).is_err());
         assert_eq!(cells[0].len(), 5);
         assert!(cells[0].contains(&CellPos::new(6, 7)));
         assert!(!cells[0].contains(&CellPos::new(7, 7)));
