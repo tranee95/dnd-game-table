@@ -1,7 +1,14 @@
+#![allow(clippy::unwrap_used)]
+
+use table_core::calibration::Calibration;
 use table_core::campaign::{Campaign, CampaignSceneId, SceneSelection};
 use table_core::files::{campaign_from_ron, campaign_to_ron};
 use table_core::grid::{CellPos, GridSize};
-use table_core::scene::{Scene, ThemeId};
+use table_core::light::LightLevel;
+use table_core::preview::{PropPicture, player_frame};
+use table_core::render::Palette;
+use table_core::scene::{Blocks, NewObject, Rotation, Scene, ThemeId};
+use table_core::viewport::{ScreenSize, Viewport};
 
 #[test]
 fn campaign_panel_detour_cancel_and_return() {
@@ -87,4 +94,52 @@ fn campaign_panel_migrates_format_five() {
     assert_eq!(campaign.current(), Some(CampaignSceneId(1)));
     assert_eq!(campaign.journal()[0].scenes, ["Таверна"]);
     assert!(campaign_to_ron(&campaign).unwrap().contains("format: 6"));
+}
+
+#[test]
+fn player_frame_turns_the_table_crop_and_hides_props_under_fog() {
+    let grid = GridSize::new(3, 1).unwrap();
+    let mut scene = Scene::new("Crop", grid, ThemeId(0));
+    scene.ambient = LightLevel::Bright;
+    scene.fog_mut().set_all(grid, false);
+    scene.fog_mut().set_revealed(grid, CellPos::new(0, 0), true);
+    scene
+        .add_object(NewObject {
+            prop: "bench".into(),
+            pos: CellPos::new(0, 0),
+            width: 2,
+            height: 1,
+            rotation: Rotation::R0,
+            blocks: Blocks::NONE,
+        })
+        .unwrap();
+    let calibration = Calibration::default();
+    let px = calibration.cell_px();
+    let mut viewport = Viewport::new(
+        ScreenSize {
+            width_px: px,
+            height_px: px * 2,
+        },
+        calibration,
+    );
+    viewport.turn_clockwise(grid);
+    let prop = [255, 32, 16, 255, 255, 32, 16, 255];
+    let frame = player_frame(
+        &scene,
+        viewport,
+        |_, _| None,
+        |_| {
+            Some(PropPicture {
+                width: 2,
+                height: 1,
+                rgba: &prop,
+            })
+        },
+    );
+    let sample = |y| {
+        let i = ((y * frame.width + frame.width / 2) * 4) as usize;
+        &frame.pixels[i..i + 4]
+    };
+    assert_eq!(sample(px / 2), &prop[..4]);
+    assert_eq!(sample(3 * px / 2), &Palette::default().fog);
 }

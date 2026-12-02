@@ -78,6 +78,16 @@ pub struct Viewport {
 }
 
 impl Viewport {
+    /// Starts at the new scene's origin with the table's current calibration and turn.
+    #[must_use]
+    pub fn for_scene(self, grid: GridSize) -> Self {
+        let mut next = Self::new(self.screen(), self.calibration());
+        for _ in 0..self.turn() {
+            next.turn_clockwise(grid);
+        }
+        next
+    }
+
     #[must_use]
     pub const fn new(screen: ScreenSize, calibration: Calibration) -> Self {
         Self {
@@ -242,13 +252,7 @@ impl Viewport {
         if x_px >= w || y_px >= h {
             return None;
         }
-        // From the screen to the turned frame of the map.
-        let (x_px, y_px) = match self.turn {
-            1 => (y_px, w - 1 - x_px),
-            2 => (w - 1 - x_px, h - 1 - y_px),
-            3 => (h - 1 - y_px, x_px),
-            _ => (x_px, y_px),
-        };
+        let (x_px, y_px) = self.unturn_pixel(x_px, y_px);
         let shown = self.shown(grid);
         let cell = self.calibration.cell_px();
         let (ox, oy) = self.origin_px(grid);
@@ -256,6 +260,17 @@ impl Viewport {
         let row = y_px.checked_sub(oy)? / cell;
         (col < shown.cols && row < shown.rows)
             .then(|| CellPos::new(shown.first.x + col, shown.first.y + row))
+    }
+
+    /// Converts an in-bounds screen pixel to the map camera's coordinate system.
+    pub(crate) const fn unturn_pixel(&self, x: u32, y: u32) -> (u32, u32) {
+        let (w, h) = (self.screen.width_px, self.screen.height_px);
+        match self.turn {
+            1 => (y, w - 1 - x),
+            2 => (w - 1 - x, h - 1 - y),
+            3 => (h - 1 - y, x),
+            _ => (x, y),
+        }
     }
 }
 

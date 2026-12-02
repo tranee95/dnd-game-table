@@ -399,7 +399,7 @@ pub(super) fn handle_input(
         table.session.scene.image_board.as_ref(),
         &mut images,
     );
-    if !window.focused || library.dialog.is_some() {
+    if !window.focused || library.dialog.is_some() || library.scene_panel.captures_input() {
         state.drag = None;
         wheel.clear();
         return;

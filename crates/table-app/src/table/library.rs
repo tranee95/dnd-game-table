@@ -188,6 +188,7 @@ pub(super) struct Library {
     pub campaigns: Vec<(String, Campaign)>,
     /// The campaign whose screen is shown or whose scene is played.
     pub campaign: Option<String>,
+    pub scene_panel: super::campaign_panel::ScenePanel,
     pub search: String,
     pub scroll: f32,
     pub in_trash: bool,
@@ -221,6 +222,7 @@ impl Library {
             trash: Vec::new(),
             campaigns: Vec::new(),
             campaign: None,
+            scene_panel: super::campaign_panel::ScenePanel::default(),
             search: String::new(),
             scroll: 0.0,
             in_trash: false,
@@ -872,7 +874,7 @@ pub(super) fn screen_input(
         return;
     };
     // The click that brought this screen up belongs to the one before.
-    if screen.is_changed() {
+    if screen.is_changed() || library.scene_panel.captures_input() {
         keys.clear();
         wheel.clear();
         return;

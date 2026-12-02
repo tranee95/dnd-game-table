@@ -81,7 +81,8 @@ Screens, files, library
   `searching`, `is_menu`). The app runs a move through `library::navigate`.
 - `screens` (start menu, registry, campaign screens: layouts, dialogs, `Autosave`, `Curtain`,
   Documents folder candidates), `registry` (scene tiles, search, file names), `campaign`
-  (a campaign keeps its own copies of scenes), `store` (registry folder on disk, trash,
+  (owned scene copies, ordered preparation by scene ID, previous location, and a transient
+  `SceneSelection`), `campaign_panel` (scene panel layout), `store` (registry folder on disk, trash,
   import), `files` (RON formats with a version, atomic write), `pack` (texture packs:
   `pack.ron`, themes, props), `logo`, `demo` (built-in tavern).
 - `preferences` (application settings RON, settings page layout, display assignment and
@@ -120,6 +121,7 @@ constants and a few shared helpers. Submodules in `table/` (the last four were c
 | File | Role |
 |---|---|
 | `library.rs`, `library_actions.rs`, `library_draw.rs` | the screens before the map (start, registry, campaigns), their input, actions on files, drawing; `Library` resource; autosave and the window close button |
+| `campaign_panel.rs` | GM-only campaign scene list, search and drag input, future player frame, confirmation and cancel |
 | `editor.rs` | drawing the scene with the left button (strokes) |
 | `gm_bar.rs`, `gm_menu.rs`, `panel.rs`, `rulers.rs`, `pointer.rs` | menu bar (fog room controls under Map), ribbon, right-click menu, palette and minimap, rulers and status bar, pointer shapes and tints |
 | `map_view.rs` | GM map: textures, light, fog, zoom/pan, Alt + wheel brush resizing, placement previews, red refusals |
@@ -157,8 +159,9 @@ cells relies on the fog layer covering everything**, except where core filters f
 filtered by the fog in core, not only covered by z order.
 The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
 The plus and minus buttons next to the minimap change that same calibration.
-The curtain (`Curtain`, Space) is a black cover sprite over the table; it starts closed and
-closes again whenever a scene is opened.
+The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed.
+Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
+opens it as part of the same action.
 The scene menu's **Изображение для игроков** opens a separate presentation over the battle map.
 The GM chooses a PNG or JPEG, zooms with the wheel, pans with the middle button, adds
 round numbered markers with the left button and removes them with the right button. The
@@ -192,13 +195,22 @@ Screens: `Screen` decides which systems run. `Start` and library screens draw wi
 `library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
 Opening a scene: `library_actions::show_on_map` sets `Library.open`, calls `open_scene`,
 closes the curtain, switches to `Screen::Edit`.
+For campaigns, choosing a location (including Continue or Previous location) sets a GM-only
+selection. `preview::player_frame` uses the same entry viewport as `open_scene` and draws
+calibrated, turned terrain and props with the scene's light and fog. Cancel discards the selection and
+keeps the active map and journal. Confirmation flushes outstanding edits to the outgoing scene,
+atomically writes the campaign with the visit, then changes the live scene and opens the
+curtain. Scene-specific transitions can hook into the successful confirmation in
+`library_actions::show_campaign_scene`.
 Creating a scene asks for width and height from 1 to 1000 cells. Empty input uses 30 × 20.
 At distant GM zoom levels one overview texture replaces the individual terrain sprites.
 
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT`, `CAMPAIGN_FORMAT`, now 5). Format 3 introduced grids of up to 1000 cells
+(`SCENE_FORMAT` 5, `CAMPAIGN_FORMAT` 6). Campaign format 6 adds ordered scene IDs for
+**For today** and the previous location ID. Earlier campaigns start with an empty selection
+of prepared scenes and no previous location. Format 3 introduced grids of up to 1000 cells
 per side and larger fog masks. Format 5 adds windows, paired gates and wall breaches and
 expands legacy rowboats where the extra cells are free. Adding or changing a saved field
 bumps the format with a migration and a fixture (see `AGENTS.md`). Writes that exceed the
@@ -216,7 +228,7 @@ on other platforms. Each data folder contains the following:
 - `Сцены/` one `.ron` per scene, `trash/` for deleted ones, and
   `palette-favorites.txt`;
 - `Кампании/` one `.ron` per campaign (holds copies of its scenes and the session
-  journal).
+  journal, and the prepared scene order).
 Spells are never saved: they live in `Session::spells` only. Edits made to a scene during play in
 a campaign are saved into the campaign's copy.
 
@@ -338,6 +350,8 @@ Dependencies are updated by Renovate. A failing regression test is committed fir
   players can identify both routes from opposite sides of the calibrated table.
 
 ## Known weak spots and the plan
+
+- Discuss an end-of-evening journal note and named scene transitions attached to doors or exits.
 
 Found by the review of 2026-11-29 (list with file and line: the review file in the project
 folder) and being worked off:

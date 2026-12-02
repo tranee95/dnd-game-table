@@ -15,7 +15,7 @@ use table_core::grid::CellPos;
 use table_core::outline::{OUTLINE_PX, outline};
 use table_core::pack::{EFFECT_ART, TexturePack, pack_from_ron, tile_offset};
 use table_core::particles::Look;
-use table_core::preview::shrink;
+use table_core::preview::{Picture, shrink};
 use table_core::render::Rgba;
 
 const PACK: &str = "assets/packs/dndavid";
@@ -36,6 +36,8 @@ pub struct Pack {
     pub terrain_pixels: HashMap<String, Vec<u8>>,
     /// Prop pictures by prop id. A prop whose picture fails to load is simply not drawn.
     pub props: HashMap<String, Tile>,
+    /// Small CPU copies for the GM's fogged player preview.
+    pub prop_previews: HashMap<String, Picture>,
     /// Dark outlines of prop pictures by prop id, `OUTLINE_PX` larger on every side.
     pub outlines: HashMap<String, Tile>,
     /// Pictures under the fires, cut from the maps; a missing one is drawn by the program.
@@ -203,14 +205,21 @@ fn read_pack(dir: &Path) -> Result<TexturePack, String> {
         .and_then(|text| pack_from_ron(&text).map_err(|e| format!("{e:?}")))
 }
 
+type Props = (
+    HashMap<String, Tile>,
+    HashMap<String, Tile>,
+    HashMap<String, Picture>,
+);
+
 fn load_props(
     dir: &Path,
     pack: &TexturePack,
     images: &mut Assets<Image>,
     errors: &mut Vec<String>,
-) -> (HashMap<String, Tile>, HashMap<String, Tile>) {
+) -> Props {
     let mut props = HashMap::new();
     let mut outlines = HashMap::new();
+    let mut previews = HashMap::new();
     for prop in &pack.props {
         match decode(
             &dir.join("objects").join(&prop.file),
@@ -229,6 +238,21 @@ fn load_props(
                     );
                 }
                 let (width, height) = (image.width(), image.height());
+                if let Some(rgba) = image.data.clone()
+                    && let Some(source) = image::RgbaImage::from_raw(width, height, rgba)
+                {
+                    let preview = image::DynamicImage::ImageRgba8(source)
+                        .thumbnail(96, 96)
+                        .into_rgba8();
+                    previews.insert(
+                        prop.id.clone(),
+                        Picture {
+                            width: preview.width(),
+                            height: preview.height(),
+                            pixels: preview.into_raw(),
+                        },
+                    );
+                }
                 props.insert(
                     prop.id.clone(),
                     Tile {
@@ -241,7 +265,7 @@ fn load_props(
             Err(e) => errors.push(e),
         }
     }
-    (props, outlines)
+    (props, outlines, previews)
 }
 
 // Keep palette slots stable even if a shipped manifest is missing on disk.
@@ -285,7 +309,7 @@ fn load_catalog(base: &Path, images: &mut Assets<Image>) -> (Option<Pack>, Vec<S
         } else {
             Tiles::default()
         };
-        let (props, outlines) = if available {
+        let (props, outlines, prop_previews) = if available {
             load_props(&dir, &def, images, &mut errors)
         } else {
             Default::default()
@@ -301,6 +325,7 @@ fn load_catalog(base: &Path, images: &mut Assets<Image>) -> (Option<Pack>, Vec<S
             pack.terrain_pixels.extend(terrain_pixels);
             pack.props.extend(props);
             pack.outlines.extend(outlines);
+            pack.prop_previews.extend(prop_previews);
         } else {
             let mut effects = HashMap::new();
             for (look, file) in EFFECT_ART {
@@ -323,6 +348,7 @@ fn load_catalog(base: &Path, images: &mut Assets<Image>) -> (Option<Pack>, Vec<S
                 tiles,
                 terrain_pixels,
                 props,
+                prop_previews,
                 outlines,
                 effects,
                 minis,

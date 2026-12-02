@@ -293,18 +293,34 @@ fn open_registry_scene(ctx: &mut Ctx, file: &str) {
     }
 }
 
-/// Plays a scene of the open campaign: today's evening starts or goes on, and the next one
-/// starts from here.
-fn play(ctx: &mut Ctx, id: CampaignSceneId) {
+/// Shows a confirmed scene and records the visit in the same campaign write.
+pub(super) fn show_campaign_scene(ctx: &mut Ctx, now: f64) -> bool {
     let Some(file) = ctx.library.campaign.clone() else {
-        return;
+        return false;
     };
-    if let Some(reason) = ctx.library.unavailable.get(&Opened::Campaign {
+    let Some(id) = ctx.library.scene_panel.selection.selected() else {
+        return false;
+    };
+    let Some(table) = ctx.table.as_deref_mut() else {
+        return false;
+    };
+    let opened = Opened::Campaign {
         file: file.clone(),
         id,
-    }) {
-        ctx.library.notice = Some(reason.clone());
-        return;
+    };
+    if let Some(reason) = ctx.library.unavailable.get(&opened) {
+        ctx.library.scene_panel.error = Some(reason.clone());
+        return false;
+    }
+    if ctx.library.open.is_some()
+        && ctx.library.saved_copy.as_ref() != Some(&table.session.scene)
+        && !write_open_scene(ctx.library, table, now)
+    {
+        ctx.library
+            .scene_panel
+            .error
+            .clone_from(&table.session.save_note);
+        return false;
     }
     let today = date_of(
         std::time::SystemTime::now()
@@ -312,17 +328,28 @@ fn play(ctx: &mut Ctx, id: CampaignSceneId) {
             .map_or(0, |d| d.as_secs()),
     );
     let Some(campaign) = ctx.library.campaign_mut(&file) else {
-        return;
+        return false;
     };
-    campaign.start_session(today);
-    if !campaign.open_scene(id) {
-        return;
+    let mut next = campaign.clone();
+    let mut selection = ctx.library.scene_panel.selection;
+    if !selection.show(&mut next, today) {
+        return false;
     }
-    let Some(scene) = campaign.scene(id).cloned() else {
-        return;
+    let Some(scene) = next.scene(id).cloned() else {
+        return false;
     };
-    store_campaign(ctx.library, &file);
-    show_on_map(ctx, scene, Opened::Campaign { file, id }, false);
+    if let Err(error) = save_campaign(&ctx.library.campaigns_dir, &file, &next) {
+        ctx.library.scene_panel.error = Some(error.to_string());
+        return false;
+    }
+    if let Some(campaign) = ctx.library.campaign_mut(&file) {
+        *campaign = next;
+    }
+    show_on_map(ctx, scene, opened, false);
+    if let Some(table) = ctx.table.as_deref_mut() {
+        table.session.curtain.toggle();
+    }
+    true
 }
 
 /// Makes an empty scene under a free name, saves it and opens it.
@@ -343,7 +370,7 @@ fn new_scene(ctx: &mut Ctx, grid: GridSize) {
     open_registry_scene(ctx, &file);
 }
 
-/// Copies a registry scene into the open campaign and plays it.
+/// Copies a registry scene into the open campaign and prepares its preview.
 fn copy_into_campaign(ctx: &mut Ctx, file: &str) {
     let Some(scene) = ctx.library.scene(file).cloned() else {
         return;
@@ -355,8 +382,14 @@ fn copy_into_campaign(ctx: &mut Ctx, file: &str) {
         return;
     };
     let id = campaign.add_scene_copy(&scene, Some(file.to_owned()));
+    if !store_campaign(ctx.library, &campaign_file) {
+        if let Some(campaign) = ctx.library.campaign_mut(&campaign_file) {
+            campaign.remove_scene(id);
+        }
+        return;
+    }
     navigate(ctx.library, ctx.screen, Nav::stop_picking);
-    play(ctx, id);
+    super::campaign_panel::select(ctx.library, id);
 }
 
 /// A button on top of a screen.
@@ -396,7 +429,7 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
         }
         Button::Campaign(CampaignButton::Continue) => {
             if let Some(id) = library.current_campaign().and_then(|(_, c)| c.current()) {
-                play(ctx, id);
+                super::campaign_panel::select(ctx.library, id);
             }
         }
     }
@@ -490,7 +523,7 @@ fn copy_tile(ctx: &mut Ctx, action: TileAction, id: CampaignSceneId) {
         return;
     };
     match action {
-        TileAction::Open => play(ctx, id),
+        TileAction::Open => super::campaign_panel::select(ctx.library, id),
         TileAction::Rename => ctx.library.dialog = Some(Dialog::RenameCopy { id, text: name }),
         TileAction::Delete => ctx.library.dialog = Some(Dialog::RemoveCopy { id, name }),
         TileAction::Tags | TileAction::Restore => {}

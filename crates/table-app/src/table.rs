@@ -33,6 +33,7 @@ use table_core::tools::ModeAction;
 use crate::textures::{Pack, Tile, load_pack};
 
 mod aids;
+mod campaign_panel;
 mod draw;
 mod editor;
 mod gm_bar;
@@ -139,6 +140,7 @@ impl Plugin for TablePlugin {
                     library::show_screen,
                     settings::settings_input.run_if(resource_equals(Screen::Start)),
                     library::start_input.run_if(resource_equals(Screen::Start)),
+                    campaign_panel::input,
                     library::screen_input.run_if(not(resource_equals(Screen::Start))),
                     library::autosave
                         .run_if(resource_equals(Screen::Edit))
@@ -153,20 +155,30 @@ impl Plugin for TablePlugin {
                 (
                     follow_table_size,
                     follow_gm_size,
-                    begin_edit.run_if(in_edit),
-                    handle_keys.run_if(in_edit),
-                    gm_menu::handle_menu.run_if(in_edit),
-                    gm_bar::handle_bar.run_if(in_edit),
-                    panel::handle_panel.run_if(in_edit),
-                    input::pick_on_double_click.run_if(in_edit),
-                    map_view::apply_view_wants,
-                    map_view::zoom_and_drag.run_if(in_edit),
-                    (grow_map, place_on_click, spells::aim_spell)
+                    (
+                        begin_edit,
+                        handle_keys,
+                        gm_menu::handle_menu,
+                        gm_bar::handle_bar,
+                        panel::handle_panel,
+                        input::pick_on_double_click,
+                    )
                         .chain()
-                        .run_if(in_edit),
-                    paint_fog.run_if(in_edit),
-                    editor::draw_scene.run_if(in_edit),
-                    remove_props.run_if(in_edit),
+                        .run_if(in_edit)
+                        .run_if(campaign_controls_free),
+                    map_view::apply_view_wants,
+                    (
+                        map_view::zoom_and_drag,
+                        grow_map,
+                        place_on_click,
+                        spells::aim_spell,
+                        paint_fog,
+                        editor::draw_scene,
+                        remove_props,
+                    )
+                        .chain()
+                        .run_if(in_edit)
+                        .run_if(campaign_controls_free),
                     (spells::expire_spells.run_if(in_edit), finish_edit).chain(),
                     image_board::handle_input,
                 )
@@ -199,6 +211,7 @@ impl Plugin for TablePlugin {
                         spells::glow_spells,
                     ),
                     (library::show_curtain, image_board::draw),
+                    campaign_panel::draw,
                 )
                     .chain()
                     .in_set(TableSet::Redraw),
@@ -298,18 +311,17 @@ fn in_edit(
         && library.is_none_or(|l| l.dialog.is_none())
 }
 
+fn campaign_controls_free(library: Res<library::Library>) -> bool {
+    !library.scene_panel.captures_input()
+}
+
 /// The GM window's camera: it sees the map and its tools, or the menus before them.
 #[derive(Component)]
 struct GmCamera;
 
 /// Puts a scene from the registry on the table, turned as before.
 fn open_scene(table: &mut Table, scene: Scene) {
-    let grid = scene.grid();
-    let old = table.session.viewport;
-    let mut viewport = Viewport::new(old.screen(), old.calibration());
-    for _ in 0..old.turn() {
-        viewport.turn_clockwise(grid);
-    }
+    let viewport = table.session.viewport.for_scene(scene.grid());
     table.session.open_scene(scene, viewport);
 }
 
