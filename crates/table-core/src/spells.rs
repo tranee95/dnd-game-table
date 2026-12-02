@@ -1467,7 +1467,7 @@ mod tests {
         let maps = (0..3)
             .map(|i| scene.at_floor(i).into_owned())
             .collect::<Vec<_>>();
-        assert!(floors::preview(&maps, middle, 1, area).unwrap()[2].is_empty());
+        assert_eq!(floors::preview(&maps, middle, 1, area).unwrap()[2], []);
     }
 
     fn cells(list: &[(u32, u32)]) -> Vec<CellPos> {
