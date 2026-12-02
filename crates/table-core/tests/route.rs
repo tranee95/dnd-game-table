@@ -128,7 +128,7 @@ fn legacy_balcony_files_keep_markers_and_new_stairs_round_trip() {
     gm.apply(None, Command::ToggleStair(cell));
     gm.apply(None, Command::StairLength(cell, Some(true)));
     gm.scene.grow_to_include(-1, -1).unwrap();
-    let stair = gm.scene.stairs()[0];
+    let stair = &gm.scene.stairs()[0];
     assert_eq!(stair.manual_ft, Some(15));
     assert!(!stair.open);
     assert!(stair.ends.iter().all(|p| p.cell == CellPos::new(1, 1)));
@@ -248,7 +248,10 @@ fn lyra_resumes_from_either_landing_without_moving_until_confirmation() {
     use table_core::files::{scene_from_ron, scene_to_ron};
     let mut gm = session();
     let cell = CellPos::new(0, 0);
-    gm.open_scene(scene_from_ron(include_str!("fixtures/scene_v9_stairs.ron")).unwrap(), gm.viewport);
+    gm.open_scene(
+        scene_from_ron(include_str!("fixtures/scene_v9_stairs.ron")).unwrap(),
+        gm.viewport,
+    );
     assert!(gm.stop_on_stair(cell, "Lyra", 10));
     assert!(gm.stop_on_stair(cell, "Mira", 5));
     gm.apply(None, Command::ClearRoute);
@@ -270,3 +273,37 @@ fn lyra_resumes_from_either_landing_without_moving_until_confirmation() {
     assert_eq!(saved.stairs()[0].positions[0].name, "Mira");
 }
 
+#[test]
+fn stair_positions_follow_the_table_fog_curtain_and_campaign_copy() {
+    use table_core::files::{campaign_from_ron, campaign_to_ron};
+    let mut campaign = campaign_from_ron(include_str!("fixtures/campaign_v11_stairs.ron")).unwrap();
+    let mut gm = session();
+    let copy = &campaign.scenes()[0];
+    let id = copy.id;
+    gm.open_scene(copy.scene.clone(), gm.viewport);
+    let cell = CellPos::new(0, 0);
+    assert!(gm.scene.stairs()[0].positions.is_empty());
+    assert!(gm.stop_on_stair(cell, "Lyra", 10));
+    assert!(gm.stop_on_stair(cell, "Mira", 5));
+    assert!(gm.table_stair_positions().is_empty());
+    gm.curtain.toggle();
+    let lower = gm.table_stair_positions();
+    assert_eq!(lower.len(), 1);
+    assert!(lower[0].1.contains("Lyra, 10"));
+    gm.select_floor(1);
+    assert_eq!(lower, gm.table_stair_positions());
+    gm.show_selected_floor();
+    let upper = gm.table_stair_positions();
+    assert!(upper[0].1.contains("Lyra, 5"));
+    assert!(upper[0].1.contains("Mira, 10"));
+    let grid = gm.scene.grid();
+    gm.scene.fog_mut().set_revealed(grid, cell, false);
+    assert!(gm.table_stair_positions().is_empty());
+    assert_eq!(gm.scene.stairs()[0].positions.len(), 2);
+    gm.select_floor(0);
+    *campaign.scene_mut(id).unwrap() = gm.scene;
+    assert_eq!(
+        campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap(),
+        campaign
+    );
+}

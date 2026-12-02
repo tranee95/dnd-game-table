@@ -120,6 +120,13 @@ pub fn stair_menu(
     if let Some(stair) = session.scene.stair_at(end) {
         let feet = stair.feet(&session.scene);
         vec![
+            item(
+                crate::tr!(
+                    "На лестнице · остановиться здесь…",
+                    "On stairs · stop here…"
+                ),
+                Command::StairScale(cell, 0),
+            ),
             title(&crate::tr_format!(
                 "Длина пути: {feet} фт",
                 "Flight length: {feet} ft"
@@ -176,6 +183,66 @@ pub fn stair_menu(
             Command::StartStair(cell),
         )]
     }
+}
+
+/// The GM can inspect the same scale from either landing.
+#[must_use]
+pub fn stair_scale(session: &crate::session::Session, cell: CellPos, feet: u64) -> Vec<MenuEntry> {
+    let scene = &session.scene;
+    let Some(stair) = scene.stair_at(scene.landing(cell)) else {
+        return Vec::new();
+    };
+    let [low, high] = stair.ascending(scene);
+    let length = stair.feet(scene);
+    let low = &scene.floors().nth(low.floor).unwrap().name;
+    let high = &scene.floors().nth(high.floor).unwrap().name;
+    let mut rows = vec![title(&format!("{low}  0 — {length}  {high}"))];
+    if feet > 0 {
+        rows.push(item("−5", Command::StairScale(cell, feet - 5)));
+    }
+    rows.push(item(
+        crate::tr_format!("Остановиться здесь · {feet} фт", "Stop here · {feet} ft"),
+        Command::StopOnStair(cell, feet),
+    ));
+    if feet < length {
+        rows.push(item("+5", Command::StairScale(cell, feet + 5)));
+    }
+    rows.extend(stair.positions.iter().enumerate().map(|(i, p)| {
+        item(
+            crate::tr_format!(
+                "Продолжить маршрут · {} · {} фт",
+                "Continue route · {} · {} ft",
+                p.name,
+                p.feet
+            ),
+            Command::ResumeStair(cell, i),
+        )
+    }));
+    rows
+}
+
+#[must_use]
+pub fn confirm_stair_exit(
+    session: &crate::session::Session,
+    cell: Option<CellPos>,
+) -> Option<MenuEntry> {
+    let (i, name) = session.resumed_stair.as_ref()?;
+    let measure = session.measured_points().take(session.route.len()).last()?;
+    (Some(measure.0) == cell
+        && measure.1.floor == session.scene.active_floor()
+        && session
+            .scene
+            .stairs()
+            .get(*i)?
+            .positions
+            .iter()
+            .any(|p| &p.name == name))
+    .then(|| {
+        item(
+            crate::tr_format!("Подтвердить выход · {name}", "Confirm exit · {name}"),
+            Command::ConfirmStairExit,
+        )
+    })
 }
 
 /// The editor selects one side of the clicked balcony cell before choosing its edge style.

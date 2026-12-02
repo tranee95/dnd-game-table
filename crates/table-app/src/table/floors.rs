@@ -214,6 +214,11 @@ pub(in crate::table) fn redraw_annotations(
     for (pos, mark) in view.shown_balcony().filter(|(pos, _)| in_frame(*pos)) {
         paint.balcony(at(pos), mark, false, false);
     }
+    for (cell, label) in table.session.table_stair_positions() {
+        if in_frame(cell) {
+            paint.position(at(cell) + Vec2::Y * side * 0.45, &label);
+        }
+    }
     for position in view.shown_positions().filter(|m| in_frame(m.pos)) {
         paint.position(at(position.pos), &position.label);
     }

@@ -229,7 +229,10 @@ pub(super) fn handle_menu(
         let here = cell
             .map(|c| here_at(&table, pack.as_deref(), c))
             .unwrap_or_default();
-        let entries = context_menu(&table.session.scene, cell, &here);
+        let mut entries = context_menu(&table.session.scene, cell, &here);
+        if let Some(confirm) = table_core::cell_menu::confirm_stair_exit(&table.session, cell) {
+            entries.insert(0, confirm);
+        }
         if entries.is_empty() {
             menu.close();
             return;
@@ -365,6 +368,11 @@ pub(super) fn redraw_menu(
 fn submenu(table: &Table, pack: Option<&Pack>, command: Command) -> Option<Vec<MenuEntry>> {
     let scene = &table.session.scene;
     match command {
+        Command::StairScale(cell, feet) => Some(table_core::cell_menu::stair_scale(
+            &table.session,
+            cell,
+            feet,
+        )),
         Command::StairMenu(cell) => Some(table_core::cell_menu::stair_menu(
             &table.session,
             cell,

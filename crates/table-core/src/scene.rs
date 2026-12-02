@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 mod balcony;
 mod stairs;
 pub use balcony::{BalconyCell, BalconyEdge, BalconyMark, FloorPosition};
-pub use stairs::{Landing, Stair};
+pub use stairs::{Landing, Stair, StairPosition};
 
 use crate::effects::{EffectId, EffectKind, PlacedEffect};
 use crate::fog::Fog;
@@ -658,6 +658,24 @@ impl Scene {
         {
             return false;
         }
+        if self.details.elevation_ft != elevation_ft {
+            let previous = self.details.elevation_ft;
+            self.details.elevation_ft = elevation_ft;
+            let invalid = self.stairs.iter().any(|stair| {
+                let Some(end) = stair.ends.iter().find(|e| e.floor == self.active_floor) else {
+                    return false;
+                };
+                let other = stair.other(*end).expect("an end of this stair");
+                let other_height = self.floors[other.floor].details.elevation_ft;
+                !stair.positions.is_empty()
+                    && ((previous < other_height) != (elevation_ft < other_height)
+                        || stair.positions.iter().any(|p| p.feet >= stair.feet(self)))
+            });
+            if invalid {
+                self.details.elevation_ft = previous;
+                return false;
+            }
+        }
         if self.details.name != name
             || self.details.elevation_ft != elevation_ft
             || self.details.ceiling != ceiling
@@ -1232,6 +1250,16 @@ impl Scene {
                 })
             {
                 return corrupt("invalid stair");
+            }
+            let mut names = std::collections::HashSet::new();
+            if stair.positions.iter().any(|p| {
+                p.name.trim().is_empty()
+                    || !names.insert(&p.name)
+                    || p.feet == 0
+                    || p.feet >= stair.feet(self)
+                    || p.feet % 5 != 0
+            }) {
+                return corrupt("invalid stair position");
             }
         }
         let mut elevations = std::collections::HashSet::new();

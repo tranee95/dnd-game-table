@@ -24,7 +24,7 @@ use crate::scene::Scene;
 /// Format 7 stores independent floors on a shared grid.
 /// Format 8 adds balcony geometry and floor position markers.
 /// Format 9 adds linked stair landings. Older scenes default to an empty list.
-pub const SCENE_FORMAT: u32 = 9;
+pub const SCENE_FORMAT: u32 = 10;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
 /// Format 6 stores the session plan and the previous location.
 /// Format 7 stores the audio library and scene assignments.
@@ -32,7 +32,7 @@ pub const SCENE_FORMAT: u32 = 9;
 /// Format 9 adds campaign handouts and scene links. Older saves default to an empty library.
 /// Format 10 supports balcony geometry and floor position markers in embedded scenes.
 /// Format 11 stores those stairs in campaign copies.
-pub const CAMPAIGN_FORMAT: u32 = 11;
+pub const CAMPAIGN_FORMAT: u32 = 12;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -334,7 +334,7 @@ mod tests {
     fn scene_round_trips() {
         let scene = sample_scene();
         let text = scene_to_ron(&scene).unwrap();
-        assert!(text.contains("format: 9"), "{text}");
+        assert!(text.contains("format: 10"), "{text}");
         assert_eq!(scene_from_ron(&text).unwrap(), scene);
     }
 
@@ -375,11 +375,11 @@ mod tests {
     fn refuses_newer_format() {
         let text = scene_to_ron(&sample_scene())
             .unwrap()
-            .replace("format: 9", "format: 10");
+            .replace("format: 10", "format: 11");
         assert_eq!(
             scene_from_ron(&text),
             Err(FileError::Newer {
-                found: 10,
+                found: 11,
                 supported: SCENE_FORMAT
             })
         );
@@ -472,21 +472,21 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 11", "format: 12")),
-            Err(FileError::Newer { found: 12, .. })
+            campaign_from_ron(&text.replace("format: 12", "format: 13")),
+            Err(FileError::Newer { found: 13, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
 
-    /// A format 1 campaign still loads, and new ones are written as format 11: a program that
+    /// A format 1 campaign still loads, and new ones are written as format 12: a program that
     /// does not know a field refuses the file instead of dropping the field on its next save.
     #[test]
-    fn campaigns_are_written_as_format_11_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_12_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 11"), "{text}");
+        assert!(text.contains("format: 12"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 11", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 12", "format: 1")).unwrap(),
             c
         );
     }

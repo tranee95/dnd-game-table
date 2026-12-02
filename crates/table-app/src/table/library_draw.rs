@@ -778,6 +778,11 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
             "",
             crate::tr!("Готово", "Done"),
         ),
+        Dialog::StairPosition { feet, .. } => (
+            crate::tr_format!("Имя персонажа · {feet} фт", "Character name · {feet} ft"),
+            "",
+            crate::tr!("Подтвердить", "Confirm"),
+        ),
         Dialog::FloorPosition { .. } => (
             crate::tr!("Отметить позицию на этаже", "Mark position on floor").to_owned(),
             "",

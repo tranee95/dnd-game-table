@@ -1498,6 +1498,7 @@ fn stair_menu_and_route_hover_keep_the_hall_on_the_player_table() {
             .unwrap()
             .set_cursor_position(Some(Vec2::new(x + 12.0, y + ROW_HEIGHT / 2.0)));
         click_map(app);
+        layout
     };
     let switch = |app: &mut App, action| {
         open_floors(app, window);
@@ -1541,4 +1542,46 @@ fn stair_menu_and_route_hover_keep_the_hall_on_the_player_table() {
     assert_eq!(gm.table_floor(), 0);
     click_map(&mut app);
     assert_eq!(app.world().resource::<Table>().session.route_feet(), 35);
+
+    let cell = pos(4);
+    let scale_click = |app: &mut App, parent: MenuLayout, feet, command| {
+        let rows = table_core::cell_menu::stair_scale(
+            &app.world().resource::<Table>().session,
+            cell,
+            feet,
+        );
+        let row = rows
+            .iter()
+            .position(|entry| entry.command == Some(command))
+            .unwrap();
+        let layout = MenuLayout::place(parent.left, parent.top, rows.len(), 1280.0, 720.0);
+        let (x, y) = layout.row_corner(row);
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(x + 12.0, y + ROW_HEIGHT / 2.0)));
+        click_map(app);
+        layout
+    };
+    let menu = stair_click(&mut app, cell, Command::StairScale(cell, 0));
+    let menu = scale_click(&mut app, menu, 0, Command::StairScale(cell, 5));
+    let menu = scale_click(&mut app, menu, 5, Command::StairScale(cell, 10));
+    scale_click(&mut app, menu, 10, Command::StopOnStair(cell, 10));
+    assert!(matches!(
+        app.world().resource::<library::Library>().dialog,
+        Some(library::Dialog::StairPosition { .. })
+    ));
+    press(&mut app, window, KeyCode::KeyL, "Лира");
+    press(&mut app, window, KeyCode::Enter, "");
+    app.update();
+    assert_eq!(
+        app.world().resource::<Table>().session.scene.stairs()[0].positions[0].feet,
+        10
+    );
+    let menu = stair_click(&mut app, cell, Command::StairScale(cell, 0));
+    scale_click(&mut app, menu, 0, Command::ResumeStair(cell, 0));
+    hover(&mut app, 4);
+    let gm = &app.world().resource::<Table>().session;
+    assert_eq!(gm.measured_points().last().unwrap().1.feet, 5);
+    assert_eq!(gm.scene.stairs()[0].positions[0].feet, 10);
 }

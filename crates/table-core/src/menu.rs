@@ -104,6 +104,10 @@ pub enum Command {
     StairLength(CellPos, Option<bool>),
     RemoveStair(CellPos),
     ClearRoute,
+    StairScale(CellPos, u64),
+    StopOnStair(CellPos, u64),
+    ResumeStair(CellPos, usize),
+    ConfirmStairExit,
     CenterGmOn(CellPos),
     /// Saves the scene and goes back to the registry of scenes, or to the campaign in play.
     ToRegistry,
