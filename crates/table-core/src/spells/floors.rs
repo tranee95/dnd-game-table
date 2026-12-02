@@ -184,6 +184,9 @@ pub fn preview(
         return Err(caster);
     }
     if area.shape.aimed() {
+        if caster.floor == target && Point::center(caster.cell) == area.origin {
+            return Err(caster);
+        }
         return Ok(volume_slices(
             maps,
             caster.floor,

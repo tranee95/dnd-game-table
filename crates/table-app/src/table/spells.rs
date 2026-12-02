@@ -379,6 +379,32 @@ pub(super) fn draw_spells(
     );
 }
 
+fn draw_aim_arrow(commands: &mut Commands, start: Vec2, end: Vec2) {
+    let color = Color::srgb(1.0, 0.82, 0.25);
+    let Some(direction) = (end - start).try_normalize() else {
+        commands.spawn((
+            SpellDrawing,
+            Sprite::from_color(color, Vec2::splat(7.0)),
+            Transform::from_translation(end.extend(4.4)),
+        ));
+        return;
+    };
+    let base = end - direction * 8.0;
+    for from in [
+        start,
+        base + direction.perp() * 4.0,
+        base - direction.perp() * 4.0,
+    ] {
+        let delta = end - from;
+        commands.spawn((
+            SpellDrawing,
+            Sprite::from_color(color, Vec2::new(delta.length(), 2.0)),
+            Transform::from_translation(((from + end) * 0.5).extend(4.4))
+                .with_rotation(Quat::from_rotation_z(delta.to_angle())),
+        ));
+    }
+}
+
 fn draw_floor_aim(
     commands: &mut Commands,
     table: &Table,
@@ -431,13 +457,7 @@ fn draw_floor_aim(
                     area.shape.size_label()
                 ));
             }
-            let delta = end - start;
-            commands.spawn((
-                SpellDrawing,
-                Sprite::from_color(Color::srgb(1.0, 0.82, 0.25), Vec2::new(delta.length(), 2.0)),
-                Transform::from_translation(((start + end) * 0.5).extend(4.4))
-                    .with_rotation(Quat::from_rotation_z(delta.to_angle())),
-            ));
+            draw_aim_arrow(commands, start, end);
         }
         match &aim.slices {
             Some(Ok(slices)) => {
@@ -457,6 +477,17 @@ fn draw_floor_aim(
                 } else {
                     table_core::tr!(" · Щелчок: закрепить цель", " · Click: lock target")
                 });
+            }
+            Some(Err(_))
+                if target == caster.floor
+                    && aim.preview.is_some_and(|a| {
+                        a.shape.aimed() && a.origin == Point::center(caster.cell)
+                    }) =>
+            {
+                label.push_str(table_core::tr!(
+                    " · Укажите другую клетку",
+                    " · Choose another cell"
+                ));
             }
             Some(Err(hit)) => {
                 label.push_str(&table_core::tr_format!(
