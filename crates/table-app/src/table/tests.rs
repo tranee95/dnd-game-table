@@ -489,7 +489,7 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
     click(&mut app, preview.show);
     assert_eq!(app.world().resource::<Table>().session.scene.name, "Замок");
     let (reopened, errors) = load_campaigns(&path);
-    assert!(errors.is_empty());
+    assert_eq!(errors.len(), 0, "{errors:?}");
     let (_, campaign) = &reopened[0];
     assert_eq!(campaign.today(), &[tavern_id, castle_id]);
     assert_eq!(campaign.previous(), Some(mill_id));

@@ -90,7 +90,7 @@ fn campaign_panel_detour_cancel_and_return() {
 fn campaign_panel_migrates_format_five() {
     let old = include_str!("fixtures/campaign_v5.ron");
     let campaign = campaign_from_ron(old).unwrap();
-    assert!(campaign.today().is_empty());
+    assert_eq!(campaign.today(), []);
     assert_eq!(campaign.previous(), None);
     assert_eq!(campaign.current(), Some(CampaignSceneId(1)));
     assert_eq!(campaign.journal()[0].scenes, ["Таверна"]);
