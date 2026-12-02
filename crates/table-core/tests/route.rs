@@ -73,3 +73,172 @@ fn route_goes_around_a_closed_door_and_never_cuts_its_corner() {
             .all(|leg| { leg[0].x.abs_diff(leg[1].x).max(leg[0].y.abs_diff(leg[1].y)) == 1 })
     );
 }
+
+#[test]
+fn hall_stair_gallery_costs_35_feet_and_keeps_tv_downstairs() {
+    let mut gm = session();
+    let pos = |x| CellPos::new(x, 2);
+    let gallery = gm.scene.add_floor_above("Gallery").unwrap();
+    for x in 4..=6 {
+        gm.scene
+            .set_cell(
+                pos(x),
+                Cell {
+                    kind: CellKind::Floor,
+                    ..Cell::default()
+                },
+            )
+            .unwrap();
+    }
+    gm.select_floor(0);
+    gm.apply(None, Command::StartStair(pos(2)));
+    gm.select_floor(gallery);
+    gm.apply(None, Command::FinishStair(pos(4)));
+    for (from, start, to, end) in [(0, 0, gallery, 6), (gallery, 6, 0, 0)] {
+        gm.apply(None, Command::ClearRoute);
+        gm.select_floor(from);
+        gm.apply(None, Command::RoutePoint(pos(start)));
+        gm.select_floor(to);
+        gm.apply(None, Command::RoutePoint(pos(end)));
+        assert_eq!(gm.route_feet(), 35);
+        let (last, _) = gm
+            .measured_points()
+            .take_while(|(_, m)| m.feet <= 30)
+            .last()
+            .unwrap();
+        assert_eq!(last, pos(if from == 0 { 5 } else { 1 }));
+        assert_eq!(gm.table_floor(), 0);
+    }
+}
+
+#[test]
+fn legacy_balcony_files_keep_markers_and_new_stairs_round_trip() {
+    use table_core::files::{campaign_from_ron, campaign_to_ron, scene_from_ron, scene_to_ron};
+    let scene = scene_from_ron(include_str!("fixtures/scene_v8_balcony.ron")).unwrap();
+    let mut campaign =
+        campaign_from_ron(include_str!("fixtures/campaign_v10_balcony.ron")).unwrap();
+    assert_eq!(campaign.scenes()[0].scene, scene);
+    let mut gm = session();
+    gm.open_scene(scene, gm.viewport);
+    let cell = CellPos::new(0, 0);
+    gm.apply(None, Command::StartStair(cell));
+    gm.select_floor(1);
+    assert_eq!(gm.scene.floor_positions()[0].label, "Mira");
+    gm.apply(None, Command::FinishStair(cell));
+    gm.apply(None, Command::ToggleStair(cell));
+    gm.apply(None, Command::StairLength(cell, Some(true)));
+    gm.scene.grow_to_include(-1, -1).unwrap();
+    let stair = gm.scene.stairs()[0];
+    assert_eq!(stair.manual_ft, Some(15));
+    assert!(!stair.open);
+    assert!(stair.ends.iter().all(|p| p.cell == CellPos::new(1, 1)));
+    gm.select_floor(0);
+    let id = campaign.scenes()[0].id;
+    *campaign.scene_mut(id).unwrap() = gm.scene.clone();
+    assert_eq!(
+        gm.scene,
+        scene_from_ron(&scene_to_ron(&gm.scene).unwrap()).unwrap()
+    );
+    assert_eq!(
+        campaign,
+        campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap()
+    );
+}
+
+#[test]
+fn preview_and_forced_stair_preserve_parity_and_exclude_blocked_landings() {
+    let mut gm = session();
+    let p = CellPos::new;
+    let base = p(2, 2);
+    let upper = p(4, 2);
+    let goal = p(5, 3);
+    gm.scene.add_floor_above("Gallery").unwrap();
+    for x in 0..8 {
+        for y in 0..8 {
+            gm.scene
+                .set_cell(
+                    p(x, y),
+                    Cell {
+                        kind: CellKind::Floor,
+                        ..Cell::default()
+                    },
+                )
+                .unwrap();
+        }
+    }
+    gm.select_floor(0);
+    gm.apply(None, Command::StartStair(base));
+    gm.select_floor(1);
+    gm.apply(None, Command::FinishStair(upper));
+    gm.select_floor(0);
+    gm.apply(None, Command::RoutePoint(p(1, 1)));
+    gm.select_floor(1);
+    gm.apply(None, Command::RoutePoint(p(8, 8)));
+    assert_eq!(gm.unreachable_target(), Some(p(8, 8)));
+    gm.preview_route(None, Some(goal));
+    assert_eq!(gm.unreachable_target(), None);
+    assert_eq!(gm.measured_points().last().unwrap().1.feet, 30);
+    assert_eq!(gm.route_feet(), 0);
+    assert_eq!(gm.table_floor(), 0);
+    gm.select_floor(0);
+    gm.apply(None, Command::TraverseStair(base));
+    assert_eq!(gm.scene.active_floor(), 1);
+    gm.apply(None, Command::RoutePoint(goal));
+    assert_eq!(gm.route_feet(), 30);
+    gm.apply(None, Command::ClearRoute);
+    gm.scene
+        .set_cell(
+            upper,
+            Cell {
+                kind: CellKind::Wall,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    gm.select_floor(0);
+    gm.apply(None, Command::RoutePoint(base));
+    gm.select_floor(1);
+    gm.apply(None, Command::RoutePoint(goal));
+    assert_eq!(gm.route_unreachable, Some(goal));
+    gm.select_floor(0);
+    gm.apply(None, Command::TraverseStair(base));
+    assert_eq!(gm.scene.active_floor(), 0);
+}
+
+#[test]
+fn automatic_route_chooses_shorter_flight_and_manual_route_uses_selected_one() {
+    let mut gm = session();
+    let a = CellPos::new(1, 2);
+    let b = CellPos::new(2, 2);
+    gm.scene.add_floor_above("Gallery").unwrap();
+    for cell in [a, b] {
+        gm.scene
+            .set_cell(
+                cell,
+                Cell {
+                    kind: CellKind::Floor,
+                    ..Cell::default()
+                },
+            )
+            .unwrap();
+    }
+    for cell in [a, b] {
+        gm.select_floor(0);
+        gm.apply(None, Command::StartStair(cell));
+        gm.select_floor(1);
+        gm.apply(None, Command::FinishStair(cell));
+    }
+    for _ in 0..4 {
+        gm.apply(None, Command::StairLength(a, Some(true)));
+    }
+    gm.select_floor(0);
+    gm.apply(None, Command::RoutePoint(a));
+    gm.select_floor(1);
+    gm.apply(None, Command::RoutePoint(a));
+    assert_eq!(gm.route_feet(), 20);
+    gm.apply(None, Command::ClearRoute);
+    gm.select_floor(0);
+    gm.apply(None, Command::TraverseStair(a));
+    assert_eq!(gm.route_feet(), 30);
+    assert_eq!(gm.table_floor(), 0);
+}

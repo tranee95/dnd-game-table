@@ -91,6 +91,10 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<Me
         }
     };
     if !things.is_empty() && scene.floors().len() > 1 {
+        entries.push(item(
+            crate::tr!("Лестница…", "Stair…"),
+            Command::StairMenu(cell),
+        ));
         if scene.adjacent_floor(false).is_some() {
             entries.push(item(
                 crate::tr!("Балкон…", "Balcony…"),
@@ -103,6 +107,75 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<Me
         ));
     }
     entries
+}
+
+/// Actions available at this end of a flight in the GM window.
+#[must_use]
+pub fn stair_menu(
+    session: &crate::session::Session,
+    cell: CellPos,
+    pack: Option<&crate::pack::TexturePack>,
+) -> Vec<MenuEntry> {
+    let end = session.scene.landing(cell);
+    if let Some(stair) = session.scene.stair_at(end) {
+        let feet = stair.feet(&session.scene);
+        vec![
+            title(&crate::tr_format!(
+                "Длина пути: {feet} фт",
+                "Flight length: {feet} ft"
+            )),
+            item(
+                crate::tr!("Осмотреть другой конец", "Inspect other landing"),
+                Command::InspectStair(cell),
+            ),
+            item(
+                crate::tr!("Маршрут через этот марш", "Route via this flight"),
+                Command::TraverseStair(cell),
+            ),
+            item(
+                if stair.open {
+                    crate::tr!("Закрыть пролёт для света", "Enclose flight")
+                } else {
+                    crate::tr!("Открыть пролёт для света", "Open flight to light")
+                },
+                Command::ToggleStair(cell),
+            ),
+            item(
+                crate::tr!("Длина +5 фт", "Length +5 ft"),
+                Command::StairLength(cell, Some(true)),
+            ),
+            item(
+                crate::tr!("Длина −5 фт", "Length −5 ft"),
+                Command::StairLength(cell, Some(false)),
+            ),
+            item(
+                crate::tr!("Рассчитать прямой марш", "Calculate straight flight"),
+                Command::StairLength(cell, None),
+            ),
+            item(
+                crate::tr!("Удалить лестницу", "Remove stair"),
+                Command::RemoveStair(cell),
+            ),
+        ]
+    } else if !crate::route::accessible(&session.scene, pack, end) {
+        vec![title(crate::tr!(
+            "Площадка недоступна",
+            "Landing is blocked"
+        ))]
+    } else if session
+        .pending_stair
+        .is_some_and(|start| start.floor != end.floor)
+    {
+        vec![item(
+            crate::tr!("Соединить площадки", "Connect landings"),
+            Command::FinishStair(cell),
+        )]
+    } else {
+        vec![item(
+            crate::tr!("Начать лестницу здесь", "Start stair here"),
+            Command::StartStair(cell),
+        )]
+    }
 }
 
 /// The editor selects one side of the clicked balcony cell before choosing its edge style.

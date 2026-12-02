@@ -286,6 +286,20 @@ pub(super) fn place_on_click(
     mut table: ResMut<Table>,
 ) {
     let action = table.session.tools.mode().spec().action;
+    let hover = (action == ModeAction::Route
+        && !menu.blocks_mouse()
+        && !table.session.route.is_empty())
+    .then(|| {
+        let window = gm_windows.single().ok()?;
+        let cursor = window.cursor_position()?;
+        gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, table.session.scene.grid())
+    })
+    .flatten();
+    if table.session.route_preview.as_ref().map(|(p, _)| *p) != hover {
+        table
+            .session
+            .preview_route(pack.as_deref().map(|p| &p.def), hover);
+    }
     if matches!(action, ModeAction::Pointer | ModeAction::Route) {
         if mouse.just_pressed(MouseButton::Left)
             && !menu.blocks_mouse()

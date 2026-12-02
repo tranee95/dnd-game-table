@@ -16,7 +16,9 @@ pub(super) struct RouteMark;
 #[derive(Default)]
 pub(super) struct RouteCache {
     view: Option<(GmMapView, GridSize, Vec2)>,
-    points: Vec<CellPos>,
+    points: Vec<(CellPos, table_core::route::Measure)>,
+    floor: usize,
+    labels: Vec<(CellPos, String)>,
 }
 
 #[derive(Default)]
@@ -48,11 +50,23 @@ pub(super) fn draw_route(
                 Vec2::new(window.width(), window.height()),
             )
         });
-    if view == cache.view && cache.points == session.route {
+    if view == cache.view && !table.is_changed() {
+        return;
+    }
+    let floor = session.scene.active_floor();
+    let points: Vec<_> = session.measured_points().collect();
+    let labels = session.stair_labels(&points);
+    if view == cache.view
+        && cache.points == points
+        && cache.floor == floor
+        && cache.labels == labels
+    {
         return;
     }
     cache.view = view;
-    cache.points.clone_from(&session.route);
+    cache.points = points;
+    cache.floor = floor;
+    cache.labels = labels;
     for entity in &old {
         commands.entity(entity).despawn();
     }
@@ -68,8 +82,17 @@ pub(super) fn draw_route(
                 .then(|| Vec2::new(x - size.x / 2.0, size.y / 2.0 - y))
         };
         let color = Color::srgb(0.3, 0.9, 1.0);
-        for leg in session.route.windows(2) {
-            if let (Some(from), Some(to)) = (point(leg[0]), point(leg[1])) {
+        for leg in cache
+            .points
+            .windows(2)
+            .filter(|p| p.iter().all(|(_, m)| m.floor == floor))
+        {
+            let color = if leg[1].1.feet > 30 {
+                Color::srgb(1.0, 0.41, 0.18)
+            } else {
+                color
+            };
+            if let (Some(from), Some(to)) = (point(leg[0].0), point(leg[1].0)) {
                 let delta = to - from;
                 commands.spawn((
                     RouteMark,
@@ -79,7 +102,23 @@ pub(super) fn draw_route(
                 ));
             }
         }
-        for pos in session.route.iter().copied().filter_map(point) {
+        for (cell, label) in &cache.labels {
+            if let Some(center) = point(*cell) {
+                commands.spawn((
+                    RouteMark,
+                    Text2d::new(label.clone()),
+                    super::ui_font(13.0),
+                    TextColor(Color::WHITE),
+                    Transform::from_translation((center + Vec2::Y * 8.0).extend(4.8)),
+                ));
+            }
+        }
+        for pos in cache
+            .points
+            .iter()
+            .filter(|(_, m)| m.floor == floor)
+            .filter_map(|(cell, _)| point(*cell))
+        {
             commands.spawn((
                 RouteMark,
                 Sprite::from_color(color, Vec2::splat(5.0)),

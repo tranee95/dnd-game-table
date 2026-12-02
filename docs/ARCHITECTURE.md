@@ -222,7 +222,7 @@ gameplay audio transitions.
    The new-scene dialog sets the initial floor's ceiling. The **Scene → Floors** panel edits
    names, elevations and ceilings, creates empty upper floors and selects adjacent floors
    by elevation. The new floor is selected after checking that its scene or campaign still
-   fits the file limit. Switching floors clears the current route, selection and undo history.
+   fits the file limit. Switching floors preserves the measurement and clears selection and undo history.
    Active spells stay assigned to their floors in the open session.
    The right-click **Balcony** menu on an upper floor marks decking, a hole through the
    floor, and any side as open edge, railing, or passage. **Mark position on floor** from
@@ -279,7 +279,7 @@ Playback state starts empty on launch and is outside the scene and campaign form
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 8, `CAMPAIGN_FORMAT` 10). A scene stores a shared grid and independent
+(`SCENE_FORMAT` 9, `CAMPAIGN_FORMAT` 11). A scene stores a shared grid and independent
 floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
 Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
 Standalone format 6 belongs to the experimental large-map build and is refused.
@@ -290,7 +290,18 @@ empty handout registry. Existing scene images and their markers keep their origi
 Scene format 8 and campaign format 10 add sparse balcony geometry and labelled miniature
 positions per floor. Previous floors load with empty annotations. Both annotation types
 shift together with the shared grid when it grows. Scenes reopen on their original floor.
+Scene format 9 and campaign format 11 add one list of bidirectional stairs per scene.
+Earlier versions load with an empty list. Each stair stores two stable floor indices and
+grid coordinates, openness to light, and an optional manual distance. Straight flights
+derive their length from current elevations and cell centres. Grid growth shifts both ends.
 The GM floor, table floor and outline toggle live in memory.
+
+The GM cell menu **Stair** starts and finishes a flight on walkable landings, adjusts
+length in 5 ft steps, sets enclosure, inspects the opposite end or routes via this flight.
+`route` searches (floor, cell, diagonal parity), retaining parity across weighted flights.
+`Session` keeps cumulative feet for each waypoint and a separate hover preview.
+`table/aids.rs` draws the selected floor's portion, destination labels and the 30 ft
+movement boundary on the GM map. The status line breaks down walking and stair distances.
 Campaign format 6 adds ordered scene IDs for
 **For today** and the previous location ID. Earlier campaigns start with an empty selection
 of prepared scenes and no previous location. Format 3 introduced grids of up to 1000 cells

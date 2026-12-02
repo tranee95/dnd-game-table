@@ -10,7 +10,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 mod balcony;
+mod stairs;
 pub use balcony::{BalconyCell, BalconyEdge, BalconyMark, FloorPosition};
+pub use stairs::{Landing, Stair};
 
 use crate::effects::{EffectId, EffectKind, PlacedEffect};
 use crate::fog::Fog;
@@ -421,6 +423,8 @@ impl FloorMap {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "SceneIn")]
 pub struct Scene {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) stairs: Vec<Stair>,
     pub name: String,
     pub theme: ThemeId,
     grid: GridSize,
@@ -440,6 +444,7 @@ impl Scene {
         self.name == other.name
             && self.theme == other.theme
             && self.grid == other.grid
+            && self.stairs == other.stairs
             && self.floors == other.floors
             && self.tags == other.tags
             && self.image_board == other.image_board
@@ -449,6 +454,8 @@ impl Scene {
 /// New files store nested floors. Older scenes and embedded copies store one floor inline.
 #[derive(Deserialize)]
 struct SceneIn {
+    #[serde(default)]
+    stairs: Vec<Stair>,
     name: String,
     theme: ThemeId,
     grid: GridSize,
@@ -509,6 +516,7 @@ impl TryFrom<SceneIn> for Scene {
             })],
         };
         Ok(Self {
+            stairs: data.stairs,
             name: data.name,
             theme: data.theme,
             grid: data.grid,
@@ -581,6 +589,7 @@ impl Scene {
     #[must_use]
     pub fn new(name: impl Into<String>, grid: GridSize, theme: ThemeId) -> Self {
         Self {
+            stairs: Vec::new(),
             name: name.into(),
             theme,
             grid,
@@ -1192,6 +1201,11 @@ impl Scene {
         let Growth { shift_x, shift_y } = growth;
         debug_assert!(self.grid.cols() + shift_x <= grid.cols());
         debug_assert!(self.grid.rows() + shift_y <= grid.rows());
+        for stair in &mut self.stairs {
+            for end in &mut stair.ends {
+                end.cell = growth.translate(end.cell);
+            }
+        }
         let old_grid = self.grid;
         for floor in &mut self.floors {
             Arc::make_mut(floor).expand(old_grid, grid, growth);
@@ -1205,6 +1219,21 @@ impl Scene {
     /// [`SceneError::Corrupt`] when cells, objects or notes do not fit the grid, or ids repeat.
     pub fn validate(&self) -> Result<(), SceneError> {
         let corrupt = |why: &str| Err(SceneError::Corrupt(why.to_owned()));
+        let mut ends = std::collections::HashSet::new();
+        for stair in &self.stairs {
+            if stair.ends[0].floor == stair.ends[1].floor
+                || stair
+                    .manual_ft
+                    .is_some_and(|n| n == 0 || n > crate::scene::Stair::MAX_MANUAL_FT || n % 5 != 0)
+                || stair.ends.iter().any(|end| {
+                    end.floor >= self.floors.len()
+                        || !self.grid.contains(end.cell)
+                        || !ends.insert(*end)
+                })
+            {
+                return corrupt("invalid stair");
+            }
+        }
         let mut elevations = std::collections::HashSet::new();
         for floor in &self.floors {
             if floor.details.name.trim().is_empty()

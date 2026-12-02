@@ -75,7 +75,13 @@ pub(super) fn update_gm_status(
         LightLevel::Dim => crate::tr!("сумерки", "twilight"),
         LightLevel::Bright => crate::tr!("день", "daylight"),
     };
-    let left_button = if let Some(target) = table.session.route_unreachable {
+    let left_button = if table.session.pending_stair.is_some() {
+        crate::tr!(
+            "Выберите другой этаж и соедините площадки через меню клетки",
+            "Select another floor and connect the landing in its cell menu"
+        )
+        .to_owned()
+    } else if let Some(target) = table.session.unreachable_target() {
         crate::tr_format!(
             "Нет пути к {} · {} фт · Esc — очистить",
             "No path to {} · {} ft · Esc to clear",
@@ -93,6 +99,8 @@ pub(super) fn update_gm_status(
             },
             |note| crate::tr_format!("Не удалось сохранить: {note}", "Could not save: {note}"),
         )
+    } else if table.session.scene.floors().len() > 1 {
+        table.session.measure_summary()
     } else {
         let cells = table.session.route_length();
         crate::tr_format!(
