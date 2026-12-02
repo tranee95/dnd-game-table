@@ -2,6 +2,7 @@
 //! everything here is plain Rust and fully covered by tests.
 
 pub mod art;
+pub mod audio;
 pub mod calibration;
 pub mod campaign;
 pub mod campaign_panel;

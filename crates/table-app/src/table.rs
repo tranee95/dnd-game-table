@@ -33,6 +33,7 @@ use table_core::tools::ModeAction;
 use crate::textures::{Pack, Tile, load_pack};
 
 mod aids;
+mod audio;
 mod campaign_panel;
 mod draw;
 mod editor;
@@ -98,6 +99,7 @@ impl Plugin for TablePlugin {
     #[expect(clippy::too_many_lines, reason = "Lists systems in execution order.")]
     fn build(&self, app: &mut App) {
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
+            .insert_non_send(audio::Preview::default())
             .init_resource::<gm_menu::GmMenu>()
             .init_resource::<gm_bar::GmBar>()
             .init_resource::<panel::GmPanel>()
@@ -138,7 +140,6 @@ impl Plugin for TablePlugin {
             .add_systems(
                 Update,
                 (
-                    library::show_screen,
                     settings::settings_input.run_if(resource_equals(Screen::Start)),
                     library::start_input.run_if(resource_equals(Screen::Start)),
                     campaign_panel::input,
@@ -146,6 +147,7 @@ impl Plugin for TablePlugin {
                     library::autosave
                         .run_if(resource_equals(Screen::Edit))
                         .run_if(resource_exists::<Table>),
+                    library::show_screen,
                     library_draw::draw_screens,
                 )
                     .chain()
@@ -309,7 +311,7 @@ fn in_edit(
     *screen == Screen::Edit
         && !screen.is_changed()
         && table.is_some_and(|table| !table.session.showing_image)
-        && library.is_none_or(|l| l.dialog.is_none())
+        && library.is_none_or(|l| l.dialog.is_none() && !l.audio_captures_input())
 }
 
 fn campaign_controls_free(library: Res<library::Library>) -> bool {

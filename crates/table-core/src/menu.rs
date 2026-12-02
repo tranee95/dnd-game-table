@@ -113,6 +113,7 @@ pub enum Command {
     ToggleCurtain,
     /// Switches between the battle map and the scene's player-facing image.
     ToggleImageBoard,
+    SceneAudio,
     /// Opens the menu of one thing in the cell, chosen from a few.
     MenuFor(CellPos, crate::cell_menu::Thing),
     /// Shows another of its theme's textures in this one cell.
@@ -353,6 +354,13 @@ impl Menu {
             "",
             Command::ToggleImageBoard,
         );
+        if in_campaign {
+            self.item(
+                crate::tr!("Звук сцены", "Scene audio"),
+                "",
+                Command::SceneAudio,
+            );
+        }
         if let Some((c, CellKind::Door { open, .. })) = here {
             let label = if open {
                 crate::tr!("Закрыть дверь", "Close door")

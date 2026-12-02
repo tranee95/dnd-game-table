@@ -198,6 +198,10 @@ pub(super) struct Library {
     pub menu: Option<(String, Vec2)>,
     pub dialog: Option<Dialog>,
     pub generator: Option<super::generator::Generator>,
+    pub audio_panel: Option<super::audio::Panel>,
+    pub audio_output: Option<super::audio::Output>,
+    /// Consume the Escape or click that closed audio before the editor reads it.
+    pub audio_panel_closed: bool,
     note_text_history: std::collections::VecDeque<String>,
     pub hover: Option<Hover>,
     /// The last thing that happened, shown at the bottom: imports, errors.
@@ -231,6 +235,9 @@ impl Library {
             menu: None,
             dialog: None,
             generator: None,
+            audio_panel: None,
+            audio_output: None,
+            audio_panel_closed: false,
             note_text_history: std::collections::VecDeque::new(),
             hover: None,
             notice: None,
@@ -240,6 +247,10 @@ impl Library {
             autosave: Autosave::default(),
             picker: None,
         }
+    }
+
+    pub fn audio_captures_input(&self) -> bool {
+        self.audio_panel.is_some() || self.audio_panel_closed
     }
 
     /// Reads the folders again; pictures are made anew when drawn.
@@ -672,22 +683,25 @@ pub(super) fn show_curtain(
     }
 }
 
-/// The GM camera sees the map or the menus.
+/// The GM camera sees the map or the menus. The audio workspace covers the entire GM window.
 pub(super) fn show_screen(
     screen: Res<Screen>,
+    library: Res<Library>,
     mut cameras: Query<&mut RenderLayers, With<GmCamera>>,
 ) {
-    if !screen.is_changed() {
+    if !screen.is_changed() && !library.is_changed() {
         return;
     }
-    let layers = if *screen == Screen::Edit {
+    let layers = if *screen == Screen::Edit && library.audio_panel.is_none() {
         // Dialogs asked over the map are drawn on the menus' layer.
         RenderLayers::from_layers(&[0, SCREEN_LAYER])
     } else {
         RenderLayers::layer(SCREEN_LAYER)
     };
     for mut camera in &mut cameras {
-        *camera = layers.clone();
+        if *camera != layers {
+            *camera = layers.clone();
+        }
     }
 }
 
@@ -856,6 +870,24 @@ fn hover_at(library: &Library, page: &Page, window: &Window, cursor: Vec2) -> Op
         })
 }
 
+fn import_dropped(
+    library: &mut ResMut<Library>,
+    dropped: &mut MessageReader<FileDragAndDrop>,
+    screen: Screen,
+) {
+    let files: Vec<PathBuf> = dropped
+        .read()
+        .filter_map(|d| match d {
+            FileDragAndDrop::DroppedFile { path_buf, .. } => Some(path_buf.clone()),
+            _ => None,
+        })
+        .collect();
+    // Each of these borrows the library mutably, which redraws the screen: only when needed.
+    if !files.is_empty() && screen == Screen::Registry && !library.picking {
+        import_files(library, &files);
+    }
+}
+
 /// The registry and campaign screens: typing, the wheel, clicks on buttons and tiles, the
 /// right button's menu, and files dropped on the window.
 #[allow(clippy::too_many_arguments)]
@@ -866,6 +898,7 @@ pub(super) fn screen_input(
     keyboard: Res<ButtonInput<KeyCode>>,
     mut wheel: MessageReader<MouseWheel>,
     mut dropped: MessageReader<FileDragAndDrop>,
+    mut audio_preview: NonSendMut<super::audio::Preview>,
     mut screen: ResMut<Screen>,
     mut library: ResMut<Library>,
     mut table: Option<ResMut<Table>>,
@@ -875,6 +908,18 @@ pub(super) fn screen_input(
     let Ok((entity, window, icon)) = gm_windows.single() else {
         return;
     };
+    if audio_panel_input(
+        &mut library,
+        &mut audio_preview,
+        (entity, window, icon),
+        &mouse,
+        &mut keys,
+        &mut commands,
+    ) {
+        wheel.clear();
+        dropped.clear();
+        return;
+    }
     // The click that brought this screen up belongs to the one before.
     if screen.is_changed() || library.scene_panel.captures_input() {
         keys.clear();
@@ -902,7 +947,10 @@ pub(super) fn screen_input(
         dropped.clear();
         return;
     }
-    poll_screen_files(&mut library, *screen, &mut dropped);
+    import_dropped(&mut library, &mut dropped, *screen);
+    if library.picker.is_some() {
+        poll_picker(&mut library);
+    }
     // The editor and the image board own keyboard input while no library dialog is open.
     // Passing a key through navigation would mark Screen changed and skip the editor systems.
     if *screen == Screen::Edit && library.dialog.is_none() {
@@ -935,20 +983,7 @@ pub(super) fn screen_input(
         .cursor_position()
         .and_then(|c| hover_at(&library, &snapshot, window, c));
     drop(snapshot);
-    let delta: f32 = wheel
-        .read()
-        .map(|m| match m.unit {
-            MouseScrollUnit::Line => m.y * WHEEL_LINE,
-            MouseScrollUnit::Pixel => m.y,
-        })
-        .sum();
-    if delta != 0.0 && library.dialog.is_none() {
-        let scroll = tiles_layout(w, h, keys_of.len(), library.scroll - delta).scroll;
-        if (scroll - library.scroll).abs() > f32::EPSILON {
-            library.scroll = scroll;
-            library.menu = None;
-        }
-    }
+    scroll_registry(&mut library, &mut wheel, w, h, keys_of.len());
     set_hover(&mut library, hover);
     set_cursor(&mut commands, entity, icon, hover.is_some());
     let Some(cursor) = window.cursor_position() else {
@@ -971,11 +1006,7 @@ pub(super) fn screen_input(
             table: table.as_deref_mut(),
             screen: &mut screen,
         };
-        if hover == Some(Hover::Button(Button::Registry(RegistryButton::Generate))) {
-            open_generator(&mut ctx, pack.as_deref());
-        } else {
-            click(&mut ctx, hover, &keys_of, &actions);
-        }
+        click(&mut ctx, hover, &keys_of, &actions, pack.as_deref());
     }
 }
 
@@ -986,25 +1017,51 @@ pub(super) struct Ctx<'a, 'w> {
     pub screen: &'a mut Screen,
 }
 
-fn poll_screen_files(
+fn scroll_registry(
     library: &mut ResMut<Library>,
-    screen: Screen,
-    dropped: &mut MessageReader<FileDragAndDrop>,
+    wheel: &mut MessageReader<MouseWheel>,
+    width: f32,
+    height: f32,
+    entries: usize,
 ) {
-    let files: Vec<PathBuf> = dropped
+    let delta: f32 = wheel
         .read()
-        .filter_map(|d| match d {
-            FileDragAndDrop::DroppedFile { path_buf, .. } => Some(path_buf.clone()),
-            _ => None,
+        .map(|m| match m.unit {
+            MouseScrollUnit::Line => m.y * WHEEL_LINE,
+            MouseScrollUnit::Pixel => m.y,
         })
+        .sum();
+    if delta != 0.0 && library.dialog.is_none() {
+        let scroll = tiles_layout(width, height, entries, library.scroll - delta).scroll;
+        if (scroll - library.scroll).abs() > f32::EPSILON {
+            library.scroll = scroll;
+            library.menu = None;
+        }
+    }
+}
+
+fn audio_panel_input(
+    library: &mut ResMut<Library>,
+    audio_preview: &mut super::audio::Preview,
+    (entity, window, icon): (Entity, &Window, Option<&CursorIcon>),
+    mouse: &ButtonInput<MouseButton>,
+    keys: &mut MessageReader<KeyboardInput>,
+    commands: &mut Commands,
+) -> bool {
+    if library.audio_panel_closed {
+        library.audio_panel_closed = false;
+    }
+    if library.audio_panel.is_none() {
+        return false;
+    }
+    let input = keys
+        .read()
+        .filter(|key| key.window == entity)
+        .cloned()
         .collect();
-    // Each of these borrows the library mutably, which redraws the screen: only when needed.
-    if !files.is_empty() && screen == Screen::Registry && !library.picking {
-        import_files(library, &files);
-    }
-    if library.picker.is_some() {
-        poll_picker(library);
-    }
+    let on_button = super::audio::Panel::update(library, audio_preview, window, mouse, input);
+    set_cursor(commands, entity, icon, on_button);
+    true
 }
 
 fn open_generator(ctx: &mut Ctx, pack: Option<&Pack>) {
@@ -1078,7 +1135,13 @@ fn generator_action(ctx: &mut Ctx, action: super::generator::Action, pack: Optio
 }
 
 /// A left click on a screen.
-fn click(ctx: &mut Ctx, hover: Option<Hover>, keys: &[String], actions: &[TileAction]) {
+fn click(
+    ctx: &mut Ctx,
+    hover: Option<Hover>,
+    keys: &[String],
+    actions: &[TileAction],
+    pack: Option<&Pack>,
+) {
     match hover {
         Some(Hover::Answer(yes)) => answer_dialog(ctx, yes),
         Some(Hover::MenuItem(i)) => {
@@ -1086,6 +1149,9 @@ fn click(ctx: &mut Ctx, hover: Option<Hover>, keys: &[String], actions: &[TileAc
                 ctx.library.menu = None;
                 tile_pressed(ctx, *action, &key);
             }
+        }
+        Some(Hover::Button(Button::Registry(RegistryButton::Generate))) => {
+            open_generator(ctx, pack);
         }
         Some(Hover::Button(button)) => button_pressed(ctx, button),
         Some(Hover::Tile(i)) => {
@@ -1117,6 +1183,12 @@ pub(super) fn autosave(
         library.autosave.changed(now);
     }
     let wants = table.bypass_change_detection().session.wants.take();
+    if wants == Some(Command::SceneAudio)
+        && let Some(Opened::Campaign { file, id }) = library.open.clone()
+    {
+        library.audio_panel = Some(super::audio::Panel::new(file, Some(id)));
+        return;
+    }
     if let Some(Command::AddNoteAt(cell) | Command::EditNoteAt(cell)) = wants {
         let text = table
             .session

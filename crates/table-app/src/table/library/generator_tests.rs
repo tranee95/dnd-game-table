@@ -54,6 +54,7 @@ fn setup(root: &std::path::Path) -> (App, Entity, Scene) {
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<Assets<Image>>()
+        .insert_non_send(crate::table::audio::Preview::default())
         .insert_resource(Screen::Registry)
         .insert_resource(Library::new(root))
         .add_systems(Startup, crate::textures::load_pack)
