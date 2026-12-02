@@ -1,14 +1,14 @@
 //! Files for the campaign's audio library, stored next to its versioned metadata.
 
 use std::fs::{self, File};
-use std::io::{self, Seek};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rodio::{Decoder, Source};
+use rodio::source::UniformSourceIterator;
 use tempfile::Builder;
 
-use super::{AudioTrack, TrackId};
+use super::{AudioTrack, TrackId, open_audio};
 use crate::campaign::Campaign;
 use crate::store::{StoreError, save_campaign};
 
@@ -43,6 +43,111 @@ pub struct AudioImportFailure {
     pub reason: String,
 }
 
+#[derive(Debug, Default)]
+pub struct StagedAudio {
+    copies: Vec<PendingAudio>,
+    failed: Vec<AudioImportFailure>,
+}
+
+#[derive(Debug)]
+struct PendingAudio {
+    source: PathBuf,
+    copy: tempfile::NamedTempFile,
+    name: String,
+    file: String,
+    duration_ms: u64,
+}
+
+/// Copies and checks the selected files. Dropping the batch cleans up the copies.
+#[must_use]
+pub fn stage_audio(dir: &Path, campaign_file: &str, paths: &[PathBuf]) -> StagedAudio {
+    let folder = audio_dir(dir, campaign_file);
+    let mut batch = StagedAudio::default();
+    for source in paths {
+        match stage_one(&folder, source) {
+            Ok(copy) => batch.copies.push(copy),
+            Err(error) => batch.failed.push(AudioImportFailure {
+                path: source.clone(),
+                reason: error.to_string(),
+            }),
+        }
+    }
+    batch
+}
+
+impl StagedAudio {
+    /// Saves the names and IDs after the verified files are in place.
+    ///
+    /// # Errors
+    /// The batch could not be saved to the campaign. Its staged copies are removed.
+    pub fn publish(
+        self,
+        dir: &Path,
+        campaign_file: &str,
+        campaign: &mut Campaign,
+    ) -> Result<AudioImport, StoreError> {
+        let folder = std::path::absolute(audio_dir(dir, campaign_file))?;
+        let previous = campaign.audio().clone();
+        let mut report = AudioImport {
+            added: Vec::new(),
+            failed: self.failed,
+        };
+        for pending in self.copies {
+            let PendingAudio {
+                source,
+                copy,
+                name,
+                file,
+                duration_ms,
+            } = pending;
+            let audio = campaign.audio_mut();
+            // Check the counter before retaining the file. Advance it only on success.
+            let result = audio
+                .next_id
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("audio ID counter used up"))
+                .and_then(|next_id| {
+                    if std::path::absolute(copy.path())?.parent() != Some(folder.as_path()) {
+                        return Err(io::Error::other(
+                            "audio was staged for a different campaign",
+                        ));
+                    }
+                    copy.keep().map_err(|error| error.error)?;
+                    Ok(next_id)
+                });
+            match result {
+                Ok(next_id) => {
+                    audio.next_id = next_id;
+                    let id = TrackId(next_id);
+                    audio.tracks.push(AudioTrack {
+                        id,
+                        name,
+                        file,
+                        duration_ms,
+                    });
+                    report.added.push(id);
+                }
+                Err(error) => report.failed.push(AudioImportFailure {
+                    path: source,
+                    reason: error.to_string(),
+                }),
+            }
+        }
+        if !report.added.is_empty()
+            && let Err(error) = save_campaign(dir, campaign_file, campaign)
+        {
+            for id in report.added {
+                if let Some(track) = campaign.audio().track(id) {
+                    let _ = fs::remove_file(audio_path(dir, campaign_file, track));
+                }
+            }
+            *campaign.audio_mut() = previous;
+            return Err(error);
+        }
+        Ok(report)
+    }
+}
+
 /// Copies independent files, verifies the copies, and publishes successful entries together.
 ///
 /// # Errors
@@ -53,33 +158,10 @@ pub fn import_audio(
     campaign: &mut Campaign,
     paths: &[PathBuf],
 ) -> Result<AudioImport, StoreError> {
-    let folder = audio_dir(dir, campaign_file);
-    let previous = campaign.audio().clone();
-    let mut report = AudioImport::default();
-    for source in paths {
-        match import_one(campaign, &folder, source) {
-            Ok(id) => report.added.push(id),
-            Err(error) => report.failed.push(AudioImportFailure {
-                path: source.clone(),
-                reason: error.to_string(),
-            }),
-        }
-    }
-    if !report.added.is_empty()
-        && let Err(error) = save_campaign(dir, campaign_file, campaign)
-    {
-        for id in report.added {
-            if let Some(track) = campaign.audio().track(id) {
-                let _ = fs::remove_file(audio_path(dir, campaign_file, track));
-            }
-        }
-        *campaign.audio_mut() = previous;
-        return Err(error);
-    }
-    Ok(report)
+    stage_audio(dir, campaign_file, paths).publish(dir, campaign_file, campaign)
 }
 
-fn import_one(campaign: &mut Campaign, folder: &Path, source: &Path) -> io::Result<TrackId> {
+fn stage_one(folder: &Path, source: &Path) -> io::Result<PendingAudio> {
     let mut input = File::open(source)?;
     if !input.metadata()?.is_file() {
         return Err(io::Error::other("expected a regular audio file"));
@@ -91,8 +173,7 @@ fn import_one(campaign: &mut Campaign, folder: &Path, source: &Path) -> io::Resu
         .rand_bytes(12)
         .tempfile_in(folder)?;
     io::copy(&mut input, &mut copy)?;
-    copy.as_file_mut().rewind()?;
-    let duration_ms = measure(copy.reopen()?)?;
+    let duration_ms = measure(copy.path())?;
     copy.as_file().sync_all()?;
     let file = copy
         .path()
@@ -106,53 +187,33 @@ fn import_one(campaign: &mut Campaign, folder: &Path, source: &Path) -> io::Resu
         .map(|name| name.to_string_lossy().trim().to_owned())
         .filter(|name| !name.is_empty())
         .unwrap_or_else(|| "Audio".into());
-
-    let audio = campaign.audio_mut();
-    let id = TrackId(
-        audio
-            .allocate()
-            .ok_or_else(|| io::Error::other("audio ID counter used up"))?,
-    );
-    copy.keep().map_err(|error| error.error)?;
-    audio.tracks.push(AudioTrack {
-        id,
+    Ok(PendingAudio {
+        source: source.to_owned(),
+        copy,
         name,
         file,
         duration_ms,
-    });
-    Ok(id)
+    })
 }
 
-fn measure(file: File) -> io::Result<u64> {
-    let mut source = Decoder::try_from(file).map_err(io::Error::other)?;
-    let declared = source.total_duration();
-    // Decode once so a file with a readable header and empty audio is rejected.
-    if source.next().is_none() {
-        return Err(io::Error::other("audio contains no samples"));
-    }
-    let duration = if let Some(duration) = declared {
+fn measure(path: &Path) -> io::Result<u64> {
+    let mut source = open_audio(path)?;
+    let duration = if let Some(duration) = source.total_duration() {
+        if source.next().is_none() {
+            return Err(io::Error::other("audio contains no samples"));
+        }
         duration
     } else {
-        // Some MP3 files have no duration metadata. Count samples without buffering the track.
-        let mut elapsed = Duration::ZERO;
-        let mut samples = 1;
-        loop {
-            let rate = source.sample_rate();
-            let channels = source.channels();
-            let remaining = source.current_span_len().filter(|count| *count > 0);
-            let decoded = match remaining {
-                Some(count) => source.by_ref().take(count).count(),
-                None => source.by_ref().count(),
-            };
-            samples += decoded;
-            #[allow(clippy::cast_precision_loss)]
-            let seconds = samples as f64 / (f64::from(rate.get()) * f64::from(channels.get()));
-            elapsed += Duration::from_secs_f64(seconds);
-            if remaining.is_none_or(|count| decoded < count) || source.next().is_none() {
-                break elapsed;
-            }
-            samples = 1;
+        // Count decoded samples at a fixed rate without buffering the decoded recording.
+        let channels = source.channels();
+        let rate = source.sample_rate();
+        let count = UniformSourceIterator::new(source, channels, rate).count();
+        if count == 0 {
+            return Err(io::Error::other("audio contains no samples"));
         }
+        #[allow(clippy::cast_precision_loss)]
+        let seconds = count as f64 / (f64::from(rate.get()) * f64::from(channels.get()));
+        Duration::from_secs_f64(seconds)
     };
     Ok(u64::try_from(duration.as_millis().max(1)).unwrap_or(u64::MAX))
 }

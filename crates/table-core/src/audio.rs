@@ -1,9 +1,13 @@
 //! Campaign-owned audio metadata and the scene's sound buttons.
 
+mod decode;
 mod files;
 
+pub use decode::{AUDIO_EXTENSIONS, open_audio};
+
 pub use files::{
-    AudioImport, AudioImportFailure, audio_dir, audio_path, delete_audio, import_audio,
+    AudioImport, AudioImportFailure, StagedAudio, audio_dir, audio_path, delete_audio,
+    import_audio, stage_audio,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -311,7 +315,7 @@ impl CampaignAudio {
         for track in &self.tracks {
             if !(1..=self.next_id).contains(&track.id.0)
                 || !tracks.insert(track.id)
-                || !files.insert(&track.file)
+                || !files.insert(track.file.to_ascii_lowercase())
                 || track.name.trim().is_empty()
                 || track.duration_ms == 0
                 || !files::valid_file_name(&track.file)

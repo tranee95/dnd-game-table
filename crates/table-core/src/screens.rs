@@ -231,6 +231,7 @@ pub enum CampaignButton {
     NewCampaign,
     AddScene,
     Players,
+    Audio,
     /// Opens the scene play stopped on.
     Continue,
     Back,
@@ -269,7 +270,21 @@ pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, 
             crate::tr!("Игроки…", "Players…").to_owned(),
         ),
     ]);
-    with_back(width, CampaignButton::Back, labels)
+    let mut buttons = with_back(width, CampaignButton::Back, labels);
+    let label = crate::tr!("Аудио", "Audio");
+    let w = button_width(label);
+    let search = search_rect(width);
+    buttons.push((
+        CampaignButton::Audio,
+        label.to_owned(),
+        TileRect {
+            x: width - MARGIN - w,
+            y: search.y,
+            w,
+            h: search.h,
+        },
+    ));
+    buttons
 }
 
 /// The tile menu of a campaign, or of a scene in one.
@@ -712,6 +727,7 @@ mod tests {
                 CampaignButton::Continue,
                 CampaignButton::AddScene,
                 CampaignButton::Players,
+                CampaignButton::Audio,
             ]
         );
         let right_end = inside[3].2;

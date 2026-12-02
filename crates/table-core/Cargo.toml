@@ -12,6 +12,7 @@ base64.workspace = true
 serde.workspace = true
 ron.workspace = true
 rodio.workspace = true
+rmp3 = { version = "0.3.1", default-features = false, features = ["std", "float"] }
 tempfile.workspace = true
 
 [dev-dependencies]
