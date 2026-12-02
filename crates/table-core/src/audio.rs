@@ -2,8 +2,11 @@
 
 mod decode;
 mod files;
+mod live;
 
-pub use decode::{AUDIO_EXTENSIONS, open_audio};
+pub use live::{Cue, FADE_SECONDS, LiveAudio, PlaybackChannel};
+
+pub use decode::{AUDIO_EXTENSIONS, open_audio, open_playback};
 
 pub use files::{
     AudioImport, AudioImportFailure, StagedAudio, audio_dir, audio_path, delete_audio,

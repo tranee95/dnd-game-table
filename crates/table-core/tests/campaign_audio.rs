@@ -225,6 +225,11 @@ fn mp3_recordings_are_copied_and_measured() {
     let bytes = frame.repeat(4);
     fs::write(&path, &bytes).unwrap();
     let mut campaign = Campaign::new("Campaign");
+    let once = table_core::audio::open_playback(&path, false)
+        .unwrap()
+        .count();
+    let repeated = table_core::audio::open_playback(&path, true).unwrap();
+    assert_eq!(repeated.take(2 * once).count(), 2 * once);
 
     let imported = import_audio(directory.path(), "campaign", &mut campaign, &[path]).unwrap();
     assert!(imported.failed.is_empty(), "{:?}", imported.failed);
@@ -261,4 +266,109 @@ fn an_incomplete_recording_is_reported_alongside_a_successful_import() {
     assert_eq!(report.added.len(), 1);
     assert_eq!(report.failed.len(), 1);
     assert_eq!(report.failed[0].path, incomplete);
+}
+
+#[test]
+fn live_audio_keeps_shared_rain_while_music_fades_and_silence_persists() {
+    use table_core::audio::{LiveAudio, PlaybackChannel};
+
+    let workspace = tempfile::tempdir().unwrap();
+    let recordings: Vec<_> = ["Music", "Rain", "Mug"]
+        .map(|name| {
+            let path = workspace.path().join(format!("{name}.wav"));
+            fs::write(&path, wav()).unwrap();
+            path
+        })
+        .into();
+    let mut campaign = Campaign::new("Campaign");
+    let scene = |name| Scene::new(name, GridSize::new(1, 1).unwrap(), ThemeId(0));
+    let tavern = campaign.add_scene_copy(&scene("Tavern"), None);
+    let street = campaign.add_scene_copy(&scene("Street"), None);
+    let tracks = import_audio(workspace.path(), "campaign", &mut campaign, &recordings)
+        .unwrap()
+        .added;
+    let mut assign = |scene, group, index, volume| {
+        let mut sound = SceneSound::new(campaign.audio().track(tracks[index]).unwrap());
+        sound.volume = volume;
+        campaign.set_sound(scene, group, sound).unwrap()
+    };
+    let music = assign(tavern, AudioGroup::Music, 0, 65);
+    let rain = assign(tavern, AudioGroup::Ambience, 1, 40);
+    let street_rain = assign(street, AudioGroup::Ambience, 1, 80);
+    let mug = assign(tavern, AudioGroup::Effects, 2, 90);
+    for (scene, group, rule) in [
+        (tavern, AudioGroup::Music, AudioTransition::Start(music)),
+        (tavern, AudioGroup::Ambience, AudioTransition::Start(rain)),
+        (street, AudioGroup::Music, AudioTransition::FadeOut),
+        (
+            street,
+            AudioGroup::Ambience,
+            AudioTransition::Start(street_rain),
+        ),
+    ] {
+        assert!(campaign.set_audio_transition(scene, group, rule));
+    }
+
+    let wav_loop = table_core::audio::open_playback(&recordings[0], true).unwrap();
+    assert_eq!(wav_loop.take(16_000).count(), 16_000);
+    let mut live = LiveAudio::default();
+    let music_channel = PlaybackChannel::Music;
+    let ambience = PlaybackChannel::Ambience;
+    assert!(live.current(music_channel).is_none());
+    assert!(live.current(ambience).is_none());
+
+    live.show_scene(campaign.audio().scene(tavern));
+    assert_eq!(live.current(music_channel).unwrap().volume, 65);
+    let rain_voice = live.current(ambience).unwrap().id;
+    assert!(live.current(ambience).unwrap().repeat);
+    live.adjust_volume(ambience, -10);
+    live.trigger(
+        AudioGroup::Effects,
+        &campaign
+            .audio()
+            .scene(tavern)
+            .unwrap()
+            .sounds(AudioGroup::Effects)[&mug],
+        Some(mug),
+    );
+    let effects = live.take_effects();
+    assert_eq!(effects.len(), 1);
+    assert_eq!(effects[0].track, tracks[2]);
+    assert!(!effects[0].repeat);
+    assert!(live.current(music_channel).is_some());
+
+    live.toggle_silence();
+    live.show_scene(campaign.audio().scene(street));
+    assert!(live.silent());
+    assert!(live.current(music_channel).is_none());
+    assert_eq!(live.current(ambience).unwrap().id, rain_voice);
+    assert_eq!(live.current(ambience).unwrap().volume, 30);
+    live.toggle_silence();
+    assert!(!live.silent());
+    live.finished(ambience, rain_voice);
+    assert!(live.current(ambience).is_none());
+}
+
+#[test]
+fn an_explicit_choice_reapplies_settings_for_the_same_recording() {
+    use table_core::audio::{LiveAudio, PlaybackChannel};
+
+    let campaign = campaign_from_ron(include_str!("fixtures/campaign_v7_audio.ron")).unwrap();
+    let mut original = SceneSound::new(campaign.audio().search("").next().unwrap());
+    original.volume = 20;
+    let mut repeat = original.clone();
+    repeat.label = "Loop".into();
+    repeat.volume = 80;
+    repeat.repeat_music = true;
+
+    let mut live = LiveAudio::default();
+    let channel = PlaybackChannel::Music;
+    live.trigger(AudioGroup::Music, &original, None);
+    let initial = live.current(channel).unwrap().id;
+    live.trigger(AudioGroup::Music, &repeat, None);
+    let playing = live.current(channel).unwrap();
+    assert_ne!(playing.id, initial);
+    assert_eq!(playing.label, "Loop");
+    assert_eq!(playing.volume, 80);
+    assert!(playing.repeat);
 }

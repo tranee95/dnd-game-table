@@ -490,6 +490,12 @@ pub(super) fn show_campaign_scene(ctx: &mut Ctx, now: f64) -> bool {
         ctx.library.scene_panel.error = Some(error.to_string());
         return false;
     }
+    if !matches!(&ctx.library.open, Some(Opened::Campaign { file: active, .. }) if active == &file)
+    {
+        ctx.library.live_audio.stop_all();
+    }
+    ctx.library.live_audio_error = None;
+    ctx.library.live_audio.show_scene(next.audio().scene(id));
     if let Some(campaign) = ctx.library.campaign_mut(&file) {
         *campaign = next;
     }

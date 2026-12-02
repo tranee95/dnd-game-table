@@ -1133,3 +1133,211 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         4
     );
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn live_audio_follows_show_and_keeps_playing_during_a_letter() {
+    use table_core::audio::{
+        AudioGroup, AudioTransition, PlaybackChannel, SceneSound, import_audio,
+    };
+    use table_core::campaign::Campaign;
+    use table_core::campaign_panel::PanelLayout;
+    use table_core::handouts::{HandoutKind, PanelLayout as HandoutLayout};
+    use table_core::image_board::ImageBoard;
+    use table_core::registry::TileRect;
+
+    let (mut app, gm) = editor();
+    let directory = tempfile::tempdir().unwrap();
+    let recordings = ["Minstrel", "Rain", "Mug", "Brawl"].map(|name| {
+        let path = directory.path().join(format!("{name}.wav"));
+        std::fs::write(
+            &path,
+            b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\x01\0",
+        )
+        .unwrap();
+        path
+    });
+    let mut library = library::Library::new(directory.path());
+    let mut campaign = Campaign::new("City");
+    let grid = GridSize::new(10, 8).unwrap();
+    let tavern = campaign.add_scene_copy(&Scene::new("Tavern", grid, ThemeId(0)), None);
+    let street = campaign.add_scene_copy(&Scene::new("Street", grid, ThemeId(0)), None);
+    assert!(campaign.add_today(tavern));
+    assert!(campaign.add_today(street));
+    let tracks = import_audio(&library.campaigns_dir, "city", &mut campaign, &recordings)
+        .unwrap()
+        .added;
+    let mut assign = |scene, group, index| {
+        let sound = SceneSound::new(campaign.audio().track(tracks[index]).unwrap());
+        campaign.set_sound(scene, group, sound).unwrap()
+    };
+    let music = assign(tavern, AudioGroup::Music, 0);
+    let rain = assign(tavern, AudioGroup::Ambience, 1);
+    let street_rain = assign(street, AudioGroup::Ambience, 1);
+    assign(tavern, AudioGroup::Effects, 2);
+    assign(tavern, AudioGroup::Music, 3);
+    for (scene, group, rule) in [
+        (tavern, AudioGroup::Music, AudioTransition::Start(music)),
+        (tavern, AudioGroup::Ambience, AudioTransition::Start(rain)),
+        (street, AudioGroup::Music, AudioTransition::FadeOut),
+        (
+            street,
+            AudioGroup::Ambience,
+            AudioTransition::Start(street_rain),
+        ),
+    ] {
+        assert!(campaign.set_audio_transition(scene, group, rule));
+    }
+    let letter = directory.path().join("Letter.png");
+    image::save_buffer(&letter, &[210; 2 * 2 * 3], 2, 2, image::ColorType::Rgb8).unwrap();
+    let letter = campaign
+        .handouts_mut()
+        .add(
+            "Letter",
+            HandoutKind::Note,
+            ImageBoard::new(std::fs::read(letter).unwrap(), [2, 2]).unwrap(),
+        )
+        .unwrap();
+    library.campaign = Some("city".into());
+    library.campaigns.push(("city".into(), campaign));
+    app.insert_resource(library)
+        .insert_resource(Screen::Campaign)
+        .init_resource::<Time>()
+        .init_resource::<super::image_board::Presentation>()
+        .add_systems(
+            Update,
+            super::campaign_panel::input.before(library::screen_input),
+        )
+        .add_systems(
+            Update,
+            (
+                library::autosave.run_if(resource_equals(Screen::Edit)),
+                super::image_board::handle_input,
+            )
+                .chain()
+                .after(input::place_on_click),
+        );
+    app.update();
+
+    let click = |app: &mut App, x, y| {
+        app.world_mut()
+            .get_mut::<Window>(gm)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(x, y)));
+        click_map(app);
+    };
+    let click_rect =
+        |app: &mut App, rect: TileRect| click(app, rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    let layout = PanelLayout::new(1280.0, 720.0, false);
+    let preview = PanelLayout::new(1280.0, 720.0, true);
+    let current = |app: &App, channel| {
+        app.world()
+            .resource::<library::Library>()
+            .live_audio
+            .current(channel)
+            .cloned()
+    };
+    let music = PlaybackChannel::Music;
+    let ambience = PlaybackChannel::Ambience;
+    click_rect(&mut app, layout.tab);
+    click_rect(&mut app, layout.row(1).0);
+    assert!(current(&app, music).is_none());
+    assert!(current(&app, ambience).is_none());
+    click_rect(&mut app, preview.show);
+    assert_eq!(current(&app, music).unwrap().track, tracks[0]);
+    let rain = current(&app, ambience).unwrap().id;
+
+    click_rect(&mut app, layout.audio);
+    click(&mut app, 640.0, 268.0); // Brawl
+    click(&mut app, 1124.0, 114.0); // Lower ambience volume
+    click(&mut app, 1070.0, 190.0); // Effects tab
+    click(&mut app, 640.0, 232.0); // Mug
+    let effects = app
+        .world_mut()
+        .resource_mut::<library::Library>()
+        .live_audio
+        .take_effects();
+    assert_eq!(effects.len(), 1);
+    assert_eq!(effects[0].track, tracks[2]);
+    let playing_music = current(&app, music).unwrap();
+    assert_eq!(playing_music.track, tracks[3]);
+    press(&mut app, gm, KeyCode::Escape, "");
+
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .apply(None, Command::CampaignHandouts);
+    app.update();
+    click_rect(&mut app, HandoutLayout::new(1280.0, 720.0, false).row(0));
+    assert_eq!(
+        app.world().resource::<Table>().session.active_handout(),
+        Some(letter)
+    );
+    assert_eq!(current(&app, music), Some(playing_music.clone()));
+    press(&mut app, gm, KeyCode::Escape, "");
+    assert!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .active_handout()
+            .is_none()
+    );
+
+    click_rect(&mut app, layout.audio);
+    click(&mut app, 950.0, 156.0); // Silence
+    press(&mut app, gm, KeyCode::Escape, "");
+    click_rect(&mut app, layout.tab);
+    click_rect(&mut app, layout.row(2).0);
+    assert_eq!(
+        app.world()
+            .resource::<library::Library>()
+            .scene_panel
+            .selection
+            .selected(),
+        Some(street)
+    );
+    assert_eq!(current(&app, music), Some(playing_music));
+    assert_eq!(current(&app, ambience).unwrap().id, rain);
+    click_rect(&mut app, preview.show);
+    assert_eq!(
+        app.world().resource::<Table>().session.scene.name,
+        "Street",
+        "{:?}",
+        app.world().resource::<library::Library>().scene_panel.error
+    );
+    assert!(current(&app, music).is_none());
+    let continuing_rain = current(&app, ambience).unwrap();
+    assert_eq!(continuing_rain.id, rain);
+    assert_eq!(continuing_rain.volume, 90);
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .live_audio
+            .silent()
+    );
+
+    click_rect(&mut app, layout.audio);
+    click(&mut app, 950.0, 156.0); // Restore sound
+    app.world_mut()
+        .get_mut::<Window>(gm)
+        .unwrap()
+        .resolution
+        .set(420.0, 448.0);
+    click(&mut app, 105.0, 156.0); // Open the library
+    click(&mut app, 210.0, 224.0); // Select the first recording
+    click(&mut app, 80.0, 360.0); // Play as music on the table
+    assert_eq!(current(&app, music).unwrap().track, tracks[0]);
+    assert_eq!(current(&app, ambience).unwrap().id, rain);
+    assert!(
+        !app.world()
+            .resource::<library::Library>()
+            .live_audio
+            .silent()
+    );
+
+    let mut restarted = library::Library::new(directory.path());
+    restarted.reload();
+    assert_eq!(restarted.campaigns.len(), 1);
+    assert!(restarted.live_audio.current(music).is_none());
+    assert!(restarted.live_audio.current(ambience).is_none());
+}

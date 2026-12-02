@@ -2,11 +2,13 @@
 
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
-use table_core::audio::{AudioGroup, AudioTransition, SoundId, TrackId};
+use table_core::audio::{
+    AudioGroup, AudioTransition, LiveAudio, PlaybackChannel, SoundId, TrackId,
+};
 use table_core::campaign::Campaign;
 use table_core::registry::TileRect;
 
-use super::{Field, Output, Page, Panel};
+use super::{Field, Library, Output, Page, Panel};
 use crate::table::library_draw::{BACK, DIM, Pen, TEXT, clip};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,6 +16,12 @@ pub(super) enum Action {
     Back,
     Library,
     Scene,
+    Live,
+    ToggleSilence,
+    Fade(PlaybackChannel),
+    Volume(PlaybackChannel, i8),
+    PlaySound(SoundId),
+    PlayTrack(TrackId, AudioGroup),
     Group(AudioGroup),
     Page(usize),
     Focus(Field),
@@ -68,7 +76,7 @@ impl WindowLayout {
     pub(super) fn new(
         panel: &Panel,
         campaign: &Campaign,
-        output: Option<&Output>,
+        library: &Library,
         width: f32,
         height: f32,
     ) -> Self {
@@ -78,7 +86,9 @@ impl WindowLayout {
             buttons: Vec::new(),
             lines: Vec::new(),
         };
+        let output = library.audio_output.as_ref();
         let title = match panel.page {
+            Page::Live => crate::tr!("Звук на столе", "Live audio"),
             Page::Scene | Page::PickTrack | Page::EditSound(_) => {
                 crate::tr!("Звук сцены", "Scene audio")
             }
@@ -87,7 +97,7 @@ impl WindowLayout {
             _ => crate::tr!("Аудиобиблиотека", "Audio library"),
         };
         let scene_name = match panel.page {
-            Page::Scene | Page::PickTrack | Page::EditSound(_) => panel
+            Page::Live | Page::Scene | Page::PickTrack | Page::EditSound(_) => panel
                 .scene
                 .and_then(|id| campaign.scene(id))
                 .map(|scene| scene.name.as_str()),
@@ -98,17 +108,30 @@ impl WindowLayout {
             36.0,
             24.0,
         );
-        let back = if matches!(panel.page, Page::Library | Page::Scene) {
+        let back = if matches!(panel.page, Page::Live | Page::Library | Page::Scene) {
             crate::tr!("Закрыть", "Close")
         } else {
             crate::tr!("Назад", "Back")
         };
         ui.button(back, Action::Back, width - 108.0, 20.0, 88.0, false);
-        if let Some(notice) = &panel.notice {
+        let notice = if panel.page == Page::Live {
+            library.live_audio_error.as_ref()
+        } else {
+            panel.notice.as_ref().or_else(|| {
+                panel
+                    .live
+                    .then_some(library.live_audio_error.as_ref())
+                    .flatten()
+            })
+        };
+        if let Some(notice) = notice {
             ui.line(notice, height - 18.0, 14.0);
         }
-        ui.preview_controls(output, matches!(panel.page, Page::Library | Page::Scene));
+        if panel.page != Page::Live {
+            ui.preview_controls(output, matches!(panel.page, Page::Library | Page::Scene));
+        }
         match panel.page {
+            Page::Live => ui.live(panel, campaign, &library.live_audio),
             Page::Library | Page::PickTrack => ui.tracks(panel, campaign),
             Page::Scene => ui.scene(panel, campaign),
             Page::Outputs => ui.outputs(panel, output),
@@ -202,7 +225,20 @@ impl WindowLayout {
     }
 
     fn tabs(&mut self, panel: &Panel, scene: bool) {
-        if panel.scene.is_some() {
+        if panel.live {
+            self.row(
+                100.0,
+                [
+                    (crate::tr!("На столе", "Live"), Action::Live, false),
+                    (crate::tr!("Библиотека", "Library"), Action::Library, !scene),
+                    (
+                        crate::tr!("Звук сцены", "Scene audio"),
+                        Action::Scene,
+                        scene,
+                    ),
+                ],
+            );
+        } else if panel.scene.is_some() {
             self.row(
                 100.0,
                 [
@@ -306,10 +342,41 @@ impl WindowLayout {
                 15.0,
             );
         }
-        self.list(panel.page_index, rows);
+        let extra_footer = if panel.live && !picking {
+            Self::ROW + 4.0
+        } else {
+            0.0
+        };
+        self.list_at(panel.page_index, rows, Self::LIST_TOP, extra_footer);
         if let Some(id) = panel.selected_track {
+            if extra_footer > 0.0 {
+                self.live_track_actions(id);
+            }
             self.track_actions(id, picking);
         }
+    }
+
+    fn live_track_actions(&mut self, id: TrackId) {
+        self.row(
+            self.footer_y() - Self::ROW - 4.0,
+            [
+                (
+                    crate::tr!("Музыка на стол", "Music to table"),
+                    Action::PlayTrack(id, AudioGroup::Music),
+                    false,
+                ),
+                (
+                    crate::tr!("Фон на стол", "Ambience to table"),
+                    Action::PlayTrack(id, AudioGroup::Ambience),
+                    false,
+                ),
+                (
+                    crate::tr!("Эффект на стол", "Effect to table"),
+                    Action::PlayTrack(id, AudioGroup::Effects),
+                    false,
+                ),
+            ],
+        );
     }
 
     fn track_actions(&mut self, id: TrackId, picking: bool) {
@@ -340,6 +407,88 @@ impl WindowLayout {
                 ],
             );
         }
+    }
+
+    fn live(&mut self, panel: &Panel, campaign: &Campaign, live: &LiveAudio) {
+        for (channel, y) in [
+            (PlaybackChannel::Music, 58.0),
+            (PlaybackChannel::Ambience, 98.0),
+        ] {
+            let cue = live.current(channel);
+            let name = group_name(channel.group());
+            let label = cue.map_or_else(
+                || format!("{name} · —"),
+                |cue| format!("{name} · {}% · {}", cue.volume, cue.label),
+            );
+            self.line(fit(&label, self.width - 202.0, 16.0), y + 16.0, 16.0);
+            if cue.is_some() {
+                for (label, action, offset, width) in [
+                    ("−", Action::Volume(channel, -10), 172.0, 36.0),
+                    ("+", Action::Volume(channel, 10), 130.0, 36.0),
+                    (
+                        crate::tr!("Стоп", "Stop"),
+                        Action::Fade(channel),
+                        88.0,
+                        68.0,
+                    ),
+                ] {
+                    self.button(label, action, self.width - offset, y, width, false);
+                }
+            }
+        }
+        self.row(
+            140.0,
+            [
+                (crate::tr!("Библиотека", "Library"), Action::Library, false),
+                (
+                    if live.silent() {
+                        crate::tr!("Вернуть звук", "Restore sound")
+                    } else {
+                        crate::tr!("Тишина", "Silence")
+                    },
+                    Action::ToggleSilence,
+                    live.silent(),
+                ),
+            ],
+        );
+        self.row(
+            176.0,
+            AudioGroup::ALL.map(|group| {
+                (
+                    group_name(group),
+                    Action::Group(group),
+                    group == panel.group,
+                )
+            }),
+        );
+        let current = PlaybackChannel::ALL
+            .into_iter()
+            .find(|channel| channel.group() == panel.group)
+            .and_then(|channel| live.current(channel));
+        let rows = panel
+            .scene
+            .and_then(|id| campaign.audio().scene(id))
+            .into_iter()
+            .flat_map(|scene| scene.sounds(panel.group))
+            .map(|(&id, sound)| {
+                (
+                    format!("{}  ·  {}%", sound.label, sound.volume),
+                    Some(Action::PlaySound(id)),
+                    current.is_some_and(|cue| cue.assignment == Some(id)),
+                )
+            })
+            .collect::<Vec<_>>();
+        if rows.is_empty() {
+            self.line(
+                crate::tr!(
+                    "В этой группе пока нет назначений",
+                    "No sounds assigned to this group"
+                ),
+                228.0,
+                15.0,
+            );
+        }
+        self.list_at(panel.page_index, rows, 216.0, 0.0);
     }
 
     fn scene(&mut self, panel: &Panel, campaign: &Campaign) {
@@ -595,12 +744,23 @@ impl WindowLayout {
     }
 
     fn list(&mut self, requested_page: usize, rows: Vec<(String, Option<Action>, bool)>) {
+        self.list_at(requested_page, rows, Self::LIST_TOP, 0.0);
+    }
+
+    fn list_at(
+        &mut self,
+        requested_page: usize,
+        rows: Vec<(String, Option<Action>, bool)>,
+        top: f32,
+        extra_footer: f32,
+    ) {
         #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
-        let size =
-            (((self.height - 108.0 - Self::LIST_TOP) / (Self::ROW + 4.0)).floor() as usize).max(1);
+        let size = (((self.height - 108.0 - extra_footer - top) / (Self::ROW + 4.0)).floor()
+            as usize)
+            .max(1);
         let pages = rows.len().div_ceil(size).max(1);
         let page = requested_page.min(pages - 1);
-        let mut y = Self::LIST_TOP;
+        let mut y = top;
         for (label, action, active) in rows.into_iter().skip(page * size).take(size) {
             if let Some(action) = action {
                 self.button(label, action, Self::LEFT, y, self.wide(), active);
@@ -610,7 +770,7 @@ impl WindowLayout {
             y += Self::ROW + 4.0;
         }
         if pages > 1 {
-            let y = self.height - 104.0;
+            let y = self.height - 104.0 - extra_footer;
             if page > 0 {
                 self.button("‹", Action::Page(page - 1), Self::LEFT, y, 44.0, false);
             }

@@ -14,7 +14,7 @@ pub(in crate::table) struct Output {
 }
 
 impl Output {
-    pub(super) fn list() -> Result<Vec<Self>, String> {
+    pub(super) fn list(live_output: Option<&DeviceId>) -> Result<Vec<Self>, String> {
         let host = rodio::cpal::default_host();
         let default = host
             .default_output_device()
@@ -28,7 +28,7 @@ impl Output {
             .filter_map(|device| {
                 let id = device.id().ok()?;
                 let name = device.description().ok()?.name().to_owned();
-                (id != default).then_some(Self { id, name })
+                (id != default && live_output != Some(&id)).then_some(Self { id, name })
             })
             .collect();
         devices.sort_by(|a, b| a.name.cmp(&b.name));
@@ -39,7 +39,14 @@ impl Output {
 
 #[derive(Default)]
 pub(in crate::table) struct Preview {
-    active: Option<(Player, MixerDeviceSink)>,
+    active: Option<PreviewVoice>,
+}
+
+struct PreviewVoice {
+    player: Player,
+    _sink: MixerDeviceSink,
+    private: Option<DeviceId>,
+    gain: f32,
 }
 
 impl Preview {
@@ -52,6 +59,8 @@ impl Preview {
         output: Option<&Output>,
         path: &Path,
         volume: u8,
+        live_output: Option<&DeviceId>,
+        silent: bool,
     ) -> Result<(), String> {
         self.stop();
         let host = rodio::cpal::default_host();
@@ -59,7 +68,9 @@ impl Preview {
             crate::tr!("Общий выход не найден", "Shared output unavailable").to_owned()
         })?;
         let device = if let Some(output) = output {
-            if default.id().map_err(|error| error.to_string())? == output.id {
+            if default.id().map_err(|error| error.to_string())? == output.id
+                || live_output == Some(&output.id)
+            {
                 return Err(crate::tr!(
                     "Выбранный выход стал общим. Выберите другой выход",
                     "The selected output is now shared. Choose a different output"
@@ -81,17 +92,48 @@ impl Preview {
             .and_then(DeviceSinkBuilder::open_stream)
             .map_err(|error| error.to_string())?;
         let player = Player::connect_new(sink.mixer());
-        player.set_volume(f32::from(volume) / 100.0);
+        let gain = f32::from(volume) / 100.0;
+        player.set_volume(if silent && output.is_none() {
+            0.0
+        } else {
+            gain
+        });
         player.append(decoder);
-        self.active = Some((player, sink));
+        self.active = Some(PreviewVoice {
+            player,
+            _sink: sink,
+            private: output.map(|output| output.id.clone()),
+            gain,
+        });
         Ok(())
+    }
+
+    pub(super) fn set_silence(&self, silent: bool) {
+        if let Some(voice) = &self.active
+            && voice.private.is_none()
+        {
+            voice
+                .player
+                .set_volume(if silent { 0.0 } else { voice.gain });
+        }
+    }
+
+    pub(super) fn stop_if_private_on(&mut self, output: &DeviceId) {
+        if self
+            .active
+            .as_ref()
+            .and_then(|voice| voice.private.as_ref())
+            == Some(output)
+        {
+            self.stop();
+        }
     }
 
     pub(in crate::table) fn maintain(&mut self) {
         if self
             .active
             .as_ref()
-            .is_some_and(|(player, _)| player.empty())
+            .is_some_and(|voice| voice.player.empty())
         {
             self.stop();
         }
