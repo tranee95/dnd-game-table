@@ -19,9 +19,7 @@ fn visible_section_of_long_wall_has_no_false_end_caps() {
     }
     let strips = wall_outline_region(&scene, WALL_LINE, 3..5, 0..3);
     assert_eq!(strips.len(), 2);
-    assert!(
-        strips
-            .iter()
-            .all(|s| s.left == 3.0 && s.width == 2.0 && s.height == WALL_LINE)
-    );
+    assert!(strips.iter().all(|s| (s.left - 3.0).abs() < f32::EPSILON
+        && (s.width - 2.0).abs() < f32::EPSILON
+        && (s.height - WALL_LINE).abs() < f32::EPSILON));
 }

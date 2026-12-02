@@ -11,6 +11,7 @@ use table_core::grid::CellPos;
 use table_core::keys::brush_wheel_command;
 use table_core::layers::{Layer, Layers};
 use table_core::menu::{Command, Placing};
+use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
 use table_core::palette::effect_look;
 use table_core::placement;
@@ -29,6 +30,7 @@ use crate::textures::Pack;
 
 const SECRET_DOOR_COLOR: Color = Color::srgb(0.55, 0.3, 0.65);
 const Z_TILES: f32 = -0.95;
+const Z_WALL_CONTOUR: f32 = -0.93;
 const Z_DOORS: f32 = -0.9;
 const Z_SHADE: f32 = -0.35;
 const Z_GRID: f32 = -0.33;
@@ -323,6 +325,34 @@ pub(super) fn redraw_gm_map(
     if textured && let Some(pack) = pack.as_deref() {
         let floor = gm_view.layers.shows(Layer::Floor);
         let walls = gm_view.layers.shows(Layer::Walls);
+        if rebuild_geometry && walls {
+            let [red, green, blue] = OUTLINE_RGB;
+            let color = Color::srgba_u8(red, green, blue, OUTLINE_ALPHA);
+            // Two pixels at native scale, one at ordinary zoom-out.
+            let thickness = (2.0_f32 / 64.0).max(cell.recip()).min(0.125);
+            for edge in table_core::walls::wall_outline_region(
+                scene,
+                thickness,
+                cx0.saturating_sub(1)..cx1.saturating_add(1),
+                cy0.saturating_sub(1)..cy1.saturating_add(1),
+            ) {
+                let x = edge.left.max(x0);
+                let y = edge.top.max(y0);
+                let width = (edge.left + edge.width).min(x1) - x;
+                let height = (edge.top + edge.height).min(y1) - y;
+                if width > 0.0 && height > 0.0 {
+                    let at = to_world(
+                        left + (x + width / 2.0) * cell,
+                        top + (y + height / 2.0) * cell,
+                    );
+                    commands.spawn((
+                        GmTile,
+                        Sprite::from_color(color, Vec2::new(width, height) * cell),
+                        Transform::from_xyz(at.x, at.y, Z_WALL_CONTOUR),
+                    ));
+                }
+            }
+        }
         let src = pack.def.cell_px;
         for y in (cy0..cy1).filter(|_| rebuild_geometry) {
             for x in cx0..cx1 {
