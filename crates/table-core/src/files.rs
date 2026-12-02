@@ -18,9 +18,13 @@ use crate::scene::Scene;
 /// Format 3 supports the larger grid and fog mask.
 /// Format 4 adds an optional scene image and its markers.
 /// Format 5 adds windows, paired gates and wall breaches and upgrades legacy rowboats.
-pub const SCENE_FORMAT: u32 = 5;
+/// Format 6 was used by the separate large-map experiment.
+/// Format 7 stores independent floors on a shared grid.
+pub const SCENE_FORMAT: u32 = 7;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
-pub const CAMPAIGN_FORMAT: u32 = 6;
+/// Format 7 is reserved for the separate campaign-audio change.
+/// Format 8 supports the new floor data in embedded scenes.
+pub const CAMPAIGN_FORMAT: u32 = 8;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -142,7 +146,12 @@ pub fn scene_from_ron(text: &str) -> Result<Scene, FileError> {
     // The scene's serde defaults migrate fields absent in older formats.
     let format = read_format(text, SCENE_FORMAT)?;
     let mut scene = match format {
-        1..=5 => parse::<SceneFileIn>(text)?.scene,
+        1..=5 | SCENE_FORMAT => parse::<SceneFileIn>(text)?.scene,
+        6 => {
+            return Err(FileError::Invalid(
+                "scene format 6 belongs to the experimental large-map build".to_owned(),
+            ));
+        }
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     scene
@@ -172,7 +181,12 @@ pub fn campaign_to_ron(campaign: &Campaign) -> Result<String, FileError> {
 pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
     let format = read_format(text, CAMPAIGN_FORMAT)?;
     let mut campaign = match format {
-        1..=6 => parse::<CampaignFileIn>(text)?.campaign,
+        1..=6 | CAMPAIGN_FORMAT => parse::<CampaignFileIn>(text)?.campaign,
+        7 => {
+            return Err(FileError::Invalid(
+                "campaign format 7 requires the campaign-audio build".to_owned(),
+            ));
+        }
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
     campaign.validate().map_err(FileError::Invalid)?;
@@ -265,7 +279,7 @@ mod tests {
     fn scene_round_trips() {
         let scene = sample_scene();
         let text = scene_to_ron(&scene).unwrap();
-        assert!(text.contains("format: 5"), "{text}");
+        assert!(text.contains("format: 7"), "{text}");
         assert_eq!(scene_from_ron(&text).unwrap(), scene);
     }
 
@@ -306,11 +320,11 @@ mod tests {
     fn refuses_newer_format() {
         let text = scene_to_ron(&sample_scene())
             .unwrap()
-            .replace("format: 5", "format: 7");
+            .replace("format: 7", "format: 8");
         assert_eq!(
             scene_from_ron(&text),
             Err(FileError::Newer {
-                found: 7,
+                found: 8,
                 supported: SCENE_FORMAT
             })
         );
@@ -364,21 +378,21 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 6", "format: 7")),
-            Err(FileError::Newer { found: 7, .. })
+            campaign_from_ron(&text.replace("format: 8", "format: 9")),
+            Err(FileError::Newer { found: 9, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
 
-    /// A format 1 campaign still loads, and new ones are written as format 6: a program that
+    /// A format 1 campaign still loads, and new ones are written as format 8: a program that
     /// does not know a field refuses the file instead of dropping the field on its next save.
     #[test]
-    fn campaigns_are_written_as_format_6_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_8_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 6"), "{text}");
+        assert!(text.contains("format: 8"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 6", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 8", "format: 1")).unwrap(),
             c
         );
     }

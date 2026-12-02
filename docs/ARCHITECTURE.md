@@ -56,8 +56,9 @@ Session and keys
   against the keys the ribbon shows).
 
 Scene and rules
-- `scene` (Scene, Cell, objects, notes, lights, light zones, fog, effects, ids, growth,
-  validation), `grid` (GridSize, CellPos), `walls`, `placement` (where a prop may stand),
+- `scene` (Scene, shared grid, floor metadata and content, Cell, objects, notes, lights,
+  light zones, fog, effects, local IDs, growth, validation), `grid` (GridSize, CellPos),
+  `walls`, `placement` (where a prop may stand),
   `image_board` (an embedded image, player markers in source pixels, fit, zoom and pan),
   `edit` (strokes: brush, rect, room, line, fill; room flood fill), `fog`, `light`
   (three per-cell levels, with light reaching around corners within its radius. Outdoor
@@ -158,6 +159,9 @@ cells relies on the fog layer covering everything**, except where core filters f
 (`Scene::shown_effects`, `spells::shown_cells`). Anything new drawn on the table must be
 filtered by the fog in core, not only covered by z order.
 The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
+The GM can enable a faint outline of the nearest lower floor through **Scene → Floors**.
+Core supplies the edges of that floor’s terrain and only the GM map draws them.
+Selecting another floor preserves the viewport and closes the curtain.
 The plus and minus buttons next to the minimap change that same calibration.
 The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed.
 Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
@@ -178,8 +182,12 @@ replacing its image or returning to the battle map closes the curtain.
    editor and presentation shortcuts are handled by their own systems. The library
    handles scene input only while its dialog is open.
 2. `Session::apply` (core) changes the session (scene edits, tool changes, view commands),
-   called through `input::apply`. Saving, leaving and the note dialog are passed to
+   called through `input::apply`. Saving, leaving and editor dialogs are passed to
    `library::autosave` through `session.wants`. Keys: `table_core::keys::command_for_key`.
+   The new-scene dialog sets the initial floor's ceiling. The **Scene → Floors** panel edits
+   names, elevations and ceilings, creates empty upper floors and selects adjacent floors
+   by elevation. Switching floors clears the current route, selection and undo history.
+   Active spells stay assigned to their floors in the open session.
 3. At the end of `TableSet::Input`, `spells::expire_spells` removes instantaneous spells
    when their casting flash ends (1.6 seconds). The GM removes ongoing spell areas using
    the existing spell tools.
@@ -208,7 +216,13 @@ At distant GM zoom levels one overview texture replaces the individual terrain s
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 5, `CAMPAIGN_FORMAT` 6). Campaign format 6 adds ordered scene IDs for
+(`SCENE_FORMAT` 7, `CAMPAIGN_FORMAT` 8). A scene stores a shared grid and independent
+floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
+Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
+Standalone format 6 belongs to the experimental large-map build and is refused.
+Campaign format 7 is reserved for the campaign-audio branch.
+Scenes reopen on their original floor. The selected floor and outline toggle live in memory.
+Campaign format 6 adds ordered scene IDs for
 **For today** and the previous location ID. Earlier campaigns start with an empty selection
 of prepared scenes and no previous location. Format 3 introduced grids of up to 1000 cells
 per side and larger fog masks. Format 5 adds windows, paired gates and wall breaches and
@@ -366,5 +380,4 @@ folder) and being worked off:
   fields also read by the default pointer preview;
 - the table and GM rebuild their visible tiles as a batch when tile data changes;
   the GM map also rebuilds its tiles when updating the shade overlay;
-- `Scene` mixes all content kinds; saved files use the live type, so migrations have no
-  frozen old shape; campaigns are one file with all copies.
+- Campaigns store all their scene copies in one file.

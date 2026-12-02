@@ -63,8 +63,14 @@ struct UndoStep {
 }
 
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "Editor options toggle independently."
+)]
 pub struct Session {
     pub scene: Scene,
+    pub show_lower_floor: bool,
+    inactive_floor_spells: std::collections::HashMap<usize, Vec<PlacedSpell>>,
     history: std::collections::VecDeque<UndoStep>,
     before_edit: Option<(Scene, Vec<PlacedSpell>)>,
     edit_growth: Growth,
@@ -134,6 +140,8 @@ impl Session {
     pub fn new(scene: Scene, viewport: Viewport) -> Self {
         Self {
             scene,
+            show_lower_floor: false,
+            inactive_floor_spells: std::collections::HashMap::new(),
             history: std::collections::VecDeque::new(),
             before_edit: None,
             edit_growth: Growth::default(),
@@ -187,6 +195,8 @@ impl Session {
         self.edit_growth = Growth::default();
         self.carrying = None;
         self.scene = scene;
+        self.show_lower_floor = false;
+        self.inactive_floor_spells.clear();
         self.showing_image = false;
         self.editing = true;
         self.placing = None;
@@ -197,6 +207,46 @@ impl Session {
         self.save_note = None;
         self.spells.clear();
         self.armed_spell = None;
+    }
+
+    /// Switches the floor that existing tools edit, preserving the calibrated viewport.
+    pub fn select_floor(&mut self, floor: usize) -> bool {
+        let previous = self.scene.active_floor();
+        if !self.scene.select_floor(floor) {
+            return false;
+        }
+        self.reset_for_floor(previous);
+        true
+    }
+
+    pub fn add_floor_above(&mut self, name: &str) -> bool {
+        let previous = self.scene.active_floor();
+        if self.scene.add_floor_above(name).is_none() {
+            return false;
+        }
+        self.reset_for_floor(previous);
+        true
+    }
+
+    fn reset_for_floor(&mut self, previous: usize) {
+        let spells = self
+            .inactive_floor_spells
+            .remove(&self.scene.active_floor())
+            .unwrap_or_default();
+        self.inactive_floor_spells
+            .insert(previous, std::mem::replace(&mut self.spells, spells));
+        self.history.clear();
+        self.before_edit = None;
+        self.edit_growth = Growth::default();
+        self.route.clear();
+        self.route_unreachable = None;
+        self.pointer = None;
+        self.carrying = None;
+        self.carried_rotation = None;
+        self.stroke_start = None;
+        self.brush_last = None;
+        self.refused.0.clear();
+        self.curtain.close();
     }
 
     /// The spell commands: taking spells off, and while a spell is chosen, [ and ] size it
@@ -443,7 +493,11 @@ impl Session {
         for pos in self.route.iter_mut().chain(&mut self.refused.0) {
             *pos = growth.translate(*pos);
         }
-        for spell in &mut self.spells {
+        for spell in self
+            .spells
+            .iter_mut()
+            .chain(self.inactive_floor_spells.values_mut().flatten())
+        {
             #[allow(clippy::cast_precision_loss)]
             {
                 spell.from.x += shift_x as f32;
@@ -455,6 +509,17 @@ impl Session {
         }
         self.pan_after_growth(growth, 1);
         Some(growth)
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn restore_inactive_spell_positions(&mut self, growth: Growth) {
+        for spell in self.inactive_floor_spells.values_mut().flatten() {
+            spell.from.x -= growth.shift_x as f32;
+            spell.from.y -= growth.shift_y as f32;
+            for pos in &mut spell.cells {
+                *pos = growth.untranslate(*pos).unwrap_or(*pos);
+            }
+        }
     }
 
     fn pan_after_growth(&mut self, growth: Growth, direction: i32) {
@@ -500,6 +565,9 @@ impl Session {
     /// Timed expiration is not an edit.
     pub fn expire_spells(&mut self, now: f64) {
         self.spells.retain(|spell| !spell.expired(now));
+        for spells in self.inactive_floor_spells.values_mut() {
+            spells.retain(|spell| !spell.expired(now));
+        }
         if let Some((_, spells)) = &mut self.before_edit {
             spells.retain(|spell| !spell.expired(now));
         }
@@ -553,6 +621,7 @@ impl Session {
                     if let Some(scene) = edit.scene {
                         scene.restore(&mut self.scene);
                         self.pan_after_growth(edit.growth, -1);
+                        self.restore_inactive_spell_positions(edit.growth);
                     }
                     if let Some(spells) = edit.spells {
                         self.spells = spells;
@@ -735,6 +804,7 @@ impl Session {
             }
             // Saving, leaving and the note dialog need the registry: the autosave does them.
             Command::SaveScene
+            | Command::Floors
             | Command::ToRegistry
             | Command::AddNoteAt(_)
             | Command::EditNoteAt(_) => self.wants = Some(command),

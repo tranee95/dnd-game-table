@@ -1,5 +1,9 @@
+#![allow(clippy::unwrap_used)]
+
 use table_core::campaign::Campaign;
-use table_core::files::{campaign_from_ron, campaign_to_ron, scene_from_ron, scene_to_ron};
+use table_core::files::{
+    FileError, campaign_from_ron, campaign_to_ron, scene_from_ron, scene_to_ron,
+};
 use table_core::grid::CellPos;
 use table_core::scene::{Ceiling, Cell, CellKind};
 
@@ -14,6 +18,16 @@ fn legacy_scene_and_campaign_keep_the_hall() {
     assert_eq!(scene.cell(CellPos::new(0, 0)).unwrap().kind, CellKind::Wall);
     assert_eq!(scene.notes()[0].text, "Entrance");
     assert_eq!(scene.objects()[0].prop, "barrel");
+}
+
+#[test]
+fn experimental_large_map_format_is_reserved_even_for_a_small_grid() {
+    let text = r#"(format: 6, scene: (name: "Large map", theme: (0),
+        grid: (cols: 2, rows: 1), terrain: []))"#;
+    assert!(matches!(
+        scene_from_ron(text),
+        Err(FileError::Invalid(reason)) if reason.contains("experimental large-map build")
+    ));
 }
 
 #[test]
@@ -60,4 +74,47 @@ fn gallery_edits_and_growth_keep_floors_independent_and_aligned() {
     assert_eq!(copy.floor().elevation_ft, 10);
     assert_eq!(copy.floor().ceiling, Ceiling::OpenSky);
     assert_eq!(copy.cell(shifted).unwrap().kind, CellKind::Floor);
+}
+
+#[test]
+fn lower_floor_outline_is_only_invalidated_for_the_gm() {
+    use table_core::calibration::Calibration;
+    use table_core::render::{RedrawChanges, RedrawState, lower_floor_edges};
+    use table_core::session::Session;
+    use table_core::viewport::{ScreenSize, Viewport};
+
+    let scene = scene_from_ron(include_str!("fixtures/scene_v5.ron")).unwrap();
+    let viewport = Viewport::new(
+        ScreenSize {
+            width_px: 640,
+            height_px: 480,
+        },
+        Calibration::default(),
+    );
+    let mut session = Session::new(scene, viewport);
+    assert!(session.add_floor_above("Gallery"));
+    let mut redraw = RedrawState::default();
+    redraw.update(&session);
+    session.show_lower_floor = true;
+    assert_eq!(
+        redraw.update(&session),
+        RedrawChanges {
+            gm_contour: true,
+            ..RedrawChanges::default()
+        }
+    );
+    let edges: Vec<_> = lower_floor_edges(&session.scene, 0..2, 0..1).collect();
+    assert_eq!(edges.len(), 7);
+    assert!(edges.contains(&(CellPos::new(1, 0), CellPos::new(1, 1))));
+    assert_eq!(session.viewport, viewport);
+}
+
+#[test]
+fn ceiling_input_defaults_to_ten_and_can_select_open_sky() {
+    use table_core::screens::ceiling_height;
+    assert_eq!(ceiling_height("", false), Some(Ceiling::Feet(10)));
+    assert_eq!(ceiling_height(" 20 ", false), Some(Ceiling::Feet(20)));
+    assert_eq!(ceiling_height("0", false), None);
+    assert_eq!(ceiling_height("-5", false), None);
+    assert_eq!(ceiling_height("20", true), Some(Ceiling::OpenSky));
 }

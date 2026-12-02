@@ -498,3 +498,213 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         ["Таверна", "Мельница", "Замок"]
     );
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
+    use table_core::campaign::Campaign;
+    use table_core::registry::TileRect;
+    use table_core::scene::Ceiling;
+    use table_core::screens::{
+        FloorAction, RegistryButton, RegistryMode, SceneField, floor_panel_buttons, header_buttons,
+        new_scene_fields,
+    };
+    use table_core::store::{load_campaigns, save_campaign};
+
+    fn click_rect(app: &mut App, window: Entity, r: TileRect) {
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0)));
+        click_map(app);
+    }
+
+    fn floor_button(app: &mut App, window: Entity, action: FloorAction) {
+        let dialog = app
+            .world()
+            .resource::<library::Library>()
+            .dialog
+            .as_ref()
+            .unwrap();
+        assert!(matches!(dialog, library::Dialog::Floors(_)));
+        let r = dialog.rects(1280.0, 720.0).0;
+        let (_, button) = floor_panel_buttons(r)
+            .into_iter()
+            .find(|(value, _)| *value == action)
+            .unwrap();
+        click_rect(app, window, button);
+    }
+
+    let (mut app, window) = editor();
+    let root = tempfile::tempdir().unwrap();
+    let lib = library::Library::new(root.path());
+    std::fs::create_dir_all(&lib.dir).unwrap();
+    std::fs::create_dir_all(&lib.campaigns_dir).unwrap();
+    app.insert_resource(lib)
+        .insert_resource(Screen::Registry)
+        .init_resource::<Time>()
+        .init_resource::<super::gm_bar::GmBar>()
+        .add_systems(Update, library::autosave.before(library::screen_input))
+        .add_systems(
+            Update,
+            super::gm_bar::handle_bar
+                .after(gm_menu::handle_menu)
+                .run_if(in_edit),
+        )
+        .add_systems(
+            Update,
+            super::editor::draw_scene
+                .after(super::gm_bar::handle_bar)
+                .run_if(in_edit),
+        );
+    app.update();
+
+    let (_, _, button) = header_buttons(1280.0, RegistryMode::Browse, 0)
+        .into_iter()
+        .find(|(button, _, _)| *button == RegistryButton::NewScene)
+        .unwrap();
+    click_rect(&mut app, window, button);
+    press(&mut app, window, KeyCode::KeyX, "12x10");
+    let dialog = app
+        .world()
+        .resource::<library::Library>()
+        .dialog
+        .as_ref()
+        .unwrap();
+    let (_, ceiling) = new_scene_fields(dialog.rects(1280.0, 720.0).0)
+        .into_iter()
+        .find(|(field, _)| *field == SceneField::Ceiling)
+        .unwrap();
+    click_rect(&mut app, window, ceiling);
+    press(&mut app, window, KeyCode::Digit2, "20");
+    press(&mut app, window, KeyCode::Enter, "");
+
+    let initial = app.world().resource::<Table>().session.scene.clone();
+    assert_eq!(initial.grid(), GridSize::new(12, 10).unwrap());
+    assert_eq!(initial.floor().ceiling, Ceiling::Feet(20));
+
+    let mut campaign = Campaign::new("Demo");
+    let id = campaign.add_scene_copy(&initial, None);
+    let mut lib = app.world_mut().resource_mut::<library::Library>();
+    let directory = lib.campaigns_dir.clone();
+    save_campaign(&directory, "demo", &campaign).unwrap();
+    lib.campaigns.push(("demo".to_owned(), campaign));
+    lib.open = Some(library::Opened::Campaign {
+        file: "demo".to_owned(),
+        id,
+    });
+
+    open_floors(&mut app, window);
+    floor_button(&mut app, window, FloorAction::Rename);
+    press(&mut app, window, KeyCode::Backspace, "");
+    press(&mut app, window, KeyCode::KeyH, "Hall");
+    press(&mut app, window, KeyCode::Enter, "");
+    press(&mut app, window, KeyCode::Escape, "");
+    paint_floor(&mut app, window, CellPos::new(3, 3));
+    open_floors(&mut app, window);
+    floor_button(&mut app, window, FloorAction::Add);
+    press(&mut app, window, KeyCode::KeyG, "Gallery");
+    press(&mut app, window, KeyCode::Enter, "");
+    floor_button(&mut app, window, FloorAction::Elevation);
+    press(&mut app, window, KeyCode::Backspace, "");
+    press(&mut app, window, KeyCode::Backspace, "");
+    press(&mut app, window, KeyCode::Digit1, "10");
+    press(&mut app, window, KeyCode::Enter, "");
+    floor_button(&mut app, window, FloorAction::ToggleContour);
+    let session = &app.world().resource::<Table>().session;
+    assert!(session.show_lower_floor && session.curtain.is_closed());
+    assert_eq!(session.scene.floor().elevation_ft, 10);
+    assert_eq!(
+        session
+            .scene
+            .lower_floor_cell(CellPos::new(3, 3))
+            .unwrap()
+            .kind,
+        CellKind::Floor
+    );
+    assert_eq!(
+        session.scene.cell(CellPos::new(3, 3)).unwrap().kind,
+        CellKind::Void
+    );
+    paint_floor(&mut app, window, CellPos::new(4, 3));
+
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ControlLeft);
+    press(&mut app, window, KeyCode::KeyS, "");
+    app.update();
+    let (loaded, errors) = load_campaigns(&directory);
+    assert!(errors.is_empty(), "{errors:?}");
+    let mut copy = loaded[0].1.scenes()[0].scene.clone();
+    assert_eq!(copy.floor().name, "Hall");
+    assert_eq!(copy.floor().ceiling, Ceiling::Feet(20));
+    assert_eq!(copy.cell(CellPos::new(4, 3)).unwrap().kind, CellKind::Void);
+    assert!(copy.select_floor(1));
+    assert_eq!(copy.floor().name, "Gallery");
+    assert_eq!(copy.floor().elevation_ft, 10);
+    assert_eq!(copy.cell(CellPos::new(4, 3)).unwrap().kind, CellKind::Floor);
+}
+
+fn open_floors(app: &mut App, window: Entity) {
+    use table_core::menu::{MenuInfo, MenuLayout};
+    use table_core::toolbar::menu_bar;
+
+    let (menus, _) = super::gm_bar::bars(1280.0, &[]);
+    let scene = &app.world().resource::<Table>().session.scene;
+    let bar = menu_bar(scene, &MenuInfo::default());
+    let (index, menu, row) = bar
+        .iter()
+        .enumerate()
+        .find_map(|(i, menu)| {
+            let row = menu
+                .entries
+                .iter()
+                .position(|entry| entry.command == Some(Command::Floors))?;
+            Some((i, menu, row))
+        })
+        .unwrap();
+    let title = menus.rect(index + 1);
+    let layout = MenuLayout::place(
+        title.x,
+        title.y + title.h,
+        menu.entries.len(),
+        1280.0,
+        720.0,
+    );
+    let (x, y) = layout.row_corner(row);
+    let item = Vec2::new(x + 12.0, y + table_core::menu::ROW_HEIGHT / 2.0);
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(title.x + 12.0, title.y + 12.0)));
+    click_map(app);
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(item));
+    click_map(app);
+    assert!(matches!(
+        app.world().resource::<library::Library>().dialog,
+        Some(library::Dialog::Floors(_))
+    ));
+}
+
+fn paint_floor(app: &mut App, window: Entity, cell: CellPos) {
+    let world = app.world_mut();
+    let view = super::gm_map_view(
+        world.get::<Window>(window).unwrap(),
+        world.resource::<GmView>(),
+    );
+    let mut table = world.resource_mut::<Table>();
+    table
+        .session
+        .apply(None, Command::SetMode(Mode::TerrainBrush));
+    let (size, left, top) = view.fit(table.session.scene.grid());
+    let x = left + size * (f32::from(u16::try_from(cell.x).unwrap()) + 0.5);
+    let y = top + size * (f32::from(u16::try_from(cell.y).unwrap()) + 0.5);
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(x, y)));
+    click_map(app);
+}

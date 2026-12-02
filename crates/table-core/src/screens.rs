@@ -31,6 +31,120 @@ pub fn new_scene_size(text: &str) -> Option<crate::grid::GridSize> {
     crate::grid::GridSize::new(cols, rows).ok()
 }
 
+/// Parses the ceiling field of the scene or floor dialog.
+#[must_use]
+pub fn ceiling_height(text: &str, open_sky: bool) -> Option<crate::scene::Ceiling> {
+    use crate::scene::Ceiling;
+    if open_sky {
+        return Some(Ceiling::OpenSky);
+    }
+    let text = text.trim();
+    let ceiling = if text.is_empty() {
+        Ceiling::default()
+    } else {
+        Ceiling::Feet(text.parse().ok()?)
+    };
+    ceiling.valid().then_some(ceiling)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SceneField {
+    Size,
+    Ceiling,
+    OpenSky,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloorAction {
+    Below,
+    Above,
+    Add,
+    Rename,
+    Elevation,
+    Ceiling,
+    ToggleContour,
+}
+
+#[must_use]
+pub fn new_scene_fields(r: TileRect) -> [(SceneField, TileRect); 3] {
+    let field = TileRect {
+        x: r.x + MARGIN,
+        y: r.y + 63.0,
+        w: r.w - 2.0 * MARGIN,
+        h: 32.0,
+    };
+    let ceiling = TileRect {
+        y: r.y + 127.0,
+        w: field.w * 0.37,
+        ..field
+    };
+    let toggle = TileRect {
+        x: ceiling.x + ceiling.w + 12.0,
+        w: field.w - ceiling.w - 12.0,
+        ..ceiling
+    };
+    [
+        (SceneField::Size, field),
+        (SceneField::Ceiling, ceiling),
+        (SceneField::OpenSky, toggle),
+    ]
+}
+
+#[must_use]
+pub fn floor_panel_buttons(r: TileRect) -> [(FloorAction, TileRect); 7] {
+    use FloorAction::{Above, Add, Below, Ceiling, Elevation, Rename, ToggleContour};
+    let half = TileRect {
+        x: r.x + MARGIN,
+        y: r.y + 103.0,
+        w: (r.w - 2.0 * MARGIN - 10.0) / 2.0,
+        h: 32.0,
+    };
+    let right = TileRect {
+        x: half.x + half.w + 10.0,
+        ..half
+    };
+    [
+        (Below, half),
+        (Above, right),
+        (
+            Rename,
+            TileRect {
+                y: half.y + 38.0,
+                ..half
+            },
+        ),
+        (
+            Elevation,
+            TileRect {
+                y: half.y + 38.0,
+                ..right
+            },
+        ),
+        (
+            Ceiling,
+            TileRect {
+                y: half.y + 76.0,
+                ..half
+            },
+        ),
+        (
+            Add,
+            TileRect {
+                y: half.y + 76.0,
+                ..right
+            },
+        ),
+        (
+            ToggleContour,
+            TileRect {
+                y: half.y + 114.0,
+                w: r.w - 2.0 * MARGIN,
+                ..half
+            },
+        ),
+    ]
+}
+
 const START_BUTTON: (f32, f32) = (380.0, 70.0);
 const START_GAP: f32 = 20.0;
 const BUTTON_HEIGHT: f32 = 40.0;
@@ -361,7 +475,16 @@ pub fn menu_rects(x: f32, y: f32, count: usize, width: f32, height: f32) -> Vec<
 /// The dialog box in the middle of the window, and its "yes" and "no" buttons.
 #[must_use]
 pub fn dialog_rects(width: f32, height: f32) -> (TileRect, [(bool, TileRect); 2]) {
-    let (w, h) = (DIALOG.0.min(width), DIALOG.1.min(height));
+    dialog_rects_with_height(width, height, DIALOG.1)
+}
+
+#[must_use]
+pub fn dialog_rects_with_height(
+    width: f32,
+    height: f32,
+    panel_height: f32,
+) -> (TileRect, [(bool, TileRect); 2]) {
+    let (w, h) = (DIALOG.0.min(width), panel_height.min(height));
     let dialog = TileRect {
         x: (width - w) / 2.0,
         y: (height - h) / 2.0,

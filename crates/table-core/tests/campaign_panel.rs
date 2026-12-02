@@ -94,7 +94,7 @@ fn campaign_panel_migrates_format_five() {
     assert_eq!(campaign.previous(), None);
     assert_eq!(campaign.current(), Some(CampaignSceneId(1)));
     assert_eq!(campaign.journal()[0].scenes, ["Таверна"]);
-    assert!(campaign_to_ron(&campaign).unwrap().contains("format: 6"));
+    assert!(campaign_to_ron(&campaign).unwrap().contains("format: 8"));
 }
 
 #[test]

@@ -99,6 +99,7 @@ pub enum Command {
     CenterGmOn(CellPos),
     /// Saves the scene and goes back to the registry of scenes, or to the campaign in play.
     ToRegistry,
+    Floors,
     /// Asks for the text of a new GM note in the cell.
     AddNoteAt(CellPos),
     /// Asks for a new text of the note in the cell.

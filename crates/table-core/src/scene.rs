@@ -5,6 +5,7 @@
 //! spell areas is described by [`Blocks`], so lighting and areas never guess from art.
 
 use std::fmt;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -327,11 +328,49 @@ impl Growth {
     }
 }
 
+/// Height above this floor, independent of the next floor's elevation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Ceiling {
+    Feet(u32),
+    OpenSky,
+}
+
+impl Default for Ceiling {
+    fn default() -> Self {
+        Self::Feet(DEFAULT_CEILING_FT)
+    }
+}
+
+pub const DEFAULT_CEILING_FT: u32 = 10;
+
+impl Ceiling {
+    #[must_use]
+    pub const fn valid(self) -> bool {
+        !matches!(self, Self::Feet(0))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Scene {
+pub struct FloorDetails {
     pub name: String,
-    pub theme: ThemeId,
-    grid: GridSize,
+    pub elevation_ft: i32,
+    pub ceiling: Ceiling,
+}
+
+impl Default for FloorDetails {
+    fn default() -> Self {
+        Self {
+            name: "1".to_owned(),
+            elevation_ft: 0,
+            ceiling: Ceiling::default(),
+        }
+    }
+}
+
+/// A floor's terrain, contents and local IDs. All floors share the scene's grid.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FloorMap {
+    details: FloorDetails,
     /// Row by row, `grid.cols() * grid.rows()` cells.
     cells: Vec<Cell>,
     objects: Vec<MapObject>,
@@ -351,12 +390,137 @@ pub struct Scene {
     /// Fires, lamps, smoke, flies, birds and wind. Missing in older files.
     #[serde(default)]
     effects: Vec<PlacedEffect>,
-    /// Words the GM finds the scene by in the registry: "город", "ночь", "бой".
-    #[serde(default)]
+}
+
+impl FloorMap {
+    fn empty(grid: GridSize) -> Self {
+        Self {
+            details: FloorDetails::default(),
+            cells: vec![Cell::default(); cell_count(grid)],
+            objects: Vec::new(),
+            notes: Vec::new(),
+            next_id: 1,
+            ambient: LightLevel::Dark,
+            lights: Vec::new(),
+            light_zones: Vec::new(),
+            fog: Fog::default(),
+            effects: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "SceneIn")]
+pub struct Scene {
+    pub name: String,
+    pub theme: ThemeId,
+    grid: GridSize,
+    floors: Vec<Arc<FloorMap>>,
+    /// Editor selection is transient. A saved scene opens on its original floor.
+    #[serde(skip)]
+    active_floor: usize,
     pub tags: Vec<String>,
-    /// A player-facing image, independent of the calibrated battle grid.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub image_board: Option<crate::image_board::ImageBoard>,
+}
+
+impl Scene {
+    /// Compares saved data independently of the editor's selected floor.
+    #[must_use]
+    pub fn same_content(&self, other: &Self) -> bool {
+        self.name == other.name
+            && self.theme == other.theme
+            && self.grid == other.grid
+            && self.floors == other.floors
+            && self.tags == other.tags
+            && self.image_board == other.image_board
+    }
+}
+
+/// New files store nested floors. Older scenes and embedded copies store one floor inline.
+#[derive(Deserialize)]
+struct SceneIn {
+    name: String,
+    theme: ThemeId,
+    grid: GridSize,
+    #[serde(default, deserialize_with = "present")]
+    floors: Option<Vec<Arc<FloorMap>>>,
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    image_board: Option<crate::image_board::ImageBoard>,
+    #[serde(default, deserialize_with = "present")]
+    cells: Option<Vec<Cell>>,
+    #[serde(default, deserialize_with = "present")]
+    objects: Option<Vec<MapObject>>,
+    #[serde(default, deserialize_with = "present")]
+    notes: Option<Vec<Note>>,
+    #[serde(default, deserialize_with = "present")]
+    next_id: Option<u32>,
+    #[serde(default)]
+    ambient: LightLevel,
+    #[serde(default)]
+    lights: Vec<PlacedLight>,
+    #[serde(default)]
+    light_zones: Vec<LightZone>,
+    #[serde(default)]
+    fog: Fog,
+    #[serde(default)]
+    effects: Vec<PlacedEffect>,
+}
+
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}
+
+impl TryFrom<SceneIn> for Scene {
+    type Error = &'static str;
+
+    fn try_from(data: SceneIn) -> Result<Self, Self::Error> {
+        let floors = match data.floors {
+            Some(floors) if floors.is_empty() => return Err("scene has no floors"),
+            Some(floors) => floors,
+            None => vec![Arc::new(FloorMap {
+                details: FloorDetails::default(),
+                cells: data.cells.ok_or("missing scene cells")?,
+                objects: data.objects.ok_or("missing scene objects")?,
+                notes: data.notes.ok_or("missing scene notes")?,
+                next_id: data.next_id.ok_or("missing scene ID counter")?,
+                ambient: data.ambient,
+                lights: data.lights,
+                light_zones: data.light_zones,
+                fog: data.fog,
+                effects: data.effects,
+            })],
+        };
+        Ok(Self {
+            name: data.name,
+            theme: data.theme,
+            grid: data.grid,
+            floors,
+            active_floor: 0,
+            tags: data.tags,
+            image_board: data.image_board,
+        })
+    }
+}
+
+impl std::ops::Deref for Scene {
+    type Target = FloorMap;
+
+    fn deref(&self) -> &FloorMap {
+        &self.floors[self.active_floor]
+    }
+}
+
+impl std::ops::DerefMut for Scene {
+    fn deref_mut(&mut self) -> &mut FloorMap {
+        Arc::make_mut(&mut self.floors[self.active_floor])
+    }
 }
 
 /// Dense terrain edits keep the old cell buffer. Sparse edits keep only changed cells.
@@ -409,18 +573,115 @@ impl Scene {
             name: name.into(),
             theme,
             grid,
-            cells: vec![Cell::default(); cell_count(grid)],
-            objects: Vec::new(),
-            notes: Vec::new(),
-            next_id: 1,
-            ambient: LightLevel::Dark,
-            lights: Vec::new(),
-            light_zones: Vec::new(),
-            fog: Fog::default(),
-            effects: Vec::new(),
+            floors: vec![Arc::new(FloorMap::empty(grid))],
+            active_floor: 0,
             tags: Vec::new(),
             image_board: None,
         }
+    }
+
+    #[must_use]
+    pub const fn active_floor(&self) -> usize {
+        self.active_floor
+    }
+
+    #[must_use]
+    pub fn floor(&self) -> &FloorDetails {
+        &self.details
+    }
+
+    #[must_use]
+    pub fn floors(&self) -> impl ExactSizeIterator<Item = &FloorDetails> {
+        self.floors.iter().map(|map| &map.details)
+    }
+
+    pub(crate) fn floor_assets(&self) -> impl Iterator<Item = (&[Cell], &[MapObject])> {
+        self.floors
+            .iter()
+            .map(|floor| (floor.cells.as_slice(), floor.objects.as_slice()))
+    }
+
+    /// Selects a different floor by its stable index.
+    pub fn select_floor(&mut self, floor: usize) -> bool {
+        if floor >= self.floors.len() || floor == self.active_floor {
+            return false;
+        }
+        self.active_floor = floor;
+        true
+    }
+
+    pub fn configure_floor(&mut self, name: &str, elevation_ft: i32, ceiling: Ceiling) -> bool {
+        let name = name.trim();
+        if name.is_empty()
+            || !ceiling.valid()
+            || self.floors().enumerate().any(|(index, floor)| {
+                index != self.active_floor && floor.elevation_ft == elevation_ft
+            })
+        {
+            return false;
+        }
+        if self.details.name != name
+            || self.details.elevation_ft != elevation_ft
+            || self.details.ceiling != ceiling
+        {
+            self.details = FloorDetails {
+                name: name.to_owned(),
+                elevation_ft,
+                ceiling,
+            };
+        }
+        true
+    }
+
+    /// Creates an empty floor with the same grid and selects it.
+    pub fn add_floor_above(&mut self, name: &str) -> Option<usize> {
+        let name = name.trim();
+        if name.is_empty() {
+            return None;
+        }
+        let height = match self.details.ceiling {
+            Ceiling::Feet(feet) => i64::from(feet),
+            Ceiling::OpenSky => i64::from(DEFAULT_CEILING_FT),
+        };
+        let mut elevation_ft = i32::try_from(i64::from(self.details.elevation_ft) + height).ok()?;
+        while self
+            .floors()
+            .any(|floor| floor.elevation_ft == elevation_ft)
+        {
+            elevation_ft = elevation_ft.checked_add(1)?;
+        }
+        let mut floor = FloorMap::empty(self.grid);
+        name.clone_into(&mut floor.details.name);
+        floor.details.elevation_ft = elevation_ft;
+        floor.ambient = LightLevel::Bright;
+        floor.fog.set_all(self.grid, true);
+        self.active_floor = self.floors.len();
+        self.floors.push(Arc::new(floor));
+        Some(self.active_floor)
+    }
+
+    /// Finds the adjacent floor by elevation. The index remains stable when renamed.
+    #[must_use]
+    pub fn adjacent_floor(&self, above: bool) -> Option<usize> {
+        let elevation = i64::from(self.details.elevation_ft);
+        self.floors()
+            .enumerate()
+            .map(|(index, floor)| {
+                let delta = i64::from(floor.elevation_ft) - elevation;
+                (index, if above { delta } else { -delta })
+            })
+            .filter(|(_, distance)| *distance > 0)
+            .min_by_key(|(_, distance)| *distance)
+            .map(|(index, _)| index)
+    }
+
+    pub(crate) fn lower_floor_cells(&self) -> Option<&[Cell]> {
+        Some(&self.floors[self.adjacent_floor(false)?].cells)
+    }
+
+    #[must_use]
+    pub fn lower_floor_cell(&self, pos: CellPos) -> Option<Cell> {
+        self.lower_floor_cells()?.get(self.index(pos)?).copied()
     }
 
     fn index(&self, pos: CellPos) -> Option<usize> {
@@ -719,7 +980,7 @@ impl Scene {
     }
 
     #[must_use]
-    pub const fn fog(&self) -> &Fog {
+    pub fn fog(&self) -> &Fog {
         &self.fog
     }
 
@@ -902,14 +1163,50 @@ impl Scene {
         let Growth { shift_x, shift_y } = growth;
         debug_assert!(self.grid.cols() + shift_x <= grid.cols());
         debug_assert!(self.grid.rows() + shift_y <= grid.rows());
-        self.fog.regrow(self.grid, grid, shift_x, shift_y);
+        let old_grid = self.grid;
+        for floor in &mut self.floors {
+            Arc::make_mut(floor).expand(old_grid, grid, growth);
+        }
+        self.grid = grid;
+    }
+
+    /// Checks a scene that came from a file.
+    ///
+    /// # Errors
+    /// [`SceneError::Corrupt`] when cells, objects or notes do not fit the grid, or ids repeat.
+    pub fn validate(&self) -> Result<(), SceneError> {
+        let corrupt = |why: &str| Err(SceneError::Corrupt(why.to_owned()));
+        let mut elevations = std::collections::HashSet::new();
+        for floor in &self.floors {
+            if floor.details.name.trim().is_empty()
+                || !floor.details.ceiling.valid()
+                || !elevations.insert(floor.details.elevation_ft)
+            {
+                return corrupt("invalid floor details or repeated elevation");
+            }
+            floor.validate(self.grid)?;
+        }
+        if self
+            .image_board
+            .as_ref()
+            .is_some_and(|board| !board.valid())
+        {
+            return corrupt("invalid scene image or markers");
+        }
+        Ok(())
+    }
+}
+
+impl FloorMap {
+    fn expand(&mut self, old_grid: GridSize, grid: GridSize, growth: Growth) {
+        let Growth { shift_x, shift_y } = growth;
+        self.fog.regrow(old_grid, grid, shift_x, shift_y);
         let mut cells = vec![Cell::default(); cell_count(grid)];
         let new_cols = grid.cols() as usize;
-        for (row, line) in self.cells.chunks(self.grid.cols() as usize).enumerate() {
+        for (row, line) in self.cells.chunks(old_grid.cols() as usize).enumerate() {
             let start = (row + shift_y as usize) * new_cols + shift_x as usize;
             cells[start..start + line.len()].copy_from_slice(line);
         }
-        self.grid = grid;
         self.cells = cells;
         let shift = |p: &mut CellPos| *p = growth.translate(*p);
         self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
@@ -921,38 +1218,27 @@ impl Scene {
         self.light_zones.iter_mut().for_each(|z| shift(&mut z.pos));
     }
 
-    /// Checks a scene that came from a file.
-    ///
-    /// # Errors
-    /// [`SceneError::Corrupt`] when cells, objects or notes do not fit the grid, or ids repeat.
-    pub fn validate(&self) -> Result<(), SceneError> {
+    fn validate(&self, grid: GridSize) -> Result<(), SceneError> {
         let corrupt = |why: &str| Err(SceneError::Corrupt(why.to_owned()));
-        if self.cells.len() != cell_count(self.grid) {
+        if self.cells.len() != cell_count(grid) {
             return corrupt("cell count does not match the grid");
         }
-        if !self.objects.iter().all(|o| o.fits(self.grid)) {
+        if !self.objects.iter().all(|o| o.fits(grid)) {
             return corrupt("an object lies outside the scene");
         }
-        if !self.notes.iter().all(|n| self.grid.contains(n.pos)) {
+        if !self.notes.iter().all(|n| grid.contains(n.pos)) {
             return corrupt("a note lies outside the scene");
         }
-        if !self.effects.iter().all(|e| self.grid.contains(e.pos)) {
+        if !self.effects.iter().all(|e| grid.contains(e.pos)) {
             return corrupt("an effect lies outside the scene");
         }
-        if !self.lights.iter().all(|l| self.grid.contains(l.source.pos)) {
+        if !self.lights.iter().all(|l| grid.contains(l.source.pos)) {
             return corrupt("a light lies outside the scene");
         }
-        if !self.light_zones.iter().all(|z| self.grid.contains(z.pos)) {
+        if !self.light_zones.iter().all(|z| grid.contains(z.pos)) {
             return corrupt("a light zone lies outside the scene");
         }
-        self.fog.validate(self.grid).map_err(SceneError::Corrupt)?;
-        if self
-            .image_board
-            .as_ref()
-            .is_some_and(|board| !board.valid())
-        {
-            return corrupt("invalid scene image or markers");
-        }
+        self.fog.validate(grid).map_err(SceneError::Corrupt)?;
         let mut ids: Vec<u32> = self
             .objects
             .iter()

@@ -25,10 +25,13 @@ use table_core::scene::Scene;
 use table_core::screens::{
     Autosave, CampaignButton, EscapeStep, RegistryButton, RegistryMode, StartItem, TileAction,
     campaign_buttons, campaign_list_buttons, campaign_tile_actions, data_campaigns_dir,
-    data_scenes_dir, dialog_rects, edit_text, escape_step, header_buttons, hit, menu_rects,
-    start_buttons, tile_actions, tiles_layout,
+    data_scenes_dir, dialog_rects_with_height, edit_text, escape_step, header_buttons, hit,
+    menu_rects, start_buttons, tile_actions, tiles_layout,
 };
 use table_core::store::{TRASH, load_campaigns, load_registry};
+
+use table_core::scene::FloorDetails;
+use table_core::screens::{FloorAction, SceneField, floor_panel_buttons, new_scene_fields};
 
 use super::library_actions::{
     answer_dialog, button_pressed, import_files, poll_picker, start_picker, tile_pressed,
@@ -101,42 +104,195 @@ pub(super) fn navigate<R>(
 /// A question that waits for an answer: yes or no, or a line of text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Dialog {
-    NewScene { text: String, invalid: bool },
-    DeleteScene { file: String, name: String },
-    RenameScene { file: String, text: String },
-    Tags { file: String, text: String },
-    NewCampaign { text: String },
-    RenameCampaign { file: String, text: String },
-    DeleteCampaign { file: String, name: String },
-    Players { text: String },
-    RenameCopy { id: CampaignSceneId, text: String },
-    RemoveCopy { id: CampaignSceneId, name: String },
-    Note { cell: CellPos, text: String },
+    NewScene(NewScene),
+    Floors(FloorPanel),
+    FloorValue {
+        action: FloorAction,
+        text: String,
+        open_sky: bool,
+        invalid: bool,
+    },
+    DeleteScene {
+        file: String,
+        name: String,
+    },
+    RenameScene {
+        file: String,
+        text: String,
+    },
+    Tags {
+        file: String,
+        text: String,
+    },
+    NewCampaign {
+        text: String,
+    },
+    RenameCampaign {
+        file: String,
+        text: String,
+    },
+    DeleteCampaign {
+        file: String,
+        name: String,
+    },
+    Players {
+        text: String,
+    },
+    RenameCopy {
+        id: CampaignSceneId,
+        text: String,
+    },
+    RemoveCopy {
+        id: CampaignSceneId,
+        name: String,
+    },
+    Note {
+        cell: CellPos,
+        text: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct NewScene {
+    pub size: String,
+    pub ceiling: String,
+    pub open_sky: bool,
+    pub focus: SceneField,
+    pub invalid: bool,
+}
+
+impl Default for NewScene {
+    fn default() -> Self {
+        Self {
+            size: String::new(),
+            ceiling: String::new(),
+            open_sky: false,
+            focus: SceneField::Size,
+            invalid: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct FloorPanel {
+    pub floor: FloorDetails,
+    pub below: bool,
+    pub above: bool,
+    pub contour: bool,
+}
+
+impl FloorPanel {
+    pub fn enabled(&self, action: FloorAction) -> bool {
+        match action {
+            FloorAction::Below | FloorAction::ToggleContour => self.below,
+            FloorAction::Above => self.above,
+            _ => true,
+        }
+    }
 }
 
 impl Dialog {
+    pub fn floor_panel(session: &table_core::session::Session) -> Self {
+        Self::Floors(FloorPanel {
+            floor: session.scene.floor().clone(),
+            below: session.scene.adjacent_floor(false).is_some(),
+            above: session.scene.adjacent_floor(true).is_some(),
+            contour: session.show_lower_floor,
+        })
+    }
+
+    pub fn rects(&self, w: f32, h: f32) -> (TileRect, [(bool, TileRect); 2]) {
+        let height = match self {
+            Self::NewScene(_) => 250.0,
+            Self::Floors(_) => 324.0,
+            _ => 200.0,
+        };
+        dialog_rects_with_height(w, h, height)
+    }
+
+    fn scene_field(&mut self, field: SceneField) {
+        match self {
+            Self::NewScene(scene) => match field {
+                SceneField::Size => scene.focus = field,
+                SceneField::Ceiling if !scene.open_sky => scene.focus = field,
+                SceneField::OpenSky => {
+                    scene.open_sky = !scene.open_sky;
+                    scene.focus = if scene.open_sky {
+                        SceneField::Size
+                    } else {
+                        SceneField::Ceiling
+                    };
+                    scene.invalid = false;
+                }
+                SceneField::Ceiling => {}
+            },
+            Self::FloorValue {
+                open_sky, invalid, ..
+            } if field == SceneField::OpenSky => {
+                *open_sky = !*open_sky;
+                *invalid = false;
+            }
+            _ => {}
+        }
+    }
+
+    pub fn ceiling_toggle(&self, r: TileRect) -> Option<(bool, TileRect)> {
+        match self {
+            Self::FloorValue {
+                action: FloorAction::Ceiling,
+                open_sky,
+                ..
+            } => {
+                let (_, rect) = new_scene_fields(r)[2];
+                Some((
+                    *open_sky,
+                    TileRect {
+                        y: r.y + 58.0,
+                        ..rect
+                    },
+                ))
+            }
+            _ => None,
+        }
+    }
+
     /// The line the GM types into, if the dialog has one.
     pub fn text(&self) -> Option<&String> {
         match self {
             Self::RenameScene { text, .. }
-            | Self::NewScene { text, .. }
+            | Self::FloorValue { text, .. }
             | Self::Tags { text, .. }
             | Self::NewCampaign { text }
             | Self::RenameCampaign { text, .. }
             | Self::Players { text }
             | Self::RenameCopy { text, .. }
             | Self::Note { text, .. } => Some(text),
-            Self::DeleteScene { .. } | Self::DeleteCampaign { .. } | Self::RemoveCopy { .. } => {
-                None
-            }
+            Self::NewScene(_)
+            | Self::Floors(_)
+            | Self::DeleteScene { .. }
+            | Self::DeleteCampaign { .. }
+            | Self::RemoveCopy { .. } => None,
         }
     }
 
     fn text_mut(&mut self) -> Option<&mut String> {
         match self {
-            Self::NewScene { text, invalid } => {
+            Self::NewScene(scene) => {
+                scene.invalid = false;
+                if scene.focus == SceneField::Ceiling {
+                    Some(&mut scene.ceiling)
+                } else {
+                    Some(&mut scene.size)
+                }
+            }
+            Self::FloorValue {
+                text,
+                invalid,
+                open_sky,
+                ..
+            } => {
                 *invalid = false;
-                Some(text)
+                (!*open_sky).then_some(text)
             }
             Self::RenameScene { text, .. }
             | Self::Tags { text, .. }
@@ -145,9 +301,10 @@ impl Dialog {
             | Self::Players { text }
             | Self::RenameCopy { text, .. }
             | Self::Note { text, .. } => Some(text),
-            Self::DeleteScene { .. } | Self::DeleteCampaign { .. } | Self::RemoveCopy { .. } => {
-                None
-            }
+            Self::Floors(_)
+            | Self::DeleteScene { .. }
+            | Self::DeleteCampaign { .. }
+            | Self::RemoveCopy { .. } => None,
         }
     }
 }
@@ -167,6 +324,8 @@ pub(super) enum Hover {
     Tile(usize),
     MenuItem(usize),
     Answer(bool),
+    Floor(FloorAction),
+    SceneField(SceneField),
 }
 
 /// The scene open on the map, and where it is saved.
@@ -772,6 +931,17 @@ fn type_keys(
             KeyCode::Enter | KeyCode::NumpadEnter if library.dialog.is_some() => {
                 answer = Some(true);
             }
+            KeyCode::Tab if matches!(library.dialog, Some(Dialog::NewScene(_))) => {
+                if let Some(Dialog::NewScene(scene)) = &mut library.dialog
+                    && !scene.open_sky
+                {
+                    scene.focus = if scene.focus == SceneField::Size {
+                        SceneField::Ceiling
+                    } else {
+                        SceneField::Size
+                    };
+                }
+            }
             KeyCode::Escape => escape(library, screen, &mut answer),
             KeyCode::KeyZ if ctrl => {
                 let library = &mut **library;
@@ -833,9 +1003,24 @@ fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &m
 /// What lies under the mouse, top layer first.
 fn hover_at(library: &Library, page: &Page, window: &Window, cursor: Vec2) -> Option<Hover> {
     let (w, h) = (window.width(), window.height());
-    if library.dialog.is_some() {
-        let (_, answers) = dialog_rects(w, h);
-        return hit(&answers, cursor.x, cursor.y).map(Hover::Answer);
+    if let Some(dialog) = &library.dialog {
+        let (r, answers) = dialog.rects(w, h);
+        let at = (cursor.x, cursor.y);
+        return match dialog {
+            Dialog::NewScene(_) => hit(&new_scene_fields(r), at.0, at.1).map(Hover::SceneField),
+            Dialog::Floors(panel) => hit(&floor_panel_buttons(r), at.0, at.1)
+                .filter(|action| panel.enabled(*action))
+                .map(Hover::Floor),
+            _ => dialog
+                .ceiling_toggle(r)
+                .filter(|(_, rect)| rect.contains(at.0, at.1))
+                .map(|_| Hover::SceneField(SceneField::OpenSky)),
+        }
+        .or_else(|| {
+            hit(&answers, at.0, at.1)
+                .filter(|yes| *yes || !matches!(dialog, Dialog::Floors(_)))
+                .map(Hover::Answer)
+        });
     }
     if let Some((_, at)) = &library.menu {
         let rects = menu_rects(at.x, at.y, page.actions.len(), w, h);
@@ -976,6 +1161,12 @@ pub(super) struct Ctx<'a, 'w> {
 fn click(ctx: &mut Ctx, hover: Option<Hover>, keys: &[String], actions: &[TileAction]) {
     match hover {
         Some(Hover::Answer(yes)) => answer_dialog(ctx, yes),
+        Some(Hover::Floor(action)) => super::library_actions::floor_action(ctx, action),
+        Some(Hover::SceneField(field)) => {
+            if let Some(dialog) = &mut ctx.library.dialog {
+                dialog.scene_field(field);
+            }
+        }
         Some(Hover::MenuItem(i)) => {
             if let (Some(action), Some((key, _))) = (actions.get(i), ctx.library.menu.clone()) {
                 ctx.library.menu = None;
@@ -1008,10 +1199,19 @@ pub(super) fn autosave(
     mut screen: ResMut<Screen>,
 ) {
     let now = time.elapsed_secs_f64();
-    if table.is_changed() && library.saved_copy.as_ref() != Some(&table.session.scene) {
+    if table.is_changed()
+        && library
+            .saved_copy
+            .as_ref()
+            .is_none_or(|scene| !scene.same_content(&table.session.scene))
+    {
         library.autosave.changed(now);
     }
     let wants = table.bypass_change_detection().session.wants.take();
+    if wants == Some(Command::Floors) {
+        library.dialog = Some(Dialog::floor_panel(&table.session));
+        return;
+    }
     if let Some(Command::AddNoteAt(cell) | Command::EditNoteAt(cell)) = wants {
         let text = table
             .session

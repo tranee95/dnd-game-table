@@ -127,6 +127,15 @@ pub(super) fn update_gm_status(
     ];
     // Notes on the curtain and a failed save come first, the rest fits after them.
     let mut notes: Vec<String> = Vec::new();
+    if table.session.scene.floors().len() > 1 {
+        let floor = table.session.scene.floor();
+        let name = super::library_draw::clip(&floor.name, 26);
+        let elevation = floor.elevation_ft;
+        notes.push(crate::tr_format!(
+            "{name} · {elevation:+} фут.",
+            "{name} · {elevation:+} ft"
+        ));
+    }
     if let Some(note) = table.session.curtain.note() {
         notes.push(note.to_owned());
     }

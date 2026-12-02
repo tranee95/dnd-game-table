@@ -258,10 +258,12 @@ pub(super) fn redraw_gm_map(
     let frame_changed = redraw.0.viewport && gm_view.table_frame;
     let pack_changed = pack.as_ref().is_some_and(Res::is_changed);
     let layout_changed = state.drawn_for.as_ref() != Some(&key);
-    if !(redraw.0.gm_map || frame_changed || pack_changed || layout_changed) {
+    if !(redraw.0.gm_map || redraw.0.gm_contour || frame_changed || pack_changed || layout_changed)
+    {
         return;
     }
-    let rebuild_geometry = redraw.0.tiles || frame_changed || pack_changed || layout_changed;
+    let rebuild_geometry =
+        redraw.0.tiles || redraw.0.gm_contour || frame_changed || pack_changed || layout_changed;
     let started = std::time::Instant::now();
     state.drawn_for = Some(key);
     if rebuild_geometry {
@@ -322,6 +324,37 @@ pub(super) fn redraw_gm_map(
         (x1.ceil() as u32).min(grid.cols()),
         (y1.ceil() as u32).min(grid.rows()),
     );
+    if rebuild_geometry && table.session.show_lower_floor {
+        let color = Color::srgba(0.77, 0.85, 0.94, 0.45);
+        for (from, to) in table_core::render::lower_floor_edges(
+            scene,
+            cx0.saturating_sub(1)..cx1,
+            cy0.saturating_sub(1)..cy1,
+        ) {
+            #[allow(clippy::cast_precision_loss)]
+            let (x, y, right, bottom) = (from.x as f32, from.y as f32, to.x as f32, to.y as f32);
+            if (from.x == to.x && !(x0..=x1).contains(&x))
+                || (from.y == to.y && !(y0..=y1).contains(&y))
+            {
+                continue;
+            }
+            let x = x.clamp(x0, x1);
+            let y = y.clamp(y0, y1);
+            let dx = right.clamp(x0, x1) - x;
+            let dy = bottom.clamp(y0, y1) - y;
+            if dx + dy > 0.0 {
+                let at = to_world(left + (x + dx / 2.0) * cell, top + (y + dy / 2.0) * cell);
+                commands.spawn((
+                    GmTile,
+                    Sprite::from_color(
+                        color,
+                        Vec2::new((dx * cell).max(1.0), (dy * cell).max(1.0)),
+                    ),
+                    Transform::from_xyz(at.x, at.y, Z_GRID + 0.01),
+                ));
+            }
+        }
+    }
     if textured && let Some(pack) = pack.as_deref() {
         let floor = gm_view.layers.shows(Layer::Floor);
         let walls = gm_view.layers.shows(Layer::Walls);

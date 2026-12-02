@@ -1,6 +1,5 @@
 //! Assets a scene actually uses, checked against successfully decoded art.
 use super::TexturePack;
-use crate::grid::CellPos;
 use crate::scene::Scene;
 use std::collections::{BTreeSet, HashSet};
 
@@ -31,24 +30,19 @@ impl SceneResources {
     #[must_use]
     pub fn missing(&self, scene: &Scene) -> BTreeSet<String> {
         let mut missing: BTreeSet<_> = scene
-            .objects()
-            .iter()
+            .floor_assets()
+            .flat_map(|(_, objects)| objects)
             .map(|o| &o.prop)
             .filter(|id| !self.props.contains(*id))
             .cloned()
             .collect();
         if let Some(pack) = &self.catalog {
-            let grid = scene.grid();
             let mut seen = HashSet::new();
-            for y in 0..grid.rows() {
-                for x in 0..grid.cols() {
-                    if let Some(cell) = scene.cell(CellPos::new(x, y))
-                        && seen.insert(cell)
-                    {
-                        let material = &pack.material_for(cell).id;
-                        if self.missing_tiles.contains(material) {
-                            missing.insert(material.clone());
-                        }
+            for cell in scene.floor_assets().flat_map(|(cells, _)| cells) {
+                if seen.insert(*cell) {
+                    let material = &pack.material_for(*cell).id;
+                    if self.missing_tiles.contains(material) {
+                        missing.insert(material.clone());
                     }
                 }
             }
