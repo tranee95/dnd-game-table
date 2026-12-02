@@ -1,0 +1,237 @@
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+
+use table_core::demo::starter::{PACKS, append_pack, seed_library, starter_scenes};
+use table_core::grid::CellPos;
+use table_core::pack::{TexturePack, generation::scene_themes_from_catalog, pack_from_ron};
+use table_core::placement::misplaced;
+use table_core::scene::{CellKind, ThemeId};
+use table_core::store::load_registry;
+
+fn catalog() -> (TexturePack, TexturePack) {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs");
+    let base = fs::read_to_string(root.join("dndavid/pack.ron"))
+        .ok()
+        .and_then(|text| pack_from_ron(&text).ok())
+        .unwrap_or_else(|| panic!("could not load the DnDavid pack"));
+    let mut merged = base.clone();
+    let mut manifests = Vec::new();
+    for folder in PACKS {
+        let dir = root.join(folder);
+        let pack = fs::read_to_string(dir.join("pack.ron"))
+            .ok()
+            .and_then(|text| pack_from_ron(&text).ok())
+            .unwrap_or_else(|| panic!("could not load {folder}"));
+        let assignments = fs::read_to_string(dir.join("scene_themes.ron")).unwrap_or_default();
+        for material in &pack.materials {
+            let image = fs::read(dir.join("textures").join(&material.file)).unwrap_or_default();
+            assert!(image.starts_with(b"\x89PNG\r\n\x1a\n"), "{}", material.file);
+            let side = |i| u32::from_be_bytes([image[i], image[i + 1], image[i + 2], image[i + 3]]);
+            assert!(pack.check_tile(&material.file, side(16), side(20)).is_ok());
+        }
+        append_pack(&mut merged, pack.clone()).unwrap_or_else(|error| panic!("{error}"));
+        manifests.push((folder, pack, assignments));
+    }
+    for (folder, pack, assignments) in manifests {
+        scene_themes_from_catalog(&assignments, &pack, &merged)
+            .unwrap_or_else(|error| panic!("{folder}: {error:?}"));
+    }
+    (base, merged)
+}
+
+#[test]
+fn forty_editable_scenes_across_eight_biomes_preserve_the_old_palette() {
+    let (base, pack) = catalog();
+    assert_eq!(
+        base.themes.len(),
+        3,
+        "the starter palette IDs follow these three"
+    );
+    assert_eq!(&pack.themes[..base.themes.len()], &base.themes);
+    let scenes = starter_scenes(&pack).unwrap();
+    assert_eq!(scenes.len(), 40);
+    assert_eq!(PACKS.len(), 8);
+    let names: HashSet<_> = scenes.iter().map(|scene| &scene.name).collect();
+    assert_eq!(names.len(), scenes.len());
+    let mut layouts = HashSet::new();
+    for (i, biome) in scenes.as_chunks::<5>().0.iter().enumerate() {
+        let theme = ThemeId(u16::try_from(base.themes.len() + i).unwrap());
+        for scene in biome {
+            assert_eq!(scene.theme, theme);
+            assert!(scene.validate().is_ok());
+            let grid = scene.grid();
+            let kinds = || {
+                (0..grid.rows()).flat_map(move |y| {
+                    (0..grid.cols())
+                        .filter_map(move |x| scene.cell(CellPos::new(x, y)).map(|cell| cell.kind))
+                })
+            };
+            assert!(kinds().any(|kind| kind == CellKind::Floor));
+            assert!(kinds().any(|kind| kind == CellKind::Wall));
+            let layout: String = kinds()
+                .map(|kind| match kind {
+                    CellKind::Floor => 'f',
+                    CellKind::Wall => '#',
+                    CellKind::Door { .. } => '+',
+                    _ => '.',
+                })
+                .collect();
+            assert!(layouts.insert(layout), "duplicate layout: {}", scene.name);
+            let props: HashSet<_> = scene.objects().iter().map(|object| &object.prop).collect();
+            assert!(
+                scene.objects().len() >= 9 && props.len() >= 6,
+                "{}",
+                scene.name
+            );
+            assert!(misplaced(scene, &pack.props).is_empty(), "{}", scene.name);
+            assert!(scene.fog().areas().len() >= 2, "{}", scene.name);
+            assert!(scene.effects().len() >= 2, "{}", scene.name);
+            assert!(scene.shown_effects().next().is_none(), "{}", scene.name);
+            assert!(
+                scene
+                    .effects()
+                    .iter()
+                    .any(|effect| effect.kind.light(effect.pos).is_some())
+            );
+        }
+    }
+    for id in ["coast_water", "marsh_water", "volcanic_lava"] {
+        assert!(pack.material(id).unwrap().flow, "{id}");
+    }
+}
+
+#[test]
+fn a_fresh_library_gets_the_scenes_only_once() {
+    let (_, pack) = catalog();
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("fresh");
+    assert!(seed_library(&dir, &pack).unwrap());
+    let (scenes, errors) = load_registry(&dir);
+    assert!(errors.is_empty());
+    assert_eq!(scenes.len(), 40);
+    assert!(scenes.iter().all(|(_, scene)| scene.effects().len() >= 2));
+    let edited = dir.join(format!("{}.ron", scenes[0].0.file));
+    fs::write(&edited, "user data").unwrap();
+    assert!(!seed_library(&dir, &pack).unwrap());
+    assert_eq!(fs::read_to_string(edited).unwrap(), "user data");
+    let existing = temp.path().join("existing");
+    fs::create_dir(&existing).unwrap();
+    fs::write(existing.join("personal.txt"), "keep").unwrap();
+    assert!(seed_library(&existing, &pack).unwrap());
+    assert_eq!(load_registry(&existing).0.len(), 40);
+    assert_eq!(
+        fs::read_to_string(existing.join("personal.txt")).unwrap(),
+        "keep"
+    );
+    fs::remove_file(existing.join(format!("{}.ron", scenes[0].0.file))).unwrap();
+    assert!(!seed_library(&existing, &pack).unwrap());
+    assert_eq!(load_registry(&existing).0.len(), 39);
+}
+
+#[test]
+fn missing_object_blocks_only_scenes_using_it() {
+    let (_, pack) = catalog();
+    let scenes = starter_scenes(&pack).unwrap();
+    let id = "chapel_altar";
+    let inventory = table_core::pack::SceneResources::new(
+        &pack,
+        pack.materials.iter().map(|m| m.id.clone()).collect(),
+        pack.props
+            .iter()
+            .filter(|p| p.id != id)
+            .map(|p| p.id.clone())
+            .collect(),
+    );
+    assert!(
+        scenes
+            .iter()
+            .any(|s| s.objects().iter().all(|o| o.prop != id))
+    );
+    for scene in scenes {
+        let affected = scene.objects().iter().any(|o| o.prop == id);
+        assert_eq!(inventory.missing(&scene).contains(id), affected);
+    }
+}
+
+#[test]
+fn mature_trees_in_the_starter_collection_have_unpaved_planting_ground() {
+    let (_, pack) = catalog();
+    for scene in starter_scenes(&pack).unwrap() {
+        for tree in scene
+            .objects()
+            .iter()
+            .filter(|o| o.prop.starts_with("tree_"))
+        {
+            let (width, height) = tree.footprint();
+            for y in tree.pos.y..tree.pos.y + height {
+                for x in tree.pos.x..tree.pos.x + width {
+                    let cell = scene.cell(CellPos::new(x, y)).unwrap();
+                    assert!(
+                        cell.kind == CellKind::Void && !pack.material_for(cell).flow,
+                        "{}: {} at ({x}, {y}) on {}",
+                        scene.name,
+                        tree.prop,
+                        pack.material_for(cell).id
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_woodland_hut_uses_real_boards_and_the_oasis_has_open_water() {
+    let (_, pack) = catalog();
+    let scenes = starter_scenes(&pack).unwrap();
+    let material_at = |cell| pack.material_for(cell).id.as_str();
+    let lodge = scenes
+        .iter()
+        .find(|s| s.objects().iter().any(|o| o.prop == "oak_hatch") && s.theme == ThemeId(7))
+        .unwrap();
+    assert_eq!(
+        material_at(lodge.cell(CellPos::new(18, 7)).unwrap()),
+        "wood_warm"
+    );
+    let oasis = scenes
+        .iter()
+        .find(|s| s.objects().iter().any(|o| o.prop == "tree_bright") && s.theme == ThemeId(8))
+        .unwrap();
+    assert!(
+        pack.material_for(oasis.cell(CellPos::new(17, 4)).unwrap())
+            .flow
+    );
+}
+
+#[test]
+fn floor_symbols_allow_tokens_light_and_spell_areas_to_cross() {
+    let (_, pack) = catalog();
+    for id in ["stone_rosette", "dragon_inlay", "rune_mosaic", "star_chart"] {
+        let prop = pack
+            .prop(id)
+            .unwrap_or_else(|| panic!("missing floor inlay {id}"));
+        assert_eq!(prop.placement, table_core::placement::Placement::Rug);
+        assert!(!prop.blocks.movement && !prop.blocks.light && !prop.blocks.areas);
+    }
+}
+
+#[test]
+fn lodge_undergrowth_preserves_established_landmark_ids() {
+    let (_, pack) = catalog();
+    let scenes = starter_scenes(&pack).unwrap();
+    let lodge = scenes
+        .iter()
+        .find(|s| s.notes().iter().any(|n| n.text.contains("Зарубки")))
+        .unwrap();
+    assert_eq!(lodge.notes()[0].id.0, 34);
+    let added: Vec<_> = lodge.objects().iter().filter(|o| o.id.0 >= 35).collect();
+    assert!(added.len() >= 2);
+    for plant in added {
+        assert!(matches!(
+            plant.prop.as_str(),
+            "woodland_fern" | "russet_mushrooms"
+        ));
+        assert!(!plant.blocks.movement && !plant.blocks.light && !plant.blocks.areas);
+        assert_eq!(lodge.cell(plant.pos).unwrap().kind, CellKind::Void);
+    }
+}
