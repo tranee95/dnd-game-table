@@ -1452,15 +1452,11 @@ pub(super) fn autosave(
         return;
     }
     if let Some(Command::StopOnStair(cell, feet)) = wants {
-        if let Some((_, name)) = table.session.resumed_stair.clone() {
-            table.session.stop_on_stair(cell, &name, feet);
-        } else {
-            library.dialog = Some(Dialog::StairPosition {
-                cell,
-                feet,
-                text: String::new(),
-            });
-        }
+        library.dialog = Some(Dialog::StairPosition {
+            cell,
+            feet,
+            text: String::new(),
+        });
         return;
     }
     if let Some(Command::FloorPosition(cell)) = wants {

@@ -662,10 +662,11 @@ impl Scene {
             let previous = self.details.elevation_ft;
             self.details.elevation_ft = elevation_ft;
             let invalid = self.stairs.iter().any(|stair| {
-                let Some(end) = stair.ends.iter().find(|e| e.floor == self.active_floor) else {
+                let Some(index) = stair.ends.iter().position(|e| e.floor == self.active_floor)
+                else {
                     return false;
                 };
-                let other = stair.other(*end).expect("an end of this stair");
+                let other = stair.ends[1 - index];
                 let other_height = self.floors[other.floor].details.elevation_ft;
                 !stair.positions.is_empty()
                     && ((previous < other_height) != (elevation_ft < other_height)
@@ -1238,6 +1239,7 @@ impl Scene {
     pub fn validate(&self) -> Result<(), SceneError> {
         let corrupt = |why: &str| Err(SceneError::Corrupt(why.to_owned()));
         let mut ends = std::collections::HashSet::new();
+        let mut names = std::collections::HashSet::new();
         for stair in &self.stairs {
             if stair.ends[0].floor == stair.ends[1].floor
                 || stair
@@ -1251,7 +1253,6 @@ impl Scene {
             {
                 return corrupt("invalid stair");
             }
-            let mut names = std::collections::HashSet::new();
             if stair.positions.iter().any(|p| {
                 p.name.trim().is_empty()
                     || !names.insert(&p.name)

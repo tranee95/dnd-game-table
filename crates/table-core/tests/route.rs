@@ -315,7 +315,15 @@ fn a_character_can_only_transfer_to_a_flight_reached_by_the_route() {
     let next = CellPos::new(3, 0);
     gm.scene.add_floor_above("Gallery").unwrap();
     for cell in [first, next] {
-        gm.scene.set_cell(cell, Cell { kind: CellKind::Floor, ..Cell::default() }).unwrap();
+        gm.scene
+            .set_cell(
+                cell,
+                Cell {
+                    kind: CellKind::Floor,
+                    ..Cell::default()
+                },
+            )
+            .unwrap();
         gm.select_floor(0);
         gm.apply(None, Command::StartStair(cell));
         gm.select_floor(1);
@@ -333,4 +341,3 @@ fn a_character_can_only_transfer_to_a_flight_reached_by_the_route() {
     assert!(gm.scene.stairs()[0].positions.is_empty());
     assert_eq!(gm.scene.stairs()[1].positions[0].name, "Lyra");
 }
-

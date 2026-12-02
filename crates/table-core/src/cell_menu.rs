@@ -194,16 +194,25 @@ pub fn stair_scale(session: &crate::session::Session, cell: CellPos, feet: u64) 
     };
     let [low, high] = stair.ascending(scene);
     let length = stair.feet(scene);
-    let low = &scene.floors().nth(low.floor).unwrap().name;
-    let high = &scene.floors().nth(high.floor).unwrap().name;
+    let low = scene
+        .floors()
+        .nth(low.floor)
+        .map_or("", |f| f.name.as_str());
+    let high = scene
+        .floors()
+        .nth(high.floor)
+        .map_or("", |f| f.name.as_str());
+    let feet = feet.min(length) / 5 * 5;
     let mut rows = vec![title(&format!("{low}  0 — {length}  {high}"))];
     if feet > 0 {
         rows.push(item("−5", Command::StairScale(cell, feet - 5)));
     }
-    rows.push(item(
-        crate::tr_format!("Остановиться здесь · {feet} фт", "Stop here · {feet} ft"),
-        Command::StopOnStair(cell, feet),
-    ));
+    if session.can_stop_on_stair(stair) {
+        rows.push(item(
+            crate::tr_format!("Остановиться здесь · {feet} фт", "Stop here · {feet} ft"),
+            Command::StopOnStair(cell, feet),
+        ));
+    }
     if feet < length {
         rows.push(item("+5", Command::StairScale(cell, feet + 5)));
     }

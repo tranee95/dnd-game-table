@@ -24,6 +24,7 @@ use crate::scene::Scene;
 /// Format 7 stores independent floors on a shared grid.
 /// Format 8 adds balcony geometry and floor position markers.
 /// Format 9 adds linked stair landings. Older scenes default to an empty list.
+/// Format 10 stores named positions measured from the lower landing.
 pub const SCENE_FORMAT: u32 = 10;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
 /// Format 6 stores the session plan and the previous location.
@@ -32,6 +33,7 @@ pub const SCENE_FORMAT: u32 = 10;
 /// Format 9 adds campaign handouts and scene links. Older saves default to an empty library.
 /// Format 10 supports balcony geometry and floor position markers in embedded scenes.
 /// Format 11 stores those stairs in campaign copies.
+/// Format 12 stores named stair positions in campaign scenes.
 pub const CAMPAIGN_FORMAT: u32 = 12;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;

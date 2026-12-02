@@ -784,6 +784,23 @@ impl Session {
         true
     }
 
+    #[must_use]
+    pub fn can_stop_on_stair(&self, stair: &crate::scene::Stair) -> bool {
+        let Some((origin, _)) = &self.resumed_stair else {
+            return true;
+        };
+        self.scene
+            .stairs()
+            .get(*origin)
+            .is_some_and(|s| s.ends == stair.ends)
+            || self.route.iter().zip(&self.measures).any(|(&cell, m)| {
+                stair.ends.contains(&crate::scene::Landing {
+                    floor: m.floor,
+                    cell,
+                })
+            })
+    }
+
     pub fn stop_on_stair(&mut self, cell: CellPos, name: &str, feet: u64) -> bool {
         let end = self.scene.landing(cell);
         let Some(i) = self
@@ -796,13 +813,28 @@ impl Session {
         };
         let name = name.trim();
         let length = self.scene.stairs()[i].feet(&self.scene);
-        if name.is_empty() || feet > length || !feet.is_multiple_of(5) {
+        let origin = self.resumed_stair.as_ref().map_or(i, |(index, _)| *index);
+        if name.is_empty()
+            || feet > length
+            || !feet.is_multiple_of(5)
+            || !self.can_stop_on_stair(&self.scene.stairs()[i])
+            || self
+                .resumed_stair
+                .as_ref()
+                .is_some_and(|(_, character)| character != name)
+            || self
+                .scene
+                .stairs()
+                .iter()
+                .enumerate()
+                .any(|(index, s)| index != origin && s.positions.iter().any(|p| p.name == name))
+        {
             return false;
         }
         let landing = self.scene.stairs()[i].ascending(&self.scene)[usize::from(feet == length)];
         self.begin_edit();
         if let Some((old, character)) = &self.resumed_stair
-            && (*old != i || character != name)
+            && *old != i
             && let Some(stair) = self.scene.stairs.get_mut(*old)
         {
             stair.positions.retain(|p| &p.name != character);
@@ -1163,6 +1195,13 @@ impl Session {
                     self.finish_edit();
                 }
             }
+            Command::StopOnStair(cell, feet) => {
+                if let Some((_, name)) = self.resumed_stair.clone() {
+                    self.stop_on_stair(cell, &name, feet);
+                } else {
+                    self.wants = Some(command);
+                }
+            }
             Command::ResumeStair(cell, index) => {
                 let end = self.scene.landing(cell);
                 if let Some(i) = self
@@ -1339,7 +1378,6 @@ impl Session {
             | Command::ToRegistry
             | Command::AddNoteAt(_)
             | Command::EditNoteAt(_)
-            | Command::StopOnStair(_, _)
             | Command::FloorPosition(_) => self.wants = Some(command),
             Command::SetBalcony(cell, mark, enabled) => {
                 self.scene.set_balcony_mark(cell, mark, enabled);
