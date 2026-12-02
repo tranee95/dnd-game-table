@@ -290,10 +290,10 @@ fn stair_positions_follow_the_table_fog_curtain_and_campaign_copy() {
     let id = copy.id;
     gm.open_scene(copy.scene.clone(), gm.viewport);
     let cell = CellPos::new(0, 0);
-    assert!(gm.scene.stairs()[0].positions.is_empty());
+    assert_eq!(gm.scene.stairs()[0].positions, []);
     assert!(gm.stop_on_stair(cell, "Lyra", 10));
     assert!(gm.stop_on_stair(cell, "Mira", 5));
-    assert!(gm.table_stair_positions().is_empty());
+    assert_eq!(gm.table_stair_positions(), []);
     gm.curtain.toggle();
     let lower = gm.table_stair_positions();
     assert_eq!(lower.len(), 1);
@@ -306,7 +306,7 @@ fn stair_positions_follow_the_table_fog_curtain_and_campaign_copy() {
     assert!(upper[0].1.contains("Mira, 10"));
     let grid = gm.scene.grid();
     gm.scene.fog_mut().set_revealed(grid, cell, false);
-    assert!(gm.table_stair_positions().is_empty());
+    assert_eq!(gm.table_stair_positions(), []);
     assert_eq!(gm.scene.stairs()[0].positions.len(), 2);
     gm.select_floor(0);
     *campaign.scene_mut(id).unwrap() = gm.scene;
@@ -342,10 +342,10 @@ fn a_character_can_only_transfer_to_a_flight_reached_by_the_route() {
     gm.apply(None, Command::ResumeStair(first, 0));
     assert!(!gm.stop_on_stair(next, "Lyra", 5));
     assert_eq!(gm.scene.stairs()[0].positions.len(), 1);
-    assert!(gm.scene.stairs()[1].positions.is_empty());
+    assert_eq!(gm.scene.stairs()[1].positions, []);
     gm.select_floor(0);
     gm.apply(None, Command::RoutePoint(next));
     assert!(gm.stop_on_stair(next, "Lyra", 5));
-    assert!(gm.scene.stairs()[0].positions.is_empty());
+    assert_eq!(gm.scene.stairs()[0].positions, []);
     assert_eq!(gm.scene.stairs()[1].positions[0].name, "Lyra");
 }
