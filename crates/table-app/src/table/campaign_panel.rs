@@ -419,7 +419,7 @@ pub(super) fn draw(
         .cursor_position()
         .filter(|_| panel.dragging.is_some());
     let viewport = table.session.viewport;
-    let pack_changed = pack.as_ref().is_some_and(|p| p.is_changed());
+    let pack_changed = pack.as_ref().is_some_and(DetectChanges::is_changed);
     if !library.is_changed()
         && !screen.is_changed()
         && !pack_changed

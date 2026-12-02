@@ -6,8 +6,9 @@ use table_core::files::{campaign_from_ron, campaign_to_ron};
 use table_core::grid::{CellPos, GridSize};
 use table_core::light::{LightLevel, LightSource};
 use table_core::preview::{MINI, PropPicture, player_frame};
-use table_core::render::Palette;
+use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::{Blocks, Cell, CellKind, NewObject, Rotation, Scene, ThemeId};
+use table_core::spells::light_with_casts;
 use table_core::viewport::{ScreenSize, Viewport};
 
 #[test]
@@ -210,5 +211,11 @@ fn player_frame_masks_secret_doors_and_keeps_scene_lights_and_openings() {
     assert!(secret_pixel[0] > 0);
     assert_eq!(secret_pixel[0], secret_pixel[2]);
     assert_eq!(secret_pixel[1], 0);
-    assert_ne!(sample(5 * px / 2), floor);
+    let flat = cell_colors(
+        &scene.table_view(),
+        &light_with_casts(&scene, &[]),
+        &Palette::default(),
+        View::Table,
+    );
+    assert_eq!(sample(5 * px / 2), flat[2]);
 }

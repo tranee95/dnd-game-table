@@ -371,6 +371,7 @@ fn a_table_shore_uses_only_revealed_land_and_water() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn campaign_panel_actions_keep_the_player_scene_until_show() {
     use table_core::campaign::Campaign;
     use table_core::campaign_panel::PanelLayout;
