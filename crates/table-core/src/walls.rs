@@ -85,7 +85,23 @@ pub struct Strip {
 #[must_use]
 pub fn wall_outline(scene: &Scene, thickness: f32) -> Vec<Strip> {
     let grid = scene.grid();
+    wall_outline_region(scene, thickness, 0..grid.cols(), 0..grid.rows())
+}
+
+/// Outlines walls in the given cell ranges, consulting neighbours across their edges.
+#[must_use]
+pub fn wall_outline_region(
+    scene: &Scene,
+    thickness: f32,
+    xs: std::ops::Range<u32>,
+    ys: std::ops::Range<u32>,
+) -> Vec<Strip> {
+    let grid = scene.grid();
     let (cols, rows) = (i64::from(grid.cols()), i64::from(grid.rows()));
+    let x0 = i64::from(xs.start);
+    let x1 = i64::from(xs.end).min(cols);
+    let y0 = i64::from(ys.start);
+    let y1 = i64::from(ys.end).min(rows);
     let inside = |x: i64, y: i64| x >= 0 && y >= 0 && x < cols && y < rows;
     let wall = |x: i64, y: i64| {
         let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
@@ -103,15 +119,15 @@ pub fn wall_outline(scene: &Scene, thickness: f32) -> Vec<Strip> {
     // corner when the corner is outside (nothing beside the wall on either side there), so
     // the line turns the corner without a gap.
     for dy in [-1_i64, 1] {
-        for y in 0..rows {
-            let mut x = 0;
-            while x < cols {
+        for y in y0..y1 {
+            let mut x = x0;
+            while x < x1 {
                 if !(wall(x, y) && open(x, y + dy)) {
                     x += 1;
                     continue;
                 }
                 let start = x;
-                while x < cols && wall(x, y) && open(x, y + dy) {
+                while x < x1 && wall(x, y) && open(x, y + dy) {
                     x += 1;
                 }
                 let reach = |side: i64| open(side, y) && open(side, y + dy);
@@ -129,15 +145,15 @@ pub fn wall_outline(scene: &Scene, thickness: f32) -> Vec<Strip> {
     }
     // Left and right of walls: runs along each column, ending at the wall's ends.
     for dx in [-1_i64, 1] {
-        for x in 0..cols {
-            let mut y = 0;
-            while y < rows {
+        for x in x0..x1 {
+            let mut y = y0;
+            while y < y1 {
                 if !(wall(x, y) && open(x + dx, y)) {
                     y += 1;
                     continue;
                 }
                 let start = y;
-                while y < rows && wall(x, y) && open(x + dx, y) {
+                while y < y1 && wall(x, y) && open(x + dx, y) {
                     y += 1;
                 }
                 #[allow(clippy::cast_precision_loss)]
