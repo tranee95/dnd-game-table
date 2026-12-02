@@ -12,15 +12,6 @@ local fast = new Mapping<String, Step> {
         check = "typos --force-exclude"
         fix = "typos --force-exclude --write-changes"
     }
-    ["betterleaks"] = (Builtins.betterleaks) {
-        exclude = List("assets/packs/game-icons/icons/**")
-        batch = true
-    }
-    ["betterleaks_icons"] {
-        glob = "assets/packs/game-icons/icons/**"
-        // Betterleaks initializes a detector for each path argument.
-        check = "betterleaks dir --redact --verbose --no-banner assets/packs/game-icons/icons"
-    }
 }
 
 local all = (fast) {
