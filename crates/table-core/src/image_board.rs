@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub const MAX_IMAGE_BYTES: usize = 12 * 1024 * 1024;
 pub const MAX_IMAGE_SIDE: u32 = 8192;
 pub const MAX_IMAGE_PIXELS: u64 = 32_000_000;
-const MAX_MARKERS: usize = 99;
+pub(crate) const MAX_MARKERS: usize = 99;
 const MAX_ZOOM: f32 = 16.0;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -99,7 +99,7 @@ impl ImageBoard {
         }
     }
 
-    fn contains(&self, [x, y]: [u32; 2]) -> bool {
+    pub(crate) fn contains(&self, [x, y]: [u32; 2]) -> bool {
         x < self.size[0] && y < self.size[1]
     }
 
@@ -154,6 +154,14 @@ pub struct ImageFrame {
 // Source dimensions are bounded by MAX_IMAGE_SIDE.
 #[allow(clippy::cast_precision_loss)]
 impl ImageView {
+    pub(crate) const fn focus(self) -> ([f32; 2], f32) {
+        (self.center, self.zoom)
+    }
+
+    pub(crate) const fn from_focus(center: [f32; 2], zoom: f32) -> Self {
+        Self { center, zoom }
+    }
+
     #[must_use]
     pub fn frame(self, size: [u32; 2], screen: [f32; 2]) -> ImageFrame {
         let pixels = size.map(|side| side.max(1) as f32);

@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::audio::{AudioGroup, AudioTransition, CampaignAudio, SceneSound, SoundId, TrackId};
+use crate::handouts::{HandoutId, Handouts};
 use crate::scene::Scene;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -59,6 +60,8 @@ pub struct Campaign {
     next_id: u32,
     #[serde(default)]
     audio: CampaignAudio,
+    #[serde(default)]
+    handouts: Handouts,
 }
 
 /// A GM-only choice. A visit is recorded only when the choice is shown.
@@ -110,6 +113,7 @@ impl Campaign {
             today: Vec::new(),
             next_id: 1,
             audio: CampaignAudio::default(),
+            handouts: Handouts::default(),
         }
     }
 
@@ -235,6 +239,7 @@ impl Campaign {
         let before = self.scenes.len();
         self.scenes.retain(|s| s.id != id);
         self.audio.remove_scene(id);
+        self.handouts.remove_scene(id);
         if self.current == Some(id) {
             self.current = None;
         }
@@ -297,6 +302,19 @@ impl Campaign {
         self.audio.remove_track(track)
     }
 
+    #[must_use]
+    pub const fn handouts(&self) -> &Handouts {
+        &self.handouts
+    }
+
+    pub const fn handouts_mut(&mut self) -> &mut Handouts {
+        &mut self.handouts
+    }
+
+    pub fn attach_handout(&mut self, scene: CampaignSceneId, id: HandoutId) -> bool {
+        self.scene(scene).is_some() && self.handouts.attach(scene, id)
+    }
+
     /// Checks a campaign that came from a file.
     ///
     /// # Errors
@@ -334,7 +352,8 @@ impl Campaign {
                 .validate()
                 .map_err(|e| format!("scene «{}»: {e}", s.scene.name))?;
         }
-        self.audio.validate(|id| self.scene(id).is_some())
+        self.audio.validate(|id| self.scene(id).is_some())?;
+        self.handouts.validate(|id| self.scene(id).is_some())
     }
 }
 

@@ -40,6 +40,7 @@ mod editor;
 mod generator;
 mod gm_bar;
 mod gm_menu;
+mod handouts;
 mod image_board;
 mod input;
 mod library;
@@ -311,7 +312,9 @@ fn in_edit(
     *screen == Screen::Edit
         && !screen.is_changed()
         && table.is_some_and(|table| !table.session.showing_image)
-        && library.is_none_or(|l| l.dialog.is_none() && !l.audio_captures_input())
+        && library.is_none_or(|l| {
+            l.dialog.is_none() && !l.audio_captures_input() && !l.handouts_capture_input()
+        })
 }
 
 fn campaign_controls_free(library: Res<library::Library>) -> bool {

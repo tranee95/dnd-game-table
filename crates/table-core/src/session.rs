@@ -131,6 +131,7 @@ pub struct Session {
     pub curtain: Curtain,
     /// Whether the GM has opened the separate view for the scene image.
     pub showing_image: bool,
+    active_handout: Option<crate::handouts::HandoutId>,
     /// Cells where the last stroke could not put a wall, flashed red, and when.
     pub refused: (Vec<CellPos>, f64),
 }
@@ -179,6 +180,7 @@ impl Session {
             armed_spell: None,
             curtain: Curtain::default(),
             showing_image: false,
+            active_handout: None,
             refused: (Vec::new(), 0.0),
         }
     }
@@ -198,6 +200,7 @@ impl Session {
         self.show_lower_floor = false;
         self.inactive_floor_spells.clear();
         self.showing_image = false;
+        self.active_handout = None;
         self.editing = true;
         self.placing = None;
         self.stroke_start = None;
@@ -210,6 +213,30 @@ impl Session {
     }
 
     /// Switches the floor that existing tools edit, preserving the calibrated viewport.
+    #[must_use]
+    pub const fn active_handout(&self) -> Option<crate::handouts::HandoutId> {
+        self.active_handout
+    }
+
+    pub fn show_handout(
+        &mut self,
+        collection: &crate::handouts::Handouts,
+        id: crate::handouts::HandoutId,
+    ) -> bool {
+        if collection.card(id).is_none() {
+            return false;
+        }
+        self.active_handout = Some(id);
+        self.showing_image = true;
+        true
+    }
+
+    pub fn return_from_handout(&mut self) {
+        if self.active_handout.take().is_some() {
+            self.showing_image = false;
+        }
+    }
+
     pub fn select_floor(&mut self, floor: usize) -> bool {
         let previous = self.scene.active_floor();
         if !self.scene.select_floor(floor) {
@@ -684,6 +711,7 @@ impl Session {
 
             Command::ToggleCurtain => self.curtain.toggle(),
             Command::ToggleImageBoard => {
+                self.active_handout = None;
                 self.showing_image = !self.showing_image;
                 self.curtain.close();
                 self.stroke_start = None;
@@ -817,6 +845,8 @@ impl Session {
             Command::SaveScene
             | Command::Floors
             | Command::SceneAudio
+            | Command::CampaignHandouts
+            | Command::PrepareHandouts
             | Command::ToRegistry
             | Command::AddNoteAt(_)
             | Command::EditNoteAt(_) => self.wants = Some(command),

@@ -34,7 +34,7 @@ fn image_and_player_markers_survive_scene_and_campaign_saves() {
     let mut campaign = Campaign::new("Test");
     campaign.add_scene_copy(&scene, None);
     let serialized = campaign_to_ron(&campaign).unwrap();
-    assert!(serialized.contains("format: 8"));
+    assert!(serialized.contains("format: 9"));
     assert_eq!(campaign_from_ron(&serialized).unwrap(), campaign);
 }
 

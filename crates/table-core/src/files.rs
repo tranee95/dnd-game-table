@@ -8,6 +8,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::campaign::Campaign;
+use crate::handouts::HandoutKind;
+use crate::image_board::ImageBoard;
 use crate::scene::Scene;
 
 /// Current version of the scene file format. Bump it, in the same change, whenever a field or
@@ -25,7 +27,8 @@ pub const SCENE_FORMAT: u32 = 7;
 /// Format 6 stores the session plan and the previous location.
 /// Format 7 stores the audio library and scene assignments.
 /// Format 8 supports the new floor data in embedded scenes.
-pub const CAMPAIGN_FORMAT: u32 = 8;
+/// Format 9 adds campaign handouts and scene links. Older saves default to an empty library.
+pub const CAMPAIGN_FORMAT: u32 = 9;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -88,14 +91,17 @@ struct CampaignFileIn {
     campaign: Campaign,
 }
 
+fn serialize_error(error: ron::Error) -> FileError {
+    FileError::Parse(error.to_string())
+}
+
 fn to_ron<T: Serialize>(value: &T) -> Result<String, FileError> {
-    let write_error = |e: ron::Error| FileError::Parse(e.to_string());
     let mut text = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
-        .map_err(write_error)?;
+        .map_err(serialize_error)?;
     // Preserve readable RON for smaller scenes and keep large grids within the read limit.
     if text.len() > MAX_FILE_BYTES {
         drop(text);
-        text = ron::to_string(value).map_err(write_error)?;
+        text = ron::to_string(value).map_err(serialize_error)?;
     }
     guard_size(text, MAX_FILE_BYTES)
 }
@@ -173,6 +179,55 @@ pub fn campaign_to_ron(campaign: &Campaign) -> Result<String, FileError> {
         format: CAMPAIGN_FORMAT,
         campaign,
     })
+}
+
+/// Adds valid cards in picker order while the campaign can still be saved.
+/// The caller can write the result in one atomic save.
+///
+/// # Errors
+/// Returns an error if the campaign cannot be serialized.
+pub fn add_handouts_within_save_limit(
+    campaign: &mut Campaign,
+    items: impl IntoIterator<Item = (String, ImageBoard)>,
+) -> Result<usize, FileError> {
+    add_handouts_within(campaign, items, MAX_FILE_BYTES)
+}
+
+fn add_handouts_within(
+    campaign: &mut Campaign,
+    items: impl IntoIterator<Item = (String, ImageBoard)>,
+    max: usize,
+) -> Result<usize, FileError> {
+    let compact_len = |campaign: &Campaign| {
+        ron::to_string(&CampaignFileOut {
+            format: CAMPAIGN_FORMAT,
+            campaign,
+        })
+        .map(|text| text.len())
+        .map_err(serialize_error)
+    };
+    let mut accepted = 0;
+    let mut current_len = compact_len(campaign)?;
+    for (name, image) in items {
+        let encoded_len = image.bytes().len().div_ceil(3) * 4;
+        if encoded_len >= max.saturating_sub(current_len) {
+            continue;
+        }
+        let mut next = campaign.clone();
+        if next
+            .handouts_mut()
+            .add(name, HandoutKind::Note, image)
+            .is_some()
+        {
+            let next_len = compact_len(&next)?;
+            if next_len <= max {
+                *campaign = next;
+                current_len = next_len;
+                accepted += 1;
+            }
+        }
+    }
+    Ok(accepted)
 }
 
 /// Loads a campaign, migrating older formats.
@@ -370,25 +425,64 @@ mod tests {
     }
 
     #[test]
+    fn batch_keeps_the_cards_that_fit_an_existing_campaign() {
+        let mut campaign = Campaign::new("Campaign");
+        campaign.add_scene_copy(&sample_scene(), None);
+        let small = ImageBoard::new(vec![0; 8], [1, 1]).unwrap();
+        let large = ImageBoard::new(vec![0; 1024], [1, 1]).unwrap();
+        let mut with_two = campaign.clone();
+        assert!(
+            with_two
+                .handouts_mut()
+                .add("A", HandoutKind::Note, small.clone())
+                .is_some()
+        );
+        assert!(
+            with_two
+                .handouts_mut()
+                .add("C", HandoutKind::Note, small.clone())
+                .is_some()
+        );
+        let max = ron::to_string(&CampaignFileOut {
+            format: CAMPAIGN_FORMAT,
+            campaign: &with_two,
+        })
+        .unwrap()
+        .len();
+        let added = add_handouts_within(
+            &mut campaign,
+            [
+                ("A".into(), small.clone()),
+                ("B".into(), large),
+                ("C".into(), small),
+            ],
+            max,
+        )
+        .unwrap();
+        assert_eq!(added, 2);
+        assert_eq!(campaign, with_two);
+    }
+
+    #[test]
     fn campaign_refuses_newer_and_broken() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 8", "format: 9")),
-            Err(FileError::Newer { found: 9, .. })
+            campaign_from_ron(&text.replace("format: 9", "format: 10")),
+            Err(FileError::Newer { found: 10, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
 
-    /// A format 1 campaign still loads, and new ones are written as format 8: a program that
+    /// A format 1 campaign still loads, and new ones are written as format 9: a program that
     /// does not know a field refuses the file instead of dropping the field on its next save.
     #[test]
-    fn campaigns_are_written_as_format_8_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_9_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 8"), "{text}");
+        assert!(text.contains("format: 9"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 8", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 9", "format: 1")).unwrap(),
             c
         );
     }

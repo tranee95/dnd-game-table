@@ -8,11 +8,13 @@ use std::sync::{Arc, Mutex};
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use table_core::art::image_marker;
 use table_core::files::{campaign_to_ron, scene_to_ron};
+use table_core::handouts::{HandoutId, HandoutKind, HandoutPicture};
 use table_core::image_board::{
     ImageBoard, ImageFrame, ImageView, MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, supported_size,
 };
 use table_core::toolbar::{BarLayout, label_width};
 
+use super::handouts;
 use super::library::{Library, Opened};
 #[allow(clippy::wildcard_imports)]
 use super::*;
@@ -42,6 +44,43 @@ pub(super) struct Presentation {
     picker: Option<Mutex<Receiver<PickerResult>>>,
     notice: Option<String>,
     picture: Option<Picture>,
+    source: Option<HandoutMode>,
+    placing_party: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct HandoutMode {
+    id: HandoutId,
+    preparing: bool,
+    is_map: bool,
+}
+
+struct ActiveHandout<'a> {
+    mode: HandoutMode,
+    file: &'a str,
+    scene: table_core::campaign::CampaignSceneId,
+    picture: HandoutPicture<'a>,
+}
+
+fn active_handout<'a>(table: &Table, library: &'a Library) -> Option<ActiveHandout<'a>> {
+    let Some(Opened::Campaign { file, id: scene }) = library.open.as_ref() else {
+        return None;
+    };
+    let (id, preparing) = library.handouts.preparing.map_or_else(
+        || table.session.active_handout().map(|id| (id, false)),
+        |id| Some((id, true)),
+    )?;
+    let collection = handouts::campaign(library, file)?.handouts();
+    Some(ActiveHandout {
+        mode: HandoutMode {
+            id,
+            preparing,
+            is_map: collection.card(id)?.kind() == HandoutKind::Map,
+        },
+        file,
+        scene: *scene,
+        picture: collection.picture(*scene, id)?,
+    })
 }
 
 struct Picture {
@@ -57,6 +96,9 @@ enum Action {
     Fit,
     Curtain,
     Remove,
+    Browse,
+    SaveFrame,
+    PlaceParty,
 }
 
 struct Controls {
@@ -68,32 +110,11 @@ struct Controls {
 
 impl Controls {
     fn new(window: &Window, table: &Table, state: &Presentation) -> Self {
-        let mut buttons = vec![
-            (Action::Back, crate::tr!("К сцене", "Back to scene")),
-            (
-                Action::Load,
-                if state.picker.is_some() {
-                    crate::tr!("Загрузка…", "Loading…")
-                } else {
-                    crate::tr!("Загрузить изображение", "Load image")
-                },
-            ),
-        ];
-        if table.session.scene.image_board.is_some() {
-            buttons.push((Action::Fit, crate::tr!("По размеру окна", "Fit to window")));
-            buttons.push((
-                Action::Curtain,
-                if table.session.curtain.is_closed() {
-                    crate::tr!("Показать игрокам", "Show players")
-                } else {
-                    crate::tr!("Скрыть от игроков", "Hide from players")
-                },
-            ));
-            buttons.push((
-                Action::Remove,
-                crate::tr!("Удалить изображение", "Remove image"),
-            ));
-        }
+        let buttons = if let Some(mode) = state.source {
+            Self::handout_buttons(table, mode, state.placing_party)
+        } else {
+            Self::legacy_buttons(table, state)
+        };
         let widths: Vec<_> = buttons
             .iter()
             .map(|(_, label)| label_width(label, FONT))
@@ -118,13 +139,87 @@ impl Controls {
         }
     }
 
+    fn handout_buttons(
+        table: &Table,
+        mode: HandoutMode,
+        placing_party: bool,
+    ) -> Vec<(Action, &'static str)> {
+        let mut buttons = vec![(
+            Action::Back,
+            if mode.preparing {
+                crate::tr!("К материалам сцены", "Back to scene handouts")
+            } else {
+                crate::tr!("Вернуться к карте", "Return to map")
+            },
+        )];
+        buttons.push((Action::Fit, crate::tr!("По размеру окна", "Fit to window")));
+        if mode.preparing {
+            buttons.push((
+                Action::SaveFrame,
+                crate::tr!("Сохранить начальный кадр", "Save initial frame"),
+            ));
+        } else {
+            buttons.push((
+                Action::Browse,
+                crate::tr!("Материалы кампании", "Campaign handouts"),
+            ));
+            buttons.push((Action::Curtain, curtain_label(table)));
+            if mode.is_map {
+                let label = if placing_party {
+                    crate::tr!("Укажите место группы", "Click the party location")
+                } else {
+                    crate::tr!("Группа здесь", "Party is here")
+                };
+                buttons.push((Action::PlaceParty, label));
+            }
+        }
+        buttons
+    }
+
+    fn legacy_buttons(table: &Table, state: &Presentation) -> Vec<(Action, &'static str)> {
+        let mut buttons = vec![
+            (Action::Back, crate::tr!("К сцене", "Back to scene")),
+            (
+                Action::Load,
+                if state.picker.is_some() {
+                    crate::tr!("Загрузка…", "Loading…")
+                } else {
+                    crate::tr!("Загрузить изображение", "Load image")
+                },
+            ),
+        ];
+        if table.session.scene.image_board.is_some() {
+            buttons.push((Action::Fit, crate::tr!("По размеру окна", "Fit to window")));
+            buttons.push((Action::Curtain, curtain_label(table)));
+            buttons.push((
+                Action::Remove,
+                crate::tr!("Удалить изображение", "Remove image"),
+            ));
+        }
+        buttons
+    }
+
     fn point(&self, cursor: Vec2) -> Option<Vec2> {
         let point = cursor - Vec2::new(0.0, self.top);
         (point.cmpge(Vec2::ZERO).all() && point.cmplt(self.size).all()).then_some(point)
     }
 }
 
+fn curtain_label(table: &Table) -> &'static str {
+    if table.session.curtain.is_closed() {
+        crate::tr!("Показать игрокам", "Show players")
+    } else {
+        crate::tr!("Скрыть от игроков", "Hide from players")
+    }
+}
+
 fn decode(bytes: &[u8]) -> Result<([u32; 2], Image), String> {
+    let rgba = decode_rgba(bytes)?;
+    let size = [rgba.width(), rgba.height()];
+    Ok((size, rgba_texture(size, rgba.into_raw())))
+}
+
+fn decode_rgba(bytes: &[u8]) -> Result<image::RgbaImage, String> {
     let format = image::guess_format(bytes).map_err(|e| e.to_string())?;
     if !matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
         return Err(crate::tr!("Выберите файл PNG или JPEG", "Choose a PNG or JPEG file").into());
@@ -143,8 +238,10 @@ fn decode(bytes: &[u8]) -> Result<([u32; 2], Image), String> {
     limits.max_image_width = Some(MAX_IMAGE_SIDE);
     limits.max_image_height = Some(MAX_IMAGE_SIDE);
     reader.limits(limits);
-    let rgba = reader.decode().map_err(|e| e.to_string())?.into_rgba8();
-    Ok(([w, h], rgba_texture([w, h], rgba.into_raw())))
+    reader
+        .decode()
+        .map(image::DynamicImage::into_rgba8)
+        .map_err(|e| e.to_string())
 }
 
 fn rgba_texture([width, height]: [u32; 2], pixels: Vec<u8>) -> Image {
@@ -163,7 +260,7 @@ fn rgba_texture([width, height]: [u32; 2], pixels: Vec<u8>) -> Image {
     texture
 }
 
-fn load(path: &Path) -> Result<Loaded, String> {
+fn read_image(path: &Path) -> Result<Vec<u8>, String> {
     let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
     let mut bytes = Vec::new();
     file.take((MAX_IMAGE_BYTES + 1) as u64)
@@ -176,10 +273,44 @@ fn load(path: &Path) -> Result<Loaded, String> {
         )
         .into());
     }
+    Ok(bytes)
+}
+
+fn load(path: &Path) -> Result<Loaded, String> {
+    let bytes = read_image(path)?;
     let (size, texture) = decode(&bytes)?;
-    let board =
-        ImageBoard::new(bytes, size).ok_or(crate::tr!("Пустое изображение", "Empty image"))?;
-    Ok(Loaded { board, texture })
+    Ok(Loaded {
+        board: make_board(bytes, size)?,
+        texture,
+    })
+}
+
+pub(super) fn load_handout(path: &Path) -> Result<ImageBoard, String> {
+    let bytes = read_image(path)?;
+    let rgba = decode_rgba(&bytes)?;
+    make_board(bytes, [rgba.width(), rgba.height()])
+}
+
+fn make_board(bytes: Vec<u8>, size: [u32; 2]) -> Result<ImageBoard, String> {
+    ImageBoard::new(bytes, size)
+        .ok_or_else(|| crate::tr!("Пустое изображение", "Empty image").into())
+}
+
+pub(super) fn thumbnail(bytes: &[u8]) -> Result<(Image, [u32; 2]), String> {
+    let thumb = image::DynamicImage::ImageRgba8(decode_rgba(bytes)?)
+        .thumbnail(192, 128)
+        .into_rgba8();
+    let size = [thumb.width(), thumb.height()];
+    Ok((rgba_texture(size, thumb.into_raw()), size))
+}
+
+pub(super) fn image_dialog() -> rfd::FileDialog {
+    rfd::FileDialog::new()
+        .set_title(crate::tr!("Изображение для игроков", "Image for players"))
+        .add_filter(
+            crate::tr!("Изображения PNG и JPEG", "PNG and JPEG images"),
+            &["png", "jpg", "jpeg"],
+        )
 }
 
 fn choose_image(state: &mut Presentation) {
@@ -188,12 +319,7 @@ fn choose_image(state: &mut Presentation) {
     }
     let (send, receive) = channel();
     std::thread::spawn(move || {
-        let chosen = rfd::FileDialog::new()
-            .set_title(crate::tr!("Изображение для игроков", "Image for players"))
-            .add_filter(
-                crate::tr!("Изображения PNG и JPEG", "PNG and JPEG images"),
-                &["png", "jpg", "jpeg"],
-            )
+        let chosen = image_dialog()
             .pick_file()
             .map(|path| load(&path))
             .transpose();
@@ -341,9 +467,53 @@ fn edit_markers(
     }
 }
 
-fn perform(action: Action, state: &mut Presentation, table: &mut Table) {
+fn save_handout_change(
+    state: &mut Presentation,
+    library: &mut Library,
+    table: &Table,
+    edit: impl FnOnce(
+        &mut table_core::handouts::Handouts,
+        table_core::campaign::CampaignSceneId,
+        HandoutId,
+    ) -> bool,
+) {
+    let Some(active) = active_handout(table, library) else {
+        return;
+    };
+    let (file, scene, id) = (active.file.to_owned(), active.scene, active.mode.id);
+    state.notice = match handouts::change_campaign(library, &file, |campaign| {
+        edit(campaign.handouts_mut(), scene, id)
+    }) {
+        Ok(true) => Some(crate::tr!("Сохранено", "Saved").into()),
+        Ok(false) => None,
+        Err(error) => Some(crate::tr_format!(
+            "Ошибка сохранения · {error}",
+            "Save failed · {error}"
+        )),
+    };
+}
+
+fn perform(action: Action, state: &mut Presentation, table: &mut Table, library: &mut Library) {
     match action {
-        Action::Back => table.session.apply(None, Command::ToggleImageBoard),
+        Action::Back => match state.source {
+            Some(mode) if mode.preparing => {
+                library.handouts.preparing = None;
+                handouts::open_for_scene(library, true);
+            }
+            Some(_) => table.session.return_from_handout(),
+            None => table.session.apply(None, Command::ToggleImageBoard),
+        },
+        Action::Browse => handouts::open_for_scene(library, false),
+        Action::SaveFrame => {
+            let view = state.view;
+            save_handout_change(state, library, table, |handouts, scene, id| {
+                handouts.save_frame(scene, id, view)
+            });
+        }
+        Action::PlaceParty => {
+            state.placing_party = !state.placing_party;
+            state.notice = None;
+        }
         Action::Load => choose_image(state),
         Action::Fit => state.view = ImageView::default(),
         Action::Curtain => table.session.apply(None, Command::ToggleCurtain),
@@ -361,7 +531,7 @@ fn perform(action: Action, state: &mut Presentation, table: &mut Table) {
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn handle_input(
     screen: Res<Screen>,
-    library: Res<Library>,
+    mut library: ResMut<Library>,
     gm: Query<(Entity, &Window, Option<&bevy::window::CursorIcon>), With<PrimaryWindow>>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -371,7 +541,8 @@ pub(super) fn handle_input(
     mut images: ResMut<Assets<Image>>,
     mut commands: Commands,
 ) {
-    let active = *screen == Screen::Edit && table.session.showing_image;
+    let active = *screen == Screen::Edit
+        && (table.session.showing_image || library.handouts.preparing.is_some());
     if !active {
         if state.active {
             *state = Presentation::default();
@@ -382,38 +553,56 @@ pub(super) fn handle_input(
     let Ok((entity, window, icon)) = gm.single() else {
         return;
     };
-    let wanted = bevy::window::CursorIcon::System(bevy::window::SystemCursorIcon::Default);
-    if icon.is_some_and(|icon| *icon != wanted) {
-        commands.entity(entity).insert(wanted);
+    let handout = active_handout(&table, &library);
+    let source = handout.as_ref().map(|handout| handout.mode);
+    let initial_view = handout.map_or_else(ImageView::default, |handout| handout.picture.view);
+    let entering = !state.active || source != state.source || library.handouts.restart;
+    if library.handouts.restart {
+        library.handouts.restart = false;
     }
-    if !state.active {
-        state.active = true;
-        wheel.clear();
-        return;
+    if entering {
+        *state = Presentation {
+            active: true,
+            source,
+            view: initial_view,
+            picture: state.picture.take(),
+            ..default()
+        };
     }
     if state.picker.is_some() {
         poll_image(&mut state, &mut table, &library, &mut images);
     }
-    sync_picture(
-        &mut state,
-        table.session.scene.image_board.as_ref(),
-        &mut images,
-    );
-    if !window.focused || library.dialog.is_some() || library.scene_panel.captures_input() {
+    let board = active_handout(&table, &library)
+        .map_or(table.session.scene.image_board.as_ref(), |handout| {
+            Some(handout.picture.image)
+        });
+    sync_picture(&mut state, board, &mut images);
+    if entering
+        || !window.focused
+        || library.dialog.is_some()
+        || library.scene_panel.captures_input()
+        || library.handouts.panel.is_some()
+        || library.handouts.closed_this_frame
+        || library.audio_captures_input()
+    {
         state.drag = None;
         wheel.clear();
         return;
     }
+    let wanted = bevy::window::CursorIcon::System(bevy::window::SystemCursorIcon::Default);
+    if icon.is_some_and(|icon| *icon != wanted) {
+        commands.entity(entity).insert(wanted);
+    }
     let ctrl = super::input::ctrl_active(&keys);
     if keys.just_pressed(KeyCode::Escape) {
-        perform(Action::Back, &mut state, &mut table);
+        perform(Action::Back, &mut state, &mut table, &mut library);
         wheel.clear();
         return;
     }
     if ctrl && keys.just_pressed(KeyCode::KeyS) {
         table.session.apply(None, Command::SaveScene);
     }
-    if ctrl && keys.just_pressed(KeyCode::KeyZ) {
+    if source.is_none() && ctrl && keys.just_pressed(KeyCode::KeyZ) {
         let before = table
             .session
             .scene
@@ -438,13 +627,14 @@ pub(super) fn handle_input(
             &mut images,
         );
     }
-    if keys.just_pressed(KeyCode::Space)
+    if !source.is_some_and(|mode| mode.preparing)
+        && keys.just_pressed(KeyCode::Space)
         && state.picture.as_ref().is_some_and(|p| p.texture.is_some())
     {
-        perform(Action::Curtain, &mut state, &mut table);
+        perform(Action::Curtain, &mut state, &mut table, &mut library);
     }
     if keys.just_pressed(KeyCode::Home) {
-        perform(Action::Fit, &mut state, &mut table);
+        perform(Action::Fit, &mut state, &mut table, &mut library);
     }
     let controls = Controls::new(window, &table, &state);
     let cursor = window.cursor_position();
@@ -455,7 +645,7 @@ pub(super) fn handle_input(
         if !matches!(action, Action::Curtain)
             || state.picture.as_ref().is_some_and(|p| p.texture.is_some())
         {
-            perform(action, &mut state, &mut table);
+            perform(action, &mut state, &mut table, &mut library);
         }
         wheel.clear();
         return;
@@ -493,7 +683,53 @@ pub(super) fn handle_input(
         && mouse.any_just_pressed([MouseButton::Left, MouseButton::Right])
     {
         let frame = state.view.frame(size, controls.size.to_array());
-        edit_markers(&mut table, point, frame, &mouse);
+        if let Some(source) = source {
+            handout_marks(
+                &mut state,
+                &mut library,
+                &table,
+                source,
+                point,
+                frame,
+                &mouse,
+            );
+        } else {
+            edit_markers(&mut table, point, frame, &mouse);
+        }
+    }
+}
+
+fn handout_marks(
+    state: &mut Presentation,
+    library: &mut Library,
+    table: &Table,
+    mode: HandoutMode,
+    point: Vec2,
+    frame: ImageFrame,
+    mouse: &ButtonInput<MouseButton>,
+) {
+    let left = mouse.just_pressed(MouseButton::Left);
+    let at = point.to_array();
+    if mode.preparing {
+        if left && let Some(pixel) = frame.pixel_at(at) {
+            save_handout_change(state, library, table, |handouts, scene, id| {
+                handouts.add_marker(scene, id, pixel)
+            });
+        } else if !left
+            && let Some(handout) = active_handout(table, library)
+            && let Some(index) = frame.marker_near(handout.picture.markers, at, MARK_DIAMETER / 2.0)
+        {
+            save_handout_change(state, library, table, |handouts, scene, id| {
+                handouts.remove_marker(scene, id, index)
+            });
+        }
+    } else if state.placing_party
+        && left
+        && let Some(pixel) = frame.pixel_at(at)
+    {
+        save_handout_change(state, library, table, |handouts, _, id| {
+            handouts.place_party(id, pixel)
+        });
     }
 }
 
@@ -551,15 +787,14 @@ impl Surface<'_> {
         &self,
         commands: &mut Commands,
         picture: &Picture,
-        board: &ImageBoard,
-        view: ImageView,
+        drawn: &Drawn,
         offset: Vec2,
         size: Vec2,
     ) {
         let Some(texture) = &picture.texture else {
             return;
         };
-        let frame = view.frame(board.size(), size.to_array());
+        let frame = drawn.view.frame(picture.size, size.to_array());
         let min = Vec2::from_array(frame.screen_min);
         let max = Vec2::from_array(frame.screen_max);
         self.sprite(
@@ -576,7 +811,7 @@ impl Surface<'_> {
             offset + (min + max) * 0.5,
             Z_BOARD + 1.0,
         );
-        for (index, &pixel) in board.markers().iter().enumerate() {
+        for (index, &pixel) in drawn.markers.iter().enumerate() {
             let Some(point) = frame.marker_at(pixel) else {
                 continue;
             };
@@ -600,12 +835,37 @@ impl Surface<'_> {
                 Anchor::CENTER,
             );
         }
+        if let Some(point) = drawn.party.and_then(|pixel| frame.marker_at(pixel)) {
+            let center = offset + Vec2::from_array(point);
+            self.sprite(
+                commands,
+                Sprite {
+                    image: self.marker.clone(),
+                    color: Color::srgb(0.42, 0.95, 1.0),
+                    custom_size: Some(Vec2::splat(MARK_DIAMETER)),
+                    ..default()
+                },
+                center,
+                Z_BOARD + 2.4,
+            );
+            self.text(
+                commands,
+                "●",
+                center,
+                Z_BOARD + 2.6,
+                Color::BLACK,
+                Anchor::CENTER,
+            );
+        }
     }
 }
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Drawn {
-    board: Option<ImageBoard>,
+    markers: Vec<[u32; 2]>,
+    party: Option<[u32; 2]>,
+    source: Option<HandoutMode>,
+    placing_party: bool,
     view: ImageView,
     gm_size: Vec2,
     players: Option<(Vec2, Transform)>,
@@ -623,6 +883,7 @@ pub(super) fn draw(
     screen: Res<Screen>,
     table: Res<Table>,
     state: Res<Presentation>,
+    library: Res<Library>,
     gm: Query<&Window, With<PrimaryWindow>>,
     windows: Query<&Window>,
     cameras: Query<&Transform, With<Camera2d>>,
@@ -631,7 +892,9 @@ pub(super) fn draw(
     mut marker: Local<Option<Handle<Image>>>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    if *screen != Screen::Edit || !table.session.showing_image {
+    if *screen != Screen::Edit
+        || (!table.session.showing_image && library.handouts.preparing.is_none())
+    {
         if last.take().is_some() {
             for part in &parts {
                 commands.entity(part).despawn();
@@ -642,14 +905,30 @@ pub(super) fn draw(
     let Ok(gm) = gm.single() else {
         return;
     };
-    let players = windows
-        .get(table.window)
-        .ok()
-        .zip(cameras.get(table.camera).ok())
-        .map(|(window, camera)| (Vec2::new(window.width(), window.height()), *camera));
+    let active = active_handout(&table, &library);
+    let players = (!active
+        .as_ref()
+        .is_some_and(|handout| handout.mode.preparing))
+    .then(|| windows.get(table.window).ok())
+    .flatten()
+    .zip(cameras.get(table.camera).ok())
+    .map(|(window, camera)| (Vec2::new(window.width(), window.height()), *camera));
     let controls = Controls::new(gm, &table, &state);
     let next = Drawn {
-        board: table.session.scene.image_board.clone(),
+        markers: active.as_ref().map_or_else(
+            || {
+                table
+                    .session
+                    .scene
+                    .image_board
+                    .as_ref()
+                    .map_or_else(Vec::new, |board| board.markers().to_vec())
+            },
+            |handout| handout.picture.markers.to_vec(),
+        ),
+        party: active.as_ref().and_then(|handout| handout.picture.party),
+        source: state.source,
+        placing_party: state.placing_party,
         view: state.view,
         gm_size: Vec2::new(gm.width(), gm.height()),
         players,
@@ -693,26 +972,18 @@ pub(super) fn draw(
             Z_BOARD,
         );
     }
-    if let (Some(board), Some(picture)) = (&next.board, &state.picture) {
+    if let Some(picture) = &state.picture {
         surface.contents(
             &mut commands,
             picture,
-            board,
-            state.view,
+            &next,
             Vec2::new(0.0, controls.top),
             controls.size,
         );
         if !next.closed
             && let Some(players) = players
         {
-            players.contents(
-                &mut commands,
-                picture,
-                board,
-                state.view,
-                Vec2::ZERO,
-                players.size,
-            );
+            players.contents(&mut commands, picture, &next, Vec2::ZERO, players.size);
         }
     }
     draw_controls(&mut commands, &surface, &controls, &next);
@@ -760,7 +1031,19 @@ fn draw_controls(
             Anchor::CENTER,
         );
     }
-    let help = if drawn.board.is_some() {
+    let help = if let Some(mode) = drawn.source {
+        if mode.preparing {
+            crate::tr!(
+                "ЛКМ / ПКМ — добавить / убрать метку · Колесо — масштаб · Средняя кнопка — сдвиг",
+                "Left / right click to add / remove marker · Wheel to zoom · Middle drag to pan"
+            )
+        } else {
+            crate::tr!(
+                "Колесо — масштаб · Средняя кнопка — сдвиг",
+                "Wheel to zoom · Middle drag to pan"
+            )
+        }
+    } else if drawn.texture.is_some() {
         crate::tr!(
             "ЛКМ — поставить метку · ПКМ — убрать метку · Колесо — масштаб · Средняя кнопка — сдвиг",
             "Left click to add marker · Right click to remove · Wheel to zoom · Middle drag to pan"
