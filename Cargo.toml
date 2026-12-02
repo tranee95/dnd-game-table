@@ -16,6 +16,7 @@ proptest = "1"
 serde = { version = "1.0.229", features = ["derive"] }
 ron = "0.12.3"
 tempfile = "3.27.0"
+rodio = { version = "0.22.2", default-features = false, features = ["claxon", "hound", "lewton", "minimp3"] }
 rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal"] }
 resvg = { version = "0.50.0", default-features = false }
 base64 = "0.22.1"

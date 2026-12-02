@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::audio::{AudioGroup, AudioTransition, CampaignAudio, SceneSound, SoundId, TrackId};
 use crate::scene::Scene;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -56,6 +57,8 @@ pub struct Campaign {
     #[serde(default)]
     today: Vec<CampaignSceneId>,
     next_id: u32,
+    #[serde(default)]
+    audio: CampaignAudio,
 }
 
 /// A GM-only choice. A visit is recorded only when the choice is shown.
@@ -106,6 +109,7 @@ impl Campaign {
             previous: None,
             today: Vec::new(),
             next_id: 1,
+            audio: CampaignAudio::default(),
         }
     }
 
@@ -230,6 +234,7 @@ impl Campaign {
     pub fn remove_scene(&mut self, id: CampaignSceneId) -> bool {
         let before = self.scenes.len();
         self.scenes.retain(|s| s.id != id);
+        self.audio.remove_scene(id);
         if self.current == Some(id) {
             self.current = None;
         }
@@ -249,6 +254,47 @@ impl Campaign {
             }
             None => false,
         }
+    }
+
+    #[must_use]
+    pub const fn audio(&self) -> &CampaignAudio {
+        &self.audio
+    }
+
+    pub const fn audio_mut(&mut self) -> &mut CampaignAudio {
+        &mut self.audio
+    }
+
+    pub fn set_sound(
+        &mut self,
+        scene: CampaignSceneId,
+        group: AudioGroup,
+        sound: SceneSound,
+    ) -> Option<SoundId> {
+        self.scene(scene)?;
+        self.audio.add_sound(scene, group, sound)
+    }
+
+    pub fn set_audio_transition(
+        &mut self,
+        scene: CampaignSceneId,
+        group: AudioGroup,
+        transition: AudioTransition,
+    ) -> bool {
+        self.scene(scene).is_some() && self.audio.set_transition(scene, group, transition)
+    }
+
+    #[must_use]
+    pub fn audio_usage(&self, track: TrackId) -> Vec<(CampaignSceneId, &str)> {
+        self.scenes
+            .iter()
+            .filter(|copy| self.audio.uses(copy.id, track))
+            .map(|copy| (copy.id, copy.scene.name.as_str()))
+            .collect()
+    }
+
+    pub fn remove_audio(&mut self, track: TrackId) -> bool {
+        self.audio.remove_track(track)
     }
 
     /// Checks a campaign that came from a file.
@@ -288,7 +334,7 @@ impl Campaign {
                 .validate()
                 .map_err(|e| format!("scene «{}»: {e}", s.scene.name))?;
         }
-        Ok(())
+        self.audio.validate(|id| self.scene(id).is_some())
     }
 }
 
