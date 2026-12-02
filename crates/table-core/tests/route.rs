@@ -307,3 +307,30 @@ fn stair_positions_follow_the_table_fog_curtain_and_campaign_copy() {
         campaign
     );
 }
+
+#[test]
+fn a_character_can_only_transfer_to_a_flight_reached_by_the_route() {
+    let mut gm = session();
+    let first = CellPos::new(0, 0);
+    let next = CellPos::new(3, 0);
+    gm.scene.add_floor_above("Gallery").unwrap();
+    for cell in [first, next] {
+        gm.scene.set_cell(cell, Cell { kind: CellKind::Floor, ..Cell::default() }).unwrap();
+        gm.select_floor(0);
+        gm.apply(None, Command::StartStair(cell));
+        gm.select_floor(1);
+        gm.apply(None, Command::FinishStair(cell));
+    }
+    assert!(gm.stop_on_stair(first, "Lyra", 5));
+    assert!(!gm.stop_on_stair(next, "Lyra", 5));
+    gm.apply(None, Command::ResumeStair(first, 0));
+    assert!(!gm.stop_on_stair(next, "Lyra", 5));
+    assert_eq!(gm.scene.stairs()[0].positions.len(), 1);
+    assert!(gm.scene.stairs()[1].positions.is_empty());
+    gm.select_floor(0);
+    gm.apply(None, Command::RoutePoint(next));
+    assert!(gm.stop_on_stair(next, "Lyra", 5));
+    assert!(gm.scene.stairs()[0].positions.is_empty());
+    assert_eq!(gm.scene.stairs()[1].positions[0].name, "Lyra");
+}
+
