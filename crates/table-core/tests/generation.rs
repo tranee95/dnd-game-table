@@ -1,3 +1,5 @@
+#![allow(clippy::unwrap_used)]
+
 use table_core::generation::{Density, Dungeon, Options, SizeError};
 use table_core::grid::GridSize;
 use table_core::pack::{TexturePack, generation::scene_themes_from_ron, pack_from_ron};
@@ -19,7 +21,7 @@ fn dungeon_generation_preserves_paths_and_repeats_seeds() {
         let grid = GridSize::new(width, height).unwrap();
         let options = Options { grid, rooms, seed };
         let plan = Dungeon::new(options, theme, &pack).unwrap();
-        assert_eq!(plan.goals().len(), usize::from(rooms) + 1);
+        assert_eq!(plan.goals().len(), usize::from(rooms) + 2);
         let sparse = plan.furnish(Density::Sparse, 0, theme, &pack);
         let first = plan.furnish(Density::Dense, 0, theme, &pack);
         let second = plan.furnish(Density::Dense, 1, theme, &pack);
@@ -92,4 +94,85 @@ fn dungeon_generation_suggests_a_feasible_size() {
         )
         .is_ok()
     );
+}
+
+#[test]
+fn woodland_dressing_preserves_forest_fork_and_author_masks() {
+    use table_core::demo::starter::{PACKS, append_pack};
+    use table_core::generation::{NaturalArea, dress_woodland};
+    use table_core::grid::CellPos;
+    use table_core::pack::generation::scene_themes_from_catalog;
+
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+    let mut pack = pack();
+    let mut forest_pack = None;
+    for name in PACKS {
+        let root = assets.join("packs").join(name);
+        let extra =
+            pack_from_ron(&std::fs::read_to_string(root.join("pack.ron")).unwrap()).unwrap();
+        if name == "starter-forest" {
+            forest_pack = Some(extra.clone());
+        }
+        append_pack(&mut pack, extra).unwrap();
+    }
+    let forest = include_str!("../../../assets/packs/starter-forest/scene_themes.ron");
+    let theme = &scene_themes_from_catalog(forest, &forest_pack.unwrap(), &pack).unwrap()[0];
+    let mut before = table_core::files::scene_from_ron(include_str!(
+        "../../../assets/scene-atlas/forest-fork.ron"
+    ))
+    .unwrap();
+    let crossing = pack
+        .prop("wide_timber_bridge")
+        .unwrap()
+        .place(CellPos::new(0, 26), table_core::scene::Rotation::R0);
+    before.add_object(crossing).unwrap();
+    let grid = before.grid();
+    let all: Vec<_> = (0..grid.rows())
+        .flat_map(|y| (0..grid.cols()).map(move |x| CellPos::new(x, y)))
+        .collect();
+    let protected: Vec<_> = all
+        .iter()
+        .copied()
+        .filter(|&pos| {
+            pack.material_for(before.cell(pos).unwrap()).id == "trail_dirt"
+                || (10..=15).contains(&pos.x) && (11..=17).contains(&pos.y)
+        })
+        .collect();
+    let apply = |variant| {
+        dress_woodland(
+            &before,
+            NaturalArea {
+                cover: &all,
+                props: &all,
+                protected: &protected,
+            },
+            2026,
+            Density::Dense,
+            variant,
+            theme,
+            &pack,
+        )
+    };
+    let after = apply(0);
+    assert_eq!(after, apply(0));
+    assert_ne!(after.objects(), apply(1).objects());
+    assert!(after.objects().starts_with(before.objects()));
+    assert!(after.objects().len() > before.objects().len());
+    assert_eq!(after.lights(), before.lights());
+    assert_eq!(after.light_zones(), before.light_zones());
+    assert_eq!(after.effects(), before.effects());
+    assert_eq!(after.fog(), before.fog());
+    assert_eq!(after.notes(), before.notes());
+    let alternate = apply(1);
+    for &pos in &all {
+        assert_eq!(after.cell(pos), alternate.cell(pos));
+        if protected.contains(&pos) || (pos.x <= 2 && (25..=29).contains(&pos.y)) {
+            assert_eq!(after.cell(pos), before.cell(pos));
+            assert!(
+                after.objects()[before.objects().len()..]
+                    .iter()
+                    .all(|o| !o.covers(pos))
+            );
+        }
+    }
 }

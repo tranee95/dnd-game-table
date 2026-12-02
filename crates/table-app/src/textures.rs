@@ -31,6 +31,7 @@ pub struct Tile {
 #[derive(Resource, Debug)]
 pub struct Pack {
     pub def: TexturePack,
+    pub scene_themes: Vec<table_core::pack::generation::SceneTheme>,
     pub tiles: HashMap<String, Tile>,
     /// Full-size RGBA tiles used by the shared terrain transitions.
     pub terrain_pixels: HashMap<String, Vec<u8>>,
@@ -345,6 +346,7 @@ fn load_catalog(base: &Path, images: &mut Assets<Image>) -> (Option<Pack>, Vec<S
             }
             result = Some(Pack {
                 def,
+                scene_themes: Vec::new(),
                 tiles,
                 terrain_pixels,
                 props,
@@ -355,7 +357,7 @@ fn load_catalog(base: &Path, images: &mut Assets<Image>) -> (Option<Pack>, Vec<S
             });
         }
     }
-    if let Some(pack) = &result {
+    if let Some(pack) = &mut result {
         for (dir, def) in manifests {
             let path = dir.join("scene_themes.ron");
             let checked = fs::read_to_string(&path)
@@ -364,8 +366,9 @@ fn load_catalog(base: &Path, images: &mut Assets<Image>) -> (Option<Pack>, Vec<S
                     table_core::pack::generation::scene_themes_from_catalog(&text, &def, &pack.def)
                         .map_err(|e| format!("{e:?}"))
                 });
-            if let Err(e) = checked {
-                errors.push(format!("{}: {e}", path.display()));
+            match checked {
+                Ok(themes) => pack.scene_themes.extend(themes),
+                Err(e) => errors.push(format!("{}: {e}", path.display())),
             }
         }
     }

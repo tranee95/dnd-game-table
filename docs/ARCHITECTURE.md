@@ -262,6 +262,39 @@ For a generated cell, resolve the selected material ID to a slot in the matching
 floor, wall or outside palette before writing the cell. Keep existing theme and
 material slots in place when adding new palette entries.
 
+### Editable procedural drafts
+
+In the scene registry, **Generate** opens the GM-only `table/generator.rs` dialog.
+It uses the catalog held in `textures::Pack`. Custom dimensions are in cells.
+**One table screen** uses whole cells from the separate display's current viewport
+and calibration, including its turn. The outline in the draft marks that viewport
+at the new scene's origin. The theme card and draft use the shipped tile and prop
+PNGs through `preview::draft_frame`.
+
+`table-core::generation` first fixes rooms, doors, corridor widths, the entrance
+and exit and the floor that stays clear. It derives separate keys for geometry,
+cover and props. Cover uses interpolated height and moisture and selects a
+catalog material for each room as a whole. Props use the zone catalog and the
+editor's placement checks across their rotated footprints. A flood fill checks
+the mandatory targets through openable doors and around blocking objects.
+Six distinct furnishing attempts per room are possible at the highest density.
+The stone dungeon supports one to 64 rooms, with a minimum eight-cell room slot.
+When a request cannot fit, the dialog can apply the proposed size and room count.
+
+**Another layout** advances the seed. **Change furnishings** advances the object
+variant and reuses the same geometry, materials and wall lights. Closing the draft
+discards it. **Create scene** saves through the registry's common scene creation
+path and opens the ordinary editor with the table curtain closed. The new fog mask
+reveals only the approach to the entrance. Seeds, variants
+and placement masks exist only in the draft. The scene format is unchanged.
+
+For authored woodland scenes, `generation::dress_woodland` accepts explicit cover,
+prop and protected masks. Protection takes precedence, with existing prop
+footprints, crossing approaches, notes, lights and effects also excluded. The
+pass changes eligible outdoor materials and adds nonblocking woodland plants.
+The `forest-fork.ron` integration test exercises the trail and clearing masks and
+a crossing. The registry dialog currently offers stone dungeon generation.
+
 ## First-run scenes
 
 `demo::starter` reads the authored plans in `crates/table-core/src/demo/starter_maps.ron`

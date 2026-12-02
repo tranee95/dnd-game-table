@@ -52,6 +52,52 @@ pub fn player_frame<'a>(
     mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
     prop_picture: impl Fn(&str) -> Option<PropPicture<'a>>,
 ) -> Picture {
+    frame(scene, viewport, FrameView::Player, mini, prop_picture)
+}
+
+/// A full map for the GM draft, with actual textures, props and optionally scene lighting.
+#[must_use]
+pub fn draft_frame<'a>(
+    scene: &Scene,
+    lit: bool,
+    mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
+    prop_picture: impl Fn(&str) -> Option<PropPicture<'a>>,
+) -> Picture {
+    use crate::calibration::Calibration;
+    use crate::viewport::ScreenSize;
+
+    let grid = scene.grid();
+    let calibration = Calibration::default();
+    let viewport = Viewport::new(
+        ScreenSize {
+            width_px: grid.cols() * calibration.cell_px(),
+            height_px: grid.rows() * calibration.cell_px(),
+        },
+        calibration,
+    );
+    let mut draft = scene.clone();
+    draft.fog_mut().set_all(grid, true);
+    frame(
+        &draft,
+        viewport,
+        FrameView::Draft { lit },
+        mini,
+        prop_picture,
+    )
+}
+
+enum FrameView {
+    Player,
+    Draft { lit: bool },
+}
+
+fn frame<'a>(
+    scene: &Scene,
+    viewport: Viewport,
+    view: FrameView,
+    mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
+    prop_picture: impl Fn(&str) -> Option<PropPicture<'a>>,
+) -> Picture {
     let grid = scene.grid();
     let viewport = viewport.for_scene(grid);
     let screen = viewport.screen();
@@ -60,10 +106,21 @@ pub fn player_frame<'a>(
     let scaled = |v| (u64::from(v) * u64::from(PREVIEW_MAX) / u64::from(longest)).max(1);
     let width = u32::try_from(scaled(screen_width)).unwrap_or(1);
     let height = u32::try_from(scaled(screen_height)).unwrap_or(1);
-    let light = light_with_casts(scene, &[]);
-    let seen = scene.table_view();
+    let light = if matches!(view, FrameView::Draft { lit: false }) {
+        crate::light::compute_lightmap(scene, crate::light::LightLevel::Bright, &[])
+    } else {
+        light_with_casts(scene, &[])
+    };
+    let player_scene;
+    let whole_map = matches!(view, FrameView::Draft { .. });
+    let seen = if whole_map {
+        scene
+    } else {
+        player_scene = scene.table_view();
+        &player_scene
+    };
     let palette = Palette::default();
-    let flat = cell_colors(&seen, &light, &palette, View::Table);
+    let flat = cell_colors(seen, &light, &palette, View::Table);
     let (ox, oy) = viewport.origin_px(grid);
     let cell_px = viewport.calibration().cell_px();
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
@@ -84,12 +141,13 @@ pub fn player_frame<'a>(
             let mut color = flat[(pos.y * grid.cols() + pos.x) as usize];
             if scene.fog().is_revealed(grid, pos)
                 && let Some(cell) = seen.cell(pos)
-                && matches!(
-                    cell.kind,
-                    CellKind::Floor | CellKind::Wall | CellKind::Breach
-                )
+                && (whole_map && cell.kind == CellKind::Void
+                    || matches!(
+                        cell.kind,
+                        CellKind::Floor | CellKind::Wall | CellKind::Breach
+                    ))
             {
-                let (sample, turned) = wall_sample(&seen, pos, cell.kind);
+                let (sample, turned) = wall_sample(seen, pos, cell.kind);
                 let (u, v) = viewport.unturn_pixel(x, y);
                 let col = (u - ox) % cell_px * MINI / cell_px;
                 let row = (v - oy) % cell_px * MINI / cell_px;

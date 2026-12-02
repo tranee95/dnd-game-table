@@ -197,6 +197,7 @@ pub(super) struct Library {
     /// The tile menu: which tile, and where it opened.
     pub menu: Option<(String, Vec2)>,
     pub dialog: Option<Dialog>,
+    pub generator: Option<super::generator::Generator>,
     note_text_history: std::collections::VecDeque<String>,
     pub hover: Option<Hover>,
     /// The last thing that happened, shown at the bottom: imports, errors.
@@ -229,6 +230,7 @@ impl Library {
             picking: false,
             menu: None,
             dialog: None,
+            generator: None,
             note_text_history: std::collections::VecDeque::new(),
             hover: None,
             notice: None,
@@ -879,20 +881,26 @@ pub(super) fn screen_input(
         wheel.clear();
         return;
     }
-    let files: Vec<PathBuf> = dropped
-        .read()
-        .filter_map(|d| match d {
-            FileDragAndDrop::DroppedFile { path_buf, .. } => Some(path_buf.clone()),
-            _ => None,
-        })
-        .collect();
-    // Each of these borrows the library mutably, which redraws the screen: only when needed.
-    if !files.is_empty() && *screen == Screen::Registry && !library.picking {
-        import_files(&mut library, &files);
+    if library.generator.is_some() {
+        let mut ctx = Ctx {
+            library: &mut library,
+            table: table.as_deref_mut(),
+            screen: &mut screen,
+        };
+        generator_input(
+            &mut ctx,
+            pack.as_deref(),
+            &mut commands,
+            (entity, window, icon),
+            &keyboard,
+            &mouse,
+            &mut keys,
+        );
+        wheel.clear();
+        dropped.clear();
+        return;
     }
-    if library.picker.is_some() {
-        poll_picker(&mut library);
-    }
+    poll_screen_files(&mut library, *screen, &mut dropped);
     // The editor and the image board own keyboard input while no library dialog is open.
     // Passing a key through navigation would mark Screen changed and skip the editor systems.
     if *screen == Screen::Edit && library.dialog.is_none() {
@@ -961,7 +969,11 @@ pub(super) fn screen_input(
             table: table.as_deref_mut(),
             screen: &mut screen,
         };
-        click(&mut ctx, hover, &keys_of, &actions);
+        if hover == Some(Hover::Button(Button::Registry(RegistryButton::Generate))) {
+            open_generator(&mut ctx, pack.as_deref());
+        } else {
+            click(&mut ctx, hover, &keys_of, &actions);
+        }
     }
 }
 
@@ -970,6 +982,104 @@ pub(super) struct Ctx<'a, 'w> {
     pub library: &'a mut ResMut<'w, Library>,
     pub table: Option<&'a mut Table>,
     pub screen: &'a mut Screen,
+}
+
+fn poll_screen_files(
+    library: &mut Library,
+    screen: Screen,
+    dropped: &mut MessageReader<FileDragAndDrop>,
+) {
+    let files: Vec<PathBuf> = dropped
+        .read()
+        .filter_map(|d| match d {
+            FileDragAndDrop::DroppedFile { path_buf, .. } => Some(path_buf.clone()),
+            _ => None,
+        })
+        .collect();
+    // Each of these borrows the library mutably, which redraws the screen: only when needed.
+    if !files.is_empty() && screen == Screen::Registry && !library.picking {
+        import_files(library, &files);
+    }
+    if library.picker.is_some() {
+        poll_picker(library);
+    }
+}
+
+fn open_generator(ctx: &mut Ctx, pack: Option<&Pack>) {
+    ctx.library.menu = None;
+    ctx.library.notice = None;
+    ctx.library.generator =
+        pack.and_then(|pack| super::generator::Generator::new(ctx.table.as_deref(), pack));
+    if ctx.library.generator.is_none() {
+        ctx.library.notice = Some(
+            crate::tr!(
+                "Тема каменного подземелья недоступна",
+                "The Stone dungeon theme is unavailable"
+            )
+            .to_owned(),
+        );
+    }
+}
+
+fn generator_input(
+    ctx: &mut Ctx,
+    pack: Option<&Pack>,
+    commands: &mut Commands,
+    (entity, window, icon): (Entity, &Window, Option<&CursorIcon>),
+    keyboard: &ButtonInput<KeyCode>,
+    mouse: &ButtonInput<MouseButton>,
+    keys: &mut MessageReader<KeyboardInput>,
+) {
+    let Some(generator) = &ctx.library.generator else {
+        return;
+    };
+    let layout = super::generator::Layout::new(window.width(), window.height(), generator);
+    let hover = window
+        .cursor_position()
+        .and_then(|pos| layout.action_at(pos));
+    set_cursor(commands, entity, icon, hover.is_some());
+    let ctrl = super::input::ctrl_active(keyboard);
+    if let Some(action) = keys
+        .read()
+        .filter(|key| key.state == ButtonState::Pressed)
+        .find_map(|key| ctx.library.generator.as_mut()?.key(key, ctrl))
+        .or_else(|| {
+            mouse
+                .just_pressed(MouseButton::Left)
+                .then_some(hover)
+                .flatten()
+        })
+    {
+        generator_action(ctx, action, pack);
+    }
+}
+
+fn generator_action(ctx: &mut Ctx, action: super::generator::Action, pack: Option<&Pack>) {
+    use super::generator::{Action, Problem};
+    match action {
+        Action::Cancel => ctx.library.generator = None,
+        Action::Create => {
+            let Some(scene) = ctx
+                .library
+                .generator
+                .as_ref()
+                .and_then(|generator| generator.draft.as_ref())
+                .map(|draft| draft.scene.clone())
+            else {
+                return;
+            };
+            if super::library_actions::save_new_scene(ctx, scene) {
+                ctx.library.generator = None;
+            } else if let Some(generator) = &mut ctx.library.generator {
+                generator.problem = Some(Problem::Save);
+            }
+        }
+        action => {
+            if let (Some(generator), Some(pack)) = (&mut ctx.library.generator, pack) {
+                generator.action(action, pack);
+            }
+        }
+    }
 }
 
 /// A left click on a screen.
@@ -1081,3 +1191,6 @@ pub(super) fn handle_close(
         }
     }
 }
+
+#[cfg(test)]
+mod generator_tests;

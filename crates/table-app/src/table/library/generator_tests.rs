@@ -1,0 +1,165 @@
+#![allow(clippy::unwrap_used)]
+
+use super::{Library, PrimaryWindow, Screen, Table, screen_input};
+use crate::table::generator::{Action, Layout};
+use bevy::input::{keyboard::KeyboardInput, mouse::MouseWheel};
+use bevy::prelude::*;
+use bevy::window::{FileDragAndDrop, WindowResolution};
+use table_core::calibration::Calibration;
+use table_core::display::TableMonitor;
+use table_core::grid::{CellPos, GridSize};
+use table_core::scene::{Scene, ThemeId};
+use table_core::screens::{RegistryButton, RegistryMode, header_buttons};
+use table_core::session::Session;
+use table_core::store::load_registry;
+use table_core::viewport::{ScreenSize, Viewport};
+
+fn click(app: &mut App, window: Entity, rect: table_core::registry::TileRect) {
+    let world = app.world_mut();
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(
+            rect.x + rect.w / 2.0,
+            rect.y + rect.h / 2.0,
+        )));
+    world
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset(MouseButton::Left);
+}
+
+fn control(app: &mut App, window: Entity, action: Action) {
+    let world = app.world();
+    let gm = world.get::<Window>(window).unwrap();
+    let generator = world.resource::<Library>().generator.as_ref().unwrap();
+    let layout = Layout::new(gm.width(), gm.height(), generator);
+    let rect = layout
+        .items
+        .into_iter()
+        .find(|&(item, _)| item == action)
+        .unwrap()
+        .1;
+    click(app, window, rect);
+}
+
+fn setup(root: &std::path::Path) -> (App, Entity, Scene) {
+    let mut app = App::new();
+    app.add_message::<KeyboardInput>()
+        .add_message::<MouseWheel>()
+        .add_message::<FileDragAndDrop>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<Assets<Image>>()
+        .insert_resource(Screen::Registry)
+        .insert_resource(Library::new(root))
+        .add_systems(Startup, crate::textures::load_pack)
+        .add_systems(Update, screen_input);
+    let world = app.world_mut();
+    let window = world
+        .spawn((
+            PrimaryWindow,
+            Window {
+                resolution: WindowResolution::new(1280, 800),
+                ..default()
+            },
+        ))
+        .id();
+    let old = Scene::new(
+        "Previously shown",
+        GridSize::new(12, 10).unwrap(),
+        ThemeId(0),
+    );
+    let viewport = Viewport::new(
+        ScreenSize {
+            width_px: 1537,
+            height_px: 1025,
+        },
+        Calibration::default(),
+    );
+    let mut session = Session::new(old.clone(), viewport);
+    session.curtain.toggle();
+    world.insert_resource(Table {
+        window,
+        camera: window,
+        session,
+        map: window,
+        map_image: default(),
+        gm_map: window,
+        gm_image: default(),
+        shade: window,
+        shade_image: default(),
+        fog: window,
+        fog_image: default(),
+        monitor: TableMonitor::Separate(1),
+        monitor_name: "Test TV".to_owned(),
+    });
+    app.update();
+    (app, window, old)
+}
+
+fn cells(scene: &Scene) -> Vec<table_core::scene::Cell> {
+    let grid = scene.grid();
+    (0..grid.rows())
+        .flat_map(|y| (0..grid.cols()).map(move |x| scene.cell(CellPos::new(x, y)).unwrap()))
+        .collect()
+}
+
+#[test]
+fn generator_registry_actions_preview_reroll_and_save_with_curtain_closed() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, window, old) = setup(root.path());
+    let open = header_buttons(1280.0, RegistryMode::Browse, 0)
+        .into_iter()
+        .find(|(button, _, _)| *button == RegistryButton::Generate)
+        .unwrap()
+        .2;
+    click(&mut app, window, open);
+    control(&mut app, window, Action::TableSize);
+    {
+        let mut library = app.world_mut().resource_mut::<Library>();
+        let state = library.generator.as_mut().unwrap();
+        state.seed = "100".to_owned();
+        state.rooms = "4".to_owned();
+    }
+    control(&mut app, window, Action::Preview);
+    let draft = |app: &App| {
+        app.world()
+            .resource::<Library>()
+            .generator
+            .as_ref()
+            .unwrap()
+            .draft
+            .as_ref()
+            .unwrap()
+            .scene
+            .clone()
+    };
+    let first = draft(&app);
+    assert_eq!(first.grid(), GridSize::new(24, 16).unwrap());
+    control(&mut app, window, Action::Furnish);
+    let refurnished = draft(&app);
+    assert_eq!(cells(&first), cells(&refurnished));
+    assert_eq!(first.lights(), refurnished.lights());
+    assert_ne!(first.objects(), refurnished.objects());
+    control(&mut app, window, Action::Alternate);
+    let alternate = draft(&app);
+    assert_ne!(cells(&alternate), cells(&first));
+    let dir = app.world().resource::<Library>().dir.clone();
+    assert!(load_registry(&dir).0.is_empty());
+    assert_eq!(app.world().resource::<Table>().session.scene, old);
+
+    control(&mut app, window, Action::Create);
+    let world = app.world();
+    assert_eq!(*world.resource::<Screen>(), Screen::Edit);
+    assert!(world.resource::<Library>().generator.is_none());
+    let table = world.resource::<Table>();
+    assert!(table.session.curtain.is_closed());
+    assert_eq!(table.session.scene, alternate);
+    let saved = load_registry(&dir).0;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].1, alternate);
+}
