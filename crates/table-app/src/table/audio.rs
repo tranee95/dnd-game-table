@@ -289,6 +289,10 @@ impl Panel {
         self.notice = Some(error.to_string());
     }
 
+    pub(super) const fn importing(&self) -> bool {
+        self.picker.is_some()
+    }
+
     fn start_picker(&mut self, library: &Library) {
         if self.picker.is_some() {
             return;
@@ -418,7 +422,7 @@ impl Panel {
     fn activate(&mut self, action: Action, library: &mut Library, preview: &mut Preview) -> bool {
         match action {
             Action::Back if matches!(self.page, Page::Live | Page::Library | Page::Scene) => {
-                return false;
+                return self.importing();
             }
             Action::Back => self.switch(self.return_to),
             Action::Library => self.switch(Page::Library),

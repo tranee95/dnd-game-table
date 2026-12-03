@@ -41,3 +41,31 @@ fn footer_routes_to_scenes_or_live_audio_from_every_tab() {
         }
     }
 }
+
+#[test]
+fn short_dock_pages_keep_each_control_reachable_below_wrapped_tools() {
+    let layout = |page| PanelLayout::with_page(420.0, 448.0, Some(238.0), true, page);
+    let first = layout(0);
+    assert!(first.last_page > 0);
+    let on_a_page = |get: fn(&PanelLayout) -> table_core::registry::TileRect| {
+        (0..=first.last_page).any(|page| {
+            let dock = layout(page);
+            dock.body.contains_rect(get(&dock))
+        })
+    };
+    assert!(on_a_page(|dock| dock.search));
+    assert!(on_a_page(|dock| dock.row(0).0));
+    assert!(on_a_page(|dock| dock.frame));
+    assert!(on_a_page(|dock| dock.show));
+    assert!(on_a_page(|dock| table_core::handouts::PanelLayout::within(
+        dock.content
+    )
+    .row(0)));
+    for page in 0..first.last_page {
+        let dock = layout(page);
+        assert_eq!(
+            dock.navigation(true, Some(Tab::Audio), dock.page_down.x, dock.page_down.y),
+            Some(PanelAction::BodyPage(page + 1))
+        );
+    }
+}

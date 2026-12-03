@@ -67,6 +67,15 @@ pub(super) fn bars(window_width: f32, buttons: &[RibbonButton]) -> (BarLayout, B
 /// The bottom of the ribbon: the rulers, the map and the panel start here. It is the same
 /// whichever tool is in hand, so the map never jumps when the ribbon changes.
 pub(super) fn bars_bottom(window_width: f32) -> f32 {
+    use table_core::preferences::{Language, language};
+    thread_local! { static LAST: std::cell::Cell<Option<(u32,Language,f32)>> = const {std::cell::Cell::new(None)}; }
+    let lang = language();
+    if let Some((width, old_lang, bottom)) = LAST.get()
+        && width == window_width.to_bits()
+        && old_lang == lang
+    {
+        return bottom;
+    }
     let mut highest = 0.0_f32;
     let mut menus_height = 0.0;
     for tool in ToolKind::ALL {
@@ -78,7 +87,9 @@ pub(super) fn bars_bottom(window_width: f32) -> f32 {
             highest = highest.max(tools.height());
         }
     }
-    ROW_GAP + menus_height + ROW_GAP + highest + ROW_GAP
+    let bottom = ROW_GAP + menus_height + ROW_GAP + highest + ROW_GAP;
+    LAST.set(Some((window_width.to_bits(), lang, bottom)));
+    bottom
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

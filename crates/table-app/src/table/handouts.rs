@@ -195,6 +195,10 @@ impl Panel {
         linked.into_iter().chain(others).collect()
     }
 
+    pub(super) const fn importing(&self) -> bool {
+        self.picker.is_some()
+    }
+
     fn start_picker(&mut self, library: &Library) {
         if self.picker.is_some() {
             return;
@@ -274,7 +278,7 @@ impl Panel {
     fn hit(&self, library: &Library, window: &Window) -> Option<Action> {
         let point = window.cursor_position()?;
         let campaign = campaign(library, &self.file)?;
-        self.layout(campaign, window.width(), window.height())
+        self.layout(library, campaign, window.width(), window.height())
             .controls
             .into_iter()
             .find(|control| control.rect.contains(point.x, point.y))
@@ -349,7 +353,7 @@ impl Panel {
         let mut stay = true;
         match action {
             Action::Back => {
-                stay = self.metadata.take().is_some();
+                stay = self.metadata.take().is_some() || self.importing();
                 self.focus = Field::Search;
             }
             Action::Import => self.start_picker(library),
@@ -490,9 +494,21 @@ pub(super) fn panel_input(
         .read()
         .filter(|key| window.focused && key.window == entity && key.state == ButtonState::Pressed)
         .collect();
+    let viewport = library
+        .scene_panel
+        .layout(
+            window.width(),
+            window.height(),
+            panel.mode != Mode::Registry,
+            false,
+        )
+        .body;
+    let over_panel = window
+        .cursor_position()
+        .is_some_and(|p| viewport.contains(p.x, p.y));
     let scroll: f32 = wheel
         .read()
-        .filter(|event| window.focused && event.window == entity)
+        .filter(|event| over_panel && window.focused && event.window == entity)
         .map(|event| event.y)
         .sum();
     let hover = panel.hit(library, window);
@@ -519,7 +535,7 @@ pub(super) fn panel_input(
     }
     if stay && let Some(campaign) = campaign(library, &panel.file) {
         let max_top = panel
-            .layout(campaign, window.width(), window.height())
+            .layout(library, campaign, window.width(), window.height())
             .max_top;
         if let Some(action) = click {
             stay = panel.activate(action, library, table, max_top);
@@ -548,6 +564,7 @@ struct Control {
 }
 
 struct Layout<'a> {
+    viewport: TileRect,
     position: PanelLayout,
     controls: Vec<Control>,
     cards: Vec<(&'a Handout, TileRect)>,
@@ -562,6 +579,9 @@ impl Layout<'_> {
             w,
             h: 32.0,
         };
+        if !self.viewport.contains_rect(rect) {
+            return;
+        }
         self.controls.push(Control {
             rect,
             label: label.into(),
@@ -571,13 +591,21 @@ impl Layout<'_> {
 }
 
 impl Panel {
-    fn layout<'a>(&self, campaign: &'a Campaign, width: f32, height: f32) -> Layout<'a> {
-        let body =
-            super::campaign_panel::layout(width, height, self.mode != Mode::Registry, false).body;
-        let position = PanelLayout::within(body);
+    fn layout<'a>(
+        &self,
+        library: &Library,
+        campaign: &'a Campaign,
+        width: f32,
+        height: f32,
+    ) -> Layout<'a> {
+        let dock = library
+            .scene_panel
+            .layout(width, height, self.mode != Mode::Registry, false);
+        let position = PanelLayout::within(dock.content);
         let w = position.panel.w;
         let mut layout = Layout {
             position,
+            viewport: dock.body,
             controls: Vec::new(),
             cards: Vec::new(),
             max_top: 0,
@@ -652,6 +680,9 @@ impl Panel {
                 w: if editing { row.w - 120.0 } else { row.w },
                 ..row
             };
+            if !dock.body.contains_rect(row) {
+                continue;
+            }
             layout.cards.push((card, rect));
             layout.controls.push(Control {
                 rect,
@@ -716,9 +747,10 @@ impl Panel {
             return;
         };
         thumbnails.for_campaign(&self.file);
-        let layout = self.layout(campaign, pen.width, pen.height);
+        let layout = self.layout(library, campaign, pen.width, pen.height);
         let panel = layout.position.panel;
-        pen.rect(panel, BACK, 38.0);
+        pen.rect(layout.viewport, BACK, 38.0);
+        pen.clip = Some(layout.viewport);
         let title = match (self.mode, self.linked_only) {
             (Mode::Registry, _) => crate::tr!("Раздаточные материалы", "Handouts"),
             (Mode::Show(_), false) => crate::tr!("Материалы кампании", "Campaign handouts"),
@@ -753,7 +785,9 @@ impl Panel {
                     x: panel.x + 12.0,
                     y: panel.y + 186.0,
                     w: panel.w - 24.0,
-                    h: (panel.h - 246.0).clamp(1.0, 170.0),
+                    h: (panel.h - 246.0)
+                        .clamp(1.0, 170.0)
+                        .min(layout.viewport.h / 2.0),
                 },
             );
         }
