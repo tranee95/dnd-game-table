@@ -572,7 +572,9 @@ impl Layout<'_> {
 
 impl Panel {
     fn layout<'a>(&self, campaign: &'a Campaign, width: f32, height: f32) -> Layout<'a> {
-        let position = PanelLayout::new(width, height, self.mode == Mode::Registry);
+        let body =
+            super::campaign_panel::layout(width, height, self.mode != Mode::Registry, false).body;
+        let position = PanelLayout::within(body);
         let w = position.panel.w;
         let mut layout = Layout {
             position,

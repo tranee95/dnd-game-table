@@ -780,6 +780,7 @@ fn campaign_page(library: &Library, width: f32) -> Page<'_> {
         search: false,
         buttons: campaign_buttons(width, campaign.current().is_some())
             .into_iter()
+            .filter(|(b, _, _)| !matches!(b, CampaignButton::Audio | CampaignButton::Handouts))
             .map(|(b, l, r)| (Button::Campaign(b), l, r))
             .collect(),
         tiles,
@@ -881,7 +882,7 @@ pub(super) fn show_curtain(
     }
 }
 
-/// The GM camera sees the map or the menus. The audio workspace covers the entire GM window.
+/// Editor panels share the GM camera with the map and tool palette.
 pub(super) fn show_screen(
     screen: Res<Screen>,
     library: Res<Library>,
@@ -890,7 +891,7 @@ pub(super) fn show_screen(
     if !screen.is_changed() && !library.is_changed() {
         return;
     }
-    let layers = if *screen == Screen::Edit && library.audio_panel.is_none() {
+    let layers = if *screen == Screen::Edit {
         // Dialogs asked over the map are drawn on the menus' layer.
         RenderLayers::from_layers(&[0, SCREEN_LAYER])
     } else {

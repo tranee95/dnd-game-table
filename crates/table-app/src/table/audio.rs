@@ -101,9 +101,13 @@ impl Panel {
 
     pub(super) fn live(file: String, scene: CampaignSceneId) -> Self {
         let mut panel = Self::new(file, Some(scene));
-        panel.live = true;
-        panel.switch(Page::Live);
+        panel.show_live();
         panel
+    }
+
+    pub(super) fn show_live(&mut self) {
+        self.live = true;
+        self.switch(Page::Live);
     }
 
     fn switch(&mut self, page: Page) {
