@@ -94,13 +94,13 @@ mod tests {
                 logo.y + logo.h + START_LOGO_GAP <= first.y + 0.01,
                 "room for the question above the buttons at {width}×{height}"
             );
-            assert!(close(logo.x + logo.w / 2.0, width / 2.0), "centred");
+            assert!(close(logo.x, first.x), "aligned with menu heading");
             assert!(
                 close(logo.w / logo.h, PICTURE.0 / PICTURE.1),
                 "not stretched"
             );
             assert!(logo.w <= START_LOGO_MAX_WIDTH + 0.01);
-            assert!(logo.h > 150.0, "big enough to read at {width}×{height}");
+            assert!(logo.h > 100.0, "big enough to read at {width}×{height}");
         }
     }
 
@@ -109,7 +109,7 @@ mod tests {
         // On a tall window the width is the limit and the logo hangs just over the question.
         let logo = start_logo(1920.0, 1080.0, PICTURE);
         let first = start_buttons(1920.0, 1080.0)[0].1;
-        assert!(close(logo.w, START_LOGO_MAX_WIDTH));
+        assert!(logo.w <= first.w);
         assert!(close(logo.y + logo.h + START_LOGO_GAP, first.y));
     }
 

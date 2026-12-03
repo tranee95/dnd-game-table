@@ -778,7 +778,7 @@ mod tests {
         assert_eq!(items, [StartItem::Editor, StartItem::Session]);
         for (_, r) in &buttons {
             assert!(inside(*r, 1280.0, 720.0));
-            assert!((r.x + r.w / 2.0 - 640.0).abs() < 1.0, "centered");
+            assert!(r.x + r.w <= 640.0, "leave the right column free");
         }
         assert!(
             buttons[0].1.y + buttons[0].1.h <= buttons[1].1.y,
@@ -792,6 +792,24 @@ mod tests {
         assert_eq!(hit(&buttons, 2.0, 2.0), None);
         assert_eq!(StartItem::Editor.label(), "Редактор сцен");
         assert_ne!(StartItem::Session.note(), "");
+    }
+
+    #[test]
+    fn start_focus_tracks_reentry_resize_and_keyboard() {
+        let mut focus = StartFocus::default();
+        let cursor = Some((50.0, 250.0));
+        focus.point(cursor, Some(StartItem::Editor));
+        focus.step(false);
+        focus.point(cursor, Some(StartItem::Editor));
+        assert_eq!(focus.selected(), Some(StartItem::Session));
+        focus.point(cursor, None);
+        assert_eq!(focus.selected(), None);
+        focus = StartFocus::default();
+        focus.point(cursor, Some(StartItem::Editor));
+        assert_eq!(focus.selected(), Some(StartItem::Editor));
+        focus.point(None, None);
+        focus.step(true);
+        assert_eq!(focus.selected(), Some(StartItem::Session));
     }
 
     #[test]
