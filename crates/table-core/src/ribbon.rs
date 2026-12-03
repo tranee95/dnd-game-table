@@ -538,31 +538,95 @@ mod tests {
     }
 
     #[test]
-    fn the_ribbon_shows_the_tools_then_only_the_chosen_tools_modes() {
-        let got = commands(&ribbon(&info()));
-        let mut want: Vec<Command> = ToolKind::ALL.map(Command::SetToolKind).to_vec();
-        want.extend(ToolKind::Walls.modes().iter().map(|&m| Command::SetMode(m)));
-        want.extend([
-            Command::ToggleLayer(Layer::Floor),
-            Command::ToggleLayer(Layer::Walls),
-            Command::ToggleLayer(Layer::Props),
-            Command::ToggleLayer(Layer::Effects),
-            Command::ToggleLayer(Layer::Light),
-            Command::ToggleLayer(Layer::Fog),
-            Command::ToggleGrid,
-            Command::TurnCounterclockwise,
-            Command::TurnClockwise,
-            Command::Undo,
-            Command::DrawMode,
-            Command::FogMode,
-            Command::ToggleCurtain,
-            Command::ToggleTableFrame,
-        ]);
-        assert_eq!(got, want);
-        assert_eq!(
-            captions(&ribbon(&info())),
-            ["ИНСТР.", "РЕЖИМ", "СЛОИ", "ВИД"]
-        );
+    fn upper_ribbon_preserves_every_control_in_order_for_each_mode() {
+        let tools = [
+            (ToolKind::Select, Icon::Select),
+            (ToolKind::Terrain, Icon::Terrain),
+            (ToolKind::Walls, Icon::Walls),
+            (ToolKind::Props, Icon::Props),
+            (ToolKind::Effects, Icon::Effects),
+            (ToolKind::Light, Icon::Lamp),
+            (ToolKind::Fog, Icon::Fog),
+            (ToolKind::Spells, Icon::Spells),
+            (ToolKind::Doors, Icon::Door),
+        ];
+        for (tool, _) in tools {
+            for &mode in tool.modes() {
+                let info = with_mode(mode);
+                let mut expected = vec![(None, Face::Caption("ИНСТР."))];
+                expected.extend(
+                    tools.map(|(kind, icon)| (Some(Command::SetToolKind(kind)), Face::Icon(icon))),
+                );
+                expected.push((None, Face::Caption("РЕЖИМ")));
+                expected.extend(
+                    tool.modes()
+                        .iter()
+                        .map(|&m| (Some(Command::SetMode(m)), Face::Icon(m.spec().icon))),
+                );
+                match mode {
+                    Mode::Route => {
+                        expected.push((Some(Command::ClearRoute), Face::Icon(Icon::Trash)))
+                    }
+                    Mode::PropScatter => {
+                        let density = info.tools.vegetation_density;
+                        expected.push((
+                            Some(Command::SetVegetationDensity(density.next())),
+                            Face::Text(format!("{}/4", density as u8 + 1)),
+                        ));
+                    }
+                    Mode::FogBrush | Mode::FogRoom => expected.extend([
+                        (Some(Command::RevealAll), Face::Icon(Icon::Eye)),
+                        (Some(Command::HideAll), Face::Icon(Icon::EyeOff)),
+                    ]),
+                    Mode::SpellCast | Mode::SpellRemove => {
+                        expected.push((Some(Command::ClearSpells), Face::Icon(Icon::Trash)))
+                    }
+                    _ => {}
+                }
+                if mode.uses_brush() {
+                    let size = info.tools.brush();
+                    expected.extend([
+                        (None, Face::Caption("РАЗМЕР")),
+                        (Some(Command::SetBrush(size)), Face::Slider(size)),
+                    ]);
+                }
+                expected.push((None, Face::Caption("СЛОИ")));
+                for layer in [
+                    Layer::Floor,
+                    Layer::Walls,
+                    Layer::Props,
+                    Layer::Effects,
+                    Layer::Light,
+                    Layer::Fog,
+                ] {
+                    expected.push((
+                        Some(Command::ToggleLayer(layer)),
+                        Face::Eye(layer, info.layers.shows(layer)),
+                    ));
+                }
+                expected.extend([
+                    (None, Face::Caption("ВИД")),
+                    (Some(Command::ToggleGrid), Face::Icon(Icon::Grid)),
+                    (
+                        Some(Command::TurnCounterclockwise),
+                        Face::Icon(Icon::TurnLeft),
+                    ),
+                    (Some(Command::TurnClockwise), Face::Icon(Icon::TurnRight)),
+                    (Some(Command::DrawMode), Face::Text("Правка".into())),
+                    (Some(Command::FogMode), Face::Text("Игра".into())),
+                    (Some(Command::ToggleCurtain), Face::Text("Шторка".into())),
+                    (
+                        Some(Command::ToggleTableFrame),
+                        Face::Text("▣ Рамка".into()),
+                    ),
+                ]);
+                let actual: Vec<_> = ribbon(&info)
+                    .into_iter()
+                    .map(|b| (b.command, b.face))
+                    .collect();
+                assert_eq!(actual, expected, "{mode:?}");
+            }
+        }
     }
 
     #[test]
