@@ -303,7 +303,7 @@ fn button_width(label: &str) -> f32 {
 }
 
 /// The registry's buttons: the way back in the corner, the rest right-aligned on the first
-/// line. In the trash and while picking only the way back is shown.
+/// line, or wrapped below the title when there is insufficient room.
 #[must_use]
 pub fn header_buttons(
     width: f32,
@@ -311,8 +311,8 @@ pub fn header_buttons(
     trash_count: usize,
 ) -> Vec<(RegistryButton, String, TileRect)> {
     let labels = match mode {
-        RegistryMode::Trash | RegistryMode::Pick => Vec::new(),
-        RegistryMode::Browse => vec![
+        RegistryMode::Trash => Vec::new(),
+        RegistryMode::Browse | RegistryMode::Pick => vec![
             (
                 RegistryButton::NewScene,
                 crate::tr!("+ Новая сцена", "+ New scene").to_owned(),
@@ -331,7 +331,25 @@ pub fn header_buttons(
             ),
         ],
     };
-    with_back(width, RegistryButton::Back, labels)
+    let mut buttons = with_back(width, RegistryButton::Back, labels);
+    // Leave room for the campaign picker title in either language.
+    if buttons
+        .get(1)
+        .is_some_and(|(_, _, r)| r.x < title_left() + 375.0)
+    {
+        let mut x = MARGIN;
+        let mut y = MARGIN + BUTTON_HEIGHT + 10.0;
+        for (_, _, rect) in &mut buttons[1..] {
+            if x > MARGIN && x + rect.w > width - MARGIN {
+                x = MARGIN;
+                y += BUTTON_HEIGHT + 10.0;
+            }
+            rect.x = x;
+            rect.y = y;
+            x += rect.w + 10.0;
+        }
+    }
+    buttons
 }
 
 /// Buttons laid right-aligned on the first line, in order, each as wide as its label.
@@ -452,11 +470,22 @@ pub fn search_rect(width: f32) -> TileRect {
 /// Where the tiles go: everything under the header.
 #[must_use]
 pub fn tiles_layout(width: f32, height: f32, count: usize, scroll: f32) -> TileLayout {
+    tiles_below_header(width, height, count, scroll, HEADER_HEIGHT)
+}
+
+#[must_use]
+pub fn tiles_below_header(
+    width: f32,
+    height: f32,
+    count: usize,
+    scroll: f32,
+    top: f32,
+) -> TileLayout {
     let layout = TileLayout {
         left: MARGIN,
-        top: HEADER_HEIGHT,
+        top,
         width: (width - 2.0 * MARGIN).max(1.0),
-        height: (height - HEADER_HEIGHT - MARGIN).max(1.0),
+        height: (height - top - MARGIN).max(1.0),
         count,
         scroll: 0.0,
     };

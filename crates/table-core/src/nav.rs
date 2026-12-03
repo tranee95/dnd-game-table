@@ -71,11 +71,11 @@ impl Nav {
     /// The way back, by the corner button or Esc: out of picking or the trash first, then one
     /// screen up. Returns true when the scroll should go back to the top.
     pub fn back(&mut self) -> bool {
-        if self.picking {
+        if self.in_trash && self.screen == Screen::Registry {
+            self.in_trash = false;
+        } else if self.picking {
             self.picking = false;
             self.screen = Screen::Campaign;
-        } else if self.in_trash && self.screen == Screen::Registry {
-            self.in_trash = false;
         } else {
             self.screen = match self.screen {
                 Screen::Campaign => Screen::Campaigns,
@@ -153,6 +153,20 @@ mod tests {
         };
         assert!(nav.back());
         assert_eq!((nav.screen, nav.picking), (Screen::Campaign, false));
+    }
+
+    #[test]
+    fn back_leaves_campaign_trash_through_the_picker() {
+        let mut nav = at(Screen::Campaign);
+        nav.start_picking();
+        nav.open_trash();
+        nav.back();
+        assert_eq!(
+            (nav.screen, nav.picking, nav.in_trash),
+            (Screen::Registry, true, false)
+        );
+        nav.back();
+        assert_eq!(nav, at(Screen::Campaign));
     }
 
     #[test]
