@@ -192,7 +192,7 @@ mark geometry with the table. The preview uses reduced static textures and props
 The plus and minus buttons next to the minimap change that same calibration.
 The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed.
 Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
-opens it as part of the same action.
+opens it as part of the same action. The campaign scene panel previews the opening floor (index 0), even while the GM is editing another floor.
 The scene menu's **Изображение для игроков** opens a separate presentation over the battle map.
 The GM chooses a PNG or JPEG, zooms with the wheel, pans with the middle button, adds
 round numbered markers with the left button and removes them with the right button. The
@@ -415,7 +415,7 @@ The stone dungeon supports one to 64 rooms, with a minimum eight-cell room slot.
 When a request cannot fit, the dialog can apply the proposed size and room count.
 
 **Another layout** advances the seed. **Change furnishings** advances the object
-variant and reuses the same geometry, materials and wall lights. Closing the draft
+variant and reuses the same geometry, materials and wall lights. If a placement repeats, the generator tries up to sixteen successive variants in total. Closing the draft
 discards it. **Create scene** saves through the registry's common scene creation
 path and opens the ordinary editor with the table curtain closed. The new fog mask
 reveals only the approach to the entrance. Seeds, variants
