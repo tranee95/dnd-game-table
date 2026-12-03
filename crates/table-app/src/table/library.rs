@@ -776,7 +776,11 @@ fn campaign_page(library: &Library, width: f32) -> Page<'_> {
     );
     Page {
         title: campaign.name.clone(),
-        lines: vec![players, last],
+        lines: vec![
+            players,
+            last,
+            crate::tr!("Все локации", "All locations").to_owned(),
+        ],
         search: false,
         buttons: campaign_buttons(width, campaign.current().is_some())
             .into_iter()

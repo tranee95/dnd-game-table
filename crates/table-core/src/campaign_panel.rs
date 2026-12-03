@@ -1,6 +1,60 @@
 //! Geometry shared by hit testing and drawing of the campaign scene panel.
 
+use crate::campaign::{Campaign, CampaignSceneId};
 use crate::registry::TileRect;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Row<'a> {
+    Today,
+    All,
+    NoLocations,
+    NoMatches,
+    Scene {
+        id: CampaignSceneId,
+        name: &'a str,
+        today: bool,
+        reorder: bool,
+    },
+}
+
+#[must_use]
+pub fn rows<'a>(campaign: &'a Campaign, search: &str) -> Vec<Row<'a>> {
+    let scene_row = |id, name, reorder| Row::Scene {
+        id,
+        name,
+        today: campaign.today().contains(&id),
+        reorder,
+    };
+    let filtering = !search.trim().is_empty();
+    let mut list = Vec::new();
+    if !filtering {
+        list.push(Row::Today);
+        list.extend(
+            campaign
+                .today()
+                .iter()
+                .filter_map(|&id| Some(scene_row(id, &campaign.scene(id)?.name, true))),
+        );
+    }
+    list.push(Row::All);
+    if campaign.scenes().is_empty() {
+        list.push(Row::NoLocations);
+    } else if filtering {
+        let mut matches = campaign.search_scenes(search).peekable();
+        if matches.peek().is_none() {
+            list.push(Row::NoMatches);
+        }
+        list.extend(matches.map(|copy| scene_row(copy.id, &copy.scene.name, false)));
+    } else {
+        list.extend(
+            campaign
+                .scenes()
+                .iter()
+                .map(|copy| scene_row(copy.id, &copy.scene.name, false)),
+        );
+    }
+    list
+}
 
 #[derive(Debug)]
 pub struct PanelLayout {

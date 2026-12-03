@@ -10,7 +10,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::campaign::{Campaign, CampaignSceneId, SceneSelection};
-use table_core::campaign_panel::PanelLayout;
+use table_core::campaign_panel::{PanelLayout, Row, rows};
 use table_core::preview::{PropPicture, player_frame};
 use table_core::registry::TileRect;
 use table_core::screens::edit_text;
@@ -26,7 +26,6 @@ pub(super) struct ScenePanel {
     open: bool,
     consumed: bool,
     search: String,
-    all: bool,
     scroll: usize,
     dragging: Option<CampaignSceneId>,
     pub selection: SceneSelection,
@@ -58,56 +57,6 @@ fn eligible(screen: Screen, library: &Library) -> bool {
         && library.current_campaign().is_some()
         && (screen == Screen::Campaign
             || (screen == Screen::Edit && matches!(library.open, Some(Opened::Campaign { .. }))))
-}
-
-#[derive(Clone, Copy)]
-enum Row<'a> {
-    Today,
-    All,
-    Empty,
-    Scene {
-        id: CampaignSceneId,
-        name: &'a str,
-        today: bool,
-        reorder: bool,
-    },
-}
-
-fn rows<'a>(panel: &ScenePanel, campaign: &'a Campaign) -> Vec<Row<'a>> {
-    let scene_row = |id, name, reorder| Row::Scene {
-        id,
-        name,
-        today: campaign.today().contains(&id),
-        reorder,
-    };
-    if !panel.search.trim().is_empty() {
-        let found: Vec<_> = campaign
-            .search_scenes(&panel.search)
-            .map(|copy| scene_row(copy.id, copy.scene.name.as_str(), false))
-            .collect();
-        return if found.is_empty() {
-            vec![Row::Empty]
-        } else {
-            found
-        };
-    }
-    let mut list = vec![Row::Today];
-    list.extend(
-        campaign
-            .today()
-            .iter()
-            .filter_map(|&id| Some(scene_row(id, &campaign.scene(id)?.name, true))),
-    );
-    list.push(Row::All);
-    if panel.all {
-        list.extend(
-            campaign
-                .scenes()
-                .iter()
-                .map(|copy| scene_row(copy.id, &copy.scene.name, false)),
-        );
-    }
-    list
 }
 
 fn hit(rect: TileRect, at: Vec2) -> bool {
@@ -236,7 +185,7 @@ pub(super) fn input(
     let Some((_, campaign)) = library.current_campaign() else {
         return;
     };
-    let list = rows(&library.scene_panel, campaign);
+    let list = rows(campaign, &library.scene_panel.search);
     let max_scroll = list.len().saturating_sub(layout.rows);
     let start = library.scene_panel.scroll.min(max_scroll);
     if scroll != 0.0 && hit(layout.bounds, at) {
@@ -309,11 +258,7 @@ pub(super) fn input(
         library.scene_panel.error = None;
     } else {
         match hovered {
-            Some((Row::All, _, _)) => library.scene_panel.all = !library.scene_panel.all,
-            Some((Row::Empty, _, _)) => {
-                clear_search(&mut library.scene_panel);
-                library.scene_panel.all = true;
-            }
+            Some((Row::NoMatches, _, _)) => clear_search(&mut library.scene_panel),
             Some((
                 Row::Scene {
                     id, reorder: true, ..
@@ -527,7 +472,7 @@ pub(super) fn draw(
         true,
     );
 
-    let list = rows(panel, campaign);
+    let list = rows(campaign, &panel.search);
     let start = panel.scroll.min(list.len().saturating_sub(layout.rows));
     for (i, row) in list.into_iter().skip(start).take(layout.rows).enumerate() {
         let (rect, drag, action) = layout.row(i);
@@ -539,16 +484,24 @@ pub(super) fn draw(
                 MUTED,
                 false,
             ),
-            Row::All => pen.button(
+            Row::All => pen.text(
                 rect,
-                if panel.all {
-                    crate::tr!("▾  Все локации", "▾  All locations")
-                } else {
-                    crate::tr!("▸  Все локации", "▸  All locations")
-                },
-                BUTTON,
+                crate::tr!("Все локации", "All locations"),
+                16.0,
+                TEXT,
+                false,
             ),
-            Row::Empty => pen.button(
+            Row::NoLocations => pen.text(
+                rect,
+                crate::tr!(
+                    "В кампании пока нет локаций",
+                    "No locations in this campaign yet"
+                ),
+                15.0,
+                MUTED,
+                false,
+            ),
+            Row::NoMatches => pen.button(
                 rect,
                 crate::tr!(
                     "Нет результатов · Очистить и показать все",
