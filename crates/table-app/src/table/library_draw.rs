@@ -200,12 +200,26 @@ pub(super) fn draw_screens(
         height: window.height(),
         z: 12.0,
     };
+    if *screen == Screen::Campaign
+        && (library.audio_panel.is_some() || library.handouts.panel.is_some())
+        && let Some((_, campaign)) = library.current_campaign()
+    {
+        pen.text(
+            &clip(&campaign.name, 52),
+            MARGIN,
+            MARGIN + 20.0,
+            24.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+    }
     if let Some(panel) = &library.handouts.panel {
         pen.z = 40.0;
         panel.draw(&mut pen, &library, &mut images, &mut thumbnails);
         return;
     }
     if let Some(panel) = &library.audio_panel {
+        pen.z = 40.0;
         panel.draw(&mut pen, &library, window.cursor_position());
         return;
     }
@@ -524,14 +538,11 @@ fn draw_page(
         draw_search(pen, library);
     }
     let lines = search_rect(pen.width);
-    let line_width = page
-        .buttons
-        .iter()
-        .find(|(button, _, _)| {
-            *button
-                == super::library::Button::Campaign(table_core::screens::CampaignButton::Handouts)
-        })
-        .map_or(lines.w, |(_, _, rect)| rect.x - MARGIN - 12.0);
+    let line_width = if page.preview_prefix.ends_with('/') && library.current_campaign().is_some() {
+        super::campaign_panel::layout(pen.width, pen.height, false, false).tabs[0].x - MARGIN - 12.0
+    } else {
+        lines.w
+    };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let line_limit = (line_width / 7.0) as usize;
     for (i, line) in page.lines.iter().enumerate() {

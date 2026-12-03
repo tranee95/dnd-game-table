@@ -10,7 +10,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::campaign::{Campaign, CampaignSceneId, SceneSelection};
-use table_core::campaign_panel::{PanelLayout, Row, rows};
+use table_core::campaign_panel::{PanelAction, PanelLayout, Row, Tab, rows};
 use table_core::preview::{PropPicture, player_frame};
 use table_core::registry::TileRect;
 use table_core::screens::edit_text;
@@ -52,11 +52,55 @@ pub(super) fn select(library: &mut Library, id: CampaignSceneId) {
 
 fn eligible(screen: Screen, library: &Library) -> bool {
     library.dialog.is_none()
-        && library.audio_panel.is_none()
-        && !library.handouts_capture_input()
+        && library.handouts.preparing.is_none()
         && library.current_campaign().is_some()
         && (screen == Screen::Campaign
             || (screen == Screen::Edit && matches!(library.open, Some(Opened::Campaign { .. }))))
+}
+
+fn active(library: &Library) -> Tab {
+    if library.audio_panel.is_some() {
+        Tab::Audio
+    } else if library.handouts.panel.is_some() {
+        Tab::Handouts
+    } else {
+        Tab::Scenes
+    }
+}
+
+pub(super) fn layout(w: f32, h: f32, live: bool, preview: bool) -> PanelLayout {
+    PanelLayout::new(w, h, live.then(|| super::gm_bar::bars_bottom(w)), preview)
+}
+
+fn switch(library: &mut Library, tab: Option<Tab>, live: bool) {
+    let Some((file, _)) = library.current_campaign() else {
+        return;
+    };
+    let file = file.clone();
+    library.menu = None;
+    library.scene_panel = ScenePanel {
+        consumed: true,
+        ..default()
+    };
+    library.audio_panel = None;
+    library.handouts.panel = None;
+    match tab {
+        Some(Tab::Scenes) => library.scene_panel.open = live,
+        Some(Tab::Audio) => {
+            library.audio_panel = Some(match (&library.open, live) {
+                (Some(Opened::Campaign { id, .. }), true) => super::audio::Panel::live(file, *id),
+                _ => super::audio::Panel::new(file, None),
+            });
+        }
+        Some(Tab::Handouts) if live => super::handouts::open_for_scene(library, false),
+        Some(Tab::Handouts) => {
+            library.handouts.panel = Some(super::handouts::Panel::new(
+                file,
+                super::handouts::Mode::Registry,
+            ))
+        }
+        None => {}
+    }
 }
 
 fn hit(rect: TileRect, at: Vec2) -> bool {
@@ -111,32 +155,49 @@ pub(super) fn input(
     let Ok((entity, window)) = windows.single() else {
         return;
     };
-    let layout = PanelLayout::new(
+    let live = *screen == Screen::Edit;
+    let tab = active(&library);
+    let opened = tab != Tab::Scenes || library.scene_panel.open;
+    let layout = layout(
         window.width(),
         window.height(),
+        live,
         library.scene_panel.selection.selected().is_some(),
     );
     let cursor = window.cursor_position();
-    if !library.scene_panel.open {
+    if !screen.is_changed()
+        && window.focused
+        && mouse.just_pressed(MouseButton::Left)
+        && let Some(at) = cursor
+    {
+        if let Some(action) = layout.navigation(live, opened.then_some(tab), at.x, at.y) {
+            match action {
+                PanelAction::Close => switch(&mut library, None, live),
+                PanelAction::Open(target) if target != tab || !opened => {
+                    switch(&mut library, Some(target), live)
+                }
+                PanelAction::Open(_) => {}
+                PanelAction::LiveAudio => {
+                    if let Some(panel) = &mut library.audio_panel {
+                        panel.show_live();
+                    } else {
+                        switch(&mut library, Some(Tab::Audio), true);
+                    }
+                }
+                PanelAction::SceneList => {
+                    library.scene_panel.open = true;
+                    library.menu = None;
+                }
+            }
+            mouse.reset(MouseButton::Left);
+            keys.clear();
+            wheel.clear();
+            return;
+        }
+    }
+    if !library.scene_panel.open || tab != Tab::Scenes {
         keys.clear();
         wheel.clear();
-        if !screen.is_changed()
-            && window.focused
-            && mouse.just_pressed(MouseButton::Left)
-            && let Some(at) = cursor
-        {
-            if hit(layout.tab, at) {
-                library.scene_panel.open = true;
-                library.menu = None;
-            } else if *screen == Screen::Edit
-                && hit(layout.audio, at)
-                && let Some(Opened::Campaign { file, id }) = library.open.clone()
-            {
-                library.audio_panel = Some(super::audio::Panel::live(file, id));
-                library.menu = None;
-                mouse.reset(MouseButton::Left);
-            }
-        }
         return;
     }
     library.bypass_change_detection().scene_panel.consumed = true;
@@ -253,7 +314,9 @@ pub(super) fn input(
                 ..default()
             };
         }
-    } else if library.scene_panel.selection.selected().is_some() && hit(layout.cancel, at) {
+    } else if library.scene_panel.selection.selected().is_some()
+        && (hit(layout.cancel, at) || hit(layout.dismiss_preview, at))
+    {
         library.scene_panel.selection.cancel();
         library.scene_panel.error = None;
     } else {
@@ -398,37 +461,84 @@ pub(super) fn draw(
         return;
     };
     let selection = panel.selection;
-    let layout = PanelLayout::new(size.x, size.y, selection.selected().is_some());
+    let live = *screen == Screen::Edit;
+    let layout = layout(size.x, size.y, live, selection.selected().is_some());
     let mut pen = PanelPen {
         commands: &mut commands,
         center: size / 2.0,
     };
-    if !panel.open {
+    let tab = active(&library);
+    let opened = panel.open || tab != Tab::Scenes;
+    if live || !opened {
+        pen.button(
+            layout.tab,
+            crate::tr!("Сцены", "Scenes"),
+            if live && opened && tab == Tab::Scenes {
+                ACTIVE
+            } else {
+                BUTTON
+            },
+        );
+    }
+    if live {
+        let (label, playing) = super::audio::live_label(&library);
+        pen.button(
+            layout.audio,
+            &label,
+            if playing || tab == Tab::Audio {
+                ACTIVE
+            } else {
+                BUTTON
+            },
+        );
+    }
+    if live && !opened {
         cache.frame = None;
-        pen.button(layout.tab, crate::tr!("Сцены", "Scenes"), BUTTON);
-        if *screen == Screen::Edit {
-            let (label, active) = super::audio::live_label(&library);
-            pen.button(layout.audio, &label, if active { ACTIVE } else { BUTTON });
-        }
         return;
     }
-
-    let left = layout.bounds.x + 14.0;
+    if opened && tab == Tab::Scenes {
+        pen.rect(layout.bounds, BACK, 80.0);
+    }
+    if live {
+        let header = TileRect {
+            h: 76.0,
+            ..layout.bounds
+        };
+        pen.rect(header, BACK, 81.0);
+        pen.text(
+            TileRect { h: 34.0, ..header },
+            crate::tr!("Кампания", "Campaign"),
+            18.0,
+            TEXT,
+            false,
+        );
+        pen.button(layout.close, "×", BUTTON);
+    }
+    for ((rect, item), label) in layout
+        .tabs
+        .into_iter()
+        .zip([Tab::Scenes, Tab::Handouts, Tab::Audio])
+        .zip([
+            crate::tr!("Сцены", "Scenes"),
+            crate::tr!("Раздаточные материалы", "Handouts"),
+            crate::tr!("Аудио", "Audio"),
+        ])
+    {
+        pen.button(rect, label, if item == tab { ACTIVE } else { BUTTON });
+    }
+    if !panel.open || tab != Tab::Scenes {
+        cache.frame = None;
+        return;
+    }
     let header = |y| TileRect {
-        x: left,
+        x: layout.previous.x,
         y,
         w: layout.previous.w,
         h: 26.0,
     };
-    pen.rect(layout.bounds, BACK, 80.0);
-    pen.text(
-        header(9.0),
-        crate::tr!("Сцены", "Scenes"),
-        20.0,
-        TEXT,
-        false,
-    );
-    pen.button(layout.close, "×", BUTTON);
+    if !live {
+        pen.button(layout.close, "×", BUTTON);
+    }
     let on_table = if *screen == Screen::Edit && !table.session.curtain.is_closed() {
         table.session.scene.name.as_str()
     } else {
@@ -436,7 +546,7 @@ pub(super) fn draw(
     };
     let name = super::library_draw::clip(on_table, 34);
     pen.text(
-        header(36.0),
+        header(layout.body.y),
         &crate::tr_format!("На столе: {name}", "On the table: {name}"),
         15.0,
         MUTED,
@@ -607,6 +717,7 @@ pub(super) fn draw(
             TEXT,
             false,
         );
+        pen.button(layout.dismiss_preview, "×", BUTTON);
         pen.rect(layout.frame, Color::BLACK, 82.0);
         if let Some(frame) = &cache.frame {
             let fit = (layout.frame.w / frame.pixels.x).min(layout.frame.h / frame.pixels.y);
@@ -638,7 +749,7 @@ pub(super) fn draw(
     }
     if let Some(error) = &panel.error {
         pen.text(
-            header(size.y - 23.0),
+            header(layout.bounds.y + layout.bounds.h - 23.0),
             &super::library_draw::clip(error, 49),
             13.0,
             Color::srgb(1.0, 0.66, 0.57),

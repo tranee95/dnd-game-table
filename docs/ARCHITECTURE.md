@@ -278,7 +278,15 @@ playback.
 Creating a scene asks for width and height from 1 to 1000 cells. Empty input uses 30 × 20.
 At distant GM zoom levels one overview texture replaces the individual terrain sprites.
 
-The **Audio** button on the campaign screen opens the library. **Scene → Scene audio**
+The campaign menu has three tabs for scenes, handouts and audio. On the map those
+tabs occupy a single GM-only panel below the ribbon, immediately left of the palette
+and minimap. The Scenes footer button toggles the scene panel. Audio opens its live
+page directly. `campaign_panel::PanelLayout` supplies the header, body and footer
+geometry for drawing and input. Closing the panel discards the transient scene
+selection. Closing only its frame keeps the list open. These controls do not dispatch
+scene confirmation, curtain or audio playback commands.
+
+The **Audio** tab on the campaign screen opens the library. **Scene → Scene audio**
 in a campaign scene opens the editor for its groups and transitions. The overlay consumes GM
 input and draws on the GM screen layer. Preview is explicit and uses the system default
 device for shared audio. The GM can select a separate device for private preview for the
