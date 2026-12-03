@@ -381,6 +381,7 @@ pub(super) struct Library {
     /// The tile menu: which tile, and where it opened.
     pub menu: Option<(String, Vec2)>,
     pub dialog: Option<Dialog>,
+    dialog_closed_this_frame: bool,
     pub generator: Option<super::generator::Generator>,
     pub audio_panel: Option<super::audio::Panel>,
     pub live_audio: table_core::audio::LiveAudio,
@@ -422,6 +423,7 @@ impl Library {
             picking: false,
             menu: None,
             dialog: None,
+            dialog_closed_this_frame: false,
             generator: None,
             audio_panel: None,
             live_audio: table_core::audio::LiveAudio::default(),
@@ -439,6 +441,10 @@ impl Library {
             autosave: Autosave::default(),
             picker: None,
         }
+    }
+
+    pub fn dialog_captures_input(&self) -> bool {
+        self.dialog.is_some() || self.dialog_closed_this_frame
     }
 
     pub fn handouts_capture_input(&self) -> bool {
@@ -1148,6 +1154,7 @@ pub(super) fn screen_input(
     let Ok((entity, window, icon)) = gm_windows.single() else {
         return;
     };
+    library.bypass_change_detection().dialog_closed_this_frame = false;
     if audio_panel_input(
         &mut library,
         &mut audio_preview,
@@ -1222,6 +1229,7 @@ pub(super) fn screen_input(
         return;
     }
     // The table is borrowed only when used: borrowing it mutably marks it changed.
+    let editor_dialog = *screen == Screen::Edit && library.dialog.is_some();
     let ctrl = super::input::ctrl_active(&keyboard);
     if let Some(yes) = type_keys(&mut library, &mut keys, &mut next_screen, ctrl) {
         answer_dialog(
@@ -1234,8 +1242,9 @@ pub(super) fn screen_input(
         );
     }
     screen.set_if_neq(next_screen);
-    // Over the map only a dialog takes the mouse.
+    // A key that dismisses a dialog belongs to that dialog for this frame.
     if *screen == Screen::Edit && library.dialog.is_none() {
+        library.bypass_change_detection().dialog_closed_this_frame = editor_dialog;
         return;
     }
     let themes = theme_names(pack.as_deref());
@@ -1271,6 +1280,9 @@ pub(super) fn screen_input(
         // A held click that opens the map or dismisses a dialog belongs to the library.
         if *ctx.screen == Screen::Edit {
             mouse.reset(MouseButton::Left);
+        }
+        if editor_dialog && library.dialog.is_none() {
+            library.bypass_change_detection().dialog_closed_this_frame = true;
         }
         screen.set_if_neq(next_screen);
     }

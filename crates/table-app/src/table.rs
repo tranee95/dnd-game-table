@@ -332,7 +332,7 @@ fn in_edit(
         && !screen.is_changed()
         && table.is_some_and(|table| !table.session.showing_image)
         && library.is_none_or(|l| {
-            l.dialog.is_none() && !l.audio_captures_input() && !l.handouts_capture_input()
+            !l.dialog_captures_input() && !l.audio_captures_input() && !l.handouts_capture_input()
         })
 }
 
@@ -358,7 +358,7 @@ fn palette_with_dock(
     *screen == Screen::Edit
         && !screen.is_changed()
         && table.is_some_and(|t| !t.session.showing_image)
-        && library.dialog.is_none()
+        && !library.dialog_captures_input()
         && library.handouts.preparing.is_none()
         && dock_open(&library)
 }

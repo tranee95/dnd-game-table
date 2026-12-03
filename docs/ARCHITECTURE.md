@@ -215,7 +215,8 @@ gameplay audio transitions.
 1. Input (keys, mouse, ribbon and menu clicks) is read by systems in `table.rs` and
    `table/*`. Menus and keys both produce a `menu::Command`. While a scene is open,
    editor and presentation shortcuts are handled by their own systems. The library
-   handles scene input only while its dialog is open.
+   captures input while its dialog is open and through the frame that closes it.
+   Editor and image-board shortcuts resume on the next frame.
 2. `Session::apply` (core) changes the session (scene edits, tool changes, view commands),
    called through `input::apply`. Saving, leaving and editor dialogs are passed to
    `library::autosave` through `session.wants`. Keys: `table_core::keys::command_for_key`.
