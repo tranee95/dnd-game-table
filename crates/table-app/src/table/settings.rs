@@ -312,6 +312,61 @@ mod tests {
     use table_core::store::{save_campaign, save_scene};
 
     #[test]
+    fn fresh_default_library_opens_home_before_the_registry() {
+        use crate::table::library::{Screen, setup_library, start_input};
+        use table_core::screens::{StartItem, start_buttons};
+
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("DnD Table");
+        let mut app = App::new();
+        app.insert_resource(Settings {
+            preferences: Preferences::default(),
+            default_dir: root.clone(),
+            file: temp.path().join("settings.ron"),
+            open: false,
+            closed_this_frame: false,
+            page: 0,
+            hover: None,
+            message: None,
+            picker: None,
+        })
+        .init_resource::<Assets<Image>>()
+        .init_resource::<Screen>()
+        .init_resource::<crate::updater::Updater>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .add_systems(Startup, (crate::textures::load_pack, setup_library).chain())
+        .add_systems(Update, start_input.run_if(resource_equals(Screen::Start)));
+
+        let mut window = Window {
+            resolution: (1280, 720).into(),
+            ..default()
+        };
+        let (_, editor) = start_buttons(window.width(), window.height())
+            .into_iter()
+            .find(|(item, _)| *item == StartItem::Editor)
+            .unwrap();
+        window.set_cursor_position(Some(Vec2::new(
+            editor.x + editor.w / 2.0,
+            editor.y + editor.h / 2.0,
+        )));
+        app.world_mut().spawn((window, PrimaryWindow));
+        app.update();
+
+        let library = app.world().resource::<Library>();
+        assert_eq!(library.dir, data_scenes_dir(&root));
+        assert!(library.scenes.len() >= 51);
+        assert!(library.dir.join(".starter-scenes").is_dir());
+        assert_eq!(*app.world().resource::<Screen>(), Screen::Start);
+
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert_eq!(*app.world().resource::<Screen>(), Screen::Registry);
+    }
+
+    #[test]
     fn changing_folders_reloads_the_library_and_keeps_the_previous_files() {
         let temp = tempfile::tempdir().unwrap();
         let original = temp.path().join("original");
