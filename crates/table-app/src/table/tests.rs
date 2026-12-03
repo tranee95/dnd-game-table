@@ -1972,6 +1972,67 @@ fn stop_and_resume_from_scale(app: &mut App, window: Entity, cell: CellPos) {
 }
 
 #[test]
+fn hovering_retry_keeps_home_keyboard_navigation() {
+    use table_core::screens::{StartItem, update_retry};
+
+    for (select, activate, item, destination) in [
+        (
+            KeyCode::Tab,
+            KeyCode::Enter,
+            StartItem::Editor,
+            Screen::Registry,
+        ),
+        (
+            KeyCode::ArrowUp,
+            KeyCode::Space,
+            StartItem::Session,
+            Screen::Campaigns,
+        ),
+        (
+            KeyCode::ArrowDown,
+            KeyCode::Enter,
+            StartItem::Editor,
+            Screen::Registry,
+        ),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        let mut app = App::new();
+        let mut window = Window {
+            resolution: (1280, 720).into(),
+            ..default()
+        };
+        let retry = update_retry(window.width(), window.height());
+        window.set_cursor_position(Some(Vec2::new(retry.x + 1.0, retry.y + 1.0)));
+        app.world_mut().spawn((window, PrimaryWindow));
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<super::settings::Settings>()
+            .init_resource::<crate::updater::Updater>()
+            .insert_resource(Screen::Start)
+            .insert_resource(library::Library::new(directory.path()))
+            .add_systems(Update, library::start_input);
+        app.world_mut()
+            .resource_mut::<crate::updater::Updater>()
+            .failed = true;
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(select);
+        app.update();
+        assert_eq!(
+            app.world().resource::<library::Library>().hover,
+            Some(library::Hover::Start(item))
+        );
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.reset_all();
+        keys.press(activate);
+        app.update();
+        assert_eq!(*app.world().resource::<Screen>(), destination);
+        assert!(app.world().resource::<crate::updater::Updater>().failed);
+    }
+}
+
+#[test]
 fn update_worker_starts_only_after_the_first_ready_menu() {
     let mut app = App::new();
     app.init_resource::<crate::updater::Updater>()
