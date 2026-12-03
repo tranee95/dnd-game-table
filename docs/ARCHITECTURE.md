@@ -103,6 +103,13 @@ Screens, files, library
 
 ## Windows release startup
 
+All desktop builds require a Vulkan-capable graphics driver. `crates/table-app/src/main.rs`
+passes only `Backends::VULKAN` to Bevy's `RenderPlugin`. This selection takes precedence over
+`WGPU_BACKEND`, including when it requests DirectX 12. The backend chosen at startup is recorded
+with the adapter in `latest.log`. Development launches and the packaged game share this
+plugin. The `the_renderer_only_uses_vulkan` unit test reads the plugin configuration
+without creating a GPU device or opening either window.
+
 The packaged game builds its first ready menu before starting the update worker. The executable enables this system after the screen systems. A worker in `crates/table-app/src/updater.rs` checks GitHub Latest, reports downloaded bytes, verifies size and SHA-256 and stages the executable and versioned assets under the installation lock. Starting with the following frame, the Last schedule consumes the prepared update once, after navigation, only on the start screen with settings closed. The menu shows status and supports retry. Source builds skip the network check.
 
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and

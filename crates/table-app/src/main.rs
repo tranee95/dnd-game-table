@@ -12,7 +12,22 @@ pub(crate) use table_core::{tr, tr_format};
 
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
+use bevy::render::{
+    RenderPlugin,
+    settings::{Backends, WgpuSettings},
+};
 use bevy::window::{ExitCondition, WindowResizeConstraints};
+
+fn render_plugin() -> RenderPlugin {
+    let settings = WgpuSettings {
+        backends: Some(Backends::VULKAN),
+        ..default()
+    };
+    RenderPlugin {
+        render_creation: settings.into(),
+        ..default()
+    }
+}
 
 fn main() -> AppExit {
     let settings = table::Settings::default();
@@ -23,6 +38,7 @@ fn main() -> AppExit {
                 custom_layer: diagnostics::file_layer,
                 ..default()
             })
+            .set(render_plugin())
             .set(WindowPlugin {
                 primary_window: Some(Window {
                     title: crate::tr!("Игровой стол: окно мастера", "D&D Table: GM window").into(),
@@ -49,4 +65,17 @@ fn main() -> AppExit {
     #[cfg(all(windows, target_env = "msvc"))]
     app.add_systems(Update, window_icon::apply);
     app.run()
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::render::settings::{Backends, RenderCreation};
+
+    #[test]
+    fn the_renderer_only_uses_vulkan() {
+        let RenderCreation::Automatic(settings) = super::render_plugin().render_creation else {
+            panic!("The renderer must use automatic Vulkan initialization");
+        };
+        assert_eq!(settings.backends, Some(Backends::VULKAN));
+    }
 }
