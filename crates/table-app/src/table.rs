@@ -176,8 +176,11 @@ impl Plugin for TablePlugin {
                             .chain()
                             .run_if(in_edit)
                             .run_if(editor_tools_free),
-                        panel::handle_panel
-                            .run_if(in_edit.and(editor_tools_free).or(palette_with_dock)),
+                        panel::handle_panel.run_if(
+                            in_edit
+                                .and_then(editor_tools_free)
+                                .or_eager(palette_with_dock),
+                        ),
                         input::pick_on_double_click
                             .run_if(in_edit)
                             .run_if(campaign_controls_free),
