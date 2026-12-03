@@ -1066,7 +1066,7 @@ pub(super) fn start_input(
 fn type_keys(
     library: &mut ResMut<Library>,
     keys: &mut MessageReader<KeyboardInput>,
-    screen: &mut ResMut<Screen>,
+    screen: &mut Screen,
     ctrl: bool,
 ) -> Option<bool> {
     let mut answer = None;
@@ -1127,7 +1127,7 @@ fn type_keys(
 }
 
 /// Esc closes what is on top; the order is decided in `table-core` (`escape_step`).
-fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &mut Option<bool>) {
+fn escape(library: &mut ResMut<Library>, screen: &mut Screen, answer: &mut Option<bool>) {
     let (searching, menu_screen) =
         navigate(library, screen, |nav| (nav.searching(), nav.is_menu()));
     match escape_step(
@@ -1289,6 +1289,9 @@ pub(super) fn screen_input(
         wheel.clear();
         return;
     }
+    // Dialog and tile actions can leave the current screen in place. Only a
+    // genuine transition should suppress the following frame's editor input.
+    let mut next_screen = *screen;
     if library.generator.is_some() {
         let action = generator_input(
             &mut library,
@@ -1302,12 +1305,13 @@ pub(super) fn screen_input(
             let mut ctx = Ctx {
                 library: &mut library,
                 table: table.as_deref_mut(),
-                screen: &mut screen,
+                screen: &mut next_screen,
             };
             generator_action(&mut ctx, action, pack.as_deref());
             if *ctx.screen == Screen::Edit {
                 mouse.reset(MouseButton::Left);
             }
+            screen.set_if_neq(next_screen);
         }
         wheel.clear();
         dropped.clear();
@@ -1336,16 +1340,17 @@ pub(super) fn screen_input(
     }
     // The table is borrowed only when used: borrowing it mutably marks it changed.
     let ctrl = super::input::ctrl_active(&keyboard);
-    if let Some(yes) = type_keys(&mut library, &mut keys, &mut screen, ctrl) {
+    if let Some(yes) = type_keys(&mut library, &mut keys, &mut next_screen, ctrl) {
         answer_dialog(
             &mut Ctx {
                 library: &mut library,
                 table: table.as_deref_mut(),
-                screen: &mut screen,
+                screen: &mut next_screen,
             },
             yes,
         );
     }
+    screen.set_if_neq(next_screen);
     // Over the map only a dialog takes the mouse.
     if *screen == Screen::Edit && library.dialog.is_none() {
         return;
@@ -1378,13 +1383,14 @@ pub(super) fn screen_input(
         let mut ctx = Ctx {
             library: &mut library,
             table: table.as_deref_mut(),
-            screen: &mut screen,
+            screen: &mut next_screen,
         };
         click(&mut ctx, hover, &keys_of, &actions, pack.as_deref());
         // A held click that opens the map or dismisses a dialog belongs to the library.
         if *ctx.screen == Screen::Edit {
             mouse.reset(MouseButton::Left);
         }
+        screen.set_if_neq(next_screen);
     }
 }
 
