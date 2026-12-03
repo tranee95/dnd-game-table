@@ -827,6 +827,17 @@ mod tests {
     }
 
     #[test]
+    fn start_cards_keep_their_size_and_fit_a_small_window() {
+        let [(_, first), (_, second)] = start_buttons(1440.0, 810.0);
+        assert_eq!((first.w, first.h), (380.0, 70.0));
+        assert_eq!((second.w, second.h), (first.w, first.h));
+        let [(_, first), (_, second)] = start_buttons(300.0, 200.0);
+        assert!(inside(first, 300.0, 200.0));
+        assert!(inside(second, 300.0, 200.0));
+        assert!(first.y + first.h < second.y);
+    }
+
+    #[test]
     fn start_focus_tracks_reentry_resize_and_keyboard() {
         let mut focus = StartFocus::default();
         let cursor = Some((50.0, 250.0));
