@@ -8,6 +8,24 @@ Run in-person tabletop sessions with physical miniatures on a TV. The GM gets a 
 
 [Скачать для Windows x64](https://github.com/tranee95/dnd-game-table/releases/latest) · [Руководство на русском](docs/USER_GUIDE.md#русский) · [English user guide](docs/USER_GUIDE.md#english)
 
+## Новое в 8.0.0a / New in 8.0.0a
+
+**Подготовка партии.** Выберите одну из 51 редактируемой карты или создайте свою в генераторе с 13 вариантами планировки. Добавьте сцены в список «На сегодня», привяжите музыку и фоновые звуки. Во время игры можно открыть раздаточный материал у мастера и отдельной командой показать его игрокам.
+
+Choose from 51 editable starter maps or generate a layout. Queue scenes for the session, assign music and ambience, and preview handouts privately before sharing them.
+
+![Реестр сцен с миниатюрами, размерами и темами карт / Scene registry with map previews](docs/media/8.0.0a/scene-library.png)
+
+**Два экрана на примере «Базара Медных Навесов».** Мастер поднялся на второй этаж. На карте и миникарте видны две крыши, деревянный переход и затемнённые прилавки внизу. Игроки в этот момент продолжают видеть первый этаж. Кнопка с глазом у нижнего края редактора позволяет показать им выбранный этаж.
+
+The GM is viewing the market from upstairs while the players remain at street level. The eye button sends the selected floor to the player display.
+
+| У мастера — второй этаж / GM upstairs | У игроков — первый этаж / Players at street level |
+| --- | --- |
+| ![Крыши и миникарта мастера](docs/media/8.0.0a/market-gm.jpg) | ![Тот же рынок на столе игроков](docs/media/8.0.0a/market-players.jpg) |
+
+Лестницы, межэтажный свет и заклинания, обновления из главного меню и требования Vulkan описаны в [патчноуте 8.0.0a / full release notes](docs/RELEASE_NOTES.md).
+
 ## Возможности / Features
 
 | Что можно сделать | English |
