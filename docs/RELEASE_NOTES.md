@@ -31,7 +31,7 @@ D&D Game Table превращает телевизор в игровой сто�
 - «Продолжить игру» открывает последнюю сыгранную сцену с закрытой шторкой. В настройках главного меню можно выбрать русский или английский язык.
 - Площадные заклинания корректно распространяются по открытой местности, в том числе через воду, заболоченные клетки и лесные тропы. Стены и закрытые двери по-прежнему учитываются. В редакторе тонкая обводка помогает различать границы стен.
 - Игра для Windows загружает обновление в фоне. В главном меню виден прогресс. После проверки пакета игра перезапускается из меню.
-- Для графики требуется видеодрайвер с поддержкой Vulkan. Если вы пользуетесь старым установщиком 7.0.0–7.0.2, закройте игру и один раз запустите новый установщик. Переносную сборку можно распаковать в отдельную папку.
+- Для графики требуется видеодрайвер с поддержкой Vulkan. Для перехода с любой версии 7.x, включая 7.0.0a, закройте игру и один раз запустите установщик 8.0.0a. Обновлятор 7.0.0a не распознаёт новый тег. Переносную сборку можно распаковать в отдельную папку.
 
 ### Возможности приложения
 
@@ -73,7 +73,7 @@ D&D Game Table turns a TV into a battle map for an in-person tabletop session. T
 - Continue Game resumes the last played scene with the curtain closed. Settings in the main menu include a choice of English or Russian.
 - Area spells propagate across open water, marsh and woodland paths. Walls and closed doors still affect their spread. Thin wall outlines make boundaries easier to see in the editor.
 - The Windows game downloads updates in the background and displays progress in the main menu. After verifying the package, it restarts from the menu.
-- Rendering requires a Vulkan-capable graphics driver. If upgrading from the legacy 7.0.0–7.0.2 launcher, close the game and run the new installer once. For portable use, extract the ZIP to a separate folder.
+- Rendering requires a Vulkan-capable graphics driver. To upgrade from any 7.x installation, including 7.0.0a, close the game and run the 8.0.0a installer once. The 7.0.0a updater cannot recognize the new tag. For portable use, extract the ZIP to a separate folder.
 
 ### Features
 

@@ -10,6 +10,8 @@ Run in-person tabletop sessions with physical miniatures on a TV. The GM gets a 
 
 ## Новое в 8.0.0a / New in 8.0.0a
 
+**Переход с 7.x.** Закройте игру и один раз запустите установщик 8.0.0a. Для переносной версии распакуйте ZIP в отдельную папку. Требуется видеодрайвер с поддержкой Vulkan. / Upgrading from 7.x requires the 8.0.0a installer or a fresh portable extraction and a Vulkan-capable driver.
+
 **Подготовка партии.** Выберите одну из 51 редактируемой карты или создайте свою в генераторе с 13 вариантами планировки. Добавьте сцены в список «На сегодня», привяжите музыку и фоновые звуки. Во время игры можно открыть раздаточный материал у мастера и отдельной командой показать его игрокам.
 
 Choose from 51 editable starter maps or generate a layout. Queue scenes for the session, assign music and ambience, and preview handouts privately before sharing them.
