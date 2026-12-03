@@ -516,6 +516,27 @@ mod tests {
     }
 
     #[test]
+    fn ready_update_survives_navigation_and_can_launch_only_once() -> Result<()> {
+        use table_core::nav::Screen;
+        let root = tempfile::tempdir()?;
+        let mut updater = Updater {
+            pending: Some(Pending {
+                stage: tempfile::tempdir_in(root.path())?,
+                resources: root.path().into(),
+                version: Version::new(8, 0, 0),
+                _lock: tempfile::tempfile_in(root.path())?,
+            }),
+            ..Updater::default()
+        };
+        assert!(updater.take_ready(Screen::Edit, false, false).is_none());
+        assert!(updater.take_ready(Screen::Start, true, false).is_none());
+        assert!(updater.take_ready(Screen::Start, false, true).is_none());
+        assert!(updater.take_ready(Screen::Start, false, false).is_some());
+        assert!(updater.take_ready(Screen::Start, false, false).is_none());
+        Ok(())
+    }
+
+    #[test]
     fn failed_launch_restores_old_binary_in_isolated_install() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let exe = dir.path().join("game.exe");
