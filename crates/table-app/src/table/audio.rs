@@ -417,23 +417,28 @@ impl Panel {
         }
     }
 
+    fn go_back(&mut self) -> bool {
+        if !matches!(self.page, Page::Live | Page::Library | Page::Scene) {
+            self.switch(self.return_to);
+            return true;
+        }
+        if self.picker.is_none() {
+            return false;
+        }
+        self.notice = Some(
+            crate::tr!(
+                "Дождитесь завершения импорта",
+                "Wait for the import to finish"
+            )
+            .into(),
+        );
+        true
+    }
+
     /// Returns whether the panel should remain open.
     fn activate(&mut self, action: Action, library: &mut Library, preview: &mut Preview) -> bool {
         match action {
-            Action::Back if matches!(self.page, Page::Live | Page::Library | Page::Scene) => {
-                if self.picker.is_some() {
-                    self.notice = Some(
-                        crate::tr!(
-                            "Дождитесь завершения импорта",
-                            "Wait for the import to finish"
-                        )
-                        .into(),
-                    );
-                    return true;
-                }
-                return false;
-            }
-            Action::Back => self.switch(self.return_to),
+            Action::Back => return self.go_back(),
             Action::Library => self.switch(Page::Library),
             Action::Scene => self.switch(Page::Scene),
             Action::Live => {
