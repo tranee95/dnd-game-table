@@ -35,6 +35,7 @@ pub enum Icon {
     TurnRight,
     Eye,
     EyeOff,
+    Stack,
     Terrain,
     Walls,
     Props,
@@ -56,7 +57,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::Select,
         Self::Hand,
         Self::Brush,
@@ -70,6 +71,7 @@ impl Icon {
         Self::TurnRight,
         Self::Eye,
         Self::EyeOff,
+        Self::Stack,
         Self::Terrain,
         Self::Walls,
         Self::Props,
@@ -465,6 +467,7 @@ pub const fn icon_file(icon: Icon) -> &'static str {
         Icon::TurnRight => "clockwise-rotation.svg",
         Icon::Eye => "eye-target.svg",
         Icon::EyeOff => "sight-disabled.svg",
+        Icon::Stack => "stack.svg",
         Icon::Terrain => "grass.svg",
         Icon::Walls => "brick-wall.svg",
         Icon::Props => "wooden-crate.svg",
@@ -755,7 +758,7 @@ mod tests {
                 _ => None,
             }));
         }
-        used.extend([Icon::Eye, Icon::EyeOff]);
+        used.extend([Icon::Eye, Icon::EyeOff, Icon::Stack]);
         for icon in Icon::ALL {
             assert!(used.contains(&icon), "{icon:?}");
         }

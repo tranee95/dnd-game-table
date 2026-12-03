@@ -112,6 +112,8 @@ pub enum Command {
     /// Saves the scene and goes back to the registry of scenes, or to the campaign in play.
     ToRegistry,
     Floors,
+    CycleFloor,
+    ShowFloor,
     FloorPosition(CellPos),
     BalconyMenu(CellPos),
     BalconySide(CellPos, crate::scene::GateSide),

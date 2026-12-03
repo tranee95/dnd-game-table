@@ -355,6 +355,12 @@ impl Session {
         true
     }
 
+    /// Stable floor indices follow creation order, independently of elevation.
+    pub fn cycle_floor(&mut self) -> bool {
+        let next = (self.scene.active_floor() + 1) % self.scene.floors().len();
+        self.select_floor(next)
+    }
+
     pub fn show_selected_floor(&mut self) -> bool {
         let next = self.scene.active_floor();
         if next == self.table_floor {
@@ -1512,6 +1518,12 @@ impl Session {
             | Command::AddNoteAt(_)
             | Command::EditNoteAt(_)
             | Command::FloorPosition(_) => self.wants = Some(command),
+            Command::CycleFloor => {
+                self.cycle_floor();
+            }
+            Command::ShowFloor => {
+                self.show_selected_floor();
+            }
             Command::SetBalcony(cell, mark, enabled) => {
                 self.scene.set_balcony_mark(cell, mark, enabled);
             }

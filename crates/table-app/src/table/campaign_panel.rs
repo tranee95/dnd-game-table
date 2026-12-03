@@ -463,7 +463,12 @@ pub(super) fn draw(
         pen.button(layout.tab, crate::tr!("Сцены", "Scenes"), BUTTON);
         if *screen == Screen::Edit {
             let (label, active) = super::audio::live_label(&library);
-            pen.button(layout.audio, &label, if active { ACTIVE } else { BUTTON });
+            let label = if layout.audio.w < 320.0 {
+                crate::tr!("Звук", "Audio")
+            } else {
+                &label
+            };
+            pen.button(layout.audio, label, if active { ACTIVE } else { BUTTON });
         }
         return;
     }

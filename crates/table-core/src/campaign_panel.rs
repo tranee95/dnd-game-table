@@ -39,10 +39,16 @@ impl PanelLayout {
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let rows = ((list_end - list_top) / 31.0).max(0.0) as usize;
         let rect = |x, y, w, h| TileRect { x, y, w, h };
-        let audio_width = (w - 128.0).clamp(1.0, 360.0);
+        let audio_width = (w * 0.30).clamp(76.0, 360.0);
+        let line = crate::layout::STATUS_LINE_HEIGHT;
         Self {
-            tab: rect(w - 110.0, h - 34.0, 102.0, 28.0),
-            audio: rect(w - 118.0 - audio_width, h - 34.0, audio_width, 28.0),
+            tab: rect(w - 90.0, h - line + 1.0, 82.0, line - 2.0),
+            audio: rect(
+                w - 96.0 - audio_width,
+                h - line + 1.0,
+                audio_width,
+                line - 2.0,
+            ),
             bounds: rect(left, 0.0, width, h),
             close: rect(w - 44.0, 10.0, 30.0, 28.0),
             search: rect(x, 68.0, inner - 36.0, 30.0),
