@@ -114,6 +114,8 @@ impl Plugin for TablePlugin {
             .init_resource::<terrain::TerrainTransitions>()
             .init_resource::<spells::SpellAim>()
             .init_resource::<image_board::Presentation>()
+            .init_resource::<crate::updater::Updater>()
+            .add_systems(Last, crate::updater::poll)
             .init_resource::<settings::Settings>()
             .init_resource::<settings::Displays>()
             .init_resource::<Screen>()
