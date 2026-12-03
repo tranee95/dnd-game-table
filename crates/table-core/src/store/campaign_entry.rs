@@ -2,6 +2,7 @@
 //! A surviving stage distinguishes an interrupted move from a completed publication.
 
 use std::fs;
+use std::io::{self, Read};
 use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
@@ -12,7 +13,9 @@ use super::{
     read_checked, scene_path,
 };
 use crate::campaign::{Campaign, CampaignSceneId};
-use crate::files::{FileError, atomic_write, campaign_from_ron, campaign_to_ron, scene_to_ron};
+use crate::files::{
+    FileError, MAX_FILE_BYTES, atomic_write, campaign_from_ron, campaign_to_ron, scene_to_ron,
+};
 use crate::scene::Scene;
 
 const JOURNAL: &str = ".campaign-entry";
@@ -27,6 +30,18 @@ struct Intent {
 
 fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
+}
+
+fn manifest_digest(path: &Path) -> io::Result<Option<String>> {
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    // Valid snapshots fit the limit. One extra byte also distinguishes an oversized replacement.
+    let mut hash = Sha256::new();
+    io::copy(&mut file.take(MAX_FILE_BYTES as u64 + 1), &mut hash)?;
+    Ok(Some(format!("{:x}", hash.finalize())))
 }
 
 fn safe_stem(stem: &str) -> bool {
@@ -95,7 +110,7 @@ fn recover_locked(journal: &Path, registry: &Path, campaigns: &Path) -> Result<(
         return forget(journal);
     }
     let manifest = scene_path(campaigns, &intent.campaign);
-    let current = read_checked(&manifest).ok().map(|s| digest(&s));
+    let current = manifest_digest(&manifest)?;
     if current.as_ref() == Some(&intent.after) {
         let backup = read_checked(&journal.join("before"))?;
         if digest(&backup) != intent.before {
