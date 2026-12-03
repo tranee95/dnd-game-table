@@ -25,7 +25,7 @@ use table_core::toolbar::{Rect, label_width};
 
 use super::gm_menu::{GmMenu, menu_info};
 use super::library::Library;
-use super::library_draw::make_preview;
+use super::library_draw::make_minimap;
 use super::living::Art;
 use super::{DOOR_COLOR, GmView, Table, apply, editor_layout, gm_map_view, scene_theme, ui_font};
 use crate::textures::Pack;
@@ -632,7 +632,7 @@ pub(super) fn redraw_panel(
     // The minimap's picture follows the scene.
     let mut new_picture = false;
     if table.is_changed() && panel.minimap_scene.as_ref() != Some(&table.session.scene) {
-        let image = make_preview(&table.session.scene, pack);
+        let image = make_minimap(&table.session.scene, pack);
         if let Some(handle) = &panel.minimap {
             let _ = images.insert(handle, image);
         } else {

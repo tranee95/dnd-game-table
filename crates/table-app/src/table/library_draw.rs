@@ -181,6 +181,31 @@ pub(super) fn make_preview(scene: &Scene, pack: Option<&Pack>) -> Image {
                 .at(pos, p.def.cell_px)
         })
     });
+    preview_image(picture)
+}
+
+pub(super) fn make_minimap(scene: &Scene, pack: Option<&Pack>) -> Image {
+    let picture = table_core::preview::minimap_frame(
+        scene,
+        |pos, cell| {
+            let pack = pack?;
+            pack.minis
+                .get(&pack.def.material_for(cell).id)?
+                .at(pos, pack.def.cell_px)
+        },
+        |id| {
+            let art = pack?.prop_previews.get(id)?;
+            Some(table_core::preview::PropPicture {
+                width: art.width,
+                height: art.height,
+                rgba: &art.pixels,
+            })
+        },
+    );
+    preview_image(picture)
+}
+
+fn preview_image(picture: table_core::preview::Picture) -> Image {
     let mut image = Image::new(
         Extent3d {
             width: picture.width.max(1),
