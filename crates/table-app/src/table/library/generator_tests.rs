@@ -200,6 +200,12 @@ fn compact_generator_exposes_every_shipped_theme_without_overlapping_controls() 
         .unwrap()
         .resolution
         .set(420.0, 448.0);
+    app.world_mut()
+        .resource_mut::<Library>()
+        .generator
+        .as_mut()
+        .unwrap()
+        .seed = "73".to_owned();
     control(&mut app, window, Action::Preview);
     let state = app
         .world()

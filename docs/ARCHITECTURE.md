@@ -421,7 +421,7 @@ prop and protected masks. Protection takes precedence, with existing prop
 footprints, crossing approaches, notes, lights and effects also excluded. The
 pass changes eligible outdoor materials and adds nonblocking woodland plants.
 The `forest-fork.ron` integration test exercises the trail and clearing masks and
-a crossing. The registry dialog lists the available shipped biomes, settlements, castles, stone dungeons and crossings. Each selection regenerates the editable preview with the current dimensions, room count, density and seed. The biome plans in generation/landscape.rs resolve materials and furnishing zones from the merged catalog.
+a crossing. The registry dialog lists the available shipped biomes, settlements, castles, stone dungeons and crossings. Caves (`starter_caves`) and Crypts (`crypt_cave`) are separate choices, giving the shipped catalog 13 selectable layouts. Each selection regenerates the editable preview with the current dimensions, room count, density and seed. The biome plans in generation/landscape.rs resolve materials and furnishing zones from the merged catalog.
 
 ## First-run scenes
 

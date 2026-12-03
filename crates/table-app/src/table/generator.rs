@@ -73,7 +73,8 @@ pub(super) const THEMES: &[(&str, &str, &str)] = &[
     ("tavern_house", "Дома и таверны", "Houses and taverns"),
     ("castle", "Замки", "Castles"),
     ("starter_marsh", "Болота", "Marshes"),
-    ("starter_caves", "Пещеры и склепы", "Caves and crypts"),
+    ("starter_caves", "Пещеры", "Caves"),
+    ("crypt_cave", "Склепы", "Crypts"),
     ("starter_coast", "Побережья", "Coasts"),
     ("starter_desert", "Пустыни", "Deserts"),
     ("starter_city", "Старый город", "Old city"),
@@ -319,7 +320,7 @@ impl Layout {
             (width - 1090.0 * scale) / 2.0,
             (height - 545.0 * scale) / 2.0,
         );
-        let rect = |x, y, w, h| TileRect {
+        let rect = |x: f32, y: f32, w: f32, h: f32| TileRect {
             x: left + (x + 230.0) * scale,
             y: top + y * scale,
             w: w * scale,
@@ -352,7 +353,7 @@ impl Layout {
         ];
         for (row, &i) in generator.available.iter().enumerate() {
             let y = f32::from(u16::try_from(row).unwrap_or_default());
-            items.push((Theme(i), rect(-217.0, 69.0 + y * 38.0, 216.0, 33.0)));
+            items.push((Theme(i), rect(-217.0, 69.0 + y * 35.0, 216.0, 32.0)));
         }
         if generator.table.is_some() {
             items.push((TableSize, rect(149.0, 185.0, 161.0, 34.0)));
