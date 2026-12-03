@@ -30,6 +30,7 @@ use table_core::screens::{
 };
 use table_core::store::{TRASH, load_campaigns, load_registry};
 
+use table_core::nav::Nav;
 use table_core::scene::FloorDetails;
 use table_core::screens::{FloorAction, SceneField, floor_panel_buttons, new_scene_fields};
 
