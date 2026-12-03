@@ -579,7 +579,7 @@ pub(super) fn handle_input(
     sync_picture(&mut state, board, &mut images);
     if entering
         || !window.focused
-        || library.dialog.is_some()
+        || library.dialog_captures_input()
         || library.scene_panel.captures_input()
         || library.handouts.panel.is_some()
         || library.handouts.closed_this_frame
