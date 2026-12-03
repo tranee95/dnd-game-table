@@ -8,14 +8,22 @@ use crate::scene::Scene;
 use crate::spells::{SPELLS, describe};
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 6] = ["Файл", "Карта", "Сцена", "Заклинания", "Заметки", "Вид"];
+pub const MENU_TITLES: [&str; 7] = [
+    "Файл",
+    "Карта",
+    "Сцена",
+    "Этажи",
+    "Заклинания",
+    "Заметки",
+    "Вид",
+];
 
 #[must_use]
-pub fn menu_titles() -> [&'static str; 6] {
+pub fn menu_titles() -> [&'static str; 7] {
     match crate::preferences::language() {
         crate::preferences::Language::Russian => MENU_TITLES,
         crate::preferences::Language::English => {
-            ["File", "Map", "Scene", "Spells", "Notes", "View"]
+            ["File", "Map", "Scene", "Floors", "Spells", "Notes", "View"]
         }
     }
 }
@@ -64,6 +72,7 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
         file,
         map_title,
         scene_title,
+        floors_title,
         spells_title,
         notes_title,
         view_title,
@@ -100,13 +109,13 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     });
     let mut scene_menu = Menu(Vec::new());
     scene_menu.scene_section(scene, None, info.in_campaign);
-    scene_menu.0.push(entry(
-        crate::tr!("Этажи…", "Floors…").to_owned(),
-        Command::Floors,
-    ));
     menus.push(BarMenu {
         title: scene_title.to_owned(),
         entries: scene_menu.0.into_iter().skip(1).collect(),
+    });
+    menus.push(BarMenu {
+        title: floors_title.to_owned(),
+        entries: floor_menu(scene),
     });
     let mut spells = Menu(
         SPELLS
@@ -203,6 +212,42 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
         entries: view,
     });
     menus
+}
+
+fn floor_menu(scene: &Scene) -> Vec<MenuEntry> {
+    use crate::screens::FloorAction;
+    let mut entries = vec![entry(
+        crate::tr!("Управление этажами…", "Manage floors…").to_owned(),
+        Command::Floors,
+    )];
+    for action in [
+        FloorAction::Add,
+        FloorAction::Rename,
+        FloorAction::Elevation,
+        FloorAction::Ceiling,
+        FloorAction::ToggleContour,
+        FloorAction::Preview,
+    ] {
+        let available = match action {
+            FloorAction::ToggleContour => scene.adjacent_floor(false).is_some(),
+            FloorAction::Preview => scene.floors().len() > 1,
+            _ => true,
+        };
+        entries.push(MenuEntry {
+            label: action.title().to_owned(),
+            key: "",
+            command: available.then_some(Command::FloorAction(action)),
+        });
+    }
+    entries.push(entry(
+        crate::tr!("Следующий этаж мастера", "Next GM floor").to_owned(),
+        Command::CycleFloor,
+    ));
+    entries.push(entry(
+        FloorAction::ShowOnTable.title().to_owned(),
+        Command::ShowFloor,
+    ));
+    entries
 }
 
 /// What the menu bar shows at its right end: the scene and its size.

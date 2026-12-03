@@ -151,13 +151,20 @@ impl PanelLayout {
         let list_end = bottom - 24.0;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let rows = ((list_end - list_top) / 31.0).max(0.0) as usize;
-        let audio_width = (w - 128.0).clamp(1.0, 360.0);
+        let audio_width = (w - 320.0).clamp(76.0, 360.0);
+        let button_height = 28.0;
+        let button_y = h - (crate::layout::STATUS_LINE_HEIGHT + button_height) / 2.0;
         let tabs_y = bars.map_or(68.0, |y| y + 39.0);
         let short = (inner - 12.0) * 0.25;
         let long = inner - 12.0 - 2.0 * short;
         Self {
-            tab: rect(w - 110.0, h - 34.0, 102.0, 28.0),
-            audio: rect(w - 118.0 - audio_width, h - 34.0, audio_width, 28.0),
+            tab: rect(w - 110.0, button_y, 102.0, button_height),
+            audio: rect(
+                w - 118.0 - audio_width,
+                button_y,
+                audio_width,
+                button_height,
+            ),
             tabs: [
                 rect(x, tabs_y, short, 30.0),
                 rect(x + short + 6.0, tabs_y, long, 30.0),

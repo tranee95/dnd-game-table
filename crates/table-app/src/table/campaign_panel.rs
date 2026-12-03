@@ -481,6 +481,9 @@ pub(super) fn draw(
     }
     if live {
         let (label, playing) = super::audio::live_label(&library);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let max_chars = ((layout.audio.w - 12.0) / 8.5).max(1.0) as usize;
+        let label = super::library_draw::clip(&label, max_chars);
         pen.button(
             layout.audio,
             &label,

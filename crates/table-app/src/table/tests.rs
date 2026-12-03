@@ -88,6 +88,43 @@ fn editor() -> (App, Entity) {
 }
 
 #[test]
+fn quick_floor_buttons_switch_gm_then_show_the_floor_behind_the_curtain() {
+    let (mut app, window) = editor();
+    app.init_resource::<super::gm_bar::GmBar>().add_systems(
+        Update,
+        super::gm_bar::handle_bar
+            .after(gm_menu::handle_menu)
+            .before(panel::handle_panel)
+            .run_if(in_edit),
+    );
+    app.update();
+    let session = &mut app.world_mut().resource_mut::<Table>().session;
+    session
+        .try_add_floor_above("Gallery", |_| Ok::<_, ()>(()))
+        .unwrap();
+    session.select_floor(0);
+    session.curtain.close();
+    let viewport = session.viewport;
+    let [(_, stack), (_, eye)] = table_core::layout::floor_buttons(720.0);
+    let click = |app: &mut App, r: table_core::toolbar::Rect| {
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0)));
+        click_map(app);
+    };
+    click(&mut app, stack);
+    let session = &app.world().resource::<Table>().session;
+    assert_eq!(session.scene.active_floor(), 1);
+    assert_eq!(session.table_floor(), 0);
+    click(&mut app, eye);
+    let session = &app.world().resource::<Table>().session;
+    assert_eq!(session.table_floor(), 1);
+    assert!(session.curtain.is_closed());
+    assert_eq!(session.viewport, viewport);
+}
+
+#[test]
 fn fireball_from_gallery_is_previewed_before_applying_once() {
     use table_core::scene::{BalconyMark, GateSide};
     let (mut app, window) = editor();

@@ -10,7 +10,23 @@ pub const SIDE_WIDTH: f32 = 340.0;
 /// Thickness of the rulers along the map.
 pub const RULER: f32 = 22.0;
 /// Height of the status bar at the bottom.
-pub const STATUS_HEIGHT: f32 = 26.0;
+pub const STATUS_HEIGHT: f32 = 64.0;
+pub const STATUS_LINE_HEIGHT: f32 = 32.0;
+
+/// Floor shortcuts occupy the upper row of the footer, outside the map.
+#[must_use]
+pub fn floor_buttons(height: f32) -> [(crate::menu::Command, Rect); 2] {
+    let button = |x| Rect {
+        x,
+        y: height - STATUS_HEIGHT + 3.0,
+        w: 38.0,
+        h: 26.0,
+    };
+    [
+        (crate::menu::Command::CycleFloor, button(8.0)),
+        (crate::menu::Command::ShowFloor, button(50.0)),
+    ]
+}
 /// A window narrower than the panel and this much map hides the panel.
 pub const MIN_MAP_WIDTH: f32 = 520.0;
 /// Least space between two ruler labels, so they never run into each other.
