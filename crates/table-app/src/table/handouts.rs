@@ -760,16 +760,14 @@ impl Panel {
     fn preview_controls(&self, layout: &mut Layout<'_>, menu_showing: bool) {
         let private = layout.private;
         if self.mode == Mode::Registry && menu_showing {
-            layout.controls.push(Control {
-                rect: TileRect {
-                    x: layout.position.panel.x + 12.0,
-                    y: layout.position.panel.y + layout.position.panel.h - 42.0,
-                    w: layout.position.panel.w - 24.0,
-                    h: 32.0,
-                },
-                label: crate::tr!("Снять со стола", "Hide from players").into(),
-                action: Action::HideMenuPicture,
-            });
+            let panel = layout.position.panel;
+            layout.button(
+                12.0,
+                panel.h - 42.0,
+                panel.w - 24.0,
+                crate::tr!("Снять со стола", "Hide from players"),
+                Action::HideMenuPicture,
+            );
         }
         if let Some(private) = private {
             layout.controls.push(Control {
