@@ -8,6 +8,7 @@ use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
+use bevy::text::TextLayoutInfo;
 use bevy::window::PrimaryWindow;
 use table_core::campaign::{Campaign, CampaignSceneId, SceneSelection};
 use table_core::campaign_panel::{PanelAction, PanelLayout, Tab};
@@ -484,6 +485,30 @@ const BUTTON: Color = Color::srgb(0.19, 0.17, 0.15);
 const ACTIVE: Color = Color::srgb(0.37, 0.27, 0.14);
 const BACK: Color = Color::srgb(0.075, 0.07, 0.063);
 
+/// Logical width available to the single-line label inside its control.
+#[derive(Component)]
+pub(super) struct LabelWidth(f32);
+
+impl LabelWidth {
+    fn clip(&self, layout: &mut TextLayoutInfo) {
+        let pixels = self.0 * layout.scale_factor;
+        layout
+            .glyphs
+            .retain(|glyph| glyph.position.x + glyph.atlas_info.rect.width() / 2.0 <= pixels);
+        layout.size.x = layout.size.x.min(pixels);
+    }
+}
+
+/// The font system knows each glyph's actual advance and raster bounds, including
+/// fallback fonts and display scaling. Trim after shaping and before sprite extraction.
+pub(super) fn clip_labels(
+    mut labels: Query<(&LabelWidth, &mut TextLayoutInfo), Changed<TextLayoutInfo>>,
+) {
+    for (width, mut layout) in &mut labels {
+        width.clip(&mut layout);
+    }
+}
+
 struct PanelPen<'w, 's, 'a> {
     commands: &'a mut Commands<'w, 's>,
     center: Vec2,
@@ -518,7 +543,8 @@ impl PanelPen<'_, '_, '_> {
         let x = if centered { r.x + r.w / 2.0 } else { r.x + 8.0 };
         self.commands.spawn((
             ScenePanelPart,
-            Text2d::new(label),
+            Text2d::new(label.lines().next().unwrap_or_default()),
+            LabelWidth((r.w - if centered { 8.0 } else { 16.0 }).max(1.0)),
             ui_font(size),
             TextColor(color),
             if centered {
@@ -764,15 +790,7 @@ pub(super) fn draw(
                     pen.button(drag, "≡", ACTIVE);
                 }
                 let (title, marker) = layout.row_labels(i, reorder, today);
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                let capacity = ((title.w - 16.0) / (15.0 * 0.6)) as usize;
-                pen.text(
-                    title,
-                    &super::library_draw::clip(name, capacity),
-                    15.0,
-                    TEXT,
-                    false,
-                );
+                pen.text(title, name, 15.0, TEXT, false);
                 if let Some(marker) = marker {
                     pen.text(
                         marker,
@@ -839,9 +857,9 @@ pub(super) fn draw(
                 pixels,
             });
         }
-        let title = super::library_draw::clip(&scene.name, 27);
+        let title = &scene.name;
         pen.text(
-            header(layout.frame.y - 26.0),
+            layout.preview_title(),
             &crate::tr_format!("Кадр игроков · {title}", "Player view · {title}"),
             15.0,
             TEXT,
@@ -879,11 +897,44 @@ pub(super) fn draw(
     }
     if let Some(error) = &panel.error {
         pen.text(
-            header(layout.bounds.y + layout.bounds.h - 23.0),
+            header(layout.bounds.y + layout.bounds.h - 26.0),
             &super::library_draw::clip(error, 49),
             13.0,
             Color::srgb(1.0, 0.66, 0.57),
             false,
         );
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+    use bevy::text::{GlyphAtlasInfo, PositionedGlyph};
+
+    #[test]
+    fn only_whole_glyphs_in_the_control_draw_at_high_dpi() {
+        let glyph = |right: f32| PositionedGlyph {
+            position: Vec2::new(right - 10.0, 10.0),
+            atlas_info: GlyphAtlasInfo {
+                image: default(),
+                rect: Rect::from_corners(Vec2::ZERO, Vec2::splat(20.0)),
+                offset: Vec2::ZERO,
+                is_alpha_mask: true,
+            },
+            section_index: 0,
+            line_index: 0,
+        };
+        let mut text = TextLayoutInfo {
+            scale_factor: 2.0,
+            size: Vec2::new(80.0, 20.0),
+            glyphs: vec![glyph(20.0), glyph(42.0), glyph(61.0)],
+            ..default()
+        };
+        LabelWidth(100.0).clip(&mut text);
+        assert_eq!(text.glyphs.len(), 3);
+        assert_eq!(text.size, Vec2::new(80.0, 20.0));
+        LabelWidth(25.0).clip(&mut text);
+        assert_eq!(text.glyphs.len(), 2);
+        assert_eq!(text.size, Vec2::new(50.0, 20.0));
     }
 }

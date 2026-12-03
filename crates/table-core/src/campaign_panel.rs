@@ -181,6 +181,16 @@ impl PanelLayout {
             .map(|(_, tab)| PanelAction::Open(tab))
     }
 
+    #[must_use]
+    pub fn preview_title(&self) -> TileRect {
+        TileRect {
+            x: self.frame.x,
+            y: self.dismiss_preview.y,
+            w: (self.dismiss_preview.x - self.frame.x).max(0.0),
+            h: self.dismiss_preview.h,
+        }
+    }
+
     /// Name and optional preparation badge between the interactive row controls.
     #[must_use]
     pub fn row_labels(
