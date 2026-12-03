@@ -409,6 +409,17 @@ impl Updater {
             })
         }));
     }
+    fn take_ready(
+        &mut self,
+        screen: table_core::nav::Screen,
+        settings_open: bool,
+        closing: bool,
+    ) -> Option<Pending> {
+        if closing || !screen.allows_update_restart(settings_open) {
+            return None;
+        }
+        self.pending.take()
+    }
     fn fail(&mut self, msg: String) {
         self.failed = true;
         self.status = Progress {
@@ -458,10 +469,12 @@ pub(crate) fn poll(
             Err(msg) => updater.fail(msg),
         }
     }
-    if exit.is_empty()
-        && table_core::nav::Screen::from(*screen).allows_update_restart(settings.open)
-        && updater.pending.is_some()
-        && let Some(pending) = updater.pending.take()
+    if updater.pending.is_some()
+        && let Some(pending) = updater.bypass_change_detection().take_ready(
+            (*screen).into(),
+            settings.open,
+            !exit.is_empty(),
+        )
     {
         let result = (|| -> Result<()> {
             let exe = std::env::current_exe()?;
