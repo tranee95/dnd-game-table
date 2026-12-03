@@ -8,6 +8,7 @@ use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
+use bevy::text::TextLayoutInfo;
 use bevy::window::PrimaryWindow;
 use table_core::campaign::{Campaign, CampaignSceneId, SceneSelection};
 use table_core::campaign_panel::{PanelAction, PanelLayout, Row, Tab, rows};
@@ -24,7 +25,10 @@ use crate::textures::Pack;
 #[derive(Default)]
 pub(super) struct ScenePanel {
     open: bool,
+    body_page: usize,
+    search_focused: bool,
     consumed: bool,
+    pub(super) editor_click: bool,
     search: String,
     scroll: usize,
     dragging: Option<CampaignSceneId>,
@@ -33,6 +37,24 @@ pub(super) struct ScenePanel {
 }
 
 impl ScenePanel {
+    pub(super) fn layout(&self, w: f32, h: f32, live: bool, preview: bool) -> PanelLayout {
+        PanelLayout::with_page(
+            w,
+            h,
+            live.then(|| super::gm_bar::bars_bottom(w)),
+            preview,
+            self.body_page,
+        )
+    }
+
+    pub(super) const fn consumed(&self) -> bool {
+        self.consumed
+    }
+
+    pub(super) const fn is_open(&self) -> bool {
+        self.open
+    }
+
     pub(super) const fn captures_input(&self) -> bool {
         self.open || self.consumed
     }
@@ -44,7 +66,6 @@ pub(super) fn select(library: &mut Library, id: CampaignSceneId) {
     };
     let mut selection = SceneSelection::default();
     if selection.select(campaign, id) {
-        library.scene_panel.open = true;
         library.scene_panel.selection = selection;
         library.scene_panel.error = None;
     }
@@ -52,6 +73,7 @@ pub(super) fn select(library: &mut Library, id: CampaignSceneId) {
 
 fn eligible(screen: Screen, library: &Library) -> bool {
     library.dialog.is_none()
+        && library.menu.is_none()
         && library.handouts.preparing.is_none()
         && library.current_campaign().is_some()
         && (screen == Screen::Campaign
@@ -138,14 +160,21 @@ pub(super) fn input(
     mut screen: ResMut<Screen>,
     mut table: Option<ResMut<Table>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
+    mut audio_preview: NonSendMut<super::audio::Preview>,
     mut keys: MessageReader<KeyboardInput>,
     mut wheel: MessageReader<MouseWheel>,
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
     time: Res<Time>,
 ) {
-    library.bypass_change_detection().scene_panel.consumed = false;
+    let panel = &mut library.bypass_change_detection().scene_panel;
+    panel.consumed = false;
+    panel.editor_click = false;
     if !eligible(*screen, &library) {
-        if library.scene_panel.open {
+        if !matches!(*screen, Screen::Campaign | Screen::Edit)
+            && (library.scene_panel.open
+                || library.scene_panel.selection.selected().is_some()
+                || !library.scene_panel.search.is_empty())
+        {
             library.scene_panel = ScenePanel::default();
         }
         keys.clear();
@@ -157,8 +186,8 @@ pub(super) fn input(
     };
     let live = *screen == Screen::Edit;
     let tab = active(&library);
-    let opened = tab != Tab::Scenes || library.scene_panel.open;
-    let layout = layout(
+    let opened = !live || tab != Tab::Scenes || library.scene_panel.open;
+    let layout = library.scene_panel.layout(
         window.width(),
         window.height(),
         live,
@@ -170,41 +199,84 @@ pub(super) fn input(
         && mouse.just_pressed(MouseButton::Left)
         && let Some(at) = cursor
     {
-        if let Some(action) = layout.navigation(live, opened.then_some(tab), at.x, at.y) {
+        let navigation = layout.navigation(live, opened.then_some(tab), at.x, at.y);
+        let editor_click = navigation.is_none()
+            && live
+            && opened
+            && table.as_ref().is_some_and(|t| !t.session.showing_image)
+            && super::editor_layout(window).takes_editor_focus(at.x, at.y);
+        if let Some(action) = navigation.or(editor_click.then_some(PanelAction::Close)) {
+            let leaves = matches!(action, PanelAction::Close)
+                || matches!(action,PanelAction::Open(target) if target!=tab);
+            let importing = library
+                .audio_panel
+                .as_ref()
+                .is_some_and(super::audio::Panel::importing)
+                || library
+                    .handouts
+                    .panel
+                    .as_ref()
+                    .is_some_and(super::handouts::Panel::importing);
+            if leaves && importing {
+                mouse.reset(MouseButton::Left);
+                return;
+            }
+            if tab == Tab::Audio && (leaves || action == PanelAction::LiveAudio) {
+                audio_preview.stop();
+            }
             match action {
+                PanelAction::BodyPage(page) => library.scene_panel.body_page = page,
                 PanelAction::Close => switch(&mut library, None, live),
                 PanelAction::Open(target) if target != tab || !opened => {
                     switch(&mut library, Some(target), live)
                 }
                 PanelAction::Open(_) => {}
                 PanelAction::LiveAudio => {
+                    library.scene_panel.body_page = 0;
                     if let Some(panel) = &mut library.audio_panel {
                         panel.show_live();
                     } else {
                         switch(&mut library, Some(Tab::Audio), true);
                     }
                 }
-                PanelAction::SceneList => {
-                    library.scene_panel.open = true;
-                    library.menu = None;
-                }
             }
-            mouse.reset(MouseButton::Left);
+            if editor_click {
+                library.scene_panel.editor_click = true;
+            } else {
+                mouse.reset(MouseButton::Left);
+            }
             keys.clear();
             wheel.clear();
             return;
         }
     }
-    if !library.scene_panel.open || tab != Tab::Scenes {
+    if !opened || tab != Tab::Scenes {
         keys.clear();
         wheel.clear();
         return;
     }
-    library.bypass_change_detection().scene_panel.consumed = true;
+    let over_list = cursor.is_some_and(|at| hit(layout.bounds, at));
+    if !live && mouse.just_pressed(MouseButton::Left) {
+        library.scene_panel.search_focused = cursor.is_some_and(|at| hit(layout.search, at));
+    }
+    let input_for_list = live || library.scene_panel.search_focused;
+    let mut consumed = live
+        || (over_list
+            && (mouse.just_pressed(MouseButton::Left)
+                || mouse.just_pressed(MouseButton::Right)
+                || !wheel.is_empty()));
+
     for key in keys.read() {
         if key.window != entity || key.state != ButtonState::Pressed {
             continue;
         }
+        if !input_for_list
+            && (key.key_code != KeyCode::Escape
+                || library.scene_panel.selection.selected().is_none())
+        {
+            continue;
+        }
+        consumed = true;
         let panel = &mut library.scene_panel;
         if key.key_code == KeyCode::Escape {
             if panel.selection.selected().is_some() {
@@ -212,6 +284,7 @@ pub(super) fn input(
                 panel.error = None;
             } else {
                 panel.open = false;
+                panel.search_focused = false;
             }
             break;
         }
@@ -222,12 +295,13 @@ pub(super) fn input(
             panel.scroll = 0;
         }
     }
+    library.bypass_change_detection().scene_panel.consumed = consumed;
     let scroll: f32 = wheel
         .read()
         .filter(|event| event.window == entity)
         .map(|event| event.y)
         .sum();
-    if !library.scene_panel.open || !window.focused {
+    if (live && !library.scene_panel.open) || !window.focused {
         if library.scene_panel.dragging.is_some() {
             library.scene_panel.dragging = None;
         }
@@ -237,7 +311,8 @@ pub(super) fn input(
     if scroll == 0.0 && !dropping && !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    let Some(at) = cursor else {
+    let Some(at) = cursor.filter(|p| hit(layout.bounds, *p) && layout.body.contains(p.x, p.y))
+    else {
         if library.scene_panel.dragging.is_some() && !mouse.pressed(MouseButton::Left) {
             library.scene_panel.dragging = None;
         }
@@ -258,6 +333,7 @@ pub(super) fn input(
         library.scene_panel.scroll = next;
         return;
     }
+    let body_hit = |rect| layout.body.contains_rect(rect) && hit(rect, at);
     let hovered = list
         .iter()
         .skip(start)
@@ -265,7 +341,7 @@ pub(super) fn input(
         .enumerate()
         .find_map(|(i, row)| {
             let (rect, drag, action) = layout.row(i);
-            hit(rect, at).then_some((*row, hit(drag, at), hit(action, at)))
+            body_hit(rect).then_some((*row, hit(drag, at), hit(action, at)))
         });
     let previous = campaign.previous();
     if let Some(from) = library.scene_panel.dragging
@@ -290,17 +366,13 @@ pub(super) fn input(
     if !mouse.just_pressed(MouseButton::Left) || screen.is_changed() {
         return;
     }
-    if hit(layout.close, at) {
-        library.scene_panel.selection.cancel();
-        library.scene_panel.error = None;
-        library.scene_panel.open = false;
-    } else if hit(layout.clear, at) {
+    if body_hit(layout.clear) {
         clear_search(&mut library.scene_panel);
-    } else if hit(layout.previous, at) {
+    } else if body_hit(layout.previous) {
         if let Some(id) = previous {
             select(&mut library, id);
         }
-    } else if library.scene_panel.selection.selected().is_some() && hit(layout.show, at) {
+    } else if library.scene_panel.selection.selected().is_some() && body_hit(layout.show) {
         if super::library_actions::show_campaign_scene(
             &mut Ctx {
                 library: &mut library,
@@ -343,7 +415,7 @@ pub(super) fn input(
             _ => {}
         }
     }
-    if !library.scene_panel.open {
+    if live && !library.scene_panel.open {
         mouse.reset(MouseButton::Left);
     }
 }
@@ -357,13 +429,41 @@ const BUTTON: Color = Color::srgb(0.19, 0.17, 0.15);
 const ACTIVE: Color = Color::srgb(0.37, 0.27, 0.14);
 const BACK: Color = Color::srgb(0.075, 0.07, 0.063);
 
+/// Logical width available to the single-line label inside its control.
+#[derive(Component)]
+pub(super) struct LabelWidth(f32);
+
+impl LabelWidth {
+    fn clip(&self, layout: &mut TextLayoutInfo) {
+        let pixels = self.0 * layout.scale_factor;
+        layout
+            .glyphs
+            .retain(|glyph| glyph.position.x + glyph.atlas_info.rect.width() / 2.0 <= pixels);
+        layout.size.x = layout.size.x.min(pixels);
+    }
+}
+
+/// The font system knows each glyph's actual advance and raster bounds, including
+/// fallback fonts and display scaling. Trim after shaping and before sprite extraction.
+pub(super) fn clip_labels(
+    mut labels: Query<(&LabelWidth, &mut TextLayoutInfo), Changed<TextLayoutInfo>>,
+) {
+    for (width, mut layout) in &mut labels {
+        width.clip(&mut layout);
+    }
+}
+
 struct PanelPen<'w, 's, 'a> {
     commands: &'a mut Commands<'w, 's>,
     center: Vec2,
+    clip: Option<TileRect>,
 }
 
 impl PanelPen<'_, '_, '_> {
     fn sprite(&mut self, sprite: Sprite, r: TileRect, z: f32) {
+        if self.clip.is_some_and(|clip| !clip.contains_rect(r)) {
+            return;
+        }
         self.commands.spawn((
             ScenePanelPart,
             sprite,
@@ -381,10 +481,14 @@ impl PanelPen<'_, '_, '_> {
     }
 
     fn text(&mut self, r: TileRect, label: &str, size: f32, color: Color, centered: bool) {
+        if self.clip.is_some_and(|clip| !clip.contains_rect(r)) {
+            return;
+        }
         let x = if centered { r.x + r.w / 2.0 } else { r.x + 8.0 };
         self.commands.spawn((
             ScenePanelPart,
-            Text2d::new(label),
+            Text2d::new(label.lines().next().unwrap_or_default()),
+            LabelWidth((r.w - if centered { 8.0 } else { 16.0 }).max(1.0)),
             ui_font(size),
             TextColor(color),
             if centered {
@@ -461,14 +565,15 @@ pub(super) fn draw(
     };
     let selection = panel.selection;
     let live = *screen == Screen::Edit;
-    let layout = layout(size.x, size.y, live, selection.selected().is_some());
+    let layout = panel.layout(size.x, size.y, live, selection.selected().is_some());
     let mut pen = PanelPen {
         commands: &mut commands,
         center: size / 2.0,
+        clip: None,
     };
     let tab = active(&library);
-    let opened = panel.open || tab != Tab::Scenes;
-    if live || !opened {
+    let opened = !live || panel.open || tab != Tab::Scenes;
+    if live {
         pen.button(
             layout.tab,
             crate::tr!("Сцены", "Scenes"),
@@ -478,8 +583,6 @@ pub(super) fn draw(
                 BUTTON
             },
         );
-    }
-    if live {
         let (label, playing) = super::audio::live_label(&library);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let max_chars = ((layout.audio.w - 12.0) / 8.5).max(1.0) as usize;
@@ -528,7 +631,15 @@ pub(super) fn draw(
     {
         pen.button(rect, label, if item == tab { ACTIVE } else { BUTTON });
     }
-    if !panel.open || tab != Tab::Scenes {
+    if opened {
+        if layout.page > 0 {
+            pen.button(layout.page_up, "↑", BUTTON);
+        }
+        if layout.page < layout.last_page {
+            pen.button(layout.page_down, "↓", BUTTON);
+        }
+    }
+    if !opened || tab != Tab::Scenes {
         cache.frame = None;
         return;
     }
@@ -538,9 +649,8 @@ pub(super) fn draw(
         w: layout.previous.w,
         h: 26.0,
     };
-    if !live {
-        pen.button(layout.close, "×", BUTTON);
-    }
+
+    pen.clip = Some(layout.body);
     let on_table = if *screen == Screen::Edit && !table.session.curtain.is_closed() {
         table.session.scene.name.as_str()
     } else {
@@ -548,7 +658,7 @@ pub(super) fn draw(
     };
     let name = super::library_draw::clip(on_table, 34);
     pen.text(
-        header(layout.body.y),
+        header(layout.content.y),
         &crate::tr_format!("На столе: {name}", "On the table: {name}"),
         15.0,
         MUTED,
@@ -634,18 +744,9 @@ pub(super) fn draw(
                 if reorder {
                     pen.button(drag, "≡", ACTIVE);
                 }
-                let title = TileRect {
-                    x: rect.x + if reorder { drag.w } else { 0.0 },
-                    ..rect
-                };
-                let name = super::library_draw::clip(name, if today && !reorder { 26 } else { 31 });
-                pen.text(title, &name, 15.0, TEXT, false);
-                if today && !reorder {
-                    let marker = TileRect {
-                        x: action.x - 84.0,
-                        w: 84.0,
-                        ..rect
-                    };
+                let (title, marker) = layout.row_labels(i, reorder, today);
+                pen.text(title, name, 15.0, TEXT, false);
+                if let Some(marker) = marker {
                     pen.text(
                         marker,
                         crate::tr!("На сегодня", "For today"),
@@ -798,11 +899,44 @@ pub(super) fn draw(
     }
     if let Some(error) = &panel.error {
         pen.text(
-            header(layout.bounds.y + layout.bounds.h - 23.0),
+            header(layout.bounds.y + layout.bounds.h - 26.0),
             &super::library_draw::clip(error, 49),
             13.0,
             Color::srgb(1.0, 0.66, 0.57),
             false,
         );
+    }
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+    use bevy::text::{GlyphAtlasInfo, PositionedGlyph};
+
+    #[test]
+    fn only_whole_glyphs_in_the_control_draw_at_high_dpi() {
+        let glyph = |right: f32| PositionedGlyph {
+            position: Vec2::new(right - 10.0, 10.0),
+            atlas_info: GlyphAtlasInfo {
+                texture: default(),
+                rect: Rect::from_corners(Vec2::ZERO, Vec2::splat(20.0)),
+                offset: Vec2::ZERO,
+                is_alpha_mask: true,
+            },
+            section_index: 0,
+            line_index: 0,
+        };
+        let mut text = TextLayoutInfo {
+            scale_factor: 2.0,
+            size: Vec2::new(80.0, 20.0),
+            glyphs: vec![glyph(20.0), glyph(42.0), glyph(61.0)],
+            ..default()
+        };
+        LabelWidth(100.0).clip(&mut text);
+        assert_eq!(text.glyphs.len(), 3);
+        assert_eq!(text.size, Vec2::new(80.0, 20.0));
+        LabelWidth(25.0).clip(&mut text);
+        assert_eq!(text.glyphs.len(), 2);
+        assert_eq!(text.size, Vec2::new(50.0, 20.0));
     }
 }

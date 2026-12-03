@@ -41,3 +41,59 @@ fn footer_routes_to_scenes_or_live_audio_from_every_tab() {
         }
     }
 }
+
+#[test]
+fn short_dock_pages_keep_each_control_reachable_below_wrapped_tools() {
+    let layout = |page| PanelLayout::with_page(420.0, 448.0, Some(238.0), true, page);
+    let first = layout(0);
+    assert!(first.last_page > 0);
+    let on_a_page = |get: fn(&PanelLayout) -> table_core::registry::TileRect| {
+        (0..=first.last_page).any(|page| {
+            let dock = layout(page);
+            dock.body.contains_rect(get(&dock))
+        })
+    };
+    assert!(on_a_page(|dock| dock.search));
+    assert!(on_a_page(|dock| dock.row(0).0));
+    assert!(on_a_page(|dock| dock.frame));
+    assert!(on_a_page(|dock| dock.show));
+    assert!(on_a_page(|dock| table_core::handouts::PanelLayout::within(
+        dock.content
+    )
+    .row(0)));
+    for page in 0..first.last_page {
+        let dock = layout(page);
+        assert_eq!(
+            dock.navigation(true, Some(Tab::Audio), dock.page_down.x, dock.page_down.y),
+            Some(PanelAction::BodyPage(page + 1))
+        );
+    }
+}
+
+#[test]
+fn scene_names_fit_between_the_drag_handle_today_marker_and_action() {
+    for (w, bars) in [(420.0, None), (1280.0, None), (1280.0, Some(124.0))] {
+        let dock = PanelLayout::new(w, 720.0, bars, false);
+        let (row, drag, action) = dock.row(1);
+        for (reorder, today) in [(true, true), (false, true), (false, false)] {
+            let (title, marker) = dock.row_labels(1, reorder, today);
+            assert!(row.contains_rect(title));
+            assert!(dock.body.contains_rect(title));
+            assert!(title.w > 0.0);
+            assert!(title.x >= if reorder { drag.x + drag.w } else { row.x });
+            assert!(title.x + title.w <= marker.map_or(action.x, |m| m.x) + 0.01);
+            assert_eq!(marker.is_some(), today && !reorder);
+        }
+    }
+}
+
+#[test]
+fn preview_heading_leaves_room_for_dismiss_in_the_narrow_menu() {
+    for width in [420.0, 1280.0] {
+        let dock = PanelLayout::new(width, 720.0, None, true);
+        let title = dock.preview_title();
+        assert!(dock.bounds.contains_rect(title));
+        assert!(title.w > 0.0);
+        assert!(title.x + title.w <= dock.dismiss_preview.x);
+    }
+}

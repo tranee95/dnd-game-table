@@ -1143,8 +1143,23 @@ fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &m
     }
 }
 
+/// The campaign list reserves the right side of the scene tiles.
+pub(super) fn tiles_width(screen: Screen, w: f32, h: f32) -> f32 {
+    if screen == Screen::Campaign {
+        super::campaign_panel::layout(w, h, false, false).bounds.x
+    } else {
+        w
+    }
+}
+
 /// What lies under the mouse, top layer first.
-fn hover_at(library: &Library, page: &Page, window: &Window, cursor: Vec2) -> Option<Hover> {
+fn hover_at(
+    library: &Library,
+    page: &Page,
+    window: &Window,
+    cursor: Vec2,
+    tile_width: f32,
+) -> Option<Hover> {
     let (w, h) = (window.width(), window.height());
     if let Some(dialog) = &library.dialog {
         let (r, answers) = dialog.rects(w, h);
@@ -1177,7 +1192,7 @@ fn hover_at(library: &Library, page: &Page, window: &Window, cursor: Vec2) -> Op
         .map(Hover::Button)
         .or_else(|| {
             tiles_below_header(
-                w,
+                tile_width,
                 h,
                 page.tiles.len(),
                 library.scroll,
@@ -1263,7 +1278,7 @@ pub(super) fn screen_input(
         return;
     }
     // The click that brought this screen up belongs to the one before.
-    if screen.is_changed() || library.scene_panel.captures_input() {
+    if screen.is_changed() || library.scene_panel.consumed() {
         dropped.clear();
         keys.clear();
         wheel.clear();
@@ -1332,15 +1347,16 @@ pub(super) fn screen_input(
     }
     let themes = theme_names(pack.as_deref());
     let (w, h) = (window.width(), window.height());
+    let tile_width = tiles_width(*screen, w, h);
     let snapshot = page(&library, *screen, w, &themes);
     let keys_of: Vec<String> = snapshot.tiles.iter().map(|t| t.key.clone()).collect();
     let actions = snapshot.actions.clone();
     let top = HEADER_HEIGHT + snapshot.header_offset();
     let hover = window
         .cursor_position()
-        .and_then(|c| hover_at(&library, &snapshot, window, c));
+        .and_then(|c| hover_at(&library, &snapshot, window, c, tile_width));
     drop(snapshot);
-    scroll_registry(&mut library, &mut wheel, w, h, keys_of.len(), top);
+    scroll_registry(&mut library, &mut wheel, tile_width, h, keys_of.len(), top);
     set_hover(&mut library, hover);
     set_cursor(&mut commands, entity, icon, hover.is_some());
     let Some(cursor) = window.cursor_position() else {

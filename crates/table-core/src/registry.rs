@@ -142,6 +142,15 @@ pub struct TileRect {
 }
 
 impl TileRect {
+    /// A fully visible rectangle, allowing for floating-point layout rounding.
+    #[must_use]
+    pub fn contains_rect(&self, other: Self) -> bool {
+        other.x >= self.x
+            && other.y >= self.y
+            && other.x + other.w <= self.x + self.w + 0.01
+            && other.y + other.h <= self.y + self.h + 0.01
+    }
+
     /// The point lies inside: left and top edges in, right and bottom out.
     #[must_use]
     pub fn contains(&self, x: f32, y: f32) -> bool {

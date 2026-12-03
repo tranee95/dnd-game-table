@@ -285,7 +285,14 @@ The campaign menu has three tabs for scenes, handouts and audio. On the map thos
 tabs occupy a single GM-only panel below the ribbon, immediately left of the palette
 and minimap. The Scenes footer button toggles the scene panel. Audio opens its live
 page directly. `campaign_panel::PanelLayout` supplies the header, body and footer
-geometry for drawing and input. Closing the panel discards the transient scene
+geometry for drawing and input. The Scenes tab always displays its list in the
+campaign menu. Tiles and their actions use the space to its left. A short window
+pages the panel contents vertically below the wrapped ribbon. The header and tab
+strip stay visible. The pinned minimap and palette still accept pointer input.
+Clicking the ribbon or the palette search transfers focus to the editor and dismisses
+the private campaign panel. While the native import worker finishes, its pane stays open
+to publish the batch. Leaving Audio ends its audition. Live voices continue.
+Closing the panel discards the transient scene
 selection. Closing only its frame keeps the list open. These controls do not dispatch
 scene confirmation, curtain or audio playback commands.
 
