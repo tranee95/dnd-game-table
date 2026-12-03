@@ -12,10 +12,10 @@ pub const MENU_TITLES: [&str; 7] = [
     "Файл",
     "Карта",
     "Сцена",
-    "Этажи",
     "Заклинания",
     "Заметки",
     "Вид",
+    "Этажи",
 ];
 
 #[must_use]
@@ -23,7 +23,7 @@ pub fn menu_titles() -> [&'static str; 7] {
     match crate::preferences::language() {
         crate::preferences::Language::Russian => MENU_TITLES,
         crate::preferences::Language::English => {
-            ["File", "Map", "Scene", "Floors", "Spells", "Notes", "View"]
+            ["File", "Map", "Scene", "Spells", "Notes", "View", "Floors"]
         }
     }
 }
@@ -72,10 +72,10 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
         file,
         map_title,
         scene_title,
-        floors_title,
         spells_title,
         notes_title,
         view_title,
+        floors_title,
     ] = menu_titles();
     let back = if info.in_campaign {
         crate::tr!(
@@ -112,10 +112,6 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     menus.push(BarMenu {
         title: scene_title.to_owned(),
         entries: scene_menu.0.into_iter().skip(1).collect(),
-    });
-    menus.push(BarMenu {
-        title: floors_title.to_owned(),
-        entries: floor_menu(scene),
     });
     let mut spells = Menu(
         SPELLS
@@ -210,6 +206,10 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     menus.push(BarMenu {
         title: view_title.to_owned(),
         entries: view,
+    });
+    menus.push(BarMenu {
+        title: floors_title.to_owned(),
+        entries: floor_menu(scene),
     });
     menus
 }
