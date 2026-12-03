@@ -100,13 +100,14 @@ pub(crate) fn background_updates(app: &mut App) {
         Update,
         (|mut updater: ResMut<crate::updater::Updater>| updater.start())
             .after(TableSet::Screens)
-            .run_if(resource_exists::<startup::Ready>.and(run_once)),
+            .run_if(resource_exists::<startup::Ready>.and_then(run_once)),
     )
     // Last precedes frame presentation. Give the first menu frame a chance to render.
     .add_systems(
         Last,
-        crate::updater::poll
-            .run_if(resource_exists::<startup::Ready>.and(not(resource_added::<startup::Ready>))),
+        crate::updater::poll.run_if(
+            resource_exists::<startup::Ready>.and_then(not(resource_added::<startup::Ready>)),
+        ),
     );
 }
 
