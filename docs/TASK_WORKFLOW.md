@@ -10,6 +10,17 @@
 - Read the relevant code and tests. For a behavior change, write a regression test, use the check runner to verify the expected failure, then commit `test: ...`. Implement the smallest fix or feature and verify that the same test passes.
 - Read a skill when its trigger matches the task. Keep project skills for recurring specialist work, with short descriptions and references loaded as needed. Store deterministic commands in `tools/` and project conventions in `AGENTS.md` or the relevant guide.
 
+### Clean Windows test profile
+
+From the repository root, launch a built game with a fresh profile in PowerShell 7.4 or later. Use a new profile path for a first-run test and reuse the path to test a subsequent launch.
+
+```powershell
+$gameEnvironment = .\tools\prepare-test-profile.ps1 -ProfilePath '.\target\qa\Clean profile'
+Start-Process -FilePath '.\target\debug\dnd-table.exe' -Environment $gameEnvironment
+```
+
+The helper creates `Documents` for the game library and `AppData\Local` for Windows and the graphics driver. `Start-Process` applies the returned paths to the game process.
+
 ## Review and check in parallel
 
 For changes limited to documentation or contributor rules, make a `docs:` commit.
