@@ -763,18 +763,17 @@ pub(super) fn draw(
                 if reorder {
                     pen.button(drag, "≡", ACTIVE);
                 }
-                let title = TileRect {
-                    x: rect.x + if reorder { drag.w } else { 0.0 },
-                    ..rect
-                };
-                let name = super::library_draw::clip(name, if today && !reorder { 26 } else { 31 });
-                pen.text(title, &name, 15.0, TEXT, false);
-                if today && !reorder {
-                    let marker = TileRect {
-                        x: action.x - 84.0,
-                        w: 84.0,
-                        ..rect
-                    };
+                let (title, marker) = layout.row_labels(i, reorder, today);
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                let capacity = ((title.w - 16.0) / (15.0 * 0.6)) as usize;
+                pen.text(
+                    title,
+                    &super::library_draw::clip(name, capacity),
+                    15.0,
+                    TEXT,
+                    false,
+                );
+                if let Some(marker) = marker {
                     pen.text(
                         marker,
                         crate::tr!("На сегодня", "For today"),

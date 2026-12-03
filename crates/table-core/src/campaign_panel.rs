@@ -181,6 +181,32 @@ impl PanelLayout {
             .map(|(_, tab)| PanelAction::Open(tab))
     }
 
+    /// Name and optional preparation badge between the interactive row controls.
+    #[must_use]
+    pub fn row_labels(
+        &self,
+        index: usize,
+        reorder: bool,
+        today: bool,
+    ) -> (TileRect, Option<TileRect>) {
+        let (row, drag, action) = self.row(index);
+        let x = if reorder { drag.x + drag.w } else { row.x };
+        let marker = (today && !reorder).then_some(TileRect {
+            x: action.x - 84.0,
+            w: 84.0,
+            ..row
+        });
+        let end = marker.map_or(action.x, |m| m.x);
+        (
+            TileRect {
+                x,
+                w: (end - x).max(0.0),
+                ..row
+            },
+            marker,
+        )
+    }
+
     #[must_use]
     pub fn row(&self, index: usize) -> (TileRect, TileRect, TileRect) {
         #[allow(clippy::cast_precision_loss)]
