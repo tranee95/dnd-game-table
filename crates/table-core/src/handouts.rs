@@ -375,7 +375,7 @@ impl PanelLayout {
 
     #[must_use]
     pub fn new(width: f32, height: f32, centered: bool) -> Self {
-        let w = (width - 24.0).clamp(1.0, 470.0);
+        let w = if centered { width - 24.0 } else { width * 0.53 }.clamp(1.0, 470.0);
         let x = if centered {
             (width - w) * 0.5
         } else {

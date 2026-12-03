@@ -142,6 +142,34 @@ pub(super) fn clip(text: &str, n: usize) -> String {
     }
 }
 
+/// Shortens a panel label using its available width and the UI font size.
+pub(super) fn fitted_label(text: &str, width: f32, font_size: f32) -> String {
+    let room = (width - 12.0).max(0.0);
+    let mut used = 0.0;
+    let mut before_ellipsis = 0;
+    for (i, ch) in text.char_indices() {
+        // Use extra room for uppercase Cyrillic, wide Latin letters and fallback fonts.
+        let em = match ch {
+            ' ' | '.' | ',' | ':' | 'i' | 'l' => 0.43,
+            'W' | 'M' | 'm' | 'w' | 'ж' | 'ш' | 'щ' | 'ы' | 'ю' | 'ф' => 1.0,
+            'а'..='я' | 'ё' | 'a'..='z' | '0'..='9' => 0.72,
+            _ => 1.12,
+        };
+        if used + font_size <= room {
+            before_ellipsis = i;
+        }
+        used += em * font_size;
+        if ch.is_control() || used > room {
+            return if room >= font_size {
+                format!("{}…", &text[..before_ellipsis])
+            } else {
+                String::new()
+            };
+        }
+    }
+    text.to_owned()
+}
+
 /// The picture of a scene: its textures shrunk, or plain colours without a pack.
 pub(super) fn make_preview(scene: &Scene, pack: Option<&Pack>) -> Image {
     let light = compute_lightmap(scene, LightLevel::Bright, &[]);

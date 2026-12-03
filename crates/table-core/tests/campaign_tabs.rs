@@ -7,8 +7,8 @@ fn live_panel_leaves_the_palette_and_footer_accessible() {
     assert!((layout.bounds.x + layout.bounds.w - (1280.0 - SIDE_WIDTH)).abs() < f32::EPSILON);
     assert!(layout.bounds.y > 0.0);
     assert!(layout.bounds.y + layout.bounds.h <= layout.tab.y);
-    assert!(layout.frame.y >= layout.bounds.y);
-    assert!(layout.show.y + layout.show.h <= layout.bounds.y + layout.bounds.h);
+    assert!(layout.preview.frame.y >= layout.bounds.y);
+    assert!(layout.preview.show.y + layout.preview.show.h <= layout.bounds.y + layout.bounds.h);
 }
 
 #[test]
@@ -31,7 +31,7 @@ fn footer_routes_to_scenes_or_live_audio_from_every_tab() {
         assert_eq!(hit(layout.tab), Some(scenes));
         assert_eq!(hit(layout.audio), Some(PanelAction::LiveAudio));
         assert_eq!(hit(layout.close), active.map(|_| PanelAction::Close));
-        assert_eq!(hit(layout.dismiss_preview), None);
+        assert_eq!(hit(layout.preview.close), None);
         for (rect, tab) in layout
             .tabs
             .into_iter()
@@ -55,8 +55,10 @@ fn short_dock_pages_keep_each_control_reachable_below_wrapped_tools() {
     };
     assert!(on_a_page(|dock| dock.search));
     assert!(on_a_page(|dock| dock.row(0).0));
-    assert!(on_a_page(|dock| dock.frame));
-    assert!(on_a_page(|dock| dock.show));
+    for page in 0..=first.last_page {
+        assert_eq!(layout(page).preview.frame, first.preview.frame);
+        assert_eq!(layout(page).preview.show, first.preview.show);
+    }
     assert!(on_a_page(|dock| table_core::handouts::PanelLayout::within(
         dock.content
     )
@@ -92,8 +94,8 @@ fn preview_heading_leaves_room_for_dismiss_in_the_narrow_menu() {
     for width in [420.0, 1280.0] {
         let dock = PanelLayout::new(width, 720.0, None, true);
         let title = dock.preview_title();
-        assert!(dock.bounds.contains_rect(title));
+        assert!(title.x + title.w <= dock.bounds.x);
         assert!(title.w > 0.0);
-        assert!(title.x + title.w <= dock.dismiss_preview.x);
+        assert!(title.x + title.w <= dock.preview.close.x);
     }
 }

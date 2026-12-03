@@ -11,7 +11,7 @@ use bevy::sprite::Anchor;
 use bevy::text::TextLayoutInfo;
 use bevy::window::PrimaryWindow;
 use table_core::campaign::{Campaign, CampaignSceneId, SceneSelection};
-use table_core::campaign_panel::{PanelAction, PanelLayout, Row, Tab, rows};
+use table_core::campaign_panel::{PanelAction, PanelLayout, Row, Tab, map_and_player_frame, rows};
 use table_core::preview::{PropPicture, draft_frame};
 use table_core::registry::TileRect;
 use table_core::screens::edit_text;
@@ -255,13 +255,25 @@ pub(super) fn input(
         wheel.clear();
         return;
     }
+    let over_preview = |at: Vec2| {
+        library.scene_panel.selection.selected().is_some()
+            && [
+                layout.preview.frame,
+                layout.preview.close,
+                layout.preview.show,
+                layout.preview_title(),
+            ]
+            .into_iter()
+            .any(|r| hit(r, at))
+    };
+    let over_preview = cursor.is_some_and(over_preview);
     let over_list = cursor.is_some_and(|at| hit(layout.bounds, at));
     if !live && mouse.just_pressed(MouseButton::Left) {
         library.scene_panel.search_focused = cursor.is_some_and(|at| hit(layout.search, at));
     }
     let input_for_list = live || library.scene_panel.search_focused;
     let mut consumed = live
-        || (over_list
+        || ((over_list || over_preview)
             && (mouse.just_pressed(MouseButton::Left)
                 || mouse.just_pressed(MouseButton::Right)
                 || !wheel.is_empty()));
@@ -311,7 +323,8 @@ pub(super) fn input(
     if scroll == 0.0 && !dropping && !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    let Some(at) = cursor.filter(|p| hit(layout.bounds, *p) && layout.body.contains(p.x, p.y))
+    let Some(at) = cursor
+        .filter(|p| over_preview || (hit(layout.bounds, *p) && layout.body.contains(p.x, p.y)))
     else {
         if library.scene_panel.dragging.is_some() && !mouse.pressed(MouseButton::Left) {
             library.scene_panel.dragging = None;
@@ -372,7 +385,7 @@ pub(super) fn input(
         if let Some(id) = previous {
             select(&mut library, id);
         }
-    } else if library.scene_panel.selection.selected().is_some() && body_hit(layout.show) {
+    } else if library.scene_panel.selection.selected().is_some() && hit(layout.preview.show, at) {
         if super::library_actions::show_campaign_scene(
             &mut Ctx {
                 library: &mut library,
@@ -386,8 +399,7 @@ pub(super) fn input(
                 ..default()
             };
         }
-    } else if library.scene_panel.selection.selected().is_some() && hit(layout.dismiss_preview, at)
-    {
+    } else if library.scene_panel.selection.selected().is_some() && hit(layout.preview.close, at) {
         library.scene_panel.selection.cancel();
         library.scene_panel.error = None;
     } else {
@@ -519,7 +531,6 @@ struct CachedFrame {
     id: CampaignSceneId,
     viewport: Viewport,
     image: Handle<Image>,
-    pixels: Vec2,
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -584,9 +595,6 @@ pub(super) fn draw(
             },
         );
         let (label, playing) = super::audio::live_label(&library);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let max_chars = ((layout.audio.w - 12.0) / 8.5).max(1.0) as usize;
-        let label = super::library_draw::clip(&label, max_chars);
         pen.button(
             layout.audio,
             &label,
@@ -656,16 +664,15 @@ pub(super) fn draw(
     } else {
         "—"
     };
-    let name = super::library_draw::clip(on_table, 34);
     pen.text(
         header(layout.content.y),
-        &crate::tr_format!("На столе: {name}", "On the table: {name}"),
+        &crate::tr_format!("На столе: {on_table}", "On the table: {on_table}"),
         15.0,
         MUTED,
         false,
     );
     pen.rect(layout.search, BUTTON, 82.0);
-    let search = super::library_draw::clip(&panel.search, 36);
+    let search = panel.search.as_str();
     pen.text(
         layout.search,
         if search.is_empty() {
@@ -674,7 +681,7 @@ pub(super) fn draw(
                 "Find a location in the campaign"
             )
         } else {
-            &search
+            search
         },
         15.0,
         if search.is_empty() { MUTED } else { TEXT },
@@ -791,8 +798,6 @@ pub(super) fn draw(
                     })
                 },
             );
-            #[allow(clippy::cast_precision_loss)]
-            let pixels = Vec2::new(picture.width as f32, picture.height as f32);
             let image = images.add(Image::new(
                 Extent3d {
                     width: picture.width,
@@ -809,91 +814,64 @@ pub(super) fn draw(
                 id,
                 viewport,
                 image,
-                pixels,
             });
         }
-        let title = super::library_draw::clip(&scene.name, 27);
+        pen.clip = None;
+        let preview = layout.preview;
         pen.rect(
             TileRect {
-                y: layout.frame.y - 32.0,
-                h: 32.0,
-                ..layout.frame
+                y: preview.close.y,
+                h: preview.close.h,
+                ..preview.frame
             },
             BACK,
             81.0,
         );
-        pen.text(
-            TileRect {
-                y: layout.frame.y - 32.0,
-                h: 30.0,
-                w: layout.frame.w - 32.0,
-                ..layout.frame
-            },
-            &crate::tr_format!("Предпросмотр · {title}", "Preview · {title}"),
-            15.0,
-            TEXT,
-            false,
-        );
-        pen.button(layout.dismiss_preview, "×", BUTTON);
-        pen.rect(layout.frame, Color::BLACK, 82.0);
+        pen.text(layout.preview_title(), &scene.name, 15.0, TEXT, false);
+        pen.rect(preview.frame, Color::BLACK, 82.0);
         if let Some(frame) = &cache.frame {
-            let fit = (layout.frame.w / frame.pixels.x).min(layout.frame.h / frame.pixels.y);
-            let (w, h) = (frame.pixels.x * fit, frame.pixels.y * fit);
-            let rect = TileRect {
-                x: layout.frame.x + (layout.frame.w - w) / 2.0,
-                y: layout.frame.y + (layout.frame.h - h) / 2.0,
-                w,
-                h,
-            };
+            let (rect, outline) = map_and_player_frame(preview.frame, scene.grid(), viewport);
             pen.sprite(
                 Sprite {
                     image: frame.image.clone(),
-                    custom_size: Some(Vec2::new(w, h)),
+                    custom_size: Some(Vec2::new(rect.w, rect.h)),
                     ..default()
                 },
                 rect,
                 83.0,
             );
-            let grid = scene.grid();
-            let shown = viewport.for_scene(grid).shown(grid);
-            #[allow(clippy::cast_precision_loss)]
-            let (fw, fh) = (
-                rect.w * shown.cols as f32 / grid.cols() as f32,
-                rect.h * shown.rows as f32 / grid.rows() as f32,
-            );
+            let stroke_x = outline.w.min(1.0);
+            let stroke_y = outline.h.min(1.0);
             let gold = Color::srgb(1.0, 0.80, 0.36);
             for edge in [
                 TileRect {
-                    w: fw,
-                    h: 1.0,
-                    ..rect
+                    h: stroke_y,
+                    ..outline
                 },
                 TileRect {
-                    y: rect.y + fh - 1.0,
-                    w: fw,
-                    h: 1.0,
-                    ..rect
+                    y: outline.y + outline.h - stroke_y,
+                    h: stroke_y,
+                    ..outline
                 },
                 TileRect {
-                    w: 1.0,
-                    h: fh,
-                    ..rect
+                    w: stroke_x,
+                    ..outline
                 },
                 TileRect {
-                    x: rect.x + fw - 1.0,
-                    w: 1.0,
-                    h: fh,
-                    ..rect
+                    x: outline.x + outline.w - stroke_x,
+                    w: stroke_x,
+                    ..outline
                 },
             ] {
                 pen.rect(edge, gold, 83.5);
             }
         }
         pen.button(
-            layout.show,
+            preview.show,
             crate::tr!("Показать на столе", "Show on the table"),
             ACTIVE,
         );
+        pen.button(preview.close, "×", BUTTON);
     } else {
         cache.frame = None;
     }

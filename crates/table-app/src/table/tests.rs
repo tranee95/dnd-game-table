@@ -536,7 +536,7 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
     app.update();
 
     let closed = super::campaign_panel::layout(1280.0, 720.0, false, false);
-    let preview = super::campaign_panel::layout(1280.0, 720.0, false, true);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, false, true).preview;
     let center = |r: TileRect| Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
     let point_at = |app: &mut App, r| {
         app.world_mut()
@@ -598,11 +598,11 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         .clone();
     let before_cancel = std::fs::read(path.join("demo.ron")).unwrap();
     let closed = super::campaign_panel::layout(1280.0, 720.0, true, false);
-    let preview = super::campaign_panel::layout(1280.0, 720.0, true, true);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, true, true).preview;
     click(&mut app, closed.tab);
     press(&mut app, window, KeyCode::KeyM, "МЕЛЬНИЦА");
     click(&mut app, closed.row(1).0);
-    click(&mut app, preview.dismiss_preview);
+    click(&mut app, preview.close);
     assert_eq!(std::fs::read(path.join("demo.ron")).unwrap(), before_cancel);
     assert_eq!(
         app.world().get::<Visibility>(cover),
@@ -1243,6 +1243,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
             Update,
             (
                 library::autosave.run_if(resource_equals(Screen::Edit)),
+                super::handouts::menu_picture,
                 super::image_board::handle_input,
                 super::image_board::draw,
                 library::show_curtain,
@@ -1302,6 +1303,29 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     assert_eq!(imported.search("", None).count(), 2);
     let map = imported.search("City", None).next().unwrap().id();
     let portrait = imported.search("culprit", None).next().unwrap().id();
+
+    let dock = super::campaign_panel::layout(1280.0, 720.0, false, true).preview;
+    let side = PanelLayout::within(table_core::registry::TileRect {
+        x: dock.bounds.x,
+        w: dock.bounds.w,
+        ..dock.content
+    });
+    let private = dock.preview;
+    let menu_image = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Sprite, With<super::handouts::MenuPicture>>()
+            .iter(world)
+            .find(|sprite| sprite.image != Handle::default())
+            .map(|sprite| sprite.image.clone())
+    };
+    click_rect(&mut app, side.row(0));
+    assert!(menu_image(&mut app).is_none());
+    click_rect(&mut app, private.show);
+    let presented = menu_image(&mut app).unwrap();
+    click_rect(&mut app, side.row(1));
+    click_rect(&mut app, private.close);
+    assert_eq!(menu_image(&mut app), Some(presented));
 
     {
         let mut lib = app.world_mut().resource_mut::<library::Library>();
@@ -1396,7 +1420,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         .session
         .apply(None, Command::CampaignHandouts);
     app.update();
-    let private = super::campaign_panel::layout(1280.0, 720.0, true, true);
+    let private = super::campaign_panel::layout(1280.0, 720.0, true, true).preview;
     click_rect(&mut app, layout.row(0));
     assert!(
         app.world()
@@ -1441,7 +1465,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     press(&mut app, gm, KeyCode::KeyC, "Culprit");
     assert_eq!(tv_contents(&mut app), (3, vec!["1".into(), "●".into()]));
     click_rect(&mut app, layout.row(0));
-    click_rect(&mut app, private.dismiss_preview);
+    click_rect(&mut app, private.close);
     assert_eq!(
         app.world().resource::<Table>().session.active_handout(),
         Some(map)
@@ -1603,7 +1627,7 @@ fn evening_in_a_migrated_campaign() {
     let click_rect =
         |app: &mut App, rect: TileRect| click(app, rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     let layout = super::campaign_panel::layout(1280.0, 720.0, false, false);
-    let preview = super::campaign_panel::layout(1280.0, 720.0, false, true);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, false, true).preview;
     let current = |app: &App, channel| {
         app.world()
             .resource::<library::Library>()
@@ -1620,7 +1644,7 @@ fn evening_in_a_migrated_campaign() {
     assert_eq!(current(&app, music).unwrap().track, tracks[0]);
     let rain = current(&app, ambience).unwrap().id;
     let layout = super::campaign_panel::layout(1280.0, 720.0, true, false);
-    let preview = super::campaign_panel::layout(1280.0, 720.0, true, true);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, true, true).preview;
     click_rect(&mut app, layout.audio);
     let body = layout.content;
     let audio = |app: &mut App, x: f32, y: f32| click(app, body.x + x, body.y + y);
@@ -1676,6 +1700,7 @@ fn evening_in_a_migrated_campaign() {
     );
     assert_eq!(current(&app, music), Some(playing_music));
     assert_eq!(current(&app, ambience).unwrap().id, rain);
+    let preview = layout.preview;
     click_rect(&mut app, preview.show);
     assert_eq!(
         app.world().resource::<Table>().session.scene.name,
