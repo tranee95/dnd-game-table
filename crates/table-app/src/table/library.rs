@@ -30,8 +30,9 @@ use table_core::screens::{
     edit_text, escape_step, header_buttons, hit, menu_rects, start_buttons, tile_actions,
     tiles_below_header,
 };
-use table_core::store::{TRASH, load_campaigns, load_registry};
+use table_core::store::{TRASH, load_registry};
 
+use table_core::nav::Nav;
 use table_core::scene::FloorDetails;
 use table_core::screens::{FloorAction, SceneField, floor_panel_buttons, new_scene_fields};
 
@@ -407,11 +408,21 @@ pub(super) struct Library {
 
 impl Library {
     pub(super) fn new(root: &std::path::Path) -> Self {
+        let dir = data_scenes_dir(root);
+        let campaigns_dir = data_campaigns_dir(root);
+        let notice = table_core::store::recover_campaign_entry(&dir, &campaigns_dir)
+            .err()
+            .map(|error| {
+                crate::tr_format!(
+                    "Не удалось восстановить добавление сцены: {error}",
+                    "Could not recover a scene addition: {error}"
+                )
+            });
         Self {
             resources: None,
             unavailable: HashMap::new(),
-            dir: data_scenes_dir(root),
-            campaigns_dir: data_campaigns_dir(root),
+            dir,
+            campaigns_dir,
             scenes: Vec::new(),
             trash: Vec::new(),
             campaigns: Vec::new(),
@@ -433,7 +444,7 @@ impl Library {
             audio_panel_closed: false,
             note_text_history: std::collections::VecDeque::new(),
             hover: None,
-            notice: None,
+            notice,
             previews: HashMap::new(),
             open: None,
             saved_copy: None,
@@ -454,9 +465,18 @@ impl Library {
 
     /// Reads the folders again; pictures are made anew when drawn.
     pub fn reload(&mut self) {
-        let (scenes, errors) = load_registry(&self.dir);
+        let ((scenes, errors), (campaigns, campaign_errors)) =
+            match table_core::store::load_registry_and_campaigns(&self.dir, &self.campaigns_dir) {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    self.notice = Some(crate::tr_format!(
+                        "Не удалось прочитать реестр и кампании: {error}",
+                        "Could not read the registry and campaigns: {error}"
+                    ));
+                    return;
+                }
+            };
         let (trash, _) = load_registry(&self.dir.join(TRASH));
-        let (campaigns, campaign_errors) = load_campaigns(&self.campaigns_dir);
         self.scenes = scenes;
         self.trash = trash;
         self.campaigns = campaigns;

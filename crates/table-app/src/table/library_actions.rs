@@ -16,8 +16,8 @@ use table_core::screens::{
     CampaignButton, FloorAction, RegistryButton, TileAction, ceiling_height, new_scene_size,
 };
 use table_core::store::{
-    create_scene, free_file_name, read_scene, restore_scene, save_campaign, save_scene, scene_path,
-    trash_campaign, trash_scene,
+    add_registry_campaign_entry, create_scene, free_file_name, read_scene, restore_scene,
+    save_campaign, save_scene, trash_campaign, trash_scene,
 };
 
 use super::library::{Button, Ctx, Dialog, Library, Opened, Screen, navigate};
@@ -589,26 +589,26 @@ pub(super) fn save_new_scene(ctx: &mut Ctx, mut scene: Scene) -> bool {
 }
 
 fn save_registry_entry(library: &mut Library, file: &str, scene: &Scene) -> Result<Opened, String> {
-    create_scene(&library.dir, file, scene).map_err(|e| e.to_string())?;
     if !library.picking {
+        create_scene(&library.dir, file, scene).map_err(|e| e.to_string())?;
         return Ok(Opened::Registry(file.to_owned()));
     }
-    let saved = library
+    let campaign_file = library
         .campaign
         .clone()
-        .ok_or_else(|| crate::tr!("Кампания недоступна", "Campaign unavailable").to_owned())
-        .and_then(|campaign| {
-            update_campaign(library, &campaign, |c| {
-                c.add_scene_copy(scene, Some(file.to_owned()))
-            })
-            .map(|id| Opened::Campaign { file: campaign, id })
-        });
-    if let Err(error) = &saved
-        && let Err(cleanup) = std::fs::remove_file(scene_path(&library.dir, file))
-    {
-        return Err(format!("{error}. {file}: {cleanup}"));
-    }
-    saved
+        .ok_or_else(|| crate::tr!("Кампания недоступна", "Campaign unavailable").to_owned())?;
+    let dir = library.dir.clone();
+    let campaigns_dir = library.campaigns_dir.clone();
+    let campaign = library
+        .campaign_mut(&campaign_file)
+        .ok_or_else(|| crate::tr!("Кампания недоступна", "Campaign unavailable").to_owned())?;
+    let id =
+        add_registry_campaign_entry(&dir, &campaigns_dir, &campaign_file, campaign, file, scene)
+            .map_err(|e| e.to_string())?;
+    Ok(Opened::Campaign {
+        file: campaign_file,
+        id,
+    })
 }
 
 /// Copies a registry scene into the open campaign and prepares its preview.
@@ -847,6 +847,7 @@ pub(super) fn write_open_scene(library: &mut Library, table: &mut Table, now: f6
 #[allow(clippy::unwrap_used)]
 mod campaign_entry_tests {
     use super::*;
+    use table_core::store::scene_path;
 
     #[test]
     fn mixed_import_persists_each_good_entry_and_copy() {
@@ -883,13 +884,18 @@ mod campaign_entry_tests {
         library.campaign = Some("one".into());
         library.picking = true;
         let scene = Scene::new("room", GridSize::new(2, 2).unwrap(), ThemeId(0));
-        let dir = library.campaigns_dir.clone();
-        library.campaigns_dir = root.path().join("blocked");
-        std::fs::write(&library.campaigns_dir, b"x").unwrap();
+        save_campaign(
+            &library.campaigns_dir,
+            "one",
+            library.current_campaign().unwrap().1,
+        )
+        .unwrap();
+        let blocked = library.campaigns_dir.join("one.ron.tmp");
+        std::fs::create_dir(&blocked).unwrap();
         assert!(save_registry_entry(&mut library, "room", &scene).is_err());
         assert!(!scene_path(&library.dir, "room").exists());
         assert!(library.current_campaign().unwrap().1.scenes().is_empty());
-        library.campaigns_dir = dir;
+        std::fs::remove_dir(blocked).unwrap();
         assert!(matches!(
             save_registry_entry(&mut library, "room", &scene).unwrap(),
             Opened::Campaign { .. }
