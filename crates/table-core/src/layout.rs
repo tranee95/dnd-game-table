@@ -10,8 +10,8 @@ pub const SIDE_WIDTH: f32 = 340.0;
 /// Thickness of the rulers along the map.
 pub const RULER: f32 = 22.0;
 /// Height of the status bar at the bottom.
-pub const STATUS_HEIGHT: f32 = 58.0;
-pub const STATUS_LINE_HEIGHT: f32 = 26.0;
+pub const STATUS_HEIGHT: f32 = 64.0;
+pub const STATUS_LINE_HEIGHT: f32 = 32.0;
 
 /// Floor shortcuts occupy the upper row of the footer, outside the map.
 #[must_use]
