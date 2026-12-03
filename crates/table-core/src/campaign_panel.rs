@@ -267,7 +267,7 @@ impl PanelLayout {
     #[must_use]
     pub fn navigation(&self, live: bool, open: Option<Tab>, x: f32, y: f32) -> Option<PanelAction> {
         if live && self.tab.contains(x, y) {
-            return Some(if open == Some(Tab::Scenes) {
+            return Some(if open.is_some() {
                 PanelAction::Close
             } else {
                 PanelAction::Open(Tab::Scenes)
