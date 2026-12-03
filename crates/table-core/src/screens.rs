@@ -459,6 +459,13 @@ pub fn search_rect(width: f32) -> TileRect {
     }
 }
 
+/// Centers of the players, last session and locations captions below the toolbar.
+#[must_use]
+pub fn campaign_caption_centers() -> [f32; 3] {
+    let first = MARGIN + BUTTON_HEIGHT + 12.0;
+    [first, first + 18.0, first + 36.0]
+}
+
 /// Where the tiles go: everything under the header.
 #[must_use]
 pub fn tiles_layout(width: f32, height: f32, count: usize, scroll: f32) -> TileLayout {
@@ -911,6 +918,17 @@ mod tests {
             campaign_tile_actions(),
             [TileAction::Open, TileAction::Rename, TileAction::Delete]
         );
+    }
+
+    #[test]
+    fn campaign_caption_rows_fit_between_the_toolbar_and_scrolling_tiles() {
+        let [first, second, heading] = campaign_caption_centers();
+        let toolbar_bottom = MARGIN + BUTTON_HEIGHT;
+        let half_line = 9.0;
+        assert!(first - half_line >= toolbar_bottom + 2.0);
+        assert!(second - first >= 2.0 * half_line);
+        assert!(heading - second >= 2.0 * half_line);
+        assert!(heading + half_line <= HEADER_HEIGHT - 6.0);
     }
 
     #[test]
