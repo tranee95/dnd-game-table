@@ -110,6 +110,32 @@ impl PanelLayout {
         }
     }
 
+    /// Space for the scene name and optional plan marker between the row buttons.
+    #[must_use]
+    pub fn scene_labels(
+        &self,
+        index: usize,
+        today: bool,
+        reorder: bool,
+    ) -> (TileRect, Option<TileRect>) {
+        let (row, drag, action) = self.row(index);
+        let badge = (today && !reorder).then_some(TileRect {
+            x: action.x - 84.0,
+            w: 84.0,
+            ..row
+        });
+        let x = if reorder { drag.x + drag.w } else { row.x };
+        let right = badge.map_or(action.x, |rect| rect.x);
+        (
+            TileRect {
+                x,
+                w: (right - x).max(0.0),
+                ..row
+            },
+            badge,
+        )
+    }
+
     #[must_use]
     pub fn row(&self, index: usize) -> (TileRect, TileRect, TileRect) {
         #[allow(clippy::cast_precision_loss)]

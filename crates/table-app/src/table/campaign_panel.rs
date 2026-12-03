@@ -398,7 +398,7 @@ impl PanelPen<'_, '_, '_> {
         let x = if centered { r.x + r.w / 2.0 } else { r.x + 8.0 };
         self.commands.spawn((
             ScenePanelPart,
-            Text2d::new(label),
+            Text2d::new(super::library_draw::fitted_label(label, r.w, size)),
             ui_font(size),
             TextColor(color),
             if centered {
@@ -509,16 +509,15 @@ pub(super) fn draw(
     } else {
         "—"
     };
-    let name = super::library_draw::clip(on_table, 34);
     pen.text(
         header(36.0),
-        &crate::tr_format!("На столе: {name}", "On the table: {name}"),
+        &crate::tr_format!("На столе: {on_table}", "On the table: {on_table}"),
         15.0,
         MUTED,
         false,
     );
     pen.rect(layout.search, BUTTON, 82.0);
-    let search = super::library_draw::clip(&panel.search, 36);
+    let search = panel.search.as_str();
     pen.text(
         layout.search,
         if search.is_empty() {
@@ -527,7 +526,7 @@ pub(super) fn draw(
                 "Find a location in the campaign"
             )
         } else {
-            &search
+            search
         },
         15.0,
         if search.is_empty() { MUTED } else { TEXT },
@@ -589,18 +588,9 @@ pub(super) fn draw(
                 if reorder {
                     pen.button(drag, "≡", ACTIVE);
                 }
-                let title = TileRect {
-                    x: rect.x + if reorder { drag.w } else { 0.0 },
-                    ..rect
-                };
-                let name = super::library_draw::clip(name, if today && !reorder { 26 } else { 31 });
-                pen.text(title, &name, 15.0, TEXT, false);
-                if today && !reorder {
-                    let marker = TileRect {
-                        x: action.x - 84.0,
-                        w: 84.0,
-                        ..rect
-                    };
+                let (title, marker) = layout.scene_labels(i, today, reorder);
+                pen.text(title, name, 15.0, TEXT, false);
+                if let Some(marker) = marker {
                     pen.text(
                         marker,
                         crate::tr!("На сегодня", "For today"),
@@ -664,9 +654,6 @@ pub(super) fn draw(
             });
         }
         let preview = preview_layout(size.x, size.y, layout.bounds.x, *screen == Screen::Edit);
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let title =
-            super::library_draw::clip(&scene.name, ((preview.frame.w - 48.0) / 10.0) as usize);
         pen.rect(
             TileRect {
                 y: preview.frame.y - 32.0,
@@ -683,7 +670,7 @@ pub(super) fn draw(
                 w: preview.frame.w - 32.0,
                 ..preview.frame
             },
-            &title,
+            &scene.name,
             15.0,
             TEXT,
             false,

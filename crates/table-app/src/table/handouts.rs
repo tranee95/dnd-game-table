@@ -21,7 +21,7 @@ use table_core::store::save_campaign;
 use super::Table;
 use super::image_board;
 use super::library::{Library, Opened, set_cursor};
-use super::library_draw::{BACK, DIM, Pen, TEXT, clip};
+use super::library_draw::{BACK, DIM, Pen, TEXT, clip, fitted_label};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -573,11 +573,6 @@ pub(super) fn panel_input(
     }
 }
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn fitted_label(text: &str, width: f32) -> String {
-    clip(text, ((width - 10.0) / 9.0).max(1.0) as usize)
-}
-
 struct Control {
     rect: TileRect,
     label: String,
@@ -602,7 +597,7 @@ impl Layout<'_> {
         };
         self.controls.push(Control {
             rect,
-            label: fitted_label(&label.into(), w),
+            label: fitted_label(&label.into(), w, 15.0),
             action,
         });
     }
@@ -836,7 +831,7 @@ impl Panel {
             (Mode::Prepare(_), false) => crate::tr!("Из кампании", "From campaign"),
         };
         pen.text(
-            &fitted_label(title, panel.w - 100.0),
+            &fitted_label(title, panel.w - 100.0, 17.0),
             panel.x + 12.0,
             panel.y + 24.0,
             17.0,
@@ -854,7 +849,7 @@ impl Panel {
             };
             pen.rect(header, BACK, 38.0);
             pen.text(
-                &fitted_label(card.name(), header.w - private.close.w - 8.0),
+                &fitted_label(card.name(), header.w - private.close.w - 8.0, 15.0),
                 header.x + 6.0,
                 header.y + header.h * 0.5,
                 15.0,
@@ -917,7 +912,7 @@ impl Panel {
                 },
             );
             pen.text(
-                &fitted_label(card.name(), rect.w - 78.0),
+                &fitted_label(card.name(), rect.w - 78.0, 16.0),
                 rect.x + 78.0,
                 rect.y + 15.0,
                 16.0,
@@ -954,7 +949,7 @@ impl Panel {
             ),
         };
         pen.text(
-            &fitted_label(self.notice.as_deref().unwrap_or(hint), panel.w - 24.0),
+            &fitted_label(self.notice.as_deref().unwrap_or(hint), panel.w - 24.0, 13.0),
             panel.x + 12.0,
             panel.y + panel.h - 25.0,
             13.0,
