@@ -25,7 +25,7 @@ use std::collections::BinaryHeap;
 
 use crate::grid::CellPos;
 use crate::light::{CELL_FT, LightMap, LightSource, compute_scene_lightmap_with_barriers};
-use crate::scene::{Blocks, CellKind, NewObject, Rotation, Scene};
+use crate::scene::{Blocks, NewObject, Rotation, Scene};
 
 /// A point on the map in cells: (0, 0) is the top-left corner of the map, (x + 0.5, y + 0.5)
 /// the center of cell (x, y).
@@ -532,6 +532,7 @@ pub fn covered(scene: &Scene, area: &Area) -> Vec<CellPos> {
         let high = ((o + reach_cells).ceil().max(0.0) as u32).min(max);
         low..high
     };
+    let projects_lower = scene.projected_lower_floor().is_some();
     let starts = start_cells(scene, area.origin);
     let walked = match (reach, area.shape) {
         (Reach::Spread, Shape::Sphere { radius_ft }) => {
@@ -543,10 +544,7 @@ pub fn covered(scene: &Scene, area: &Area) -> Vec<CellPos> {
     for y in span(area.origin.y, grid.rows()) {
         for x in span(area.origin.x, grid.cols()) {
             let pos = CellPos::new(x, y);
-            let Some(cell) = scene.cell(pos) else {
-                continue;
-            };
-            if cell.kind == CellKind::Void {
+            if !scene.active_surface_at(pos, projects_lower) {
                 continue;
             }
             let shaped = inside(area, Point::center(pos));
@@ -1012,7 +1010,7 @@ mod tests {
     use crate::demo::demo_tavern;
     use crate::grid::GridSize;
     use crate::light::{LightLevel, LightSource, compute_lightmap};
-    use crate::scene::{Cell, ThemeId};
+    use crate::scene::{Cell, CellKind, ThemeId};
 
     /// A floor field with walls where the picture has `#` and void where it has a space.
     fn field(rows: &[&str]) -> Scene {
@@ -1146,14 +1144,10 @@ mod tests {
         let cells = covered(&scene, &sphere(15, 2.0, 2.0, Reach::Through));
         assert!(has(&cells, 3, 2), "the wall");
         assert!(has(&cells, 4, 2), "behind the wall");
-        assert!(!has(&cells, 0, 2), "the void around the map");
+        assert!(has(&cells, 0, 2), "outdoor ground at the grid edge");
         for reach in Reach::ALL {
             let cells = covered(&scene, &sphere(15, 2.0, 2.0, reach));
-            assert!(
-                cells
-                    .iter()
-                    .all(|c| scene.cell(*c).unwrap().kind != CellKind::Void)
-            );
+            assert!(cells.iter().all(|&pos| scene.grid().contains(pos)));
         }
     }
 

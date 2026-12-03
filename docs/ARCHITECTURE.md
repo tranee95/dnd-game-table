@@ -184,7 +184,10 @@ brightness and applies each floor's own fog. From below it provides only the ove
 and its marked edges, with a translucent footprint that leaves the hall grid readable.
 `table/draw.rs` draws both textures and props at their respective depths, and
 `table/floors.rs` paints the annotations. `preview::floor_frame` shares the projection and
-mark geometry with the table. The preview uses reduced static textures and props.
+mark geometry with the table. Spell origins and area slices use the same active surface: outdoor
+materials carry spells across the grid, while a balcony cutaway carries rays through air
+and shows the affected cells on the exposed lower surface. Walls, closed doors and area-blocking
+objects still constrain sight and spread. The preview uses reduced static textures and props.
 The plus and minus buttons next to the minimap change that same calibration.
 The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed.
 Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
