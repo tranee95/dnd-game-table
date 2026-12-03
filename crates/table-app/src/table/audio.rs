@@ -101,9 +101,13 @@ impl Panel {
 
     pub(super) fn live(file: String, scene: CampaignSceneId) -> Self {
         let mut panel = Self::new(file, Some(scene));
-        panel.live = true;
-        panel.switch(Page::Live);
+        panel.show_live();
         panel
+    }
+
+    pub(super) fn show_live(&mut self) {
+        self.live = true;
+        self.switch(Page::Live);
     }
 
     fn switch(&mut self, page: Page) {
@@ -210,7 +214,7 @@ impl Panel {
             library.audio_panel = Some(panel);
         } else {
             preview.stop();
-            library.audio_panel_closed = true;
+            library.closed_this_frame.audio = true;
         }
     }
 
@@ -283,6 +287,10 @@ impl Panel {
 
     fn error(&mut self, error: &impl std::fmt::Display) {
         self.notice = Some(error.to_string());
+    }
+
+    pub(super) const fn importing(&self) -> bool {
+        self.picker.is_some()
     }
 
     fn start_picker(&mut self, library: &Library) {
@@ -414,7 +422,7 @@ impl Panel {
     fn activate(&mut self, action: Action, library: &mut Library, preview: &mut Preview) -> bool {
         match action {
             Action::Back if matches!(self.page, Page::Live | Page::Library | Page::Scene) => {
-                return false;
+                return self.importing();
             }
             Action::Back => self.switch(self.return_to),
             Action::Library => self.switch(Page::Library),

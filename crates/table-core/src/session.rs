@@ -286,28 +286,38 @@ impl Session {
         }
     }
 
+    fn spell_barriers(&self, floor: usize) -> Scene {
+        use crate::spells::{Cast, SPELLS, with_casts};
+        let casts: Vec<_> = self
+            .spells_on_floor(floor)
+            .iter()
+            .filter_map(|spell| {
+                SPELLS.get(spell.spell).map(|definition| Cast {
+                    lasting: definition.lasting,
+                    cells: &spell.cells,
+                })
+            })
+            .collect();
+        with_casts(&self.scene.at_floor(floor), &casts)
+    }
+
+    /// Selects an origin on the active floor, including barriers from existing spells.
+    pub fn choose_spell_caster(&mut self, pos: CellPos) {
+        let map = self.spell_barriers(self.scene.active_floor());
+        if crate::spells::floors::can_cast_from(&map, pos) {
+            self.spell_caster = Some(map.landing(pos));
+        }
+    }
+
     #[must_use]
     pub fn spell_preview(
         &self,
         floor: usize,
         area: crate::spells::Area,
     ) -> Option<Result<Vec<Vec<CellPos>>, crate::scene::Landing>> {
-        use crate::spells::{Cast, SPELLS, with_casts};
         let caster = self.spell_caster?;
         let maps: Vec<_> = (0..self.scene.floors().len())
-            .map(|i| {
-                let casts: Vec<_> = self
-                    .spells_on_floor(i)
-                    .iter()
-                    .filter_map(|spell| {
-                        SPELLS.get(spell.spell).map(|definition| Cast {
-                            lasting: definition.lasting,
-                            cells: &spell.cells,
-                        })
-                    })
-                    .collect();
-                with_casts(&self.scene.at_floor(i), &casts)
-            })
+            .map(|i| self.spell_barriers(i))
             .collect();
         Some(crate::spells::floors::preview(&maps, caster, floor, area))
     }
@@ -353,6 +363,12 @@ impl Session {
         self.spell_caster = None;
         self.spell_target = None;
         true
+    }
+
+    /// Stable floor indices follow creation order, independently of elevation.
+    pub fn cycle_floor(&mut self) -> bool {
+        let next = (self.scene.active_floor() + 1) % self.scene.floors().len();
+        self.select_floor(next)
     }
 
     pub fn show_selected_floor(&mut self) -> bool {
@@ -1505,6 +1521,7 @@ impl Session {
             // Saving, leaving and the note dialog need the registry: the autosave does them.
             Command::SaveScene
             | Command::Floors
+            | Command::FloorAction(_)
             | Command::SceneAudio
             | Command::CampaignHandouts
             | Command::PrepareHandouts
@@ -1512,6 +1529,12 @@ impl Session {
             | Command::AddNoteAt(_)
             | Command::EditNoteAt(_)
             | Command::FloorPosition(_) => self.wants = Some(command),
+            Command::CycleFloor => {
+                self.cycle_floor();
+            }
+            Command::ShowFloor => {
+                self.show_selected_floor();
+            }
             Command::SetBalcony(cell, mark, enabled) => {
                 self.scene.set_balcony_mark(cell, mark, enabled);
             }

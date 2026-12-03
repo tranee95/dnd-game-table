@@ -19,8 +19,8 @@ use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::{Ceiling, Scene};
 use table_core::screens::{FloorAction, SceneField, floor_panel_buttons, new_scene_fields};
 use table_core::screens::{
-    HEADER_HEIGHT, MARGIN, StartItem, menu_rects, search_rect, start_buttons, tiles_layout,
-    title_left,
+    HEADER_HEIGHT, MARGIN, campaign_caption_centers, menu_rects, search_rect, start_buttons,
+    tiles_below_header, title_left,
 };
 
 use super::library::{
@@ -55,6 +55,7 @@ pub(super) struct Pen<'w, 's, 'a> {
     pub(super) height: f32,
     /// Depth of the text drawn next: over its own backs, under what lies above them.
     z: f32,
+    pub(super) clip: Option<TileRect>,
 }
 
 impl Pen<'_, '_, '_> {
@@ -81,6 +82,12 @@ impl Pen<'_, '_, '_> {
         color: Color,
         anchor: Anchor,
     ) {
+        if self
+            .clip
+            .is_some_and(|v| y - size / 2.0 < v.y || y + size / 2.0 > v.y + v.h)
+        {
+            return;
+        }
         let at = self.at(x, y, self.z);
         self.commands.spawn((
             ScreenPart,
@@ -94,6 +101,9 @@ impl Pen<'_, '_, '_> {
     }
 
     pub(super) fn image(&mut self, image: Handle<Image>, r: TileRect, z: f32) {
+        if self.clip.is_some_and(|v| !v.contains_rect(r)) {
+            return;
+        }
         let at = self.at(r.x + r.w / 2.0, r.y + r.h / 2.0, z);
         self.commands.spawn((
             ScreenPart,
@@ -132,6 +142,34 @@ pub(super) fn clip(text: &str, n: usize) -> String {
     }
 }
 
+/// Shortens a panel label using its available width and the UI font size.
+pub(super) fn fitted_label(text: &str, width: f32, font_size: f32) -> String {
+    let room = (width - 12.0).max(0.0);
+    let mut used = 0.0;
+    let mut before_ellipsis = 0;
+    for (i, ch) in text.char_indices() {
+        // Use extra room for uppercase Cyrillic, wide Latin letters and fallback fonts.
+        let em = match ch {
+            ' ' | '.' | ',' | ':' | 'i' | 'l' => 0.43,
+            'W' | 'M' | 'm' | 'w' | 'ж' | 'ш' | 'щ' | 'ы' | 'ю' | 'ф' => 1.0,
+            'а'..='я' | 'ё' | 'a'..='z' | '0'..='9' => 0.72,
+            _ => 1.12,
+        };
+        if used + font_size <= room {
+            before_ellipsis = i;
+        }
+        used += em * font_size;
+        if ch.is_control() || used > room {
+            return if room >= font_size {
+                format!("{}…", &text[..before_ellipsis])
+            } else {
+                String::new()
+            };
+        }
+    }
+    text.to_owned()
+}
+
 /// The picture of a scene: its textures shrunk, or plain colours without a pack.
 pub(super) fn make_preview(scene: &Scene, pack: Option<&Pack>) -> Image {
     let light = compute_lightmap(scene, LightLevel::Bright, &[]);
@@ -168,6 +206,7 @@ pub(super) fn draw_screens(
     pack: Option<Res<Pack>>,
     logo: Option<Res<Logo>>,
     mut images: ResMut<Assets<Image>>,
+    updater: Res<crate::updater::Updater>,
     settings: Res<Settings>,
     displays: Res<Displays>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
@@ -183,7 +222,7 @@ pub(super) fn draw_screens(
     let size = (window.width() as u32, window.height() as u32);
     let fresh = library.is_changed()
         || screen.is_changed()
-        || (*screen == Screen::Start && settings.is_changed())
+        || (*screen == Screen::Start && (settings.is_changed() || updater.is_changed()))
         || (settings.open && displays.is_changed())
         || pack.as_ref().is_some_and(Res::is_changed)
         || logo.as_ref().is_some_and(Res::is_changed)
@@ -200,19 +239,34 @@ pub(super) fn draw_screens(
         width: window.width(),
         height: window.height(),
         z: 12.0,
+        clip: None,
     };
+    if *screen == Screen::Campaign
+        && (library.audio_panel.is_some() || library.handouts.panel.is_some())
+        && let Some((_, campaign)) = library.current_campaign()
+    {
+        pen.text(
+            &clip(&campaign.name, 52),
+            MARGIN,
+            MARGIN + 20.0,
+            24.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+    }
     if let Some(panel) = &library.handouts.panel {
         pen.z = 40.0;
         panel.draw(&mut pen, &library, &mut images, &mut thumbnails);
         return;
     }
     if let Some(panel) = &library.audio_panel {
+        pen.z = 40.0;
         panel.draw(&mut pen, &library, window.cursor_position());
         return;
     }
     match *screen {
         Screen::Start if settings.open => draw_settings(&mut pen, &settings, &displays, &library),
-        Screen::Start => draw_start(&mut pen, &library, logo.as_deref()),
+        Screen::Start => draw_start(&mut pen, &library, logo.as_deref(), &updater),
         // Over the map only a dialog is drawn.
         Screen::Edit => {
             draw_dialog(&mut pen, &library);
@@ -224,7 +278,14 @@ pub(super) fn draw_screens(
             let themes = theme_names(pack.as_deref());
             let made = {
                 let page = page(&library, *screen, pen.width, &themes);
-                draw_page(&mut pen, &library, &page, pack.as_deref(), &mut images)
+                draw_page(
+                    &mut pen,
+                    &library,
+                    &page,
+                    *screen,
+                    pack.as_deref(),
+                    &mut images,
+                )
             };
             // Not a change to redraw for: the pictures are drawn already.
             library.bypass_change_detection().previews.extend(made);
@@ -235,9 +296,14 @@ pub(super) fn draw_screens(
     }
 }
 
-fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
+fn draw_start(
+    pen: &mut Pen,
+    library: &Library,
+    logo: Option<&Logo>,
+    updater: &crate::updater::Updater,
+) {
     let buttons = start_buttons(pen.width, pen.height);
-    let top = buttons.first().map_or(200.0, |(_, r)| r.y);
+    let top = buttons[0].1.y;
     let middle = pen.width / 2.0;
     if let Some(logo) = logo {
         let r = start_logo(pen.width, pen.height, logo.size);
@@ -264,36 +330,11 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
     );
     for (item, r) in buttons {
         let lit = library.hover == Some(Hover::Start(item));
-        let back = match (item.enabled(), lit) {
-            (false, _) => PANEL,
-            (true, true) => HOVER,
-            (true, false) => BUTTON,
-        };
-        pen.rect(r, back, 11.0);
-        let (label, note) = if item.enabled() {
-            (TEXT, DIM)
-        } else {
-            (GREYED, GREYED)
-        };
+        pen.rect(r, if lit { HOVER } else { BUTTON }, 11.0);
         let x = r.x + 24.0;
-        pen.text(
-            item.label(),
-            x,
-            r.y + 26.0,
-            21.0,
-            label,
-            Anchor::CENTER_LEFT,
-        );
-        pen.text(item.note(), x, r.y + 51.0, 13.0, note, Anchor::CENTER_LEFT);
-        if item != StartItem::Import {
-            let mark = TileRect {
-                x: r.x,
-                y: r.y,
-                w: 4.0,
-                h: r.h,
-            };
-            pen.rect(mark, ACCENT, 11.5);
-        }
+        pen.text(item.label(), x, r.y + 26.0, 21.0, TEXT, Anchor::CENTER_LEFT);
+        pen.text(item.note(), x, r.y + 51.0, 13.0, DIM, Anchor::CENTER_LEFT);
+        pen.rect(TileRect { w: 4.0, ..r }, ACCENT, 11.5);
     }
     let gear = settings_gear(pen.width);
     pen.rect(gear, BUTTON, 11.0);
@@ -321,7 +362,76 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
         DIM,
         Anchor::BOTTOM_LEFT,
     );
+    draw_update(pen, updater);
     draw_notice(pen, library);
+}
+
+fn draw_update(pen: &mut Pen, updater: &crate::updater::Updater) {
+    if updater.status.label.is_empty() {
+        return;
+    }
+    let panel = table_core::screens::update_card(pen.width, pen.height);
+    pen.rect(panel, PANEL, pen.z - 2.0);
+    let x = panel.x + 12.0;
+    if updater.failed {
+        let retry = table_core::screens::update_retry(pen.width, pen.height);
+        pen.text(
+            crate::tr!("Ошибка обновления", "Update failed"),
+            x,
+            panel.y + 14.0,
+            15.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+        let mut detail = updater.status.label.chars().take_while(|c| !c.is_control());
+        // Reserve room for the retry button even at the minimum GM window size.
+        let detail_limit = if panel.w < 350.0 { 13 } else { 18 };
+        let mut short = detail.by_ref().take(detail_limit).collect::<String>();
+        if detail.next().is_some() {
+            short.push('…');
+        }
+        pen.text(&short, x, panel.y + 32.0, 12.0, DIM, Anchor::CENTER_LEFT);
+        pen.button(retry, crate::tr!("Повторить", "Retry"), false);
+    } else {
+        pen.text(
+            &updater.status.label,
+            x,
+            panel.y + 16.0,
+            15.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+        if let Some(percent) = updater.status.percent {
+            pen.text(
+                crate::tr!(
+                    "Автоперезапуск после проверки — в главном меню.",
+                    "After verification, restart waits for the main menu."
+                ),
+                x,
+                panel.y + 50.0,
+                12.0,
+                DIM,
+                Anchor::CENTER_LEFT,
+            );
+            let track = TileRect {
+                x,
+                y: panel.y + 32.0,
+                w: panel.w - 24.0,
+                h: 5.0,
+            };
+            pen.rect(track, BUTTON, 11.4);
+            if percent > 0 {
+                pen.rect(
+                    TileRect {
+                        w: track.w * f32::from(percent) / 100.0,
+                        ..track
+                    },
+                    ACCENT,
+                    11.5,
+                );
+            }
+        }
+    }
 }
 
 #[allow(
@@ -511,10 +621,18 @@ fn draw_page(
     pen: &mut Pen,
     library: &Library,
     page: &Page,
+    screen: Screen,
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
 ) -> Vec<(String, Handle<Image>)> {
-    let made = draw_tiles(pen, library, page, pack, images);
+    let made = draw_tiles(
+        pen,
+        library,
+        page,
+        super::library::tiles_width(screen, pen.width, pen.height),
+        pack,
+        images,
+    );
     pen.z = 12.0;
     // The header lies over tiles scrolled under it.
     pen.rect(
@@ -522,13 +640,26 @@ fn draw_page(
             x: 0.0,
             y: 0.0,
             w: pen.width,
-            h: HEADER_HEIGHT - 4.0,
+            h: HEADER_HEIGHT + page.header_offset() - 4.0,
         },
         BACK,
         10.0,
     );
+    let title_right = page
+        .buttons
+        .iter()
+        .skip(1)
+        .filter(|(_, _, r)| (r.y - MARGIN).abs() < f32::EPSILON)
+        .map(|(_, _, r)| r.x)
+        .fold(pen.width - MARGIN, f32::min);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let title_limit = if library.picking {
+        (((title_right - title_left() - 8.0) / 14.0).max(1.0) as usize).min(40)
+    } else {
+        40
+    };
     pen.text(
-        &clip(&page.title, 40),
+        &clip(&page.title, title_limit),
         title_left(),
         MARGIN + 20.0,
         24.0,
@@ -538,23 +669,19 @@ fn draw_page(
     for (button, label, r) in &page.buttons {
         pen.button(*r, label, library.hover == Some(Hover::Button(*button)));
     }
+    let mut lines = search_rect(pen.width);
+    lines.y += page.header_offset();
     if page.search {
-        draw_search(pen, library);
+        draw_search(pen, library, lines);
     }
-    let lines = search_rect(pen.width);
-    let line_width = page
-        .buttons
-        .iter()
-        .find(|(button, _, _)| {
-            *button
-                == super::library::Button::Campaign(table_core::screens::CampaignButton::Handouts)
-        })
-        .map_or(lines.w, |(_, _, rect)| rect.x - MARGIN - 12.0);
+    let line_width = if screen == Screen::Campaign {
+        super::campaign_panel::layout(pen.width, pen.height, false, false).tabs[0].x - MARGIN - 12.0
+    } else {
+        lines.w
+    };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let line_limit = (line_width / 7.0) as usize;
-    for (i, line) in page.lines.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)]
-        let y = lines.y + 9.0 + i as f32 * 19.0;
+    for (line, y) in page.lines.iter().zip(campaign_caption_centers()) {
         pen.text(
             &clip(line, line_limit),
             MARGIN,
@@ -568,7 +695,7 @@ fn draw_page(
         pen.text(
             page.empty,
             pen.width / 2.0,
-            HEADER_HEIGHT + 80.0,
+            HEADER_HEIGHT + page.header_offset() + 80.0,
             16.0,
             DIM,
             Anchor::CENTER,
@@ -580,22 +707,22 @@ fn draw_page(
     made
 }
 
-fn draw_search(pen: &mut Pen, library: &Library) {
-    let r = search_rect(pen.width);
+fn draw_search(pen: &mut Pen, library: &Library, r: TileRect) {
     pen.rect(r, PANEL, 11.0);
     let y = r.y + r.h / 2.0;
     if library.search.is_empty() {
-        pen.text(
+        let hint = if library.picking && r.w < 470.0 {
+            crate::tr!(
+                "Поиск по названию, #тегу или теме",
+                "Search by name, #tag or theme"
+            )
+        } else {
             crate::tr!(
                 "Поиск: название, #тег или тема. Просто начните печатать",
                 "Search by name, #tag or theme. Just start typing"
-            ),
-            r.x + 12.0,
-            y,
-            14.0,
-            GREYED,
-            Anchor::CENTER_LEFT,
-        );
+            )
+        };
+        pen.text(hint, r.x + 12.0, y, 14.0, GREYED, Anchor::CENTER_LEFT);
     } else {
         let caret = if library.dialog.is_none() { "|" } else { "" };
         let text = format!("{}{caret}", library.search);
@@ -608,10 +735,17 @@ fn draw_tiles(
     pen: &mut Pen,
     library: &Library,
     page: &Page,
+    width: f32,
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
 ) -> Vec<(String, Handle<Image>)> {
-    let layout = tiles_layout(pen.width, pen.height, page.tiles.len(), library.scroll);
+    let layout = tiles_below_header(
+        width,
+        pen.height,
+        page.tiles.len(),
+        library.scroll,
+        HEADER_HEIGHT + page.header_offset(),
+    );
     let mut made = Vec::new();
     pen.z = 3.0;
     for (i, tile) in page.tiles.iter().enumerate() {
@@ -721,11 +855,9 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
             "",
             crate::tr!("Закрыть", "Close"),
         ),
-        Dialog::FloorValue { action, .. } => (
-            floor_action_title(*action).to_owned(),
-            "",
-            crate::tr!("Готово", "Done"),
-        ),
+        Dialog::FloorValue { action, .. } => {
+            (action.title().to_owned(), "", crate::tr!("Готово", "Done"))
+        }
         Dialog::DeleteScene { name, .. } => (
             crate::tr_format!("Удалить «{}»?", "Delete “{}”?", clip(name, 28)),
             crate::tr!(
@@ -753,8 +885,8 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
                 clip(name, 24)
             ),
             crate::tr!(
-                "Её изменения в этой кампании пропадут; в реестре сцена останется.",
-                "Campaign changes will be lost. The library scene will remain."
+                "Копию можно восстановить из корзины этой кампании.",
+                "You can restore this copy from the campaign trash."
             ),
             crate::tr!("Убрать", "Remove"),
         ),
@@ -981,20 +1113,6 @@ fn marked(label: &str, checked: bool) -> String {
     format!("{mark}  {label}")
 }
 
-fn floor_action_title(action: FloorAction) -> &'static str {
-    match action {
-        FloorAction::Below => crate::tr!("Этаж ниже", "Floor below"),
-        FloorAction::Above => crate::tr!("Этаж выше", "Floor above"),
-        FloorAction::Add => crate::tr!("Добавить этаж выше", "Add floor above"),
-        FloorAction::Rename => crate::tr!("Имя этажа", "Floor name"),
-        FloorAction::Elevation => crate::tr!("Отметка пола, футы", "Floor elevation, feet"),
-        FloorAction::Ceiling => crate::tr!("Высота потолка, футы", "Ceiling height, feet"),
-        FloorAction::Preview => crate::tr!("Предпросмотр", "Preview"),
-        FloorAction::ShowOnTable => crate::tr!("Показать этаж на столе", "Show floor on table"),
-        FloorAction::ToggleContour => crate::tr!("Контур нижнего этажа", "Lower floor outline"),
-    }
-}
-
 #[allow(clippy::cast_precision_loss)]
 fn draw_floor_preview(
     pen: &mut Pen,
@@ -1085,7 +1203,7 @@ fn draw_floor_panel(pen: &mut Pen, r: TileRect, panel: &FloorPanel, hover: Optio
         Anchor::CENTER_LEFT,
     );
     for (action, rect) in floor_panel_buttons(r) {
-        let title = floor_action_title(action);
+        let title = action.title();
         let label = if action == FloorAction::ToggleContour {
             marked(title, panel.contour && panel.below)
         } else {

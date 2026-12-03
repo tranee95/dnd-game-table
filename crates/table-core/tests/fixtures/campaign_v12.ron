@@ -1,0 +1,43 @@
+(
+    format: 12,
+    campaign: (
+        name: "The tavern",
+        players: ["Mira"],
+        scenes: [(
+            id: (1),
+            source: None,
+            scene: (
+                stairs: [(ends: ((floor: 0, cell: (x: 0, y: 0)), (floor: 1, cell: (x: 0, y: 0))), open: true, manual_ft: Some(15), positions: [(name: "Lantern", feet: 5)])],
+                name: "Tavern",
+                theme: (0),
+                grid: (cols: 2, rows: 1),
+                floors: [
+                    (
+                        details: (name: "Hall", elevation_ft: 0, ceiling: Feet(20)),
+                        cells: [(kind: Floor, theme: (0), look: 0), (kind: Wall, theme: (0), look: 0)],
+                        objects: [],
+                        notes: [],
+                        next_id: 1,
+                        ambient: Bright,
+                        fog: (revealed: (len: 2, runs: [(0, 1)]), areas: [], next_area: 0),
+                    ),
+                    (
+                        details: (name: "Gallery", elevation_ft: 10, ceiling: OpenSky),
+                        floor_positions: [(pos: (x: 0, y: 0), label: "Mira")],
+                        cells: [(kind: Floor, theme: (0), look: 0), (kind: Void, theme: (0), look: 0)],
+                        objects: [],
+                        notes: [],
+                        next_id: 1,
+                        ambient: Dim,
+                        fog: (revealed: (len: 2, runs: [(0, 2)]), areas: [], next_area: 0),
+                    ),
+                ],
+                tags: [],
+            ),
+        )],
+        current: Some((1)),
+        next_id: 2,
+        journal: [],
+        handouts: (next_id: 0, cards: {}, scenes: {}),
+    ),
+)

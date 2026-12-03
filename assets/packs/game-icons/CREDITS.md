@@ -55,3 +55,4 @@ other franchises are not used.
 | Слабо освещено | candle-light.svg | Lorc |
 | Темнота | moon.svg | Lorc |
 | Убрать | trash-can.svg | Delapouite |
+| Следующий этаж мастера | stack.svg | [Delapouite](https://game-icons.net/1x1/delapouite/stack.html) |

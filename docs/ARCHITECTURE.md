@@ -110,7 +110,7 @@ with the adapter in `latest.log`. Development launches and the packaged game sha
 plugin. The `the_renderer_only_uses_vulkan` unit test reads the plugin configuration
 without creating a GPU device or opening either window.
 
-The packaged game checks GitHub Latest in `crates/table-app/src/updater.rs` before creating Bevy or its windows. After confirmation, self_update downloads the release ZIP and the game verifies its size and SHA-256. Assets are staged under `resources/<release tag>/assets` before self-replace installs the new game executable. The updated executable restarts once. Declining or failing an update continues the current game. Updater errors are logged under `%LOCALAPPDATA%/DnD Table/logs/updater.log`. Source builds without packaged assets skip the update check.
+The packaged game builds its first ready menu before starting the update worker. The executable enables this system after the screen systems. A worker in `crates/table-app/src/updater.rs` checks GitHub Latest, reports downloaded bytes, verifies size and SHA-256 and stages the executable and versioned assets under the installation lock. Starting with the following frame, the Last schedule consumes the prepared update once, after navigation, only on the start screen with settings closed. The menu shows status and supports retry. Source builds skip the network check.
 
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and
 packages the single game executable with versioned assets. `tools/build-setup.ps1` embeds that ZIP in the Windows setup
@@ -125,6 +125,7 @@ bilingual guide when a numeric version tag or `7.0.0a` (Cargo `7.0.0-alpha.1`) p
 `close_when_requested: false`, exit when the primary window closes), then `table::TablePlugin`.
 `build.rs` links the Windows icon resource. `window_icon.rs` applies it to both native
 windows when they open. The release scripts link the same icon into the game and setup.
+The start menu centres Scene editor (registry) above Campaigns and sessions and leaves room for the footer. Both accept clicks, Tab or arrow navigation and Enter or Space. Scene-file import is available in the registry and its campaign scene picker.
 The start menu displays the running binary's Cargo package version at the lower left.
 The gear at the upper right opens the language, data folder and display settings.
 `diagnostics.rs` adds a file layer for engine and editor events and captures Rust panic
@@ -179,9 +180,9 @@ cells relies on the fog layer covering everything**, except where core filters f
 (`Scene::shown_effects`, `spells::shown_cells`). Anything new drawn on the table must be
 filtered by the fog in core, not only covered by z order.
 The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
-The GM can enable a faint outline of the nearest lower floor through **Scene → Floors**.
+The GM can enable a faint outline of the nearest lower floor through **Floors → Manage floors**.
 Core supplies the edges of that floor’s terrain and the GM map draws them in one texture.
-The GM and the table select their floors independently. The Floors panel names both.
+The GM and the table select their floors independently. The GM footer names both, including in single-floor scenes. Its stack button cycles the GM floor in creation order and the adjacent eye shows it on the table. Both shortcuts keep the active campaign tab open. The top-level Floors menu follows View. It offers add, rename, elevation, ceiling, contour and preview actions and opens the full management panel. In a live campaign the Audio and Scenes buttons share the lower status line.
 **Show floor on table** changes the displayed floor while preserving the shared viewport,
 calibration, floor fog and curtain state. **Preview** uses the selected floor and live frame
 privately. When a gallery with balcony decking or a floor opening is above another floor,
@@ -190,7 +191,10 @@ brightness and applies each floor's own fog. From below it provides only the ove
 and its marked edges, with a translucent footprint that leaves the hall grid readable.
 `table/draw.rs` draws both textures and props at their respective depths, and
 `table/floors.rs` paints the annotations. `preview::floor_frame` shares the projection and
-mark geometry with the table. The preview uses reduced static textures and props.
+mark geometry with the table. Spell origins and area slices use the same active surface: outdoor
+materials carry spells across the grid, while a balcony cutaway carries rays through air
+and shows the affected cells on the exposed lower surface. Walls, closed doors and area-blocking
+objects still constrain sight and spread. The preview uses reduced static textures and props.
 The plus and minus buttons next to the minimap change that same calibration.
 The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed.
 Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
@@ -209,8 +213,9 @@ editing. **Scene → Scene handouts** opens the current scene's ordered links. F
 the GM can attach cards from the campaign and privately prepare the crop and numbered
 markers. **Scene → Campaign handouts** opens the live picker over the scene, with
 prepared cards first and the rest of the registry below. The picker is on the GM
-screen layer. A card click displays its image immediately using `table/image_board.rs`,
-which also handles the legacy image. The TV uses the picture and public marks only.
+screen layer. In both pickers a row selects a private full-image preview and × dismisses only that preview.
+Show on the table confirms presentation. In play, `table/image_board.rs` handles the live handout and legacy image.
+In the campaign menu the public image stays over the black cover until hidden or the GM leaves the campaign. The TV uses the picture and public marks only.
 The GM can place or move the map's party marker with **Party is here**. The live picker,
 presentation and return leave the scene and its table viewport in place, using the
 existing curtain on top of either picture or map. Showing a handout runs no scene
@@ -222,11 +227,12 @@ gameplay audio transitions.
 1. Input (keys, mouse, ribbon and menu clicks) is read by systems in `table.rs` and
    `table/*`. Menus and keys both produce a `menu::Command`. While a scene is open,
    editor and presentation shortcuts are handled by their own systems. The library
-   handles scene input only while its dialog is open.
+   captures input while its dialog is open and through the frame that closes it.
+   Editor and image-board shortcuts resume on the next frame.
 2. `Session::apply` (core) changes the session (scene edits, tool changes, view commands),
    called through `input::apply`. Saving, leaving and editor dialogs are passed to
    `library::autosave` through `session.wants`. Keys: `table_core::keys::command_for_key`.
-   The new-scene dialog sets the initial floor's ceiling. The **Scene → Floors** panel edits
+   The new-scene dialog sets the initial floor's ceiling. The **Floors → Manage floors** panel edits
    names, elevations and ceilings, creates empty upper floors and selects adjacent floors
    by elevation. The new floor is selected after checking that its scene or campaign still
    fits the file limit. Switching floors preserves the measurement and clears selection and undo history.
@@ -265,10 +271,14 @@ Screens: `Screen` decides which systems run. `Start` and library screens draw wi
 `library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
 Opening a scene: `library_actions::show_on_map` sets `Library.open`, calls `open_scene`,
 closes the curtain, switches to `Screen::Edit`.
-For campaigns, choosing a location (including Continue or Previous location) sets a GM-only
-selection. `preview::player_frame` uses the same entry viewport as `open_scene` and draws
-calibrated, turned terrain and props with the scene's light and fog. Cancel discards the selection and
-keeps the active map and journal. Confirmation flushes outstanding edits to the outgoing scene,
+On the campaign screen and the live map, the Scenes panel draws and hit-tests the same
+ordered rows from `campaign_panel::rows`. **All locations** is a static heading below
+**For today**. Searching filters the locations, and an empty campaign has its own message.
+Continue opens the saved current campaign copy directly in game mode behind the closed curtain.
+A campaign without a surviving current copy has no Continue button. Browsing a location
+(including Previous location) sets a GM-only
+selection. The central private preview fits the full map and outlines the entry viewport using calibrated whole cells and its quarter turn.
+Cancelling keeps the active map and journal. Confirmation flushes outstanding edits to the outgoing scene,
 atomically writes the campaign with the visit, then changes the live scene and opens the
 curtain. Scene-specific transitions can hook into the successful confirmation in
 `library_actions::show_campaign_scene`. Only a successful confirmation applies the saved
@@ -279,7 +289,22 @@ playback.
 Creating a scene asks for width and height from 1 to 1000 cells. Empty input uses 30 × 20.
 At distant GM zoom levels one overview texture replaces the individual terrain sprites.
 
-The **Audio** button on the campaign screen opens the library. **Scene → Scene audio**
+The campaign menu has three tabs for scenes, handouts and audio. On the map those
+tabs occupy a single GM-only panel below the ribbon, immediately left of the palette
+and minimap. The Scenes footer button toggles the scene panel. Audio opens its live
+page directly. `campaign_panel::PanelLayout` supplies the header, body and footer
+geometry for drawing and input. The Scenes tab always displays its list in the
+campaign menu. Tiles and their actions use the space to its left. A short window
+pages the panel contents vertically below the wrapped ribbon. The header and tab
+strip stay visible. The pinned minimap and palette still accept pointer input.
+Clicking the ribbon or the palette search transfers focus to the editor and dismisses
+the private campaign panel. While the native import worker finishes, its pane stays open
+to publish the batch. Leaving Audio ends its audition. Live voices continue.
+Closing the panel discards the transient scene
+selection. Closing only its frame keeps the list open. These controls do not dispatch
+scene confirmation, curtain or audio playback commands.
+
+The **Audio** tab on the campaign screen opens the library. **Scene → Scene audio**
 in a campaign scene opens the editor for its groups and transitions. The overlay consumes GM
 input and draws on the GM screen layer. Preview is explicit and uses the system default
 device for shared audio. The GM can select a separate device for private preview for the
@@ -299,7 +324,7 @@ Playback state starts empty on launch and is outside the scene and campaign form
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 10, `CAMPAIGN_FORMAT` 12). A scene stores a shared grid and independent
+(`SCENE_FORMAT` 10, `CAMPAIGN_FORMAT` 13). A scene stores a shared grid and independent
 floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
 Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
 Standalone format 6 belongs to the experimental large-map build and is refused.
@@ -329,6 +354,26 @@ length in 5 ft steps, sets enclosure, inspects the opposite end or routes via th
 `Session` keeps cumulative feet for each waypoint and a separate hover preview.
 `table/aids.rs` draws the selected floor's portion, destination labels and the 30 ft
 movement boundary on the GM map. The status line breaks down walking and stair distances.
+Campaign format 13 persists trashed campaign copies under their existing scene IDs.
+Earlier campaigns start with empty trash. Restoring a copy keeps its sound and handout
+links. Creating, generating or importing from the campaign picker adds scenes to both
+the registry and the campaign. Creation and generation open the campaign copy for editing
+behind the curtain. Successful batch import returns to the campaign list.
+
+`store::campaign_entry` coordinates the two file writes for each new or imported copy.
+The registry's private `.campaign-entry/` directory holds the staged scene, original
+campaign bytes and an intent with hashes of both campaign versions. The campaign is
+written first. Moving the staged scene into a free registry filename commits the pair.
+On reopening the library, an interrupted move can restore the original campaign bytes
+when the on-disk campaign still matches the interrupted write. Recovery preserves
+user-created registry files and subsequent campaign edits. Each campaign has a writer
+lock in the campaign directory's private `.campaign-locks/` folder. Ordinary saves,
+trash moves, publication and recovery acquire the same lock for that manifest. An editor
+retains the fingerprint of the version it loaded or saved. Its clones retain independent
+fingerprints so an older editor detects a conflict before replacing a newer manifest.
+The menu keeps its last readable snapshot when a writer is busy. It reports the read
+error and retries on entering a menu and once per second while the load is pending.
+
 Campaign format 6 adds ordered scene IDs for
 **For today** and the previous location ID. Earlier campaigns start with an empty selection
 of prepared scenes and no previous location. Format 3 introduced grids of up to 1000 cells
@@ -428,15 +473,15 @@ prop and protected masks. Protection takes precedence, with existing prop
 footprints, crossing approaches, notes, lights and effects also excluded. The
 pass changes eligible outdoor materials and adds nonblocking woodland plants.
 The `forest-fork.ron` integration test exercises the trail and clearing masks and
-a crossing. The registry dialog currently offers stone dungeon generation.
+a crossing. The registry dialog lists the available shipped biomes, settlements, castles, stone dungeons and crossings. Caves (`starter_caves`) and Crypts (`crypt_cave`) are separate choices, giving the shipped catalog 13 selectable layouts. Each selection regenerates the editable preview with the current dimensions, room count, density and seed. The biome plans in generation/landscape.rs resolve materials and furnishing zones from the merged catalog.
 
 ## First-run scenes
 
 `demo::starter` reads the authored plans in `crates/table-core/src/demo/starter_maps.ron`
 and `demo/biomes/` and builds 40 editable scenes with props, lights, effects, notes and
 named fog areas.
-At first launch with this collection, the default library installs the maps and opens
-the registry. Each completed file is published without replacing existing files.
+At first launch with this collection, the default library installs the maps. The GM
+starts in the main menu and opens the populated registry by choosing Scene Editor. Each completed file is published without replacing existing files.
 Identical copies are reused and name conflicts get numbered copies. The completion
 receipts in `.starter-scenes/<permanent plan ID>` keep subsequent releases from restoring
 deleted maps or overwriting edited ones. Assign a new stable ID to each new authored map.

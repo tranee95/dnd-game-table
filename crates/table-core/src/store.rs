@@ -2,6 +2,7 @@
 //! inside it, scenes from other GMs copied in after a check.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use crate::audio::audio_dir;
 use crate::campaign::Campaign;
@@ -12,10 +13,72 @@ use crate::files::{
 use crate::registry::{SceneEntry, file_name_for};
 use crate::scene::Scene;
 
+mod campaign_entry;
+pub use campaign_entry::{
+    add_registry_campaign_entry, load_registry_and_campaigns, recover_campaign_entry,
+};
+
 /// Extension of scene files.
 pub const SCENE_EXT: &str = "ron";
 /// Folder inside the registry where deleted scenes wait.
 pub const TRASH: &str = "trash";
+
+/// Editors clone campaigns before making changes. Each clone keeps its own last-seen version.
+#[derive(Debug, Default)]
+pub(crate) struct SavedRevision(Mutex<Option<(PathBuf, String)>>);
+
+impl SavedRevision {
+    fn current(&self) -> std::sync::MutexGuard<'_, Option<(PathBuf, String)>> {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn remember(&self, path: PathBuf, digest: String) {
+        *self.current() = Some((path, digest));
+    }
+
+    fn expected_at(&self, path: &Path) -> Option<String> {
+        if let Some((source, expected)) = self.current().as_ref()
+            && (source == path
+                || source
+                    .canonicalize()
+                    .ok()
+                    .zip(path.canonicalize().ok())
+                    .is_some_and(|(source, target)| source == target))
+        {
+            return Some(expected.clone());
+        }
+        None
+    }
+
+    fn verify(&self, path: &Path) -> Result<(), StoreError> {
+        if let Some(expected) = self.expected_at(path)
+            && campaign_entry::manifest_digest(path)?.as_ref() != Some(&expected)
+        {
+            return Err(FileError::Invalid(
+                "campaign changed on disk; reopen it before saving".into(),
+            )
+            .into());
+        }
+        Ok(())
+    }
+}
+
+impl Clone for SavedRevision {
+    fn clone(&self) -> Self {
+        Self(Mutex::new(self.current().clone()))
+    }
+}
+
+// Campaign equality compares game data, including across serialization and migration.
+impl PartialEq for SavedRevision {
+    fn eq(&self, _other: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for SavedRevision {}
 
 /// Why a registry file could not be read or written.
 #[derive(Debug)]
@@ -83,7 +146,10 @@ fn read_checked(path: &Path) -> Result<String, StoreError> {
 }
 
 /// Reads a scene file, refusing one too large before reading it all.
-fn read_scene(path: &Path) -> Result<Scene, StoreError> {
+///
+/// # Errors
+/// Returns an error for unreadable files, invalid scenes and unsupported formats.
+pub fn read_scene(path: &Path) -> Result<Scene, StoreError> {
     Ok(scene_from_ron(&read_checked(path)?)?)
 }
 
@@ -113,6 +179,26 @@ pub fn save_scene(dir: &Path, file: &str, scene: &Scene) -> Result<(), StoreErro
     std::fs::create_dir_all(dir)?;
     let text = scene_to_ron(scene)?;
     atomic_write(&scene_path(dir, file), text.as_bytes())?;
+    Ok(())
+}
+
+/// Publishes a complete registry entry only if the filename is still available.
+///
+/// # Errors
+/// Returns an error for invalid scenes, filesystem failures and filename collisions.
+pub fn create_scene(dir: &Path, file: &str, scene: &Scene) -> Result<(), StoreError> {
+    let text = scene_to_ron(scene)?;
+    create_manifest(dir, file, &text)
+}
+
+fn create_manifest(dir: &Path, file: &str, text: &str) -> Result<(), StoreError> {
+    use std::io::Write;
+    std::fs::create_dir_all(dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(text.as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(scene_path(dir, file))
+        .map_err(|e| e.error)?;
     Ok(())
 }
 
@@ -165,9 +251,8 @@ pub fn restore_scene(dir: &Path, file: &str) -> Result<String, StoreError> {
 /// The file is too large, not a scene, from a newer program or broken; or an I/O error.
 pub fn import_scene(dir: &Path, source: &Path) -> Result<String, StoreError> {
     let scene = read_scene(source)?;
-    let taken: Vec<String> = scene_files(dir).into_iter().map(|(n, _)| n).collect();
-    let name = file_name_for(&scene.name, &taken);
-    save_scene(dir, &name, &scene)?;
+    let name = free_file_name(dir, &scene.name);
+    create_scene(dir, &name, &scene)?;
     Ok(name)
 }
 
@@ -181,7 +266,13 @@ pub fn load_campaigns(dir: &Path) -> LoadedCampaigns {
     let mut loaded = Vec::new();
     let mut errors = Vec::new();
     for (file, path) in scene_files(dir) {
-        match read_checked(&path).and_then(|text| Ok(campaign_from_ron(&text)?)) {
+        match read_checked(&path).and_then(|text| {
+            let campaign = campaign_from_ron(&text)?;
+            campaign
+                .saved_revision
+                .remember(path.canonicalize()?, campaign_entry::digest(&text));
+            Ok(campaign)
+        }) {
             Ok(campaign) => loaded.push((file, campaign)),
             Err(e) => errors.push((file, e)),
         }
@@ -194,6 +285,7 @@ pub fn load_campaigns(dir: &Path) -> LoadedCampaigns {
 /// # Errors
 /// An I/O error. If moving the manifest fails, the audio directory is moved back.
 pub fn trash_campaign(dir: &Path, file: &str) -> Result<(), StoreError> {
+    let _writer = campaign_entry::manifest_lock(dir, file)?;
     let source = audio_dir(dir, file);
     if !source.try_exists()? {
         return trash_scene(dir, file);
@@ -233,11 +325,31 @@ pub fn trash_campaign(dir: &Path, file: &str) -> Result<(), StoreError> {
 /// Writes a campaign as `file.ron`, creating the folder if needed.
 ///
 /// # Errors
-/// Any I/O error; an old file of that name is then untouched.
+/// I/O errors, a busy manifest or a campaign that another editor changed after loading.
 pub fn save_campaign(dir: &Path, file: &str, campaign: &Campaign) -> Result<(), StoreError> {
-    std::fs::create_dir_all(dir)?;
+    let _writer = campaign_entry::manifest_lock(dir, file)?;
+    let path = scene_path(&dir.canonicalize()?, file);
+    campaign.saved_revision.verify(&path)?;
     let text = campaign_to_ron(campaign)?;
-    atomic_write(&scene_path(dir, file), text.as_bytes())?;
+    atomic_write(&path, text.as_bytes())?;
+    campaign
+        .saved_revision
+        .remember(path, campaign_entry::digest(&text));
+    Ok(())
+}
+
+/// Creates a new campaign under the filename previously chosen by its editor.
+///
+/// # Errors
+/// Returns an error if the filename is taken, the manifest is busy, or saving fails.
+pub fn create_campaign(dir: &Path, file: &str, campaign: &Campaign) -> Result<(), StoreError> {
+    let _writer = campaign_entry::manifest_lock(dir, file)?;
+    let path = scene_path(&dir.canonicalize()?, file);
+    let text = campaign_to_ron(campaign)?;
+    create_manifest(dir, file, &text)?;
+    campaign
+        .saved_revision
+        .remember(path, campaign_entry::digest(&text));
     Ok(())
 }
 

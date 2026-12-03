@@ -31,9 +31,6 @@ fn render_plugin() -> RenderPlugin {
 
 fn main() -> AppExit {
     let settings = table::Settings::default();
-    if updater::before_start() {
-        return AppExit::Success;
-    }
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -63,7 +60,7 @@ fn main() -> AppExit {
         diagnostics::render_error,
     ))
     .insert_resource(settings)
-    .add_plugins(table::TablePlugin)
+    .add_plugins((table::TablePlugin, table::background_updates))
     .add_systems(Startup, diagnostics::started);
     #[cfg(all(windows, target_env = "msvc"))]
     app.add_systems(Update, window_icon::apply);

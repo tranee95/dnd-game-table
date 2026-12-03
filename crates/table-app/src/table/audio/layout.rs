@@ -61,6 +61,8 @@ struct Line {
 }
 
 pub(super) struct WindowLayout {
+    body: TileRect,
+    viewport: TileRect,
     width: f32,
     height: f32,
     buttons: Vec<Button>,
@@ -80,7 +82,14 @@ impl WindowLayout {
         width: f32,
         height: f32,
     ) -> Self {
+        let dock = library
+            .scene_panel
+            .layout(width, height, panel.scene.is_some(), false);
+        let body = dock.content;
+        let (width, height) = (body.w, body.h);
         let mut ui = Self {
+            body,
+            viewport: dock.body,
             width,
             height,
             buttons: Vec::new(),
@@ -139,6 +148,17 @@ impl WindowLayout {
             Page::Delete(id) => ui.delete(panel, campaign, id),
             Page::Report => ui.report(panel),
         }
+        for button in &mut ui.buttons {
+            button.rect.x += body.x;
+            button.rect.y += body.y;
+        }
+        ui.buttons
+            .retain(|button| dock.body.contains_rect(button.rect));
+        ui.lines.retain(|line| {
+            let middle = body.y + line.y;
+            middle - line.size * 0.5 >= dock.body.y
+                && middle + line.size * 0.5 <= dock.body.y + dock.body.h
+        });
         ui
     }
 
@@ -803,16 +823,7 @@ impl WindowLayout {
     }
 
     pub(super) fn draw(self, pen: &mut Pen, cursor: Option<Vec2>) {
-        pen.rect(
-            TileRect {
-                x: 0.0,
-                y: 0.0,
-                w: self.width,
-                h: self.height,
-            },
-            BACK,
-            9.0,
-        );
+        pen.rect(self.viewport, BACK, 38.0);
         for line in self.lines {
             let width = self.width
                 - if line.size > 18.0 {
@@ -822,8 +833,8 @@ impl WindowLayout {
                 };
             pen.text(
                 &fit(&line.label, width, line.size),
-                Self::LEFT,
-                line.y,
+                self.body.x + Self::LEFT,
+                self.body.y + line.y,
                 line.size,
                 if line.size > 18.0 { TEXT } else { DIM },
                 Anchor::CENTER_LEFT,

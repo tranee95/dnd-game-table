@@ -31,7 +31,7 @@ Run in-person tabletop sessions with physical miniatures on a TV. The GM gets a 
 
 Download and run the Windows x64 setup EXE, connect the TV in **Extend** mode, then open the sample tavern from **Редактор сцен** (Scene Editor). Set the table grid size to match a miniature base and press `Space` to lift the curtain.
 
-При запуске `dnd-table.exe` проверяет стабильный релиз на GitHub. Если доступна новая версия, игра предлагает обновиться. После согласия он скачивает и устанавливает пакет. При отказе открывается установленная игра. При недоступной сети запускается установленная сборка. [Все способы установки и обновления / Full setup and update instructions](docs/USER_GUIDE.md)
+В главном меню игра автоматически проверяет и загружает стабильное обновление. После проверки пакета игра перезапускается из главного меню. Можно продолжить работу и вернуться в меню позже. [Все способы установки и обновления / Full setup and update instructions](docs/USER_GUIDE.md)
 
 ## Горячие клавиши
 

@@ -213,7 +213,7 @@ fn curtain_label(table: &Table) -> &'static str {
     }
 }
 
-fn decode(bytes: &[u8]) -> Result<([u32; 2], Image), String> {
+pub(super) fn decode(bytes: &[u8]) -> Result<([u32; 2], Image), String> {
     let rgba = decode_rgba(bytes)?;
     let size = [rgba.width(), rgba.height()];
     Ok((size, rgba_texture(size, rgba.into_raw())))
@@ -579,7 +579,7 @@ pub(super) fn handle_input(
     sync_picture(&mut state, board, &mut images);
     if entering
         || !window.focused
-        || library.dialog.is_some()
+        || library.dialog_captures_input()
         || library.scene_panel.captures_input()
         || library.handouts.panel.is_some()
         || library.handouts.closed_this_frame

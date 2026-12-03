@@ -98,7 +98,7 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
     std::fs::write(&recording, recording_bytes).unwrap();
     save_campaign(root.path(), file, &campaign).unwrap();
     let text = std::fs::read_to_string(manifest).unwrap();
-    assert!(text.contains("format: 12"));
+    assert!(text.contains("format: 13"));
     let (loaded, errors) = load_campaigns(root.path());
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(loaded[0].1, campaign);
@@ -202,6 +202,38 @@ fn ceiling_input_defaults_to_ten_and_can_select_open_sky() {
     assert_eq!(ceiling_height("0", false), None);
     assert_eq!(ceiling_height("-5", false), None);
     assert_eq!(ceiling_height("20", true), Some(Ceiling::OpenSky));
+}
+
+#[test]
+fn quick_floor_cycle_uses_creation_order_and_preserves_the_table() {
+    use table_core::calibration::Calibration;
+    use table_core::session::Session;
+    use table_core::viewport::{ScreenSize, Viewport};
+
+    let scene = scene_from_ron(include_str!("fixtures/scene_v5.ron")).unwrap();
+    let viewport = Viewport::new(
+        ScreenSize {
+            width_px: 640,
+            height_px: 480,
+        },
+        Calibration::default(),
+    );
+    let mut gm = Session::new(scene, viewport);
+    assert!(!gm.cycle_floor());
+    for name in ["Gallery", "Landing"] {
+        gm.try_add_floor_above(name, |_| Ok::<_, ()>(())).unwrap();
+    }
+    assert!(gm.scene.configure_floor("Landing", 5, Ceiling::Feet(10)));
+    for expected in [0, 1, 2] {
+        gm.apply(None, table_core::menu::Command::CycleFloor);
+        assert_eq!(gm.scene.active_floor(), expected);
+        assert_eq!(gm.table_floor(), 0);
+    }
+    gm.curtain.close();
+    gm.apply(None, table_core::menu::Command::ShowFloor);
+    assert_eq!(gm.table_floor(), 2);
+    assert!(gm.curtain.is_closed());
+    assert_eq!(gm.viewport, viewport);
 }
 
 #[test]

@@ -223,3 +223,42 @@ fn player_frame_masks_secret_doors_and_keeps_scene_lights_and_openings() {
     );
     assert_eq!(sample(5 * px / 2), flat[2]);
 }
+
+#[test]
+fn all_locations_are_listed_without_expanding() {
+    use table_core::campaign_panel::{Row, rows};
+
+    let mut campaign = Campaign::new("Test");
+    assert_eq!(
+        rows(&campaign, ""),
+        [Row::Today, Row::All, Row::NoLocations]
+    );
+    let grid = GridSize::new(2, 2).unwrap();
+    let hall = campaign.add_scene_copy(&Scene::new("Hall", grid, ThemeId(0)), None);
+    let pier = campaign.add_scene_copy(&Scene::new("Pier", grid, ThemeId(0)), None);
+    assert!(campaign.add_today(pier));
+    let all_hall = Row::Scene {
+        id: hall,
+        name: "Hall",
+        today: false,
+        reorder: false,
+    };
+    let all_pier = Row::Scene {
+        id: pier,
+        name: "Pier",
+        today: true,
+        reorder: false,
+    };
+    let today_pier = Row::Scene {
+        id: pier,
+        name: "Pier",
+        today: true,
+        reorder: true,
+    };
+    assert_eq!(
+        rows(&campaign, " "),
+        [Row::Today, today_pier, Row::All, all_hall, all_pier]
+    );
+    assert_eq!(rows(&campaign, "PIE"), [Row::All, all_pier]);
+    assert_eq!(rows(&campaign, "missing"), [Row::All, Row::NoMatches]);
+}

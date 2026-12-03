@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::CursorIcon;
 use table_core::campaign::{Campaign, CampaignSceneId};
+use table_core::campaign_panel::PrivatePreviewLayout;
 use table_core::files::{FileError, add_handouts_within_save_limit};
 use table_core::handouts::{Handout, HandoutId, HandoutKind, Handouts, PanelLayout};
 use table_core::registry::TileRect;
@@ -20,7 +21,7 @@ use table_core::store::save_campaign;
 use super::Table;
 use super::image_board;
 use super::library::{Library, Opened, set_cursor};
-use super::library_draw::{BACK, DIM, Pen, TEXT, clip};
+use super::library_draw::{BACK, DIM, Pen, TEXT, clip, fitted_label};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -39,6 +40,11 @@ enum Field {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Back,
+    ClosePanel,
+    ClosePreview,
+    ShowPreview,
+    HideMenuPicture,
+    Edit(HandoutId),
     Import,
     Search,
     Filter,
@@ -81,11 +87,13 @@ pub(super) struct HandoutUi {
     pub preparing: Option<HandoutId>,
     pub closed_this_frame: bool,
     pub restart: bool,
+    pub(super) menu_picture: Option<(String, HandoutId)>,
 }
 
 pub(super) struct Panel {
     file: String,
     mode: Mode,
+    preview: Option<HandoutId>,
     query: String,
     kind: Option<HandoutKind>,
     linked_only: bool,
@@ -142,6 +150,7 @@ impl Panel {
         Self {
             file,
             mode,
+            preview: None,
             query: String::new(),
             kind: None,
             linked_only: matches!(mode, Mode::Prepare(_)),
@@ -193,6 +202,10 @@ impl Panel {
             return others.collect();
         }
         linked.into_iter().chain(others).collect()
+    }
+
+    pub(super) const fn importing(&self) -> bool {
+        self.picker.is_some()
     }
 
     fn start_picker(&mut self, library: &Library) {
@@ -274,7 +287,7 @@ impl Panel {
     fn hit(&self, library: &Library, window: &Window) -> Option<Action> {
         let point = window.cursor_position()?;
         let campaign = campaign(library, &self.file)?;
-        self.layout(campaign, window.width(), window.height())
+        self.layout(library, campaign, window.width(), window.height())
             .controls
             .into_iter()
             .find(|control| control.rect.contains(point.x, point.y))
@@ -298,20 +311,10 @@ impl Panel {
         }
     }
 
-    fn select(&mut self, id: HandoutId, library: &mut Library, table: Option<&mut Table>) -> bool {
+    fn select(&mut self, id: HandoutId, library: &mut Library) -> bool {
         match self.mode {
-            Mode::Registry => {
-                if let Some(card) =
-                    campaign(library, &self.file).and_then(|c| c.handouts().card(id))
-                {
-                    self.metadata = Some(Metadata {
-                        id,
-                        name: card.name().into(),
-                        comment: card.comment().into(),
-                        kind: card.kind(),
-                    });
-                    self.focus = Field::Name;
-                }
+            Mode::Registry | Mode::Show(_) => {
+                self.preview = Some(id);
                 true
             }
             Mode::Prepare(_) if self.linked_only => {
@@ -323,16 +326,6 @@ impl Panel {
                     self.notice = Some(
                         crate::tr!("Добавлено в подборку сцены", "Added to this scene").into(),
                     );
-                }
-                true
-            }
-            Mode::Show(_) => {
-                let collection = campaign(library, &self.file).map(Campaign::handouts);
-                if let (Some(table), Some(collection)) = (table, collection)
-                    && table.session.show_handout(collection, id)
-                {
-                    library.handouts.restart = true;
-                    return false;
                 }
                 true
             }
@@ -349,7 +342,13 @@ impl Panel {
         let mut stay = true;
         match action {
             Action::Back => {
-                stay = self.metadata.take().is_some();
+                stay = self.preview.take().is_some()
+                    || self.metadata.take().is_some()
+                    || self.importing();
+                self.focus = Field::Search;
+            }
+            Action::ClosePanel => {
+                stay = self.metadata.take().is_some() || self.importing();
                 self.focus = Field::Search;
             }
             Action::Import => self.start_picker(library),
@@ -364,7 +363,36 @@ impl Panel {
             }
             Action::Earlier => self.top = self.top.saturating_sub(1).min(max_top),
             Action::Later => self.top = (self.top + 1).min(max_top),
-            Action::Card(id) => stay = self.select(id, library, table),
+            Action::Edit(id) => {
+                if let Some(card) =
+                    campaign(library, &self.file).and_then(|c| c.handouts().card(id))
+                {
+                    self.metadata = Some(Metadata {
+                        id,
+                        name: card.name().into(),
+                        comment: card.comment().into(),
+                        kind: card.kind(),
+                    });
+                    self.focus = Field::Name;
+                }
+                self.preview = None;
+            }
+            Action::Card(id) => stay = self.select(id, library),
+            Action::ClosePreview => self.preview = None,
+            Action::HideMenuPicture => library.handouts.menu_picture = None,
+            Action::ShowPreview => {
+                if let Some(id) = self.preview {
+                    if self.mode == Mode::Registry {
+                        library.handouts.menu_picture = Some((self.file.clone(), id));
+                    } else if let (Some(table), Some(campaign)) =
+                        (table, campaign(library, &self.file))
+                        && table.session.show_handout(campaign.handouts(), id)
+                    {
+                        library.handouts.restart = true;
+                        stay = false;
+                    }
+                }
+            }
             Action::Move(id, step) => {
                 if let Mode::Prepare(scene) = self.mode {
                     self.edit_campaign(library, |c| c.handouts_mut().move_by(scene, id, step));
@@ -490,9 +518,21 @@ pub(super) fn panel_input(
         .read()
         .filter(|key| window.focused && key.window == entity && key.state == ButtonState::Pressed)
         .collect();
+    let viewport = library
+        .scene_panel
+        .layout(
+            window.width(),
+            window.height(),
+            panel.mode != Mode::Registry,
+            false,
+        )
+        .body;
+    let over_panel = window
+        .cursor_position()
+        .is_some_and(|p| viewport.contains(p.x, p.y));
     let scroll: f32 = wheel
         .read()
-        .filter(|event| window.focused && event.window == entity)
+        .filter(|event| over_panel && window.focused && event.window == entity)
         .map(|event| event.y)
         .sum();
     let hover = panel.hit(library, window);
@@ -519,7 +559,7 @@ pub(super) fn panel_input(
     }
     if stay && let Some(campaign) = campaign(library, &panel.file) {
         let max_top = panel
-            .layout(campaign, window.width(), window.height())
+            .layout(library, campaign, window.width(), window.height())
             .max_top;
         if let Some(action) = click {
             stay = panel.activate(action, library, table, max_top);
@@ -548,7 +588,9 @@ struct Control {
 }
 
 struct Layout<'a> {
+    viewport: TileRect,
     position: PanelLayout,
+    private: Option<PrivatePreviewLayout>,
     controls: Vec<Control>,
     cards: Vec<(&'a Handout, TileRect)>,
     max_top: usize,
@@ -562,20 +604,42 @@ impl Layout<'_> {
             w,
             h: 32.0,
         };
+        if !self.viewport.contains_rect(rect) {
+            return;
+        }
         self.controls.push(Control {
             rect,
-            label: label.into(),
+            label: fitted_label(&label.into(), w, 15.0),
             action,
         });
     }
 }
 
 impl Panel {
-    fn layout<'a>(&self, campaign: &'a Campaign, width: f32, height: f32) -> Layout<'a> {
-        let position = PanelLayout::new(width, height, self.mode == Mode::Registry);
+    fn layout<'a>(
+        &self,
+        library: &Library,
+        campaign: &'a Campaign,
+        width: f32,
+        height: f32,
+    ) -> Layout<'a> {
+        let dock = library.scene_panel.layout(
+            width,
+            height,
+            self.mode != Mode::Registry,
+            self.preview.is_some(),
+        );
+        let position = PanelLayout::within(TileRect {
+            x: dock.bounds.x,
+            w: dock.bounds.w,
+            ..dock.content
+        });
+        let private = self.preview.map(|_| dock.preview);
         let w = position.panel.w;
         let mut layout = Layout {
             position,
+            viewport: dock.body,
+            private,
             controls: Vec::new(),
             cards: Vec::new(),
             max_top: 0,
@@ -585,7 +649,7 @@ impl Panel {
             8.0,
             80.0,
             crate::tr!("Закрыть", "Close"),
-            Action::Back,
+            Action::ClosePanel,
         );
         if let Some(card) = &self.metadata {
             self.metadata_controls(&mut layout, card, w);
@@ -608,7 +672,7 @@ impl Panel {
                 } else {
                     crate::tr!("Импорт PNG/JPEG", "Import PNG/JPEG")
                 };
-                layout.button(12.0, 91.0, 165.0, label, Action::Import);
+                layout.button(12.0, 91.0, (w - 110.0).min(165.0), label, Action::Import);
             }
             Mode::Prepare(_) | Mode::Show(_) => {
                 let (first, second) = if matches!(self.mode, Mode::Prepare(_)) {
@@ -627,9 +691,17 @@ impl Panel {
                 } else {
                     first
                 };
-                layout.button(12.0, 91.0, 165.0, label, Action::List);
+                layout.button(12.0, 91.0, (w - 110.0).min(165.0), label, Action::List);
             }
         }
+        self.preview_controls(&mut layout, library.handouts.menu_picture.is_some());
+        self.card_rows(&mut layout, campaign);
+        layout
+    }
+
+    fn card_rows<'a>(&self, layout: &mut Layout<'a>, campaign: &'a Campaign) {
+        let position = layout.position;
+        let w = position.panel.w;
         let cards = self.cards(campaign);
         layout.max_top = cards.len().saturating_sub(position.visible);
         let top = self.top.min(layout.max_top);
@@ -646,16 +718,36 @@ impl Panel {
         {
             let id = card.id();
             let row = position.row(index);
+            let edit_metadata = self.mode == Mode::Registry && self.preview == Some(id);
+            let reserve = if editing {
+                120.0
+            } else if edit_metadata {
+                62.0
+            } else {
+                0.0
+            };
             let rect = TileRect {
-                w: if editing { row.w - 120.0 } else { row.w },
+                w: row.w - reserve,
                 ..row
             };
+            if !layout.viewport.contains_rect(row) {
+                continue;
+            }
             layout.cards.push((card, rect));
             layout.controls.push(Control {
                 rect,
                 label: String::new(),
                 action: Action::Card(id),
             });
+            if edit_metadata {
+                layout.button(
+                    w - 70.0,
+                    row.y - position.panel.y + 8.0,
+                    58.0,
+                    crate::tr!("Правка", "Edit"),
+                    Action::Edit(id),
+                );
+            }
             if editing {
                 let y = row.y - position.panel.y + 8.0;
                 layout.button(w - 122.0, y, 32.0, "↑", Action::Move(id, -1));
@@ -663,7 +755,32 @@ impl Panel {
                 layout.button(w - 50.0, y, 38.0, "×", Action::Detach(id));
             }
         }
-        layout
+    }
+
+    fn preview_controls(&self, layout: &mut Layout<'_>, menu_showing: bool) {
+        let private = layout.private;
+        if self.mode == Mode::Registry && menu_showing {
+            let panel = layout.position.panel;
+            layout.button(
+                12.0,
+                panel.h - 42.0,
+                panel.w - 24.0,
+                crate::tr!("Снять со стола", "Hide from players"),
+                Action::HideMenuPicture,
+            );
+        }
+        if let Some(private) = private {
+            layout.controls.push(Control {
+                rect: private.close,
+                label: "×".into(),
+                action: Action::ClosePreview,
+            });
+            layout.controls.push(Control {
+                rect: private.show,
+                label: crate::tr!("Показать на столе", "Show on the table").into(),
+                action: Action::ShowPreview,
+            });
+        }
     }
 
     fn metadata_controls(&self, layout: &mut Layout<'_>, card: &Metadata, width: f32) {
@@ -692,9 +809,10 @@ impl Panel {
             ),
             Action::Field(Field::Comment),
         );
-        layout.button(12.0, 136.0, 150.0, card.kind.label(), Action::Kind);
+        let kind_width = (width - 136.0).min(150.0);
+        layout.button(12.0, 136.0, kind_width, card.kind.label(), Action::Kind);
         layout.button(
-            174.0,
+            24.0 + kind_width,
             136.0,
             100.0,
             crate::tr!("Сохранить", "Save"),
@@ -714,9 +832,10 @@ impl Panel {
             return;
         };
         thumbnails.for_campaign(&self.file);
-        let layout = self.layout(campaign, pen.width, pen.height);
+        let layout = self.layout(library, campaign, pen.width, pen.height);
         let panel = layout.position.panel;
-        pen.rect(panel, BACK, 38.0);
+        pen.rect(layout.viewport, BACK, 38.0);
+        pen.clip = Some(layout.viewport);
         let title = match (self.mode, self.linked_only) {
             (Mode::Registry, _) => crate::tr!("Раздаточные материалы", "Handouts"),
             (Mode::Show(_), false) => crate::tr!("Материалы кампании", "Campaign handouts"),
@@ -724,20 +843,64 @@ impl Panel {
             (Mode::Prepare(_), false) => crate::tr!("Из кампании", "From campaign"),
         };
         pen.text(
-            title,
+            &fitted_label(title, panel.w - 100.0, 17.0),
             panel.x + 12.0,
             panel.y + 24.0,
             17.0,
             TEXT,
             Anchor::CENTER_LEFT,
         );
+        pen.clip = None;
+        if let (Some(card), Some(private)) = (
+            self.preview.and_then(|id| campaign.handouts().card(id)),
+            layout.private,
+        ) {
+            let header = TileRect {
+                y: private.close.y,
+                h: private.close.h,
+                ..private.frame
+            };
+            pen.rect(header, BACK, 38.0);
+            pen.text(
+                &fitted_label(card.name(), header.w - private.close.w - 8.0, 15.0),
+                header.x + 6.0,
+                header.y + header.h * 0.5,
+                15.0,
+                TEXT,
+                Anchor::CENTER_LEFT,
+            );
+            pen.rect(private.frame, Color::BLACK, 38.0);
+            if let Some((texture, size)) = thumbnails.preview.get(images, card) {
+                let (w, h) =
+                    table_core::logo::fit((size.x, size.y), (private.frame.w, private.frame.h));
+                pen.image(
+                    texture,
+                    TileRect {
+                        x: private.frame.x + (private.frame.w - w) * 0.5,
+                        y: private.frame.y + (private.frame.h - h) * 0.5,
+                        w,
+                        h,
+                    },
+                    39.5,
+                );
+            }
+        } else {
+            thumbnails.preview = FullPicture::default();
+        }
         for control in layout.controls {
+            pen.clip = if matches!(control.action, Action::ShowPreview | Action::ClosePreview) {
+                None
+            } else {
+                Some(layout.viewport)
+            };
             pen.button(
                 control.rect,
                 &control.label,
-                self.hover == Some(control.action),
+                self.hover == Some(control.action)
+                    || matches!(control.action, Action::Card(id) if self.preview == Some(id)),
             );
         }
+        pen.clip = Some(layout.viewport);
         if let Some(card) = self
             .metadata
             .as_ref()
@@ -751,7 +914,9 @@ impl Panel {
                     x: panel.x + 12.0,
                     y: panel.y + 186.0,
                     w: panel.w - 24.0,
-                    h: (panel.h - 246.0).clamp(1.0, 170.0),
+                    h: (panel.h - 246.0)
+                        .clamp(1.0, 170.0)
+                        .min(layout.viewport.h / 2.0),
                 },
             );
         }
@@ -767,13 +932,8 @@ impl Panel {
                     h: 40.0,
                 },
             );
-            let limit = if matches!(self.mode, Mode::Prepare(_)) && self.linked_only {
-                29
-            } else {
-                44
-            };
             pen.text(
-                &clip(card.name(), limit),
+                &fitted_label(card.name(), rect.w - 78.0, 16.0),
                 rect.x + 78.0,
                 rect.y + 15.0,
                 16.0,
@@ -789,14 +949,16 @@ impl Panel {
                 Anchor::CENTER_LEFT,
             );
         }
+        if self.mode == Mode::Registry
+            && library.handouts.menu_picture.is_some()
+            && self.metadata.is_none()
+        {
+            return;
+        }
         let hint = match (self.mode, self.linked_only) {
-            (Mode::Registry, _) => crate::tr!(
-                "Нажмите карточку, чтобы изменить данные мастера",
-                "Click a card to edit its GM details"
-            ),
-            (Mode::Show(_), _) => crate::tr!(
-                "Нажмите карточку, чтобы показать на ТВ",
-                "Click a card to show it on the TV"
+            (Mode::Registry | Mode::Show(_), _) => crate::tr!(
+                "Выберите материал для предпросмотра",
+                "Select a handout to preview"
             ),
             (Mode::Prepare(_), true) => crate::tr!(
                 "Карточка открывает кадр и метки · × убирает привязку",
@@ -808,7 +970,7 @@ impl Panel {
             ),
         };
         pen.text(
-            &clip(self.notice.as_deref().unwrap_or(hint), 63),
+            &fitted_label(self.notice.as_deref().unwrap_or(hint), panel.w - 24.0, 13.0),
             panel.x + 12.0,
             panel.y + panel.h - 25.0,
             13.0,
@@ -827,6 +989,7 @@ struct Thumbnail {
 pub(super) struct Thumbnails {
     file: String,
     images: BTreeMap<HandoutId, Thumbnail>,
+    preview: FullPicture,
 }
 
 impl Thumbnails {
@@ -872,6 +1035,88 @@ impl Thumbnails {
     }
 }
 
+#[derive(Default)]
+pub(super) struct FullPicture(Option<Thumbnail>);
+
+impl FullPicture {
+    #[allow(clippy::cast_precision_loss)]
+    fn get(&mut self, images: &mut Assets<Image>, card: &Handout) -> Option<(Handle<Image>, Vec2)> {
+        let bytes = card.image().shared_bytes();
+        if self
+            .0
+            .as_ref()
+            .is_none_or(|cached| !Arc::ptr_eq(&bytes, &cached.bytes))
+        {
+            let texture = image_board::decode(&bytes)
+                .ok()
+                .map(|([w, h], image)| (images.add(image), Vec2::new(w as f32, h as f32)));
+            self.0 = Some(Thumbnail { bytes, texture });
+        }
+        self.0.as_ref()?.texture.clone()
+    }
+}
+
+/// The campaign menu presents the chosen image over its black table cover.
+#[derive(Component)]
+pub(super) struct MenuPicture;
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn menu_picture(
+    screen: Res<super::library::Screen>,
+    mut library: ResMut<Library>,
+    table: Res<Table>,
+    windows: Query<&Window>,
+    cameras: Query<&Transform, Without<MenuPicture>>,
+    mut parts: Query<(Entity, &mut Sprite, &mut Transform), With<MenuPicture>>,
+    mut images: ResMut<Assets<Image>>,
+    mut cached: Local<FullPicture>,
+    mut commands: Commands,
+) {
+    let selection = library.handouts.menu_picture.as_ref().filter(|(file, _)| {
+        *screen == super::library::Screen::Campaign && library.campaign.as_ref() == Some(file)
+    });
+    let surface = windows
+        .get(table.window)
+        .ok()
+        .zip(cameras.get(table.camera).ok());
+    let picture = selection
+        .zip(surface)
+        .and_then(|((file, id), (window, camera))| {
+            let card = campaign(&library, file)?.handouts().card(*id)?;
+            Some((cached.get(&mut images, card)?, window, camera))
+        });
+    let Some(((handle, size), window, camera)) = picture else {
+        if selection.is_none() {
+            if library.handouts.menu_picture.is_some() {
+                library.handouts.menu_picture = None;
+            }
+            cached.0 = None;
+        }
+        for (entity, _, _) in &mut parts {
+            commands.entity(entity).despawn();
+        }
+        return;
+    };
+    let (w, h) = table_core::logo::fit((size.x, size.y), (window.width(), window.height()));
+    let mut transform = *camera;
+    transform.translation.z = 52.0;
+    if let Ok((_, mut sprite, mut current)) = parts.single_mut() {
+        sprite.image = handle;
+        sprite.custom_size = Some(Vec2::new(w, h));
+        *current = transform;
+    } else {
+        commands.spawn((
+            MenuPicture,
+            Sprite {
+                image: handle,
+                custom_size: Some(Vec2::new(w, h)),
+                ..default()
+            },
+            transform,
+            bevy::camera::visibility::RenderLayers::layer(super::TABLE_LAYER),
+        ));
+    }
+}
 #[cfg(test)]
 impl Panel {
     pub(super) fn accept_files(&mut self, snapshot: Campaign, paths: &[PathBuf]) {
@@ -887,6 +1132,35 @@ mod tests {
     use super::*;
     use table_core::image_board::ImageBoard;
     use table_core::store::load_campaigns;
+
+    #[test]
+    fn only_visible_menu_controls_can_remove_a_public_handout() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut library = Library::new(directory.path());
+        let mut campaign = Campaign::new("Demo");
+        let id = campaign
+            .handouts_mut()
+            .add(
+                "Letter",
+                HandoutKind::Note,
+                ImageBoard::new(vec![42], [1, 1]).unwrap(),
+            )
+            .unwrap();
+        library.handouts.menu_picture = Some(("demo".into(), id));
+        let mut panel = Panel::new("demo".into(), Mode::Registry);
+        panel.preview = Some(id);
+        for (height, hide_visible) in [(510.0, false), (720.0, true)] {
+            let layout = panel.layout(&library, &campaign, 780.0, height);
+            let has = |action| {
+                layout
+                    .controls
+                    .iter()
+                    .any(|control| control.action == action)
+            };
+            assert_eq!(has(Action::HideMenuPicture), hide_visible);
+            assert!(has(Action::ShowPreview) && has(Action::ClosePreview));
+        }
+    }
 
     #[test]
     fn import_preserves_metadata_edited_while_worker_was_running() {

@@ -24,7 +24,7 @@ pub(super) enum Field {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Action {
-    Theme,
+    Theme(usize),
     OwnSize,
     TableSize,
     Field(Field),
@@ -52,6 +52,8 @@ pub(super) enum Problem {
 }
 
 pub(super) struct Generator {
+    pub selected: usize,
+    available: Vec<usize>,
     pub table: Option<GridSize>,
     pub on_table: bool,
     pub density: Density,
@@ -66,11 +68,25 @@ pub(super) struct Generator {
     pub problem: Option<Problem>,
 }
 
-pub(super) fn theme(pack: &Pack) -> Option<&SceneTheme> {
-    pack.scene_themes
-        .iter()
-        .find(|theme| theme.id == DUNGEON_THEME)
-}
+pub(super) const THEMES: &[(&str, &str, &str)] = &[
+    ("starter_forest", "Леса", "Forests"),
+    ("tavern_house", "Дома и таверны", "Houses and taverns"),
+    ("castle", "Замки", "Castles"),
+    ("starter_marsh", "Болота", "Marshes"),
+    ("starter_caves", "Пещеры", "Caves"),
+    ("crypt_cave", "Склепы", "Crypts"),
+    ("starter_coast", "Побережья", "Coasts"),
+    ("starter_desert", "Пустыни", "Deserts"),
+    ("starter_city", "Старый город", "Old city"),
+    ("starter_frost", "Морозное нагорье", "Frost highlands"),
+    ("starter_volcanic", "Вулканические земли", "Volcanic lands"),
+    ("stone_dungeon", "Каменное подземелье", "Stone dungeon"),
+    (
+        "roads_crossings",
+        "Дороги и переправы",
+        "Roads and crossings",
+    ),
+];
 
 pub(super) fn table_grid(viewport: Viewport) -> Option<GridSize> {
     GridSize::new(viewport.visible_cols(), viewport.visible_rows()).ok()
@@ -91,7 +107,18 @@ impl Generator {
             rooms: 1,
             seed: 71,
         };
-        let theme = theme(pack)?;
+        let available: Vec<_> = (0..THEMES.len())
+            .filter(|&i| pack.scene_themes.iter().any(|t| t.id == THEMES[i].0))
+            .collect();
+        let selected = available
+            .iter()
+            .copied()
+            .find(|&i| THEMES[i].0 == DUNGEON_THEME)
+            .or_else(|| available.first().copied())?;
+        let theme = pack
+            .scene_themes
+            .iter()
+            .find(|t| t.id == THEMES[selected].0)?;
         let sample = Dungeon::new(sample_options, theme, &pack.def)
             .ok()?
             .furnish(Density::Normal, 0, theme, &pack.def);
@@ -101,6 +128,8 @@ impl Generator {
                 time.as_secs().wrapping_mul(1_000_000_000) + u64::from(time.subsec_nanos())
             });
         Some(Self {
+            selected,
+            available,
             table,
             on_table: false,
             density: Density::Normal,
@@ -191,7 +220,18 @@ impl Generator {
     }
 
     pub(super) fn action(&mut self, action: Action, pack: &Pack) {
-        let Some(theme) = theme(pack) else { return };
+        if let Action::Theme(i) = action
+            && self.available.contains(&i)
+        {
+            self.selected = i;
+        }
+        let Some(theme) = pack
+            .scene_themes
+            .iter()
+            .find(|t| t.id == THEMES[self.selected].0)
+        else {
+            return;
+        };
         self.focus = None;
         match action {
             Action::OwnSize | Action::TableSize => {
@@ -215,7 +255,7 @@ impl Generator {
                 self.generate(theme, pack);
             }
             Action::Furnish => self.refurnish(theme, pack, true),
-            Action::Preview => self.generate(theme, pack),
+            Action::Theme(_) | Action::Preview => self.generate(theme, pack),
             Action::UseSuggestion => {
                 if let Some(Problem::Size(size)) = self.problem {
                     self.on_table = false;
@@ -262,7 +302,6 @@ impl Generator {
 
 pub(super) struct Layout {
     pub panel: TileRect,
-    pub sample: TileRect,
     pub preview: TileRect,
     pub items: Vec<(Action, TileRect)>,
     pub scale: f32,
@@ -274,21 +313,20 @@ impl Layout {
             Alternate, Cancel, Create, Density, Field, Furnish, OwnSize, Preview, TableSize, Theme,
             UseSuggestion,
         };
-        let scale = ((width - 24.0) / 860.0)
+        let scale = ((width - 24.0) / 1090.0)
             .min((height - 20.0) / 545.0)
             .clamp(0.15, 1.0);
         let (left, top) = (
-            (width - 860.0 * scale) / 2.0,
+            (width - 1090.0 * scale) / 2.0,
             (height - 545.0 * scale) / 2.0,
         );
-        let rect = |x, y, w, h| TileRect {
-            x: left + x * scale,
+        let rect = |x: f32, y: f32, w: f32, h: f32| TileRect {
+            x: left + (x + 230.0) * scale,
             y: top + y * scale,
             w: w * scale,
             h: h * scale,
         };
         let mut items = vec![
-            (Theme, rect(22.0, 58.0, 288.0, 99.0)),
             (OwnSize, rect(22.0, 185.0, 118.0, 34.0)),
             (
                 Field(super::generator::Field::Rooms),
@@ -313,6 +351,10 @@ impl Layout {
             (Preview, rect(22.0, 486.0, 288.0, 36.0)),
             (Cancel, rect(735.0, 18.0, 103.0, 30.0)),
         ];
+        for (row, &i) in generator.available.iter().enumerate() {
+            let y = f32::from(u16::try_from(row).unwrap_or_default());
+            items.push((Theme(i), rect(-217.0, 69.0 + y * 35.0, 216.0, 32.0)));
+        }
         if generator.table.is_some() {
             items.push((TableSize, rect(149.0, 185.0, 161.0, 34.0)));
         }
@@ -339,8 +381,7 @@ impl Layout {
             items.push((UseSuggestion, rect(334.0, 448.0, 504.0, 34.0)));
         }
         Self {
-            panel: rect(0.0, 0.0, 860.0, 545.0),
-            sample: rect(31.0, 66.0, 111.0, 83.0),
+            panel: rect(-230.0, 0.0, 1090.0, 545.0),
             preview: rect(334.0, 58.0, 504.0, 352.0),
             items,
             scale,

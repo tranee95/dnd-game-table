@@ -10,7 +10,32 @@ pub const SIDE_WIDTH: f32 = 340.0;
 /// Thickness of the rulers along the map.
 pub const RULER: f32 = 22.0;
 /// Height of the status bar at the bottom.
-pub const STATUS_HEIGHT: f32 = 26.0;
+pub const STATUS_HEIGHT: f32 = 64.0;
+pub const STATUS_LINE_HEIGHT: f32 = 32.0;
+
+/// Floor shortcuts occupy the upper row of the footer, outside the map.
+#[must_use]
+pub fn floor_buttons(height: f32) -> [(crate::menu::Command, Rect); 2] {
+    let button = |x| Rect {
+        x,
+        y: height - STATUS_HEIGHT + 3.0,
+        w: 38.0,
+        h: 26.0,
+    };
+    [
+        (crate::menu::Command::CycleFloor, button(8.0)),
+        (crate::menu::Command::ShowFloor, button(50.0)),
+    ]
+}
+
+#[must_use]
+pub fn floor_command_at(height: f32, x: f32, y: f32) -> Option<crate::menu::Command> {
+    floor_buttons(height)
+        .into_iter()
+        .find(|(_, button)| button.contains(x, y))
+        .map(|(command, _)| command)
+}
+
 /// A window narrower than the panel and this much map hides the panel.
 pub const MIN_MAP_WIDTH: f32 = 520.0;
 /// Least space between two ruler labels, so they never run into each other.
@@ -28,6 +53,19 @@ pub struct EditorLayout {
 }
 
 impl EditorLayout {
+    /// A click on the ribbon or the palette search gives keyboard focus back to the editor.
+    /// The remaining palette controls use pointer input while the campaign dock stays open.
+    #[must_use]
+    pub fn takes_editor_focus(&self, x: f32, y: f32) -> bool {
+        y < self.ruler_top.y
+            || self.side.is_some_and(|side| {
+                side.contains(x, y)
+                    && crate::palette::PaletteLayout::place(side, &[], 0, 0)
+                        .search
+                        .contains(x, y)
+            })
+    }
+
     /// The parts of a window this big whose bars on top end at `bars_bottom`.
     #[must_use]
     pub fn new(width: f32, height: f32, bars_bottom: f32) -> Self {

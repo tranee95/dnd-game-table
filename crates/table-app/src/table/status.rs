@@ -16,6 +16,7 @@ pub(super) fn update_gm_status(
     screen: Res<Screen>,
     mut fresh: Local<u8>,
     mut last_cell: Local<Option<CellPos>>,
+    mut last_width: Local<u32>,
     pack: Option<Res<Pack>>,
     mut status: Query<(&mut Text2d, &mut Transform, &mut Anchor), With<GmStatus>>,
     gm_window: Query<&Window, With<PrimaryWindow>>,
@@ -29,7 +30,7 @@ pub(super) fn update_gm_status(
     let bar = editor_layout(window).status;
     let corner = Vec3::new(
         bar.x + 12.0 - window.width() / 2.0,
-        window.height() / 2.0 - (bar.y + bar.h / 2.0),
+        window.height() / 2.0 - (bar.y + bar.h - table_core::layout::STATUS_LINE_HEIGHT / 2.0),
         rulers::Z_RULERS + 0.2,
     );
     if transform.translation != corner {
@@ -46,10 +47,11 @@ pub(super) fn update_gm_status(
     let cell = window
         .cursor_position()
         .and_then(|c| gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.session.scene.grid()));
-    if !table.is_changed() && *fresh == 0 && *last_cell == cell {
+    if !table.is_changed() && *fresh == 0 && *last_cell == cell && *last_width == bar.w.to_bits() {
         return;
     }
     *last_cell = cell;
+    *last_width = bar.w.to_bits();
     *fresh = fresh.saturating_sub(1);
     let v = &table.session.viewport;
     let screen = v.screen();
@@ -110,8 +112,15 @@ pub(super) fn update_gm_status(
         )
     };
     // A narrow window drops the less needed parts instead of running past its edge.
+    let right = if table.session.in_campaign {
+        super::campaign_panel::layout(window.width(), window.height(), true, false)
+            .audio
+            .x
+    } else {
+        bar.w
+    };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let fits = ((bar.w - 24.0) / (GM_STATUS_FONT * 0.6)).max(20.0) as usize;
+    let fits = ((right - 24.0) / (GM_STATUS_FONT * 0.65)).max(1.0) as usize;
     // Shown in this order; dropped in `drop_order` first.
     let parts = [
         cell.map_or_else(
@@ -135,16 +144,6 @@ pub(super) fn update_gm_status(
     ];
     // Notes on the curtain and a failed save come first, the rest fits after them.
     let mut notes: Vec<String> = Vec::new();
-    if table.session.scene.floors().len() > 1 {
-        let floor = table.session.scene.floor();
-        let name = super::library_draw::clip(&floor.name, 26);
-        let shown = table.session.table_scene();
-        let table_name = super::library_draw::clip(&shown.floor().name, 26);
-        notes.push(crate::tr_format!(
-            "У мастера: {name} · На столе: {table_name}",
-            "GM: {name} · On table: {table_name}"
-        ));
-    }
     if let Some(note) = table.session.curtain.note() {
         notes.push(note.to_owned());
     }
@@ -160,7 +159,7 @@ pub(super) fn update_gm_status(
         &[6, 5, 4, 3, 7, 2],
         fits.saturating_sub(lead),
     ));
-    text.0 = notes.join(" · ");
+    text.0 = super::library_draw::clip(&notes.join(" · "), fits);
 }
 
 /// What the left button does now, for the status line.

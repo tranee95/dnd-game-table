@@ -1,4 +1,4 @@
-use rfd::{MessageDialog, MessageLevel};
+use bevy::prelude::*;
 use semver::Version;
 use sha2::{Digest, Sha256};
 use std::error::Error;
@@ -6,6 +6,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -33,13 +34,12 @@ fn has_assets(dir: &Path) -> bool {
     dir.join("assets/packs/dndavid/pack.ron").is_file()
 }
 
-fn install(
+fn prepare(
     resources: &Path,
     version: &Version,
     archive: &mut File,
     digest: &str,
-    replace: impl FnOnce(&Path) -> io::Result<()>,
-) -> Result<()> {
+) -> Result<tempfile::TempDir> {
     archive.rewind()?;
     let mut sha = Sha256::new();
     io::copy(archive, &mut sha)?;
@@ -130,11 +130,19 @@ fn install(
             return Err(error.into());
         }
     }
-    replace(&binary)?;
-    // The executable has switched. A marker failure must not prevent its restart.
-    if let Err(error) = record_active_version(resources, version) {
-        log(&error);
-    }
+    Ok(stage)
+}
+
+#[cfg(test)]
+fn install(
+    resources: &Path,
+    version: &Version,
+    file: &mut File,
+    digest: &str,
+    replace: impl FnOnce(&Path) -> io::Result<()>,
+) -> Result<()> {
+    let stage = prepare(resources, version, file, digest)?;
+    replace(&stage.path().join("dnd-table.exe"))?;
     Ok(())
 }
 fn record_active_version(resources: &Path, version: &Version) -> io::Result<()> {
@@ -176,16 +184,11 @@ fn parse_latest(bytes: &[u8]) -> Result<(Version, GithubRelease)> {
     Ok((version, release))
 }
 
-fn install_if_approved(
-    current: &Version,
-    candidate: &Version,
-    confirm: impl FnOnce() -> bool,
-    install: impl FnOnce() -> Result<()>,
-) -> Option<Result<()>> {
-    (candidate > current && confirm()).then(install)
-}
-
-fn replace_with_backup(exe: &Path, replace: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+fn replace_and_launch(
+    exe: &Path,
+    replace: impl FnOnce() -> io::Result<()>,
+    launch: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     let dir = exe
         .parent()
         .ok_or_else(|| io::Error::other("Missing installation directory"))?;
@@ -194,8 +197,10 @@ fn replace_with_backup(exe: &Path, replace: impl FnOnce() -> io::Result<()>) -> 
     if fs::hard_link(exe, &saved).is_err() {
         fs::copy(exe, &saved)?;
     }
-    if let Err(error) = replace() {
-        if !exe.exists()
+    let replaced = replace();
+    let restore_existing = replaced.is_ok();
+    if let Err(error) = replaced.and_then(|()| launch()) {
+        if (restore_existing || !exe.exists())
             && let Err(restore) = fs::rename(&saved, exe)
         {
             let retained = backup.keep();
@@ -209,7 +214,27 @@ fn replace_with_backup(exe: &Path, replace: impl FnOnce() -> io::Result<()>) -> 
     Ok(())
 }
 
-fn update(resources: &Path, current: &Version) -> Result<bool> {
+fn update(
+    resources: &Path,
+    current: &Version,
+    progress: &Mutex<Progress>,
+) -> Result<Option<Pending>> {
+    update_from(
+        resources,
+        current,
+        progress,
+        "https://api.github.com/repos/tranee95/dnd-game-table/releases/latest",
+        "https://github.com/tranee95/dnd-game-table/releases/download",
+    )
+}
+
+fn update_from(
+    resources: &Path,
+    current: &Version,
+    progress: &Mutex<Progress>,
+    latest_url: &str,
+    download_base: &str,
+) -> Result<Option<Pending>> {
     let mut options = OpenOptions::new();
     options.create(true).truncate(false).read(true).write(true);
     #[cfg(windows)]
@@ -221,97 +246,104 @@ fn update(resources: &Path, current: &Version) -> Result<bool> {
     #[cfg(not(windows))]
     lock.try_lock()?;
     let mut body = Vec::new();
-    self_update::Download::from_url(
-        "https://api.github.com/repos/tranee95/dnd-game-table/releases/latest",
-    )
-    .request_header(self_update::http::header::USER_AGENT, "DnD-Table-Launcher")
-    .request_header(
-        self_update::http::header::ACCEPT,
-        "application/vnd.github+json",
-    )
-    .timeout(Duration::from_secs(6))
-    .max_download_size(1024 * 1024)
-    .download_to(&mut body)?;
+    self_update::Download::from_url(latest_url)
+        .request_header(self_update::http::header::USER_AGENT, "DnD-Table-Launcher")
+        .request_header(
+            self_update::http::header::ACCEPT,
+            "application/vnd.github+json",
+        )
+        .timeout(Duration::from_secs(6))
+        .max_download_size(1024 * 1024)
+        .download_to(&mut body)?;
     let (version, release) = parse_latest(&body)?;
-    let prompt = || {
-        MessageDialog::new()
-            .set_title("D&D Game Table")
-            .set_description(crate::tr_format!(
-                "Установлена версия {}. Обновиться до версии {}?",
-                "Version {} is installed. Update to version {}?",
-                release_tag(current),
-                release_tag(&version)
-            ))
-            .set_buttons(rfd::MessageButtons::YesNoCancel)
-            .show()
-            == rfd::MessageDialogResult::Yes
-    };
-    let Some(result) = install_if_approved(current, &version, prompt, || {
-        let asset = release
-            .assets
-            .iter()
-            .find(|a| a.name == ARCHIVE && a.state == "uploaded" && (1..=LIMIT).contains(&a.size))
-            .ok_or(crate::tr!("Нет архива Windows", "Missing Windows archive"))?;
-        let digest = asset.digest.as_deref().ok_or(crate::tr!(
-            "Нет контрольной суммы релиза",
-            "Missing release checksum"
-        ))?;
-        let mut file = tempfile::tempfile_in(resources)?;
-        self_update::Download::from_url(format!(
-            "https://github.com/tranee95/dnd-game-table/releases/download/{}/{ARCHIVE}",
-            release.tag_name
-        ))
+    if version <= *current {
+        return Ok(None);
+    }
+    let tag = release_tag(&version);
+    let asset = release
+        .assets
+        .iter()
+        .find(|a| a.name == ARCHIVE && a.state == "uploaded" && (1..=LIMIT).contains(&a.size))
+        .ok_or(crate::tr!("Нет архива Windows", "Missing Windows archive"))?;
+    let digest = asset.digest.as_deref().ok_or(crate::tr!(
+        "Нет контрольной суммы релиза",
+        "Missing release checksum"
+    ))?;
+    let mut file = tempfile::tempfile_in(resources)?;
+    self_update::Download::from_url(format!("{download_base}/{}/{ARCHIVE}", release.tag_name))
         .request_header(
             self_update::http::header::ACCEPT,
             "application/octet-stream",
         )
         .max_download_size(asset.size)
         .timeout(Duration::from_secs(90))
-        .download_to(&mut file)?;
-        if file.metadata()?.len() != asset.size {
-            return Err(crate::tr!(
-                "Размер загрузки не совпадает с GitHub",
-                "Download size does not match GitHub"
-            )
-            .into());
-        }
-        install(resources, &version, &mut file, digest, |exe| {
-            replace_with_backup(&std::env::current_exe()?, || {
-                self_replace::self_replace(exe)
-            })
-        })
-    }) else {
-        return Ok(false);
+        .download_to(&mut Counter {
+            file: &mut file,
+            bytes: 0,
+            total: asset.size,
+            tag: &tag,
+            progress,
+        })?;
+    *progress
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Progress {
+        label: crate::tr_format!("Проверка файла {tag}", "Verifying package {tag}"),
+        percent: None,
     };
-    let version = release_tag(&version);
-    drop(lock);
-    match &result {
-        Ok(()) => notify(
-            MessageLevel::Info,
-            &crate::tr_format!(
-                "Установлена версия {version}. Нажмите OK для запуска.",
-                "Version {version} is installed. Click OK to launch."
-            ),
-        ),
-        Err(e) => notify(
-            MessageLevel::Warning,
-            &crate::tr_format!(
-                "Не удалось установить {version}. Будет запущена установленная игра.\n{e}",
-                "Could not install {version}. The installed game will launch.\n{e}"
-            ),
-        ),
+    if file.metadata()?.len() != asset.size {
+        return Err(crate::tr!(
+            "Размер загрузки не совпадает с GitHub",
+            "Download size does not match GitHub"
+        )
+        .into());
     }
-    result.map(|()| true)
+    let stage = prepare(resources, &version, &mut file, digest)?;
+    Ok(Some(Pending {
+        stage,
+        resources: resources.into(),
+        version,
+        _lock: lock,
+    }))
 }
 
-fn notify(level: MessageLevel, message: &str) {
-    MessageDialog::new()
-        .set_title("D&D Game Table")
-        .set_level(level)
-        .set_description(message)
-        .show();
+struct Counter<'a> {
+    file: &'a mut File,
+    bytes: u64,
+    total: u64,
+    tag: &'a str,
+    progress: &'a Mutex<Progress>,
+}
+impl Write for Counter<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        let n = self.file.write(buf)?;
+        self.bytes += n as u64;
+        let percent = u8::try_from((100 * self.bytes / self.total).min(100)).unwrap_or(100);
+        let tag = self.tag;
+        let mut progress = self
+            .progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if progress.percent != Some(percent) {
+            progress.label = crate::tr_format!(
+                "Загрузка {tag} · {percent} %",
+                "Downloading {tag} · {percent}%"
+            );
+            progress.percent = Some(percent);
+        }
+        Ok(n)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        self.file.flush()
+    }
 }
 
+#[derive(Debug)]
+struct Pending {
+    stage: tempfile::TempDir,
+    resources: PathBuf,
+    version: Version,
+    _lock: File,
+}
 fn log(error: &dyn Error) {
     if let Some(local) = std::env::var_os("LOCALAPPDATA") {
         let dir = PathBuf::from(local).join("DnD Table/logs");
@@ -326,66 +358,153 @@ fn log(error: &dyn Error) {
     }
 }
 
-/// Returns true once the updated game has started in a new process.
-pub(super) fn before_start() -> bool {
-    let result = (|| -> Result<bool> {
-        let exe = std::env::current_exe()?;
-        let root = exe.parent().ok_or(crate::tr!(
-            "Нет папки установки",
-            "Missing installation folder"
-        ))?;
-        let resources = root.join("resources");
-        let tag = env!("DND_RELEASE_TAG");
-        if !has_assets(&resources.join(tag))
-            || std::env::args_os().any(|arg| arg == "--just-updated")
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Progress {
+    pub(crate) label: String,
+    pub(crate) percent: Option<u8>,
+}
+
+#[derive(Debug, Resource, Default)]
+pub(crate) struct Updater {
+    pub(crate) status: Progress,
+    pub(crate) failed: bool,
+    progress: Arc<Mutex<Progress>>,
+    job: Option<std::thread::JoinHandle<std::result::Result<Option<Pending>, String>>>,
+    pending: Option<Pending>,
+}
+impl Updater {
+    pub(crate) fn start(&mut self) {
+        if self.job.is_some() || self.pending.is_some() {
+            return;
+        }
+        self.failed = false;
+        self.status = Progress {
+            label: crate::tr!("Проверка обновлений", "Checking for updates").into(),
+            percent: None,
+        };
+        self.progress = Arc::new(Mutex::new(self.status.clone()));
+        let progress = self.progress.clone();
+        self.job = Some(std::thread::spawn(move || {
+            (|| -> Result<Option<Pending>> {
+                let exe = std::env::current_exe()?;
+                let resources = exe
+                    .parent()
+                    .ok_or("Missing installation folder")?
+                    .join("resources");
+                let tag = env!("DND_RELEASE_TAG");
+                if !has_assets(&resources.join(tag))
+                    || std::env::args_os().any(|arg| arg == "--just-updated")
+                {
+                    return Ok(None);
+                }
+                update(
+                    &resources,
+                    &stable(tag).ok_or("Invalid installed version")?,
+                    &progress,
+                )
+            })()
+            .map_err(|e| {
+                log(e.as_ref());
+                e.to_string()
+            })
+        }));
+    }
+    fn take_ready(
+        &mut self,
+        screen: table_core::nav::Screen,
+        settings_open: bool,
+        closing: bool,
+    ) -> Option<Pending> {
+        if closing || !screen.allows_update_restart(settings_open) {
+            return None;
+        }
+        self.pending.take()
+    }
+    fn fail(&mut self, msg: String) {
+        self.failed = true;
+        self.status = Progress {
+            label: msg,
+            percent: None,
+        };
+    }
+}
+pub(crate) fn poll(
+    mut updater: ResMut<Updater>,
+    screen: Res<crate::table::Screen>,
+    settings: Res<crate::table::Settings>,
+    mut exit: ResMut<Messages<AppExit>>,
+) {
+    if let Some(job) = &updater.job {
+        if !job.is_finished() {
+            let progress = updater
+                .progress
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            if progress != updater.status {
+                updater.status = progress;
+            }
+            return;
+        }
+        let Some(job) = updater.job.take() else {
+            return;
+        };
+        match job
+            .join()
+            .unwrap_or_else(|_| Err("Update worker stopped".into()))
         {
-            return Ok(false);
+            Ok(pending) => {
+                updater.status = Progress {
+                    label: pending.as_ref().map_or_else(String::new, |p| {
+                        let tag = release_tag(&p.version);
+                        crate::tr_format!(
+                            "Версия {tag} готова к перезапуску",
+                            "Version {tag} ready to restart"
+                        )
+                    }),
+                    percent: None,
+                };
+                updater.pending = pending;
+            }
+            Err(msg) => updater.fail(msg),
         }
-        let version = stable(tag).ok_or(crate::tr!(
-            "Некорректная версия игры",
-            "Invalid game version"
-        ))?;
-        if !update(&resources, &version)? {
-            return Ok(false);
+    }
+    if updater.pending.is_some()
+        && let Some(pending) = updater.bypass_change_detection().take_ready(
+            (*screen).into(),
+            settings.open,
+            !exit.is_empty(),
+        )
+    {
+        let result = (|| -> Result<()> {
+            let exe = std::env::current_exe()?;
+            replace_and_launch(
+                &exe,
+                || self_replace::self_replace(pending.stage.path().join("dnd-table.exe")),
+                || Command::new(&exe).arg("--just-updated").spawn().map(|_| ()),
+            )?;
+            if let Err(err) = record_active_version(&pending.resources, &pending.version) {
+                log(&err);
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {
+                exit.write(AppExit::Success);
+            }
+            Err(err) => {
+                log(err.as_ref());
+                updater.fail(err.to_string());
+            }
         }
-        Command::new(&exe)
-            .arg("--just-updated")
-            .current_dir(root)
-            .spawn()?;
-        Ok(true)
-    })();
-    result.unwrap_or_else(|err| {
-        log(err.as_ref());
-        false
-    })
+    }
 }
 #[cfg(test)]
 mod tests {
     use super::*;
     use zip::write::SimpleFileOptions;
 
-    #[test]
-    fn downloading_requires_a_newer_version_and_consent() {
-        let old = Version::new(7, 0, 0);
-        let new = Version::new(7, 0, 1);
-        assert!(
-            install_if_approved(&old, &new, || false, || panic!("download after refusal"))
-                .is_none()
-        );
-        assert!(
-            install_if_approved(
-                &new,
-                &new,
-                || panic!("unexpected prompt"),
-                || panic!("unexpected download")
-            )
-            .is_none()
-        );
-        assert!(matches!(
-            install_if_approved(&old, &new, || true, || Ok(())),
-            Some(Ok(()))
-        ));
-    }
+    mod transfer;
 
     fn package(names: &[&str]) -> Result<(File, String)> {
         let mut archive = zip::ZipWriter::new(tempfile::tempfile()?);
@@ -400,6 +519,74 @@ mod tests {
         Ok((file, format!("sha256:{:x}", hash.finalize())))
     }
 
+    #[test]
+    fn ready_update_survives_navigation_and_can_launch_only_once() -> Result<()> {
+        use table_core::nav::Screen;
+        let root = tempfile::tempdir()?;
+        let mut updater = Updater {
+            pending: Some(Pending {
+                stage: tempfile::tempdir_in(root.path())?,
+                resources: root.path().into(),
+                version: Version::new(8, 0, 0),
+                _lock: tempfile::tempfile_in(root.path())?,
+            }),
+            ..Updater::default()
+        };
+        assert!(updater.take_ready(Screen::Edit, false, false).is_none());
+        assert!(updater.take_ready(Screen::Start, true, false).is_none());
+        assert!(updater.take_ready(Screen::Start, false, true).is_none());
+        assert!(updater.take_ready(Screen::Start, false, false).is_some());
+        assert!(updater.take_ready(Screen::Start, false, false).is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn failed_launch_restores_old_binary_in_isolated_install() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let exe = dir.path().join("game.exe");
+        fs::write(&exe, b"previous")?;
+        let result = replace_and_launch(
+            &exe,
+            || {
+                fs::remove_file(&exe)?;
+                fs::write(&exe, b"next")
+            },
+            || Err(io::Error::other("spawn failed")),
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read(exe)?, b"previous");
+        Ok(())
+    }
+
+    #[test]
+    fn progress_uses_bytes_written_to_disk() -> Result<()> {
+        let mut file = tempfile::tempfile()?;
+        let progress = Mutex::new(Progress::default());
+        let mut counter = Counter {
+            file: &mut file,
+            bytes: 0,
+            total: 5,
+            tag: "8.0.0",
+            progress: &progress,
+        };
+        counter.write_all(b"ab")?;
+        assert_eq!(
+            progress
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .percent,
+            Some(40)
+        );
+        counter.write_all(b"cde")?;
+        assert_eq!(
+            progress
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .percent,
+            Some(100)
+        );
+        Ok(())
+    }
     #[test]
     fn only_verified_payload_replaces_the_running_binary() -> Result<()> {
         let resources = tempfile::tempdir()?;
@@ -432,10 +619,14 @@ mod tests {
         let dir = tempfile::tempdir()?;
         let game = dir.path().join("dnd-table.exe");
         fs::write(&game, b"old")?;
-        let result = replace_with_backup(&game, || {
-            fs::remove_file(&game)?;
-            Err(io::Error::other("replacement failed"))
-        });
+        let result = replace_and_launch(
+            &game,
+            || {
+                fs::remove_file(&game)?;
+                Err(io::Error::other("replacement failed"))
+            },
+            || panic!("cannot launch after failed replacement"),
+        );
         assert!(result.is_err());
         assert_eq!(fs::read(game)?, b"old");
         Ok(())

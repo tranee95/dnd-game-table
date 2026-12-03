@@ -67,6 +67,15 @@ pub(super) fn bars(window_width: f32, buttons: &[RibbonButton]) -> (BarLayout, B
 /// The bottom of the ribbon: the rulers, the map and the panel start here. It is the same
 /// whichever tool is in hand, so the map never jumps when the ribbon changes.
 pub(super) fn bars_bottom(window_width: f32) -> f32 {
+    use table_core::preferences::{Language, language};
+    thread_local! { static LAST: std::cell::Cell<Option<(u32,Language,f32)>> = const {std::cell::Cell::new(None)}; }
+    let lang = language();
+    if let Some((width, old_lang, bottom)) = LAST.get()
+        && width == window_width.to_bits()
+        && old_lang == lang
+    {
+        return bottom;
+    }
     let mut highest = 0.0_f32;
     let mut menus_height = 0.0;
     for tool in ToolKind::ALL {
@@ -78,12 +87,15 @@ pub(super) fn bars_bottom(window_width: f32) -> f32 {
             highest = highest.max(tools.height());
         }
     }
-    ROW_GAP + menus_height + ROW_GAP + highest + ROW_GAP
+    let bottom = ROW_GAP + menus_height + ROW_GAP + highest + ROW_GAP;
+    LAST.set(Some((window_width.to_bits(), lang, bottom)));
+    bottom
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hover {
     Back,
+    Floor(Command),
     Title(usize),
     Button(usize),
 }
@@ -211,6 +223,9 @@ pub(super) fn handle_bar(
         .at(cursor.x, cursor.y)
         .map(|i| i.checked_sub(1).map_or(Hover::Back, Hover::Title))
         .or_else(|| tools.at(cursor.x, cursor.y).map(Hover::Button));
+    let hover = hover.or_else(|| {
+        table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y).map(Hover::Floor)
+    });
     if hover != bar.hover {
         bar.hover = hover;
     }
@@ -219,6 +234,10 @@ pub(super) fn handle_bar(
         return;
     }
     match hover {
+        Some(Hover::Floor(command)) => {
+            apply(&mut table, pack.as_deref(), command);
+            menu.swallow_click();
+        }
         Some(Hover::Back) => {
             apply(&mut table, pack.as_deref(), back_button(&info).command);
             menu.swallow_click();
@@ -272,13 +291,30 @@ pub(super) fn redraw_bar(
     let buttons = ribbon(&info);
     let grid = table.session.scene.grid();
     let line = scene_line(&table.session.scene.name, grid.cols(), grid.rows());
+    let floor_name = |index| {
+        let name = table
+            .session
+            .scene
+            .floors()
+            .nth(index)
+            .map_or("", |floor| &floor.name);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let limit = ((window.width() - 290.0) / 30.0).clamp(1.0, 40.0) as usize;
+        super::library_draw::clip(name, limit)
+    };
+    let gm_floor = floor_name(table.session.scene.active_floor());
+    let shown_floor = floor_name(table.session.table_floor());
+    let floor_line = crate::tr_format!(
+        "У мастера: {gm_floor}   ·   На столе: {shown_floor}",
+        "GM: {gm_floor}   ·   On table: {shown_floor}"
+    );
     // Everything drawn goes into the key: the buttons, the swatches' textures, the hover.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let key = (
         window.width() as u32,
         window.height() as u32,
         format!(
-            "{buttons:?}{:?}{}{:?}{line}",
+            "{buttons:?}{:?}{}{:?}{line}{floor_line}",
             bar.hover, table.session.look, table.session.paint
         ),
     );
@@ -394,6 +430,45 @@ pub(super) fn redraw_bar(
             Anchor::CENTER_RIGHT,
         );
     }
+    let icon = |commands: &mut Commands, icon: Icon, x: f32, y: f32, side: f32, color: Color| {
+        if let Some(image) = icons.as_ref().and_then(|i| i.0.get(&icon)) {
+            commands.spawn((
+                BarPart,
+                Sprite {
+                    image: image.clone(),
+                    color,
+                    custom_size: Some(Vec2::splat(side)),
+                    ..default()
+                },
+                Transform::from_xyz(x, y, Z_BAR + 0.2),
+            ));
+        }
+    };
+    for (command, r) in table_core::layout::floor_buttons(window.height()) {
+        let color = if bar.hover == Some(Hover::Floor(command)) {
+            BUTTON_HOVER
+        } else {
+            BUTTON
+        };
+        rect(&mut commands, r, color, Z_BAR + 0.1);
+        let at = to_world(r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let picture = if command == Command::CycleFloor {
+            Icon::Stack
+        } else {
+            Icon::Eye
+        };
+        icon(&mut commands, picture, at.x, at.y, EYE_ICON_PX, ICON_INK);
+    }
+    let (_, eye) = table_core::layout::floor_buttons(window.height())[1];
+    text(
+        &mut commands,
+        &floor_line,
+        eye.x + eye.w + 10.0,
+        eye.y + eye.h / 2.0,
+        14.0,
+        LABEL,
+        Anchor::CENTER_LEFT,
+    );
     for (i, button) in buttons.iter().enumerate() {
         let r = tools.rect(i);
         let hovered = bar.hover == Some(Hover::Button(i));
@@ -429,21 +504,6 @@ pub(super) fn redraw_bar(
         }
         rect(&mut commands, r, back, Z_BAR + 0.1);
         let ink = if button.active { ICON_LIT } else { ICON_INK };
-        let icon =
-            |commands: &mut Commands, icon: Icon, x: f32, y: f32, side: f32, color: Color| {
-                if let Some(image) = icons.as_ref().and_then(|i| i.0.get(&icon)) {
-                    commands.spawn((
-                        BarPart,
-                        Sprite {
-                            image: image.clone(),
-                            color,
-                            custom_size: Some(Vec2::splat(side)),
-                            ..default()
-                        },
-                        Transform::from_xyz(x, y, Z_BAR + 0.2),
-                    ));
-                }
-            };
         match &button.face {
             Face::Caption(_) => {}
             Face::Icon(i) => icon(&mut commands, *i, at.x, at.y, ICON_PX, ink),
@@ -535,13 +595,30 @@ pub(super) fn redraw_bar(
             .get(i)
             .filter(|b| !b.hint.is_empty())
             .map(|b| (b.hint.as_str(), tools.rect(i))),
+        Some(Hover::Floor(command)) => table_core::layout::floor_buttons(window.height())
+            .into_iter()
+            .find(|(c, _)| *c == command)
+            .map(|(_, r)| {
+                (
+                    if command == Command::CycleFloor {
+                        crate::tr!("Следующий этаж мастера", "Next GM floor")
+                    } else {
+                        crate::tr!("Показать этаж на столе", "Show floor on table")
+                    },
+                    r,
+                )
+            }),
         Some(Hover::Back) => Some((way_back.hint.as_str(), menus.rect(0))),
         _ => None,
     };
     if let Some((hint, r)) = hinted {
         let width = label_width(hint, 13.0);
         let left = r.x.min(window.width() - width - GM_MARGIN).max(0.0);
-        let top = r.y + r.h + 4.0;
+        let top = if matches!(bar.hover, Some(Hover::Floor(_))) {
+            r.y - 28.0
+        } else {
+            r.y + r.h + 4.0
+        };
         rect(
             &mut commands,
             Rect {

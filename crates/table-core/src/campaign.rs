@@ -47,9 +47,14 @@ pub struct JournalEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Campaign {
+    /// Last disk version seen by this editor, excluded from saved game data and equality.
+    #[serde(skip)]
+    pub(crate) saved_revision: crate::store::SavedRevision,
     pub name: String,
     pub players: Vec<String>,
     scenes: Vec<CampaignScene>,
+    #[serde(default)]
+    trash: Vec<CampaignScene>,
     journal: Vec<JournalEntry>,
     /// Scene that was open when play stopped; the next evening starts there.
     current: Option<CampaignSceneId>,
@@ -104,9 +109,11 @@ impl Campaign {
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
+            saved_revision: crate::store::SavedRevision::default(),
             name: name.into(),
             players: Vec::new(),
             scenes: Vec::new(),
+            trash: Vec::new(),
             journal: Vec::new(),
             current: None,
             previous: None,
@@ -149,6 +156,12 @@ impl Campaign {
     #[must_use]
     pub const fn current(&self) -> Option<CampaignSceneId> {
         self.current
+    }
+
+    #[must_use]
+    pub fn resume_scene(&self) -> Option<(CampaignSceneId, &Scene)> {
+        let id = self.current?;
+        Some((id, self.scene(id)?))
     }
 
     #[must_use]
@@ -233,13 +246,42 @@ impl Campaign {
         &self.journal
     }
 
+    #[must_use]
+    pub fn trash(&self) -> &[CampaignScene] {
+        &self.trash
+    }
+
+    pub fn trash_scene(&mut self, id: CampaignSceneId) -> bool {
+        let Some(index) = self.scenes.iter().position(|copy| copy.id == id) else {
+            return false;
+        };
+        self.trash.push(self.scenes.remove(index));
+        self.clear_session_references(id);
+        true
+    }
+
+    pub fn restore_scene(&mut self, id: CampaignSceneId) -> bool {
+        let Some(index) = self.trash.iter().position(|copy| copy.id == id) else {
+            return false;
+        };
+        self.scenes.push(self.trash.remove(index));
+        true
+    }
+
     /// Takes a scene copy out of the campaign; the next evening then has no scene to
     /// continue if it was the open one. Returns false if there is no such scene.
     pub fn remove_scene(&mut self, id: CampaignSceneId) -> bool {
-        let before = self.scenes.len();
-        self.scenes.retain(|s| s.id != id);
+        let Some(index) = self.scenes.iter().position(|copy| copy.id == id) else {
+            return false;
+        };
+        self.scenes.remove(index);
         self.audio.remove_scene(id);
         self.handouts.remove_scene(id);
+        self.clear_session_references(id);
+        true
+    }
+
+    fn clear_session_references(&mut self, id: CampaignSceneId) {
         if self.current == Some(id) {
             self.current = None;
         }
@@ -247,7 +289,6 @@ impl Campaign {
             self.previous = None;
         }
         self.remove_today(id);
-        self.scenes.len() != before
     }
 
     /// Renames a scene copy. Returns false if there is no such scene.
@@ -293,6 +334,7 @@ impl Campaign {
     pub fn audio_usage(&self, track: TrackId) -> Vec<(CampaignSceneId, &str)> {
         self.scenes
             .iter()
+            .chain(&self.trash)
             .filter(|copy| self.audio.uses(copy.id, track))
             .map(|copy| (copy.id, copy.scene.name.as_str()))
             .collect()
@@ -320,40 +362,41 @@ impl Campaign {
     /// # Errors
     /// A message when ids repeat, the current scene is missing, or a scene is invalid.
     pub fn validate(&self) -> Result<(), String> {
-        let mut ids: Vec<u32> = self.scenes.iter().map(|s| s.id.0).collect();
-        ids.sort_unstable();
-        if ids.windows(2).any(|w| w[0] == w[1]) {
+        let active: std::collections::HashSet<_> = self.scenes.iter().map(|copy| copy.id).collect();
+        let mut ids = active.clone();
+        if ids.len() != self.scenes.len() || self.trash.iter().any(|copy| !ids.insert(copy.id)) {
             return Err("two campaign scenes share an id".into());
         }
-        if ids.last().is_some_and(|&max| max >= self.next_id) {
+        if ids.iter().any(|id| id.0 >= self.next_id) {
             return Err("next scene id is not above the used ids".into());
         }
         if self.next_id == u32::MAX {
             return Err("the scene id counter is used up".into());
         }
         if let Some(current) = self.current
-            && self.scene(current).is_none()
+            && !active.contains(&current)
         {
             return Err("current scene is missing".into());
         }
         if let Some(previous) = self.previous
-            && (self.current == Some(previous) || !ids.contains(&previous.0))
+            && (self.current == Some(previous) || !active.contains(&previous))
         {
             return Err("invalid previous scene".into());
         }
         let mut prepared = std::collections::HashSet::new();
         for id in &self.today {
-            if ids.binary_search(&id.0).is_err() || !prepared.insert(id) {
+            if !active.contains(id) || !prepared.insert(id) {
                 return Err("invalid prepared scene".into());
             }
         }
-        for s in &self.scenes {
+        for s in self.scenes.iter().chain(&self.trash) {
             s.scene
                 .validate()
                 .map_err(|e| format!("scene «{}»: {e}", s.scene.name))?;
         }
-        self.audio.validate(|id| self.scene(id).is_some())?;
-        self.handouts.validate(|id| self.scene(id).is_some())
+        let known = |id| ids.contains(&id);
+        self.audio.validate(known)?;
+        self.handouts.validate(known)
     }
 }
 
@@ -362,6 +405,23 @@ mod tests {
     use super::*;
     use crate::grid::{CellPos, GridSize};
     use crate::scene::{Cell, CellKind, ThemeId};
+
+    #[test]
+    fn resume_after_restart_uses_only_the_last_played_copy() {
+        let mut campaign = Campaign::new("test");
+        let played = campaign.add_scene_copy(&crypt(), None);
+        let browsed = campaign.add_scene_copy(&crypt(), None);
+        assert!(campaign.resume_scene().is_none());
+        let mut selection = SceneSelection::default();
+        assert!(selection.select(&campaign, played));
+        assert!(selection.show(&mut campaign, "2026-12-03"));
+        assert!(selection.select(&campaign, browsed));
+        let saved = crate::files::campaign_to_ron(&campaign).unwrap();
+        let mut loaded = crate::files::campaign_from_ron(&saved).unwrap();
+        assert_eq!(loaded.resume_scene().unwrap().0, played);
+        loaded.remove_scene(played);
+        assert!(loaded.resume_scene().is_none());
+    }
 
     fn crypt() -> Scene {
         Scene::new("Склеп", GridSize::new(8, 8).unwrap(), ThemeId(3))
@@ -400,6 +460,30 @@ mod tests {
         let b = c.add_scene_copy(&crypt(), None);
         assert_ne!(a, b);
         assert_eq!(c.scenes().len(), 2);
+    }
+
+    #[test]
+    fn campaign_trash_restores_the_same_copy_once() {
+        let mut campaign = Campaign::new("test");
+        let id = campaign.add_scene_copy(&crypt(), Some("crypt".into()));
+        campaign.rename_scene(id, "edited");
+        campaign.add_today(id);
+        campaign.start_session("2026-12-03");
+        campaign.open_scene(id);
+        let other_campaign = campaign.clone();
+        assert!(campaign.trash_scene(id));
+        assert!(!campaign.trash_scene(id));
+        assert!(campaign.scene(id).is_none());
+        assert_eq!(campaign.trash().len(), 1);
+        assert!(campaign.current().is_none());
+        assert_eq!(campaign.today(), []);
+        assert_eq!(campaign.journal(), other_campaign.journal());
+        assert_eq!(other_campaign.trash(), []);
+        assert_eq!(other_campaign.current(), Some(id));
+        assert!(campaign.restore_scene(id));
+        assert!(!campaign.restore_scene(id));
+        assert_eq!(campaign.scene(id).unwrap().name, "edited");
+        campaign.validate().unwrap();
     }
 
     #[test]

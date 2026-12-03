@@ -235,3 +235,161 @@ fn lodge_undergrowth_preserves_established_landmark_ids() {
         assert_eq!(lodge.cell(plant.pos).unwrap().kind, CellKind::Void);
     }
 }
+
+#[test]
+fn procedural_themes_generate_repeatable_editable_scenes_from_the_merged_catalog() {
+    use table_core::generation::{Density, Dungeon, Options};
+    use table_core::grid::GridSize;
+
+    let (_, pack) = catalog();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs");
+    let mut tested = HashSet::new();
+    let mut settlement_layouts = Vec::new();
+    for folder in std::iter::once("dndavid").chain(PACKS) {
+        let dir = root.join(folder);
+        let source = pack_from_ron(&fs::read_to_string(dir.join("pack.ron")).unwrap()).unwrap();
+        let manifest = fs::read_to_string(dir.join("scene_themes.ron")).unwrap();
+        for theme in scene_themes_from_catalog(&manifest, &source, &pack).unwrap() {
+            assert!(tested.insert(theme.id.clone()));
+            let materials: HashSet<_> = theme.zones.iter().flat_map(|z| &z.materials).collect();
+            let props: HashSet<_> = theme.zones.iter().flat_map(|z| &z.props).collect();
+            for (width, height, rooms, seed) in [(13, 10, 1, 71), (36, 24, 6, 73)] {
+                let options = Options {
+                    grid: GridSize::new(width, height).unwrap(),
+                    rooms,
+                    seed,
+                };
+                let generate = || {
+                    Dungeon::new(options, &theme, &pack)
+                        .unwrap_or_else(|e| panic!("{} {options:?}: {e:?}", theme.id))
+                };
+                let plan = generate();
+                let furnish =
+                    |plan: &Dungeon, variant| plan.furnish(Density::Dense, variant, &theme, &pack);
+                let first = furnish(&plan, 0);
+                let alternate = furnish(&plan, 1);
+                if width == 36 && matches!(theme.id.as_str(), "starter_city" | "starter_frost") {
+                    let kinds: Vec<_> = (0..height)
+                        .flat_map(|y| (0..width).map(move |x| CellPos::new(x, y)))
+                        .map(|pos| first.cell(pos).unwrap().kind)
+                        .collect();
+                    settlement_layouts.push(kinds);
+                }
+                assert_eq!(first, furnish(&generate(), 0), "{}", theme.id);
+                for scene in [&first, &alternate] {
+                    assert!(
+                        scene.validate().is_ok() && plan.reaches_goals(scene, &pack),
+                        "{}",
+                        theme.id
+                    );
+                    let bad = misplaced(scene, &pack.props);
+                    assert!(
+                        bad.is_empty(),
+                        "{} {options:?}: {:?}",
+                        theme.id,
+                        scene
+                            .objects()
+                            .iter()
+                            .filter(|o| bad.contains(&o.id))
+                            .collect::<Vec<_>>()
+                    );
+                    assert!(
+                        scene.objects().iter().all(|p| props.contains(&p.prop)),
+                        "{}",
+                        theme.id
+                    );
+                }
+                let mut painted = HashSet::new();
+                for y in 0..height {
+                    for x in 0..width {
+                        let pos = CellPos::new(x, y);
+                        let cell = first.cell(pos).unwrap();
+                        assert_eq!(Some(cell), alternate.cell(pos));
+                        let id = &pack.material_for(cell).id;
+                        painted.insert(id.as_str());
+                        assert!(materials.contains(id), "{} at {pos:?}: {id}", theme.id);
+                    }
+                }
+                if theme.id == "starter_city" && width == 36 {
+                    assert!(
+                        ["city_street", "city_pavers", "dirt"]
+                            .iter()
+                            .all(|id| painted.contains(id))
+                    );
+                }
+            }
+        }
+    }
+    assert_eq!(settlement_layouts.len(), 2);
+    assert_ne!(settlement_layouts[0], settlement_layouts[1]);
+    assert!(tested.contains("castle"));
+    assert_eq!(tested.len(), PACKS.len() + 5);
+}
+
+#[test]
+fn a_fireball_crosses_a_generated_shoreline_in_both_directions() {
+    use table_core::generation::{Density, Dungeon, Options};
+    use table_core::grid::GridSize;
+    use table_core::spells::{Area, Point, SPELLS, covered, floors::can_cast_from};
+
+    let (_, pack) = catalog();
+    let source =
+        pack_from_ron(include_str!("../../../assets/packs/starter-coast/pack.ron")).unwrap();
+    let theme = scene_themes_from_catalog(
+        include_str!("../../../assets/packs/starter-coast/scene_themes.ron"),
+        &source,
+        &pack,
+    )
+    .unwrap()
+    .into_iter()
+    .find(|theme| theme.id == "starter_coast")
+    .unwrap();
+    let grid = GridSize::new(36, 24).unwrap();
+    let plan = Dungeon::new(
+        Options {
+            grid,
+            rooms: 6,
+            seed: 73,
+        },
+        &theme,
+        &pack,
+    )
+    .unwrap();
+    let scene = plan.furnish(Density::Normal, 0, &theme, &pack);
+    let material = |pos| pack.material_for(scene.cell(pos).unwrap()).id.as_str();
+    let (sand, water) = (0..grid.rows())
+        .flat_map(|y| (1..grid.cols()).map(move |x| (CellPos::new(x - 1, y), CellPos::new(x, y))))
+        .find(|&(sand, water)| {
+            material(sand) == "coast_sand"
+                && material(water) == "coast_water"
+                && !scene
+                    .objects()
+                    .iter()
+                    .any(|prop| prop.blocks.areas && (prop.covers(sand) || prop.covers(water)))
+        })
+        .expect("generated coast must contain an unobstructed sand-to-water boundary");
+
+    let fireball = SPELLS
+        .iter()
+        .find(|spell| spell.name == "Огненный шар")
+        .unwrap();
+    for (origin, neighbor) in [(sand, water), (water, sand)] {
+        let area = Area {
+            shape: fireball.shape,
+            origin: Point::center(origin),
+            angle: 0.0,
+            reach: fireball.reach,
+        };
+        assert!(
+            can_cast_from(&scene, origin),
+            "caster on {}",
+            material(origin)
+        );
+        assert!(
+            covered(&scene, &area).contains(&neighbor),
+            "{} to {}",
+            material(origin),
+            material(neighbor)
+        );
+    }
+}

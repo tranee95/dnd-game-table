@@ -67,6 +67,23 @@ pub enum FloorAction {
     Preview,
 }
 
+impl FloorAction {
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Below => crate::tr!("Этаж ниже", "Floor below"),
+            Self::Above => crate::tr!("Этаж выше", "Floor above"),
+            Self::Add => crate::tr!("Добавить этаж выше", "Add floor above"),
+            Self::Rename => crate::tr!("Имя этажа", "Floor name"),
+            Self::Elevation => crate::tr!("Отметка пола, футы", "Floor elevation, feet"),
+            Self::Ceiling => crate::tr!("Высота потолка, футы", "Ceiling height, feet"),
+            Self::Preview => crate::tr!("Предпросмотр", "Preview"),
+            Self::ShowOnTable => crate::tr!("Показать этаж на столе", "Show floor on table"),
+            Self::ToggleContour => crate::tr!("Контур нижнего этажа", "Lower floor outline"),
+        }
+    }
+}
+
 #[must_use]
 pub fn new_scene_fields(r: TileRect) -> [(SceneField, TileRect); 3] {
     let field = TileRect {
@@ -171,18 +188,14 @@ const DIALOG: (f32, f32) = (460.0, 200.0);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartItem {
     Editor,
-    Import,
     Session,
 }
 
 impl StartItem {
-    pub const ALL: [Self; 3] = [Self::Editor, Self::Import, Self::Session];
-
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::Editor => crate::tr!("Редактор сцен", "Scene editor"),
-            Self::Import => crate::tr!("Импорт сцен", "Import scenes"),
             Self::Session => crate::tr!("Кампании и сессии", "Campaigns and sessions"),
         }
     }
@@ -195,42 +208,93 @@ impl StartItem {
                 "реестр сцен: создать, найти, изменить",
                 "Create, find and edit scenes"
             ),
-            Self::Import => crate::tr!(
-                "сцены, сделанные другими мастерами",
-                "Open scenes made by other GMs"
-            ),
             Self::Session => crate::tr!(
                 "продолжить игру с места остановки",
                 "Resume play where you left off"
             ),
         }
     }
+}
 
-    /// Loading a session comes with campaigns; until then its button is shown greyed.
+/// The highlighted destination follows pointer movement or the last keyboard step.
+#[derive(Debug, Default)]
+pub struct StartFocus {
+    cursor: Option<(f32, f32)>,
+    pointed: Option<StartItem>,
+    selected: Option<StartItem>,
+}
+
+impl StartFocus {
+    pub fn point(&mut self, cursor: Option<(f32, f32)>, pointed: Option<StartItem>) {
+        if self.cursor != cursor || self.pointed != pointed {
+            self.cursor = cursor;
+            self.pointed = pointed;
+            self.selected = pointed;
+        }
+    }
+
+    pub fn step(&mut self, previous: bool) {
+        self.selected = Some(match self.selected {
+            Some(StartItem::Editor) => StartItem::Session,
+            None if previous => StartItem::Session,
+            Some(StartItem::Session) | None => StartItem::Editor,
+        });
+    }
+
     #[must_use]
-    pub fn enabled(self) -> bool {
-        true
+    pub const fn selected(&self) -> Option<StartItem> {
+        self.selected
     }
 }
 
-/// The start buttons in a column in the middle of the window.
+const UPDATE_CARD_TOP_FROM_BOTTOM: f32 = 120.0;
+
+/// The home update card leaves the running version and a library notice below it.
 #[must_use]
-pub fn start_buttons(width: f32, height: f32) -> Vec<(StartItem, TileRect)> {
-    let (w, h) = START_BUTTON;
-    #[allow(clippy::cast_precision_loss)]
-    let total = StartItem::ALL.len() as f32 * (h + START_GAP) - START_GAP;
-    // A little below the middle, leaving room for the title above.
-    let top = ((height - total) / 2.0 + 40.0).max(MARGIN);
+pub fn update_card(width: f32, height: f32) -> TileRect {
+    let first_action = start_buttons(width, height)[0].1;
+    TileRect {
+        x: first_action.x,
+        y: height - UPDATE_CARD_TOP_FROM_BOTTOM,
+        w: first_action.w,
+        h: 65.0,
+    }
+}
+
+/// The same retry bounds are used for drawing and pointer input.
+#[must_use]
+pub fn update_retry(width: f32, height: f32) -> TileRect {
+    let card = update_card(width, height);
+    TileRect {
+        x: card.x + card.w - 126.0,
+        y: card.y + (card.h - 36.0) / 2.0,
+        w: 115.0,
+        h: 36.0,
+    }
+}
+
+/// The two start buttons share the window centreline above the footer.
+#[must_use]
+pub fn start_buttons(width: f32, height: f32) -> [(StartItem, TileRect); 2] {
+    let (max_width, h) = START_BUTTON;
+    let w = max_width.min((width - 2.0 * MARGIN).max(0.0));
     let x = (width - w) / 2.0;
-    StartItem::ALL
-        .into_iter()
-        .enumerate()
-        .map(|(i, item)| {
-            #[allow(clippy::cast_precision_loss)]
-            let y = top + i as f32 * (h + START_GAP);
-            (item, TileRect { x, y, w, h })
-        })
-        .collect()
+    let total = 2.0 * h + START_GAP;
+    // The footer begins 120 px above the bottom, with an 8 px gap above it.
+    let top = ((height - total) / 2.0 + 40.0)
+        .min(height - UPDATE_CARD_TOP_FROM_BOTTOM - total - 8.0)
+        .max(MARGIN);
+    let first = TileRect { x, y: top, w, h };
+    [
+        (StartItem::Editor, first),
+        (
+            StartItem::Session,
+            TileRect {
+                y: top + h + START_GAP,
+                ..first
+            },
+        ),
+    ]
 }
 
 /// The item whose rectangle holds the point.
@@ -303,7 +367,7 @@ fn button_width(label: &str) -> f32 {
 }
 
 /// The registry's buttons: the way back in the corner, the rest right-aligned on the first
-/// line. In the trash and while picking only the way back is shown.
+/// line, or wrapped below the title when there is insufficient room.
 #[must_use]
 pub fn header_buttons(
     width: f32,
@@ -311,8 +375,8 @@ pub fn header_buttons(
     trash_count: usize,
 ) -> Vec<(RegistryButton, String, TileRect)> {
     let labels = match mode {
-        RegistryMode::Trash | RegistryMode::Pick => Vec::new(),
-        RegistryMode::Browse => vec![
+        RegistryMode::Trash => Vec::new(),
+        RegistryMode::Browse | RegistryMode::Pick => vec![
             (
                 RegistryButton::NewScene,
                 crate::tr!("+ Новая сцена", "+ New scene").to_owned(),
@@ -331,7 +395,26 @@ pub fn header_buttons(
             ),
         ],
     };
-    with_back(width, RegistryButton::Back, labels)
+    let mut buttons = with_back(width, RegistryButton::Back, labels);
+    // Leave room for the campaign picker title in either language.
+    if mode == RegistryMode::Pick
+        && buttons
+            .get(1)
+            .is_some_and(|(_, _, r)| r.x < title_left() + 375.0)
+    {
+        let mut x = MARGIN;
+        let mut y = MARGIN + BUTTON_HEIGHT + 10.0;
+        for (_, _, rect) in &mut buttons[1..] {
+            if x > MARGIN && x + rect.w > width - MARGIN {
+                x = MARGIN;
+                y += BUTTON_HEIGHT + 10.0;
+            }
+            rect.x = x;
+            rect.y = y;
+            x += rect.w + 10.0;
+        }
+    }
+    buttons
 }
 
 /// Buttons laid right-aligned on the first line, in order, each as wide as its label.
@@ -449,14 +532,32 @@ pub fn search_rect(width: f32) -> TileRect {
     }
 }
 
+/// Centers of the players, last session and locations captions below the toolbar.
+#[must_use]
+pub fn campaign_caption_centers() -> [f32; 3] {
+    let first = MARGIN + BUTTON_HEIGHT + 12.0;
+    [first, first + 18.0, first + 36.0]
+}
+
 /// Where the tiles go: everything under the header.
 #[must_use]
 pub fn tiles_layout(width: f32, height: f32, count: usize, scroll: f32) -> TileLayout {
+    tiles_below_header(width, height, count, scroll, HEADER_HEIGHT)
+}
+
+#[must_use]
+pub fn tiles_below_header(
+    width: f32,
+    height: f32,
+    count: usize,
+    scroll: f32,
+    top: f32,
+) -> TileLayout {
     let layout = TileLayout {
         left: MARGIN,
-        top: HEADER_HEIGHT,
+        top,
         width: (width - 2.0 * MARGIN).max(1.0),
-        height: (height - HEADER_HEIGHT - MARGIN).max(1.0),
+        height: (height - top - MARGIN).max(1.0),
         count,
         scroll: 0.0,
     };
@@ -779,25 +880,84 @@ mod tests {
     }
 
     #[test]
-    fn the_start_menu_has_three_buttons_in_the_middle() {
+    fn update_card_aligns_with_the_home_action_column() {
+        for width in [420.0, 800.0, 1280.0] {
+            let card = update_card(width, 720.0);
+            let first = start_buttons(width, 720.0)[0].1;
+            assert!((card.x - first.x).abs() < 0.01);
+            assert!((card.w - first.w).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn update_card_clears_actions_and_footer_at_minimum_window_size() {
+        for (width, height) in [(420.0, 448.0), (1280.0, 720.0)] {
+            let card = update_card(width, height);
+            let retry = update_retry(width, height);
+            assert!(
+                start_buttons(width, height)
+                    .iter()
+                    .all(|(_, r)| r.y + r.h < card.y)
+            );
+            assert!(card.y + card.h <= height - 52.0);
+            assert!(card.contains(retry.x, retry.y));
+            assert!(card.contains(retry.x + retry.w, retry.y + retry.h));
+        }
+    }
+
+    #[test]
+    fn the_start_menu_has_two_destinations() {
         let buttons = start_buttons(1280.0, 720.0);
         let items: Vec<StartItem> = buttons.iter().map(|(i, _)| *i).collect();
-        assert_eq!(items, StartItem::ALL);
-        for (_, r) in &buttons {
-            assert!(inside(*r, 1280.0, 720.0));
-            assert!((r.x + r.w / 2.0 - 640.0).abs() < 1.0, "centered");
+        assert_eq!(items, [StartItem::Editor, StartItem::Session]);
+        for (width, height) in [(420.0, 448.0), (1280.0, 720.0)] {
+            for (_, r) in start_buttons(width, height) {
+                assert!(inside(r, width, height));
+                assert!((r.x + r.w / 2.0 - width / 2.0).abs() < 0.01);
+                assert!(r.y + r.h <= height - 128.0, "space above the footer");
+            }
         }
         assert!(
             buttons[0].1.y + buttons[0].1.h <= buttons[1].1.y,
             "in a column"
         );
         let r = buttons[1].1;
-        assert_eq!(hit(&buttons, r.x + 5.0, r.y + 5.0), Some(StartItem::Import));
+        assert_eq!(
+            hit(&buttons, r.x + 5.0, r.y + 5.0),
+            Some(StartItem::Session)
+        );
         assert_eq!(hit(&buttons, 2.0, 2.0), None);
         assert_eq!(StartItem::Editor.label(), "Редактор сцен");
-        assert!(StartItem::Editor.enabled() && StartItem::Import.enabled());
-        assert!(StartItem::Session.enabled(), "campaigns are here");
         assert_ne!(StartItem::Session.note(), "");
+    }
+
+    #[test]
+    fn start_cards_keep_their_size_and_fit_a_small_window() {
+        let [(_, first), (_, second)] = start_buttons(1440.0, 810.0);
+        assert_eq!((first.w, first.h), (380.0, 70.0));
+        assert_eq!((second.w, second.h), (first.w, first.h));
+        let [(_, first), (_, second)] = start_buttons(300.0, 200.0);
+        assert!(inside(first, 300.0, 200.0));
+        assert!(inside(second, 300.0, 200.0));
+        assert!(first.y + first.h < second.y);
+    }
+
+    #[test]
+    fn start_focus_tracks_reentry_resize_and_keyboard() {
+        let mut focus = StartFocus::default();
+        let cursor = Some((50.0, 250.0));
+        focus.point(cursor, Some(StartItem::Editor));
+        focus.step(false);
+        focus.point(cursor, Some(StartItem::Editor));
+        assert_eq!(focus.selected(), Some(StartItem::Session));
+        focus.point(cursor, None);
+        assert_eq!(focus.selected(), None);
+        focus = StartFocus::default();
+        focus.point(cursor, Some(StartItem::Editor));
+        assert_eq!(focus.selected(), Some(StartItem::Editor));
+        focus.point(None, None);
+        focus.step(true);
+        assert_eq!(focus.selected(), Some(StartItem::Session));
     }
 
     #[test]
@@ -825,11 +985,10 @@ mod tests {
             assert!(r.w >= f32::from(letters) * 7.0, "{label} fits");
             assert!(r.y + r.h <= search_rect(1280.0).y, "above the search");
         }
-        for mode in [RegistryMode::Trash, RegistryMode::Pick] {
-            let only = header_buttons(1280.0, mode, 3);
-            assert_eq!(only.len(), 1);
-            assert_eq!(only[0].0, RegistryButton::Back);
-        }
+        assert_eq!(header_buttons(1280.0, RegistryMode::Pick, 3), buttons);
+        let trash = header_buttons(1280.0, RegistryMode::Trash, 3);
+        assert_eq!(trash.len(), 1);
+        assert_eq!(trash[0].0, RegistryButton::Back);
     }
 
     #[test]
@@ -897,6 +1056,17 @@ mod tests {
             campaign_tile_actions(),
             [TileAction::Open, TileAction::Rename, TileAction::Delete]
         );
+    }
+
+    #[test]
+    fn campaign_caption_rows_fit_between_the_toolbar_and_scrolling_tiles() {
+        let [first, second, heading] = campaign_caption_centers();
+        let toolbar_bottom = MARGIN + BUTTON_HEIGHT;
+        let half_line = 9.0;
+        assert!(first - half_line >= toolbar_bottom + 2.0);
+        assert!(second - first >= 2.0 * half_line);
+        assert!(heading - second >= 2.0 * half_line);
+        assert!(heading + half_line <= HEADER_HEIGHT - 6.0);
     }
 
     #[test]

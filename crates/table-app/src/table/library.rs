@@ -20,22 +20,23 @@ use table_core::campaign::{Campaign, CampaignSceneId};
 use table_core::demo::starter::seed_library;
 use table_core::grid::CellPos;
 use table_core::menu::Command;
+use table_core::nav::Nav;
 use table_core::registry::{SceneEntry, TileRect, filtered};
 use table_core::scene::Scene;
 use table_core::screens::{
-    Autosave, CampaignButton, EscapeStep, RegistryButton, RegistryMode, StartItem, TileAction,
-    campaign_buttons, campaign_list_buttons, campaign_tile_actions, data_campaigns_dir,
-    data_scenes_dir, dialog_rects_with_height, edit_text, escape_step, header_buttons, hit,
-    menu_rects, start_buttons, tile_actions, tiles_layout,
+    Autosave, CampaignButton, EscapeStep, HEADER_HEIGHT, MARGIN, RegistryButton, RegistryMode,
+    StartFocus, StartItem, TileAction, campaign_buttons, campaign_list_buttons,
+    campaign_tile_actions, data_campaigns_dir, data_scenes_dir, dialog_rects_with_height,
+    edit_text, escape_step, header_buttons, hit, menu_rects, start_buttons, tile_actions,
+    tiles_below_header,
 };
-use table_core::store::{TRASH, load_campaigns, load_registry};
+use table_core::store::{TRASH, load_registry};
 
 use table_core::scene::FloorDetails;
 use table_core::screens::{FloorAction, SceneField, floor_panel_buttons, new_scene_fields};
 
 use super::library_actions::{
-    answer_dialog, button_pressed, import_files, poll_picker, start_picker, tile_pressed,
-    write_open_scene,
+    answer_dialog, button_pressed, import_files, poll_picker, tile_pressed, write_open_scene,
 };
 use super::{GmCamera, TABLE_LAYER, Table};
 use crate::textures::Pack;
@@ -87,9 +88,9 @@ impl From<table_core::nav::Screen> for Screen {
 pub(super) fn navigate<R>(
     library: &mut Library,
     screen: &mut Screen,
-    mv: impl FnOnce(&mut table_core::nav::Nav) -> R,
+    mv: impl FnOnce(&mut Nav) -> R,
 ) -> R {
-    let mut nav = table_core::nav::Nav {
+    let mut nav = Nav {
         screen: (*screen).into(),
         in_trash: library.in_trash,
         picking: library.picking,
@@ -360,6 +361,13 @@ pub(super) enum Opened {
     Campaign { file: String, id: CampaignSceneId },
 }
 
+/// A dismissed panel owns the key or click that closed it until the next input frame.
+#[derive(Default)]
+pub(super) struct ClosedPanels {
+    dialog: bool,
+    pub(super) audio: bool,
+}
+
 /// The scenes, campaigns and the state of their screens.
 #[derive(Resource)]
 pub(super) struct Library {
@@ -381,6 +389,7 @@ pub(super) struct Library {
     /// The tile menu: which tile, and where it opened.
     pub menu: Option<(String, Vec2)>,
     pub dialog: Option<Dialog>,
+    pub(super) closed_this_frame: ClosedPanels,
     pub generator: Option<super::generator::Generator>,
     pub audio_panel: Option<super::audio::Panel>,
     pub live_audio: table_core::audio::LiveAudio,
@@ -388,12 +397,12 @@ pub(super) struct Library {
     pub live_audio_error: Option<String>,
     pub handouts: super::handouts::HandoutUi,
     pub audio_output: Option<super::audio::Output>,
-    /// Consume the Escape or click that closed audio before the editor reads it.
-    pub audio_panel_closed: bool,
     note_text_history: std::collections::VecDeque<String>,
     pub hover: Option<Hover>,
     /// The last thing that happened, shown at the bottom: imports, errors.
     pub notice: Option<String>,
+    /// Retry a failed snapshot on menu entry or when the deadline is reached.
+    pending_load: Option<(std::time::Instant, String)>,
     /// Pictures by tile key, made when first drawn.
     pub previews: HashMap<String, Handle<Image>>,
     pub open: Option<Opened>,
@@ -406,11 +415,21 @@ pub(super) struct Library {
 
 impl Library {
     pub(super) fn new(root: &std::path::Path) -> Self {
+        let dir = data_scenes_dir(root);
+        let campaigns_dir = data_campaigns_dir(root);
+        let notice = table_core::store::recover_campaign_entry(&dir, &campaigns_dir)
+            .err()
+            .map(|error| {
+                crate::tr_format!(
+                    "Не удалось восстановить добавление сцены: {error}",
+                    "Could not recover a scene addition: {error}"
+                )
+            });
         Self {
             resources: None,
             unavailable: HashMap::new(),
-            dir: data_scenes_dir(root),
-            campaigns_dir: data_campaigns_dir(root),
+            dir,
+            campaigns_dir,
             scenes: Vec::new(),
             trash: Vec::new(),
             campaigns: Vec::new(),
@@ -422,6 +441,7 @@ impl Library {
             picking: false,
             menu: None,
             dialog: None,
+            closed_this_frame: ClosedPanels::default(),
             generator: None,
             audio_panel: None,
             live_audio: table_core::audio::LiveAudio::default(),
@@ -429,16 +449,22 @@ impl Library {
             live_audio_error: None,
             handouts: super::handouts::HandoutUi::default(),
             audio_output: None,
-            audio_panel_closed: false,
             note_text_history: std::collections::VecDeque::new(),
             hover: None,
-            notice: None,
+            pending_load: notice
+                .as_ref()
+                .map(|message| (std::time::Instant::now(), message.clone())),
+            notice,
             previews: HashMap::new(),
             open: None,
             saved_copy: None,
             autosave: Autosave::default(),
             picker: None,
         }
+    }
+
+    pub fn dialog_captures_input(&self) -> bool {
+        self.dialog.is_some() || self.closed_this_frame.dialog
     }
 
     pub fn handouts_capture_input(&self) -> bool {
@@ -448,14 +474,39 @@ impl Library {
     }
 
     pub fn audio_captures_input(&self) -> bool {
-        self.audio_panel.is_some() || self.audio_panel_closed
+        self.audio_panel.is_some() || self.closed_this_frame.audio
+    }
+
+    fn load_due(&self, entering_menu: bool) -> bool {
+        self.pending_load
+            .as_ref()
+            .is_some_and(|(next, _)| entering_menu || std::time::Instant::now() >= *next)
     }
 
     /// Reads the folders again; pictures are made anew when drawn.
     pub fn reload(&mut self) {
-        let (scenes, errors) = load_registry(&self.dir);
+        let ((scenes, errors), (campaigns, campaign_errors)) =
+            match table_core::store::load_registry_and_campaigns(&self.dir, &self.campaigns_dir) {
+                Ok(snapshot) => snapshot,
+                Err(error) => {
+                    let notice = crate::tr_format!(
+                        "Повторяем загрузку реестра и кампаний: {error}",
+                        "Retrying the scene and campaign lists: {error}"
+                    );
+                    self.notice = Some(notice.clone());
+                    self.pending_load = Some((
+                        std::time::Instant::now() + std::time::Duration::from_secs(1),
+                        notice,
+                    ));
+                    return;
+                }
+            };
         let (trash, _) = load_registry(&self.dir.join(TRASH));
-        let (campaigns, campaign_errors) = load_campaigns(&self.campaigns_dir);
+        if let Some((_, old_notice)) = self.pending_load.take()
+            && self.notice.as_ref() == Some(&old_notice)
+        {
+            self.notice = None;
+        }
         self.scenes = scenes;
         self.trash = trash;
         self.campaigns = campaigns;
@@ -505,10 +556,10 @@ impl Library {
 
     /// What the registry screen shows now.
     pub fn mode(&self) -> RegistryMode {
-        if self.picking {
-            RegistryMode::Pick
-        } else if self.in_trash {
+        if self.in_trash {
             RegistryMode::Trash
+        } else if self.picking {
+            RegistryMode::Pick
         } else {
             RegistryMode::Browse
         }
@@ -586,6 +637,17 @@ fn about(entry: &SceneEntry, themes: &[String]) -> String {
     parts.join(" · ")
 }
 
+impl Page<'_> {
+    pub(super) fn header_offset(&self) -> f32 {
+        self.buttons
+            .iter()
+            .filter_map(|(button, _, r)| {
+                matches!(button, Button::Registry(_)).then_some(r.y - MARGIN)
+            })
+            .fold(0.0, f32::max)
+    }
+}
+
 /// The page of the screen: the registry, the campaigns or a campaign.
 pub(super) fn page<'a>(
     library: &'a Library,
@@ -602,33 +664,49 @@ pub(super) fn page<'a>(
 
 fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Page<'a> {
     let mode = library.mode();
-    let list = if mode == RegistryMode::Trash {
-        &library.trash
+    let campaign = library.current_campaign();
+    let trash_count = if library.picking {
+        campaign.map_or(0, |(_, c)| c.trash().len())
     } else {
-        &library.scenes
+        library.trash.len()
     };
-    let entries: Vec<SceneEntry> = list.iter().map(|(e, _)| e.clone()).collect();
-    let text = if mode == RegistryMode::Trash {
-        ""
-    } else {
-        &library.search
-    };
-    let tiles = filtered(&entries, text, themes)
+    let buttons = header_buttons(width, mode, trash_count)
         .into_iter()
-        .filter_map(|e| list.iter().find(|(x, _)| x.file == e.file))
-        .map(|(e, s)| TileItem {
-            key: e.file.clone(),
-            name: e.name.clone(),
-            about: library
-                .unavailable
-                .get(&Opened::Registry(e.file.clone()))
-                .filter(|_| mode != RegistryMode::Trash)
-                .cloned()
-                .unwrap_or_else(|| about(e, themes)),
-            scene: Some(s),
-            marked: false,
-        })
+        .map(|(b, l, r)| (Button::Registry(b), l, r))
         .collect();
+    if library.picking && mode == RegistryMode::Trash {
+        let name = campaign.map_or("", |(_, c)| c.name.as_str());
+        let tiles = campaign
+            .into_iter()
+            .flat_map(|(_, c)| c.trash())
+            .map(|copy| TileItem {
+                key: copy.id.0.to_string(),
+                name: copy.scene.name.clone(),
+                about: copy.source.clone().unwrap_or_default(),
+                scene: Some(&copy.scene),
+                marked: false,
+            })
+            .collect();
+        return Page {
+            title: crate::tr_format!("Корзина кампании «{name}»", "Trash for “{name}”"),
+            lines: vec![
+                crate::tr!(
+                    "Нажмите на сцену, чтобы восстановить её в кампанию.",
+                    "Click a scene to restore it to the campaign."
+                )
+                .to_owned(),
+            ],
+            search: false,
+            buttons,
+            tiles,
+            actions: tile_actions(true),
+            empty: crate::tr!("Корзина пуста", "Trash is empty"),
+            preview_prefix: format!(
+                "campaign-trash/{}/",
+                library.campaign.as_deref().unwrap_or_default()
+            ),
+        };
+    }
     let (title, actions, empty) = match mode {
         RegistryMode::Trash => (
             crate::tr!(
@@ -639,10 +717,7 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
             crate::tr!("Корзина пуста", "Trash is empty"),
         ),
         RegistryMode::Pick => (
-            crate::tr!(
-                "Какую сцену взять в кампанию?",
-                "Choose a scene for the campaign"
-            ),
+            crate::tr!("Добавить сцену в кампанию", "Add a scene to the campaign"),
             Vec::new(),
             crate::tr!(
                 "Ничего не нашлось: Esc очищает поиск",
@@ -665,16 +740,12 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
             },
         ),
     };
-    let buttons = header_buttons(width, mode, library.trash.len())
-        .into_iter()
-        .map(|(b, l, r)| (Button::Registry(b), l, r))
-        .collect();
     Page {
         title: title.to_owned(),
         lines: Vec::new(),
         search: mode != RegistryMode::Trash,
         buttons,
-        tiles,
+        tiles: registry_tiles(library, mode, themes),
         actions,
         empty,
         preview_prefix: if mode == RegistryMode::Trash {
@@ -683,6 +754,40 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
             String::new()
         },
     }
+}
+
+fn registry_tiles<'a>(
+    library: &'a Library,
+    mode: RegistryMode,
+    themes: &[String],
+) -> Vec<TileItem<'a>> {
+    let list = if mode == RegistryMode::Trash {
+        &library.trash
+    } else {
+        &library.scenes
+    };
+    let entries: Vec<SceneEntry> = list.iter().map(|(e, _)| e.clone()).collect();
+    let text = if mode == RegistryMode::Trash {
+        ""
+    } else {
+        &library.search
+    };
+    filtered(&entries, text, themes)
+        .into_iter()
+        .filter_map(|e| list.iter().find(|(x, _)| x.file == e.file))
+        .map(|(e, s)| TileItem {
+            key: e.file.clone(),
+            name: e.name.clone(),
+            about: library
+                .unavailable
+                .get(&Opened::Registry(e.file.clone()))
+                .filter(|_| mode != RegistryMode::Trash)
+                .cloned()
+                .unwrap_or_else(|| about(e, themes)),
+            scene: Some(s),
+            marked: false,
+        })
+        .collect()
 }
 
 fn campaigns_page(library: &Library, width: f32) -> Page<'_> {
@@ -776,10 +881,15 @@ fn campaign_page(library: &Library, width: f32) -> Page<'_> {
     );
     Page {
         title: campaign.name.clone(),
-        lines: vec![players, last],
+        lines: vec![
+            players,
+            last,
+            crate::tr!("Все локации", "All locations").to_owned(),
+        ],
         search: false,
         buttons: campaign_buttons(width, campaign.current().is_some())
             .into_iter()
+            .filter(|(b, _, _)| !matches!(b, CampaignButton::Audio | CampaignButton::Handouts))
             .map(|(b, l, r)| (Button::Campaign(b), l, r))
             .collect(),
         tiles,
@@ -807,7 +917,7 @@ pub(super) fn theme_names(pack: Option<&Pack>) -> Vec<String> {
 /// Creates the default library on first run and hangs the table cover.
 pub(super) fn setup_library(
     mut commands: Commands,
-    mut screen: ResMut<Screen>,
+    screen: Res<Screen>,
     settings: Res<super::settings::Settings>,
     pack: Option<Res<Pack>>,
 ) {
@@ -822,23 +932,18 @@ pub(super) fn setup_library(
     if settings.preferences.data_dir.is_none()
         && let Some(pack) = pack
     {
-        let seeded = seed_library(&library.dir, &pack.def).and_then(|starter| {
+        let seeded = seed_library(&library.dir, &pack.def).and_then(|_| {
             let atlas = crate::textures::find_dir("assets", "packs/dndavid/pack.ron")
                 .ok_or("Missing assets directory for the scene atlas")?
                 .join("scene-atlas");
             table_core::demo::starter::install_atlas(&library.dir, &atlas)
-                .map(|added| starter || added)
         });
-        match seeded {
-            Ok(true) => *screen = Screen::Registry,
-            Ok(false) => {}
-            Err(e) => {
-                warn!("could not create starter scenes: {e}");
-                library.notice = Some(crate::tr_format!(
-                    "Не удалось добавить стартовые сцены: {e}",
-                    "Could not add starter scenes: {e}"
-                ));
-            }
+        if let Err(e) = seeded {
+            warn!("could not create starter scenes: {e}");
+            library.notice = Some(crate::tr_format!(
+                "Не удалось добавить стартовые сцены: {e}",
+                "Could not add starter scenes: {e}"
+            ));
         }
     }
     library.reload();
@@ -866,11 +971,18 @@ pub(super) struct TableCover;
 pub(super) fn show_curtain(
     screen: Res<Screen>,
     table: Res<Table>,
-    mut covers: Query<&mut Visibility, With<TableCover>>,
+    library: Res<Library>,
+    mut covers: Query<(&mut Visibility, Has<super::logo::CurtainLogo>), With<TableCover>>,
 ) {
     let covered = table.session.curtain.covers(*screen == Screen::Edit);
-    for mut visibility in &mut covers {
-        let wanted = if covered {
+    let menu_handout = *screen == Screen::Campaign
+        && library
+            .handouts
+            .menu_picture
+            .as_ref()
+            .is_some_and(|(file, _)| library.campaign.as_ref() == Some(file));
+    for (mut visibility, logo) in &mut covers {
+        let wanted = if covered && !(logo && menu_handout) {
             Visibility::Inherited
         } else {
             Visibility::Hidden
@@ -881,7 +993,7 @@ pub(super) fn show_curtain(
     }
 }
 
-/// The GM camera sees the map or the menus. The audio workspace covers the entire GM window.
+/// Editor panels share the GM camera with the map and tool palette.
 pub(super) fn show_screen(
     screen: Res<Screen>,
     library: Res<Library>,
@@ -890,7 +1002,7 @@ pub(super) fn show_screen(
     if !screen.is_changed() && !library.is_changed() {
         return;
     }
-    let layers = if *screen == Screen::Edit && library.audio_panel.is_none() {
+    let layers = if *screen == Screen::Edit {
         // Dialogs asked over the map are drawn on the menus' layer.
         RenderLayers::from_layers(&[0, SCREEN_LAYER])
     } else {
@@ -926,10 +1038,22 @@ fn set_hover(library: &mut ResMut<Library>, hover: Option<Hover>) {
     }
 }
 
-/// The start menu: each button leads to its screen; import opens the file dialog too.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct StartControls<'w, 's> {
+    mouse: Res<'w, ButtonInput<MouseButton>>,
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    focus: Local<'s, StartFocus>,
+}
+
+/// The start menu: mouse and keyboard activate the same destinations.
 pub(super) fn start_input(
+    mut updater: ResMut<crate::updater::Updater>,
     mut commands: Commands,
-    mouse: Res<ButtonInput<MouseButton>>,
+    StartControls {
+        mouse,
+        keys,
+        mut focus,
+    }: StartControls,
     mut screen: ResMut<Screen>,
     mut library: ResMut<Library>,
     mut settings: ResMut<super::settings::Settings>,
@@ -938,34 +1062,60 @@ pub(super) fn start_input(
     let Ok((entity, window, icon)) = gm_windows.single() else {
         return;
     };
+    if library.load_due(screen.is_changed()) {
+        library.reload();
+    }
     // The click that brought this screen up belongs to the one before.
-    if screen.is_changed() || settings.open || settings.closed_this_frame {
+    if screen.is_changed() || settings.open || settings.closed_this_frame || !window.focused {
+        *focus = StartFocus::default();
         return;
     }
-    let over_settings = window
-        .cursor_position()
+    let cursor = window.cursor_position();
+    let over_retry = updater.failed
+        && cursor.is_some_and(|p| {
+            table_core::screens::update_retry(window.width(), window.height()).contains(p.x, p.y)
+        });
+    if over_retry && mouse.just_pressed(MouseButton::Left) {
+        set_cursor(&mut commands, entity, icon, true);
+        updater.start();
+        return;
+    }
+    let over_settings = cursor
         .is_some_and(|c| table_core::preferences::settings_gear(window.width()).contains(c.x, c.y));
-    if over_settings {
+    if over_settings && mouse.just_pressed(MouseButton::Left) {
         set_hover(&mut library, None);
         set_cursor(&mut commands, entity, icon, true);
-        if mouse.just_pressed(MouseButton::Left) {
-            settings.open = true;
-        }
+        settings.open = true;
         return;
     }
-    let item = window
-        .cursor_position()
-        .and_then(|c| hit(&start_buttons(window.width(), window.height()), c.x, c.y))
-        .filter(|i| i.enabled());
-    set_hover(&mut library, item.map(Hover::Start));
-    set_cursor(&mut commands, entity, icon, item.is_some());
-    if !mouse.just_pressed(MouseButton::Left) {
-        return;
+    let pointed =
+        cursor.and_then(|c| hit(&start_buttons(window.width(), window.height()), c.x, c.y));
+    focus.point(cursor.map(|p| (p.x, p.y)), pointed);
+    set_cursor(
+        &mut commands,
+        entity,
+        icon,
+        over_retry || over_settings || pointed.is_some(),
+    );
+    let previous = keys.just_pressed(KeyCode::ArrowUp)
+        || (keys.just_pressed(KeyCode::Tab)
+            && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight)));
+    if previous || keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::Tab) {
+        focus.step(previous);
     }
-    if let Some(item) = item
-        && navigate(&mut library, &mut screen, |nav| nav.start(item))
+    set_hover(&mut library, focus.selected().map(Hover::Start));
+    let activate = if mouse.just_pressed(MouseButton::Left) {
+        pointed
+    } else if keys.just_pressed(KeyCode::Enter)
+        || keys.just_pressed(KeyCode::NumpadEnter)
+        || keys.just_pressed(KeyCode::Space)
     {
-        start_picker(&mut library);
+        focus.selected()
+    } else {
+        None
+    };
+    if let Some(item) = activate {
+        navigate(&mut library, &mut screen, |nav| nav.start(item));
     }
 }
 
@@ -973,7 +1123,7 @@ pub(super) fn start_input(
 fn type_keys(
     library: &mut ResMut<Library>,
     keys: &mut MessageReader<KeyboardInput>,
-    screen: &mut ResMut<Screen>,
+    screen: &mut Screen,
     ctrl: bool,
 ) -> Option<bool> {
     let mut answer = None;
@@ -1034,7 +1184,7 @@ fn type_keys(
 }
 
 /// Esc closes what is on top; the order is decided in `table-core` (`escape_step`).
-fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &mut Option<bool>) {
+fn escape(library: &mut ResMut<Library>, screen: &mut Screen, answer: &mut Option<bool>) {
     let (searching, menu_screen) =
         navigate(library, screen, |nav| (nav.searching(), nav.is_menu()));
     match escape_step(
@@ -1049,14 +1199,29 @@ fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &m
         EscapeStep::ClearSearch => library.search.clear(),
         EscapeStep::GoBack => {
             library.scroll = 0.0;
-            navigate(library, screen, table_core::nav::Nav::back);
+            navigate(library, screen, Nav::back);
         }
         EscapeStep::Nothing => {}
     }
 }
 
+/// The campaign list reserves the right side of the scene tiles.
+pub(super) fn tiles_width(screen: Screen, w: f32, h: f32) -> f32 {
+    if screen == Screen::Campaign {
+        super::campaign_panel::layout(w, h, false, false).bounds.x
+    } else {
+        w
+    }
+}
+
 /// What lies under the mouse, top layer first.
-fn hover_at(library: &Library, page: &Page, window: &Window, cursor: Vec2) -> Option<Hover> {
+fn hover_at(
+    library: &Library,
+    page: &Page,
+    window: &Window,
+    cursor: Vec2,
+    tile_width: f32,
+) -> Option<Hover> {
     let (w, h) = (window.width(), window.height());
     if let Some(dialog) = &library.dialog {
         let (r, answers) = dialog.rects(w, h);
@@ -1088,17 +1253,23 @@ fn hover_at(library: &Library, page: &Page, window: &Window, cursor: Vec2) -> Op
     hit(&buttons, cursor.x, cursor.y)
         .map(Hover::Button)
         .or_else(|| {
-            tiles_layout(w, h, page.tiles.len(), library.scroll)
-                .at(cursor.x, cursor.y)
-                .map(Hover::Tile)
+            tiles_below_header(
+                tile_width,
+                h,
+                page.tiles.len(),
+                library.scroll,
+                HEADER_HEIGHT + page.header_offset(),
+            )
+            .at(cursor.x, cursor.y)
+            .map(Hover::Tile)
         })
 }
 
 fn import_dropped(
     library: &mut ResMut<Library>,
     dropped: &mut MessageReader<FileDragAndDrop>,
-    screen: Screen,
-) {
+    screen: &mut ResMut<Screen>,
+) -> bool {
     let files: Vec<PathBuf> = dropped
         .read()
         .filter_map(|d| match d {
@@ -1107,9 +1278,18 @@ fn import_dropped(
         })
         .collect();
     // Each of these borrows the library mutably, which redraws the screen: only when needed.
-    if !files.is_empty() && screen == Screen::Registry && !library.picking {
-        import_files(library, &files);
+    if files.is_empty()
+        || library.dialog.is_some()
+        || **screen != Screen::Registry
+        || (library.picking && library.in_trash)
+    {
+        return false;
     }
+    if import_files(library, &files) && library.picking {
+        navigate(library, screen, Nav::back);
+        return true;
+    }
+    false
 }
 
 /// The registry and campaign screens: typing, the wheel, clicks on buttons and tiles, the
@@ -1119,7 +1299,7 @@ pub(super) fn screen_input(
     mut commands: Commands,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut keys: MessageReader<KeyboardInput>,
-    keyboard: Res<ButtonInput<KeyCode>>,
+    mut keyboard: ResMut<ButtonInput<KeyCode>>,
     mut wheel: MessageReader<MouseWheel>,
     mut dropped: MessageReader<FileDragAndDrop>,
     mut audio_preview: NonSendMut<super::audio::Preview>,
@@ -1132,6 +1312,10 @@ pub(super) fn screen_input(
     let Ok((entity, window, icon)) = gm_windows.single() else {
         return;
     };
+    library.bypass_change_detection().closed_this_frame.dialog = false;
+    if *screen != Screen::Edit && library.load_due(screen.is_changed()) {
+        library.reload();
+    }
     if audio_panel_input(
         &mut library,
         &mut audio_preview,
@@ -1161,11 +1345,15 @@ pub(super) fn screen_input(
         return;
     }
     // The click that brought this screen up belongs to the one before.
-    if screen.is_changed() || library.scene_panel.captures_input() {
+    if screen.is_changed() || library.scene_panel.consumed() {
+        dropped.clear();
         keys.clear();
         wheel.clear();
         return;
     }
+    // Dialog and tile actions can leave the current screen in place. Only a
+    // genuine transition should suppress the following frame's editor input.
+    let mut next_screen = *screen;
     if library.generator.is_some() {
         let action = generator_input(
             &mut library,
@@ -1179,20 +1367,31 @@ pub(super) fn screen_input(
             let mut ctx = Ctx {
                 library: &mut library,
                 table: table.as_deref_mut(),
-                screen: &mut screen,
+                screen: &mut next_screen,
             };
             generator_action(&mut ctx, action, pack.as_deref());
             if *ctx.screen == Screen::Edit {
                 mouse.reset(MouseButton::Left);
             }
+            screen.set_if_neq(next_screen);
         }
         wheel.clear();
         dropped.clear();
         return;
     }
-    import_dropped(&mut library, &mut dropped, *screen);
     if library.picker.is_some() {
-        poll_picker(&mut library);
+        if poll_picker(&mut library) && library.picking {
+            navigate(&mut library, &mut screen, Nav::back);
+        }
+        keys.clear();
+        wheel.clear();
+        dropped.clear();
+        return;
+    }
+    if import_dropped(&mut library, &mut dropped, &mut screen) {
+        keys.clear();
+        wheel.clear();
+        return;
     }
     // The editor and the image board own keyboard input while no library dialog is open.
     // Passing a key through navigation would mark Screen changed and skip the editor systems.
@@ -1202,31 +1401,40 @@ pub(super) fn screen_input(
         return;
     }
     // The table is borrowed only when used: borrowing it mutably marks it changed.
+    let editor_dialog = *screen == Screen::Edit && library.dialog.is_some();
     let ctrl = super::input::ctrl_active(&keyboard);
-    if let Some(yes) = type_keys(&mut library, &mut keys, &mut screen, ctrl) {
+    if let Some(yes) = type_keys(&mut library, &mut keys, &mut next_screen, ctrl) {
+        if *screen == Screen::Edit {
+            // This frame's key presses belong to the dialog, including the key that closed it.
+            keyboard.clear();
+        }
         answer_dialog(
             &mut Ctx {
                 library: &mut library,
                 table: table.as_deref_mut(),
-                screen: &mut screen,
+                screen: &mut next_screen,
             },
             yes,
         );
     }
-    // Over the map only a dialog takes the mouse.
+    screen.set_if_neq(next_screen);
+    // A key that dismisses a dialog belongs to that dialog for this frame.
     if *screen == Screen::Edit && library.dialog.is_none() {
+        library.bypass_change_detection().closed_this_frame.dialog = editor_dialog;
         return;
     }
     let themes = theme_names(pack.as_deref());
     let (w, h) = (window.width(), window.height());
+    let tile_width = tiles_width(*screen, w, h);
     let snapshot = page(&library, *screen, w, &themes);
     let keys_of: Vec<String> = snapshot.tiles.iter().map(|t| t.key.clone()).collect();
     let actions = snapshot.actions.clone();
+    let top = HEADER_HEIGHT + snapshot.header_offset();
     let hover = window
         .cursor_position()
-        .and_then(|c| hover_at(&library, &snapshot, window, c));
+        .and_then(|c| hover_at(&library, &snapshot, window, c, tile_width));
     drop(snapshot);
-    scroll_registry(&mut library, &mut wheel, w, h, keys_of.len());
+    scroll_registry(&mut library, &mut wheel, tile_width, h, keys_of.len(), top);
     set_hover(&mut library, hover);
     set_cursor(&mut commands, entity, icon, hover.is_some());
     let Some(cursor) = window.cursor_position() else {
@@ -1243,13 +1451,17 @@ pub(super) fn screen_input(
         let mut ctx = Ctx {
             library: &mut library,
             table: table.as_deref_mut(),
-            screen: &mut screen,
+            screen: &mut next_screen,
         };
         click(&mut ctx, hover, &keys_of, &actions, pack.as_deref());
         // A held click that opens the map or dismisses a dialog belongs to the library.
         if *ctx.screen == Screen::Edit {
             mouse.reset(MouseButton::Left);
         }
+        if editor_dialog && library.dialog.is_none() {
+            library.bypass_change_detection().closed_this_frame.dialog = true;
+        }
+        screen.set_if_neq(next_screen);
     }
 }
 
@@ -1266,6 +1478,7 @@ fn scroll_registry(
     width: f32,
     height: f32,
     entries: usize,
+    top: f32,
 ) {
     let delta: f32 = wheel
         .read()
@@ -1275,7 +1488,7 @@ fn scroll_registry(
         })
         .sum();
     if delta != 0.0 && library.dialog.is_none() {
-        let scroll = tiles_layout(width, height, entries, library.scroll - delta).scroll;
+        let scroll = tiles_below_header(width, height, entries, library.scroll - delta, top).scroll;
         if (scroll - library.scroll).abs() > f32::EPSILON {
             library.scroll = scroll;
             library.menu = None;
@@ -1291,8 +1504,8 @@ fn audio_panel_input(
     keys: &mut MessageReader<KeyboardInput>,
     commands: &mut Commands,
 ) -> bool {
-    if library.audio_panel_closed {
-        library.audio_panel_closed = false;
+    if library.closed_this_frame.audio {
+        library.closed_this_frame.audio = false;
     }
     if library.audio_panel.is_none() {
         return false;
@@ -1315,8 +1528,8 @@ fn open_generator(ctx: &mut Ctx, pack: Option<&Pack>) {
     if ctx.library.generator.is_none() {
         ctx.library.notice = Some(
             crate::tr!(
-                "Тема каменного подземелья недоступна",
-                "The Stone dungeon theme is unavailable"
+                "Нет доступных тем генерации",
+                "No scene generation themes are available"
             )
             .to_owned(),
         );
@@ -1439,6 +1652,17 @@ pub(super) fn autosave(
     let wants = table.bypass_change_detection().session.wants.take();
     if wants == Some(Command::Floors) {
         library.dialog = Some(Dialog::floor_panel(&table.session));
+        return;
+    }
+    if let Some(Command::FloorAction(action)) = wants {
+        super::library_actions::floor_action(
+            &mut Ctx {
+                library: &mut library,
+                table: Some(&mut table),
+                screen: &mut screen,
+            },
+            action,
+        );
         return;
     }
     if let Some(Command::CampaignHandouts | Command::PrepareHandouts) = wants {

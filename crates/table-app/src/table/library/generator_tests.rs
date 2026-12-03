@@ -114,6 +114,136 @@ fn cells(scene: &Scene) -> Vec<table_core::scene::Cell> {
 }
 
 #[test]
+fn entering_campaigns_retries_an_initially_locked_library_and_preserves_a_prior_snapshot() {
+    use table_core::campaign::Campaign;
+    use table_core::screens::{data_campaigns_dir, data_scenes_dir};
+    use table_core::store::save_campaign;
+
+    let root = tempfile::tempdir().unwrap();
+    let campaigns = data_campaigns_dir(root.path());
+    save_campaign(&campaigns, "one", &Campaign::new("First")).unwrap();
+    let journal = data_scenes_dir(root.path()).join(".campaign-entry");
+    std::fs::create_dir_all(&journal).unwrap();
+    let writer = std::fs::File::create(journal.join("lock")).unwrap();
+    writer.try_lock().unwrap();
+    let (mut app, _, _) = setup(root.path());
+    app.world_mut().resource_mut::<Library>().reload();
+    assert!(app.world().resource::<Library>().notice.is_some());
+    assert_eq!(app.world().resource::<Library>().campaigns.as_slice(), []);
+    writer.unlock().unwrap();
+    app.world_mut().insert_resource(Screen::Campaigns);
+    app.update();
+    assert_eq!(app.world().resource::<Library>().campaigns.len(), 1);
+    assert!(app.world().resource::<Library>().notice.is_none());
+    writer.try_lock().unwrap();
+    save_campaign(&campaigns, "two", &Campaign::new("Second")).unwrap();
+    app.world_mut().resource_mut::<Library>().reload();
+    assert_eq!(app.world().resource::<Library>().campaigns.len(), 1);
+    writer.unlock().unwrap();
+    // Advance only the pending retry, keeping the same menu open.
+    app.world_mut()
+        .resource_mut::<Library>()
+        .pending_load
+        .as_mut()
+        .unwrap()
+        .0 = std::time::Instant::now();
+    app.update();
+    assert_eq!(app.world().resource::<Library>().campaigns.len(), 2);
+}
+
+#[test]
+fn dropped_scene_respects_modal_and_consumes_navigation_click() {
+    use table_core::campaign::Campaign;
+    use table_core::store::{save_campaign, save_scene, scene_path};
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, window, scene) = setup(root.path());
+    save_scene(root.path(), "drop", &scene).unwrap();
+    let drop_scene = || FileDragAndDrop::DroppedFile {
+        window,
+        path_buf: scene_path(root.path(), "drop"),
+    };
+    {
+        let mut library = app.world_mut().resource_mut::<Library>();
+        save_campaign(&library.campaigns_dir, "one", &Campaign::new("one")).unwrap();
+        library.reload();
+        library.campaign = Some("one".into());
+        library.picking = true;
+        library.dialog = Some(super::Dialog::NewScene(super::NewScene::default()));
+    }
+    app.world_mut().write_message(drop_scene());
+    app.update();
+    let library = app.world().resource::<Library>();
+    assert!(library.dialog.is_some());
+    assert_eq!(library.scenes.as_slice(), []);
+    assert_eq!(library.current_campaign().unwrap().1.scenes(), []);
+    app.world_mut().resource_mut::<Library>().dialog = None;
+    app.world_mut().write_message(drop_scene());
+    click(&mut app, window, table_core::screens::back_rect());
+    let library = app.world().resource::<Library>();
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Campaign);
+    assert_eq!(library.current_campaign().unwrap().1.scenes().len(), 1);
+}
+
+#[test]
+fn campaign_creation_edits_only_the_campaign_copy() {
+    use table_core::campaign::Campaign;
+    use table_core::store::{load_campaigns, save_campaign};
+
+    for button in [RegistryButton::NewScene, RegistryButton::Generate] {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, window, _) = setup(root.path());
+        let mut library = app.world_mut().resource_mut::<Library>();
+        save_campaign(&library.campaigns_dir, "test", &Campaign::new("test")).unwrap();
+        library.reload();
+        library.campaign = Some("test".to_owned());
+        library.picking = true;
+        let rect = header_buttons(1280.0, RegistryMode::Pick, 0)
+            .into_iter()
+            .find(|item| item.0 == button)
+            .unwrap()
+            .2;
+        click(&mut app, window, rect);
+        if button == RegistryButton::Generate {
+            {
+                let mut library = app.world_mut().resource_mut::<Library>();
+                let generator = library.generator.as_mut().unwrap();
+                generator.rooms = "4".to_owned();
+                generator.seed = "100".to_owned();
+            }
+            control(&mut app, window, Action::Preview);
+            control(&mut app, window, Action::Create);
+        } else {
+            let yes = app
+                .world()
+                .resource::<Library>()
+                .dialog
+                .as_ref()
+                .unwrap()
+                .rects(1280.0, 800.0)
+                .1
+                .into_iter()
+                .find(|item| item.0)
+                .unwrap()
+                .1;
+            click(&mut app, window, yes);
+        }
+        assert_eq!(*app.world().resource::<Screen>(), Screen::Edit);
+        app.world_mut()
+            .resource_scope(|world, mut library: Mut<Library>| {
+                let mut table = world.resource_mut::<Table>();
+                assert!(table.session.curtain.is_closed());
+                assert!(table.session.in_campaign);
+                let original = table.session.scene.clone();
+                table.session.scene.name = "Edited copy".to_owned();
+                assert!(super::write_open_scene(&mut library, &mut table, 0.0));
+                let saved = load_campaigns(&library.campaigns_dir).0;
+                assert_eq!(saved[0].1.scenes()[0].scene.name, "Edited copy");
+                assert_eq!(load_registry(&library.dir).0[0].1, original);
+            });
+    }
+}
+
+#[test]
 fn generator_registry_actions_preview_reroll_and_save_with_curtain_closed() {
     let root = tempfile::tempdir().unwrap();
     let (mut app, window, old) = setup(root.path());
@@ -143,6 +273,19 @@ fn generator_registry_actions_preview_reroll_and_save_with_curtain_closed() {
             .scene
             .clone()
     };
+    for (i, &(id, _, _)) in crate::table::generator::THEMES.iter().enumerate() {
+        control(&mut app, window, Action::Theme(i));
+        let state = app
+            .world()
+            .resource::<Library>()
+            .generator
+            .as_ref()
+            .unwrap();
+        assert_eq!(state.selected, i);
+        assert_eq!(state.seed, "100");
+        assert!(state.draft.is_some(), "{id}");
+    }
+    control(&mut app, window, Action::Theme(1));
     let first = draft(&app);
     assert_eq!(first.grid(), GridSize::new(24, 16).unwrap());
     control(&mut app, window, Action::Furnish);
@@ -167,4 +310,87 @@ fn generator_registry_actions_preview_reroll_and_save_with_curtain_closed() {
     let saved = load_registry(&dir).0;
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].1, alternate);
+}
+
+#[test]
+fn compact_generator_exposes_every_shipped_theme_without_overlapping_controls() {
+    use crate::table::generator::THEMES;
+    use crate::textures::Pack;
+    use std::collections::BTreeSet;
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, window, _) = setup(root.path());
+    let open = header_buttons(1280.0, RegistryMode::Browse, 0)
+        .into_iter()
+        .find(|(button, _, _)| *button == RegistryButton::Generate)
+        .unwrap()
+        .2;
+    click(&mut app, window, open);
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .resolution
+        .set(420.0, 448.0);
+    app.world_mut()
+        .resource_mut::<Library>()
+        .generator
+        .as_mut()
+        .unwrap()
+        .seed = "73".to_owned();
+    control(&mut app, window, Action::Preview);
+    let state = app
+        .world()
+        .resource::<Library>()
+        .generator
+        .as_ref()
+        .unwrap();
+    let layout = Layout::new(420.0, 448.0, state);
+    let mut ids = BTreeSet::new();
+    let pack = app.world().resource::<Pack>();
+    let catalog: BTreeSet<_> = pack.scene_themes.iter().map(|t| t.id.clone()).collect();
+    assert_eq!(catalog.len(), 13);
+    let mut buttons = Vec::new();
+    for (index, &(action, rect)) in layout.items.iter().enumerate() {
+        assert!(
+            rect.x >= layout.panel.x
+                && rect.y >= layout.panel.y
+                && rect.x + rect.w <= layout.panel.x + layout.panel.w
+                && rect.y + rect.h <= layout.panel.y + layout.panel.h,
+            "{action:?} outside panel"
+        );
+        assert!(
+            layout.items[index + 1..]
+                .iter()
+                .all(|(_, other)| rect.x + rect.w <= other.x
+                    || other.x + other.w <= rect.x
+                    || rect.y + rect.h <= other.y
+                    || other.y + other.h <= rect.y),
+            "{action:?} overlaps another control"
+        );
+        if let Action::Theme(i) = action {
+            let id = THEMES[i].0;
+            assert!(ids.insert(id.to_owned()));
+            let theme = pack
+                .scene_themes
+                .iter()
+                .find(|theme| theme.id == id)
+                .unwrap();
+            buttons.push((
+                action,
+                i,
+                crate::tr!(&theme.name, &theme.name_en).to_owned(),
+            ));
+        }
+    }
+    assert_eq!(ids, catalog);
+    for (action, i, name) in buttons {
+        control(&mut app, window, action);
+        let state = app
+            .world()
+            .resource::<Library>()
+            .generator
+            .as_ref()
+            .unwrap();
+        assert_eq!(state.selected, i);
+        assert_eq!(state.draft.as_ref().unwrap().scene.name, name);
+    }
 }

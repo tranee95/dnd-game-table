@@ -375,16 +375,21 @@ impl PanelLayout {
 
     #[must_use]
     pub fn new(width: f32, height: f32, centered: bool) -> Self {
-        let w = (width - 24.0).clamp(1.0, 470.0);
+        let w = if centered { width - 24.0 } else { width * 0.53 }.clamp(1.0, 470.0);
         let x = if centered {
             (width - w) * 0.5
         } else {
             width - w - 12.0
         };
         let h = (height - 24.0).max(1.0);
+        Self::within(crate::registry::TileRect { x, y: 12.0, w, h })
+    }
+
+    #[must_use]
+    pub fn within(panel: crate::registry::TileRect) -> Self {
         Self {
-            panel: crate::registry::TileRect { x, y: 12.0, w, h },
-            visible: ((h - Self::TOP - 56.0) / Self::ROW).floor().max(0.0) as usize,
+            panel,
+            visible: ((panel.h - Self::TOP - 56.0) / Self::ROW).floor().max(0.0) as usize,
         }
     }
 

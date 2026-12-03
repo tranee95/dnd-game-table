@@ -14,6 +14,13 @@ pub enum Screen {
     Edit,
 }
 
+impl Screen {
+    #[must_use]
+    pub const fn allows_update_restart(self, settings_open: bool) -> bool {
+        matches!(self, Self::Start) && !settings_open
+    }
+}
+
 /// The screen, and the two modes the registry screen can be in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Nav {
@@ -25,20 +32,14 @@ pub struct Nav {
 }
 
 impl Nav {
-    /// A big button of the start menu was pressed. Returns true when the file dialog for
-    /// importing scenes should open as well.
-    pub fn start(&mut self, item: StartItem) -> bool {
+    /// Open one of the two destinations on the start screen.
+    pub fn start(&mut self, item: StartItem) {
         self.picking = false;
         self.in_trash = false;
-        match item {
-            StartItem::Editor => self.screen = Screen::Registry,
-            StartItem::Import => {
-                self.screen = Screen::Registry;
-                return true;
-            }
-            StartItem::Session => self.screen = Screen::Campaigns,
-        }
-        false
+        self.screen = match item {
+            StartItem::Editor => Screen::Registry,
+            StartItem::Session => Screen::Campaigns,
+        };
     }
 
     /// The trash button of the registry.
@@ -71,11 +72,11 @@ impl Nav {
     /// The way back, by the corner button or Esc: out of picking or the trash first, then one
     /// screen up. Returns true when the scroll should go back to the top.
     pub fn back(&mut self) -> bool {
-        if self.picking {
+        if self.in_trash && self.screen == Screen::Registry {
+            self.in_trash = false;
+        } else if self.picking {
             self.picking = false;
             self.screen = Screen::Campaign;
-        } else if self.in_trash && self.screen == Screen::Registry {
-            self.in_trash = false;
         } else {
             self.screen = match self.screen {
                 Screen::Campaign => Screen::Campaigns,
@@ -120,13 +121,7 @@ mod tests {
     #[test]
     fn start_buttons_lead_to_the_registry_and_campaigns() {
         let mut nav = Nav::default();
-        assert!(!nav.start(StartItem::Editor));
-        assert_eq!(nav.screen, Screen::Registry);
-        let mut nav = Nav::default();
-        assert!(
-            nav.start(StartItem::Import),
-            "import also opens the file dialog"
-        );
+        nav.start(StartItem::Editor);
         assert_eq!(nav.screen, Screen::Registry);
         let mut nav = Nav::default();
         nav.start(StartItem::Session);
@@ -153,6 +148,20 @@ mod tests {
         };
         assert!(nav.back());
         assert_eq!((nav.screen, nav.picking), (Screen::Campaign, false));
+    }
+
+    #[test]
+    fn back_leaves_campaign_trash_through_the_picker() {
+        let mut nav = at(Screen::Campaign);
+        nav.start_picking();
+        nav.open_trash();
+        nav.back();
+        assert_eq!(
+            (nav.screen, nav.picking, nav.in_trash),
+            (Screen::Registry, true, false)
+        );
+        nav.back();
+        assert_eq!(nav, at(Screen::Campaign));
     }
 
     #[test]
@@ -223,4 +232,19 @@ mod tests {
         assert!(!at(Screen::Start).is_menu());
         assert!(!at(Screen::Edit).is_menu());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn update_commit_waits_for_home_after_navigation() {
+    for screen in [
+        Screen::Registry,
+        Screen::Campaigns,
+        Screen::Campaign,
+        Screen::Edit,
+    ] {
+        assert!(!screen.allows_update_restart(false));
+    }
+    assert!(!Screen::Start.allows_update_restart(true));
+    assert!(Screen::Start.allows_update_restart(false));
 }
