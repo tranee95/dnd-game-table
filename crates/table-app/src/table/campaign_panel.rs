@@ -916,7 +916,7 @@ mod label_tests {
         let glyph = |right: f32| PositionedGlyph {
             position: Vec2::new(right - 10.0, 10.0),
             atlas_info: GlyphAtlasInfo {
-                image: default(),
+                texture: default(),
                 rect: Rect::from_corners(Vec2::ZERO, Vec2::splat(20.0)),
                 offset: Vec2::ZERO,
                 is_alpha_mask: true,
