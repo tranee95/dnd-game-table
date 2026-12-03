@@ -68,6 +68,7 @@ fn interrupted_batch_preserves_finished_items_and_retries_only_the_incomplete_pa
         fs::read_to_string(&manifest).unwrap()
     );
     fs::write(&manifest, annotated).unwrap();
+    one = load_campaigns(&campaigns).0.remove(0).1;
     let before = fs::read(&manifest).unwrap();
     interrupted(&registry, &campaigns, "second");
     assert_ne!(fs::read(&manifest).unwrap(), before);
@@ -283,6 +284,36 @@ fn two_campaign_creators_that_selected_the_same_name_preserve_the_first_manifest
     create_campaign(campaigns, &retry, &second).unwrap();
     assert_eq!(fs::read(manifest).unwrap(), original);
     assert_eq!(load_campaigns(campaigns).0.len(), 2);
+}
+
+#[test]
+fn publication_rejects_a_byte_change_to_the_version_an_editor_loaded() {
+    let root = tempfile::tempdir().unwrap();
+    let registry = root.path().join("registry");
+    let campaigns = root.path().join("campaigns");
+    save_campaign(&campaigns, "one", &Campaign::new("one")).unwrap();
+    let mut editor = load_campaigns(&campaigns).0.remove(0).1;
+    let manifest = scene_path(&campaigns, "one");
+    let annotated = format!(
+        "{}\n// new annotation\n",
+        fs::read_to_string(&manifest).unwrap()
+    );
+    fs::write(&manifest, &annotated).unwrap();
+    assert!(
+        add_registry_campaign_entry(
+            &registry,
+            &campaigns,
+            "one",
+            &mut editor,
+            "room",
+            &room("room")
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), annotated);
+    assert!(!registry.join(".campaign-entry/intent").exists());
+    assert!(!scene_path(&registry, "room").exists());
+    assert!(editor.scenes().is_empty());
 }
 
 #[test]
