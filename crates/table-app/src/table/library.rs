@@ -23,8 +23,8 @@ use table_core::menu::Command;
 use table_core::registry::{SceneEntry, TileRect, filtered};
 use table_core::scene::Scene;
 use table_core::screens::{
-    Autosave, CampaignButton, EscapeStep, RegistryButton, RegistryMode, StartItem, TileAction,
-    campaign_buttons, campaign_list_buttons, campaign_tile_actions, data_campaigns_dir,
+    Autosave, CampaignButton, EscapeStep, RegistryButton, RegistryMode, StartFocus, StartItem,
+    TileAction, campaign_buttons, campaign_list_buttons, campaign_tile_actions, data_campaigns_dir,
     data_scenes_dir, dialog_rects_with_height, edit_text, escape_step, header_buttons, hit,
     menu_rects, start_buttons, tile_actions, tiles_layout,
 };
@@ -930,7 +930,7 @@ pub(super) fn start_input(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut last_cursor: Local<Option<Vec2>>,
+    mut focus: Local<StartFocus>,
     mut screen: ResMut<Screen>,
     mut library: ResMut<Library>,
     mut settings: ResMut<super::settings::Settings>,
@@ -940,7 +940,8 @@ pub(super) fn start_input(
         return;
     };
     // The click that brought this screen up belongs to the one before.
-    if screen.is_changed() || settings.open || settings.closed_this_frame {
+    if screen.is_changed() || settings.open || settings.closed_this_frame || !window.focused {
+        *focus = StartFocus::default();
         return;
     }
     let over_settings = window
@@ -955,10 +956,7 @@ pub(super) fn start_input(
     let cursor = window.cursor_position();
     let pointed =
         cursor.and_then(|c| hit(&start_buttons(window.width(), window.height()), c.x, c.y));
-    if cursor != *last_cursor {
-        *last_cursor = cursor;
-        set_hover(&mut library, pointed.map(Hover::Start));
-    }
+    focus.point(cursor.map(|p| (p.x, p.y)), pointed);
     set_cursor(
         &mut commands,
         entity,
@@ -969,24 +967,16 @@ pub(super) fn start_input(
         || (keys.just_pressed(KeyCode::Tab)
             && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight)));
     if previous || keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::Tab) {
-        let next = match library.hover {
-            Some(Hover::Start(StartItem::Editor)) => StartItem::Session,
-            Some(Hover::Start(StartItem::Session)) => StartItem::Editor,
-            _ if previous => StartItem::Session,
-            _ => StartItem::Editor,
-        };
-        set_hover(&mut library, Some(Hover::Start(next)));
+        focus.step(previous);
     }
+    set_hover(&mut library, focus.selected().map(Hover::Start));
     let activate = if mouse.just_pressed(MouseButton::Left) {
         pointed
     } else if keys.just_pressed(KeyCode::Enter)
         || keys.just_pressed(KeyCode::NumpadEnter)
         || keys.just_pressed(KeyCode::Space)
     {
-        match library.hover {
-            Some(Hover::Start(item)) => Some(item),
-            _ => None,
-        }
+        focus.selected()
     } else {
         None
     };

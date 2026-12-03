@@ -236,8 +236,7 @@ pub(super) fn draw_screens(
 
 fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
     let buttons = start_buttons(pen.width, pen.height);
-    let top = buttons.first().map_or(200.0, |(_, r)| r.y);
-    let middle = pen.width / 2.0;
+    let first = buttons[0].1;
     if let Some(logo) = logo {
         let r = start_logo(pen.width, pen.height, logo.size);
         if r.h >= 1.0 {
@@ -246,20 +245,20 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
     } else {
         pen.text(
             "D&D Table Master",
-            middle,
-            top - 90.0,
+            first.x,
+            first.y - 90.0,
             40.0,
             TEXT,
-            Anchor::CENTER,
+            Anchor::CENTER_LEFT,
         );
     }
     pen.text(
-        crate::tr!("С чего начнём?", "Where shall we start?"),
-        middle,
-        top - 24.0,
-        16.0,
-        DIM,
-        Anchor::CENTER,
+        crate::tr!("Главное меню", "Main menu"),
+        first.x,
+        first.y - 28.0,
+        24.0,
+        TEXT,
+        Anchor::CENTER_LEFT,
     );
     for (item, r) in buttons {
         let lit = library.hover == Some(Hover::Start(item));
@@ -267,15 +266,7 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
         let x = r.x + 24.0;
         pen.text(item.label(), x, r.y + 26.0, 21.0, TEXT, Anchor::CENTER_LEFT);
         pen.text(item.note(), x, r.y + 51.0, 13.0, DIM, Anchor::CENTER_LEFT);
-        {
-            let mark = TileRect {
-                x: r.x,
-                y: r.y,
-                w: 4.0,
-                h: r.h,
-            };
-            pen.rect(mark, ACCENT, 11.5);
-        }
+        pen.rect(TileRect { w: 4.0, ..r }, ACCENT, 11.5);
     }
     let gear = settings_gear(pen.width);
     pen.rect(gear, BUTTON, 11.0);

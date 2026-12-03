@@ -175,8 +175,6 @@ pub enum StartItem {
 }
 
 impl StartItem {
-    pub const ALL: [Self; 2] = [Self::Editor, Self::Session];
-
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
@@ -201,25 +199,59 @@ impl StartItem {
     }
 }
 
-/// The start buttons in a column in the middle of the window.
+/// The highlighted destination follows pointer movement or the last keyboard step.
+#[derive(Debug, Default)]
+pub struct StartFocus {
+    cursor: Option<(f32, f32)>,
+    pointed: Option<StartItem>,
+    selected: Option<StartItem>,
+}
+
+impl StartFocus {
+    pub fn point(&mut self, cursor: Option<(f32, f32)>, pointed: Option<StartItem>) {
+        if self.cursor != cursor || self.pointed != pointed {
+            self.cursor = cursor;
+            self.pointed = pointed;
+            self.selected = pointed;
+        }
+    }
+
+    pub fn step(&mut self, previous: bool) {
+        self.selected = Some(match self.selected {
+            Some(StartItem::Editor) => StartItem::Session,
+            Some(StartItem::Session) => StartItem::Editor,
+            None if previous => StartItem::Session,
+            None => StartItem::Editor,
+        });
+    }
+
+    #[must_use]
+    pub const fn selected(&self) -> Option<StartItem> {
+        self.selected
+    }
+}
+
+/// Two stacked destinations. Wide windows leave the right half available.
 #[must_use]
-pub fn start_buttons(width: f32, height: f32) -> Vec<(StartItem, TileRect)> {
+pub fn start_buttons(width: f32, height: f32) -> [(StartItem, TileRect); 2] {
     let (max_width, h) = START_BUTTON;
-    let w = max_width.min((width - 2.0 * MARGIN).max(0.0));
-    #[allow(clippy::cast_precision_loss)]
-    let total = StartItem::ALL.len() as f32 * (h + START_GAP) - START_GAP;
-    // A little below the middle, leaving room for the title above.
-    let top = ((height - total) / 2.0 + 40.0).max(MARGIN);
-    let x = (width - w) / 2.0;
-    StartItem::ALL
-        .into_iter()
-        .enumerate()
-        .map(|(i, item)| {
-            #[allow(clippy::cast_precision_loss)]
-            let y = top + i as f32 * (h + START_GAP);
-            (item, TileRect { x, y, w, h })
-        })
-        .collect()
+    let x = (width * 0.027).clamp(MARGIN, 40.0);
+    let column = if width >= 800.0 { width * 0.45 } else { width };
+    let w = max_width.min((column - 2.0 * x).max(0.0));
+    let top = (height * 0.28)
+        .min(height - 2.0 * h - START_GAP - MARGIN)
+        .max(MARGIN);
+    let first = TileRect { x, y: top, w, h };
+    [
+        (StartItem::Editor, first),
+        (
+            StartItem::Session,
+            TileRect {
+                y: top + h + START_GAP,
+                ..first
+            },
+        ),
+    ]
 }
 
 /// The item whose rectangle holds the point.

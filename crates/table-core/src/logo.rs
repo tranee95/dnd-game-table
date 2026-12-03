@@ -4,8 +4,6 @@
 use crate::registry::TileRect;
 use crate::screens::{MARGIN, start_buttons};
 
-/// The logo is never drawn wider than this over the start menu.
-const START_LOGO_MAX_WIDTH: f32 = 640.0;
 /// Room between the logo and the buttons, for the line asking where to start.
 const START_LOGO_GAP: f32 = 48.0;
 /// Share of the table the logo may take on the curtain.
@@ -23,20 +21,14 @@ pub fn fit(picture: (f32, f32), room: (f32, f32)) -> (f32, f32) {
     (pw * scale, ph * scale)
 }
 
-/// The logo over the start menu: centred, between the top margin and the buttons.
+/// The logo over the start column: left-aligned, between the top margin and the buttons.
 #[must_use]
 pub fn start_logo(width: f32, height: f32, picture: (f32, f32)) -> TileRect {
-    let buttons_top = start_buttons(width, height)
-        .first()
-        .map_or(height, |(_, r)| r.y);
-    let bottom = buttons_top - START_LOGO_GAP;
-    let room = (
-        (width - 2.0 * MARGIN).min(START_LOGO_MAX_WIDTH),
-        bottom - MARGIN,
-    );
-    let (w, h) = fit(picture, room);
+    let first = start_buttons(width, height)[0].1;
+    let bottom = first.y - START_LOGO_GAP;
+    let (w, h) = fit(picture, (first.w, bottom - MARGIN));
     TileRect {
-        x: (width - w) / 2.0,
+        x: first.x,
         y: bottom - h,
         w,
         h,
@@ -82,7 +74,7 @@ mod tests {
     }
 
     #[test]
-    fn the_start_logo_sits_centred_above_the_buttons() {
+    fn the_start_logo_aligns_with_the_buttons() {
         for (width, height) in [(1280.0, 720.0), (1920.0, 1080.0), (1366.0, 768.0)] {
             let logo = start_logo(width, height, PICTURE);
             let first = start_buttons(width, height)[0].1;
@@ -99,14 +91,14 @@ mod tests {
                 close(logo.w / logo.h, PICTURE.0 / PICTURE.1),
                 "not stretched"
             );
-            assert!(logo.w <= START_LOGO_MAX_WIDTH + 0.01);
+            assert!(logo.w <= first.w + 0.01);
             assert!(logo.h > 100.0, "big enough to read at {width}×{height}");
         }
     }
 
     #[test]
     fn the_start_logo_touches_the_buttons_space_from_below() {
-        // On a tall window the width is the limit and the logo hangs just over the question.
+        // The logo hangs just above the heading.
         let logo = start_logo(1920.0, 1080.0, PICTURE);
         let first = start_buttons(1920.0, 1080.0)[0].1;
         assert!(logo.w <= first.w);
