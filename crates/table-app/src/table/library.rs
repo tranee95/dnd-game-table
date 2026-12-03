@@ -1006,19 +1006,17 @@ pub(super) fn start_input(
         *focus = StartFocus::default();
         return;
     }
-    if updater.failed
-        && window.cursor_position().is_some_and(|p| {
+    let cursor = window.cursor_position();
+    let over_retry = updater.failed
+        && cursor.is_some_and(|p| {
             table_core::screens::update_retry(window.width(), window.height()).contains(p.x, p.y)
-        })
-    {
+        });
+    if over_retry && mouse.just_pressed(MouseButton::Left) {
         set_cursor(&mut commands, entity, icon, true);
-        if mouse.just_pressed(MouseButton::Left) {
-            updater.start();
-        }
+        updater.start();
         return;
     }
-    let over_settings = window
-        .cursor_position()
+    let over_settings = cursor
         .is_some_and(|c| table_core::preferences::settings_gear(window.width()).contains(c.x, c.y));
     if over_settings && mouse.just_pressed(MouseButton::Left) {
         set_hover(&mut library, None);
@@ -1026,7 +1024,6 @@ pub(super) fn start_input(
         settings.open = true;
         return;
     }
-    let cursor = window.cursor_position();
     let pointed =
         cursor.and_then(|c| hit(&start_buttons(window.width(), window.height()), c.x, c.y));
     focus.point(cursor.map(|p| (p.x, p.y)), pointed);
@@ -1034,7 +1031,7 @@ pub(super) fn start_input(
         &mut commands,
         entity,
         icon,
-        over_settings || pointed.is_some(),
+        over_retry || over_settings || pointed.is_some(),
     );
     let previous = keys.just_pressed(KeyCode::ArrowUp)
         || (keys.just_pressed(KeyCode::Tab)
