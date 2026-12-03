@@ -900,6 +900,17 @@ mod tests {
     }
 
     #[test]
+    fn campaign_caption_rows_fit_between_the_toolbar_and_scrolling_tiles() {
+        let [first, second, heading] = campaign_caption_centers();
+        let toolbar_bottom = MARGIN + BUTTON_HEIGHT;
+        let half_line = 9.0;
+        assert!(first - half_line >= toolbar_bottom + 2.0);
+        assert!(second - first >= 2.0 * half_line);
+        assert!(heading - second >= 2.0 * half_line);
+        assert!(heading + half_line <= HEADER_HEIGHT - 6.0);
+    }
+
+    #[test]
     fn tiles_lie_under_the_header() {
         let layout = tiles_layout(1280.0, 720.0, 10, 0.0);
         assert!(layout.top >= HEADER_HEIGHT);
