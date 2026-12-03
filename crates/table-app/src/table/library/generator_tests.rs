@@ -140,7 +140,13 @@ fn entering_campaigns_retries_an_initially_locked_library_and_preserves_a_prior_
     app.world_mut().resource_mut::<Library>().reload();
     assert_eq!(app.world().resource::<Library>().campaigns.len(), 1);
     writer.unlock().unwrap();
-    app.world_mut().insert_resource(Screen::Registry);
+    // Advance only the pending retry, keeping the same menu open.
+    app.world_mut()
+        .resource_mut::<Library>()
+        .pending_load
+        .as_mut()
+        .unwrap()
+        .0 = std::time::Instant::now();
     app.update();
     assert_eq!(app.world().resource::<Library>().campaigns.len(), 2);
 }

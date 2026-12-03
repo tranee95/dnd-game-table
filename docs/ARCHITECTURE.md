@@ -363,6 +363,8 @@ lock in the campaign directory's private `.campaign-locks/` folder. Ordinary sav
 trash moves, publication and recovery acquire the same lock for that manifest. An editor
 retains the fingerprint of the version it loaded or saved. Its clones retain independent
 fingerprints so an older editor detects a conflict before replacing a newer manifest.
+The menu keeps its last readable snapshot when a writer is busy. It reports the read
+error and retries on entering a menu and once per second while the load is pending.
 
 Campaign format 6 adds ordered scene IDs for
 **For today** and the previous location ID. Earlier campaigns start with an empty selection
