@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use super::Rgba;
+use super::{Rgba, View};
 use crate::grid::CellPos;
 use crate::scene::{BalconyCell, BalconyEdge, CellKind, FloorPosition, MapObject, Scene};
 
@@ -22,7 +22,7 @@ pub enum FloorProjection {
 #[derive(Debug)]
 pub struct TavernView<'a> {
     active: Cow<'a, Scene>,
-    lower: Option<Cow<'a, Scene>>,
+    lower: Vec<Cow<'a, Scene>>,
     upper: Option<Cow<'a, Scene>>,
 }
 
@@ -30,9 +30,13 @@ impl<'a> TavernView<'a> {
     #[must_use]
     pub fn new(scene: &'a Scene, floor: usize) -> Self {
         let active = scene.at_floor(floor);
-        let lower = active
-            .projected_lower_floor()
-            .map(|index| scene.at_floor(index));
+        let mut lower = Vec::new();
+        let mut next = active.adjacent_floor(false);
+        while let Some(index) = next {
+            let map = scene.at_floor(index);
+            next = map.adjacent_floor(false);
+            lower.push(map);
+        }
         let upper = active
             .adjacent_floor(true)
             .map(|index| scene.at_floor(index));
@@ -50,12 +54,44 @@ impl<'a> TavernView<'a> {
 
     #[must_use]
     pub fn lower(&self) -> Option<&Scene> {
-        self.lower.as_deref()
+        self.lower.first().map(AsRef::as_ref)
+    }
+
+    pub fn lower_levels(&self) -> impl Iterator<Item = &Scene> {
+        self.lower.iter().map(AsRef::as_ref)
     }
 
     #[must_use]
+    pub fn source_floor(&self, pos: CellPos) -> usize {
+        if self.active_surface(pos) {
+            return self.active.active_floor();
+        }
+        for (i, level) in self.lower.iter().enumerate() {
+            if level.active_surface_at(pos, i + 1 < self.lower.len()) || self.roof_on(i, pos) {
+                return level.active_floor();
+            }
+        }
+        self.active.active_floor()
+    }
+
+    fn roof_on(&self, i: usize, pos: CellPos) -> bool {
+        self.lower[i].roof_cells().contains(&pos)
+    }
+
+    #[must_use]
+    pub fn roof_at(&self, pos: CellPos) -> bool {
+        if self.active_surface(pos) {
+            return false;
+        }
+        let source = self.source_floor(pos);
+        self.lower
+            .iter()
+            .position(|level| level.active_floor() == source)
+            .is_some_and(|i| self.roof_on(i, pos))
+    }
+    #[must_use]
     pub fn active_surface(&self, pos: CellPos) -> bool {
-        self.active.active_surface_at(pos, self.lower.is_some())
+        self.active.active_surface_at(pos, !self.lower.is_empty())
     }
 
     /// Spell tints and bursts use the fog of the projected surface.
@@ -64,31 +100,36 @@ impl<'a> TavernView<'a> {
         if self.active_surface(pos) {
             floor == self.active.active_floor() && self.is_active_revealed(pos)
         } else {
-            self.lower()
-                .is_some_and(|scene| scene.active_floor() == floor)
-                && self.lower_revealed(pos)
+            !self.roof_at(pos) && self.source_floor(pos) == floor && self.lower_revealed(pos)
         }
     }
 
     /// Hidden tiles and their outlines must stay out of the transparent cutaway.
     #[must_use]
     pub fn draw_active_tile(&self, pos: CellPos) -> bool {
-        self.lower.is_none() || (self.active_surface(pos) && self.is_active_revealed(pos))
+        self.lower.is_empty() || (self.active_surface(pos) && self.is_active_revealed(pos))
     }
 
-    fn visible_overhead(&self, upper: &Scene, pos: CellPos, mark: BalconyCell) -> bool {
+    fn visible_overhead(
+        &self,
+        upper: &Scene,
+        pos: CellPos,
+        mark: BalconyCell,
+        viewer: View,
+    ) -> bool {
         mark.deck
             && floor_surface(upper, pos)
             && self.active_surface(pos)
-            && self.active.fog().is_revealed(self.active.grid(), pos)
-            && upper.fog().is_revealed(upper.grid(), pos)
+            && (viewer == View::Gm
+                || (self.is_active_revealed(pos) && upper.fog().is_revealed(upper.grid(), pos)))
     }
 
     #[must_use]
     pub fn overhead_at(&self, pos: CellPos) -> Option<BalconyCell> {
         let upper = self.upper.as_ref()?;
         let mark = *upper.balcony().get(&pos)?;
-        self.visible_overhead(upper, pos, mark).then_some(mark)
+        self.visible_overhead(upper, pos, mark, View::Table)
+            .then_some(mark)
     }
 
     pub fn shown_positions(&self) -> impl Iterator<Item = &FloorPosition> {
@@ -99,17 +140,23 @@ impl<'a> TavernView<'a> {
     }
 
     pub fn shown_balcony(&self) -> impl Iterator<Item = (CellPos, BalconyCell)> {
+        self.balcony_for(View::Table)
+    }
+
+    pub(crate) fn balcony_for(&self, viewer: View) -> impl Iterator<Item = (CellPos, BalconyCell)> {
         self.active
             .balcony()
             .iter()
-            .filter_map(|(&pos, &mark)| self.is_active_revealed(pos).then_some((pos, mark)))
+            .filter_map(move |(&pos, &mark)| {
+                (viewer == View::Gm || self.is_active_revealed(pos)).then_some((pos, mark))
+            })
     }
 
     /// The normal fog overlay clips an object on solid active terrain. Reject
     /// footprints that would otherwise extend into hidden cells over a cutaway.
     #[must_use]
     pub fn show_active_object(&self, object: &MapObject) -> bool {
-        if self.lower.is_none() {
+        if self.lower.is_empty() {
             return true;
         }
         Self::object_cells(object).any(|pos| self.is_active_revealed(pos))
@@ -125,7 +172,8 @@ impl<'a> TavernView<'a> {
 
     #[must_use]
     pub fn lower_revealed(&self, pos: CellPos) -> bool {
-        self.lower()
+        self.lower_levels()
+            .find(|level| level.active_floor() == self.source_floor(pos))
             .is_some_and(|scene| scene.fog().is_revealed(scene.grid(), pos))
     }
 
@@ -141,34 +189,39 @@ impl<'a> TavernView<'a> {
     }
 
     pub fn overhead(&self) -> impl Iterator<Item = (CellPos, BalconyCell)> + '_ {
-        self.upper.iter().flat_map(|upper| {
-            upper.balcony().iter().filter_map(|(&pos, &mark)| {
-                self.visible_overhead(upper, pos, mark)
+        self.overhead_for(View::Table)
+    }
+
+    pub(crate) fn overhead_for(
+        &self,
+        viewer: View,
+    ) -> impl Iterator<Item = (CellPos, BalconyCell)> + '_ {
+        self.upper.iter().flat_map(move |upper| {
+            upper.balcony().iter().filter_map(move |(&pos, &mark)| {
+                self.visible_overhead(upper, pos, mark, viewer)
                     .then_some((pos, mark))
             })
         })
     }
-
-    /// Composes flat map pixels for the no-pack renderer.
-    pub fn compose(&self, active: &mut [Rgba], lower: &[Rgba]) {
+    /// Adds one visible lower level to the flat player map using its own fog.
+    pub fn compose_lower(&self, level: &Scene, active: &mut [Rgba], lower: &[Rgba], fog: Rgba) {
         let cols = self.active.grid().cols();
-        for (y, row) in active.chunks_mut(cols as usize).enumerate() {
-            for (x, color) in row.iter_mut().enumerate() {
-                let (Ok(x), Ok(y)) = (u32::try_from(x), u32::try_from(y)) else {
-                    continue;
+        for (idx, (target, &source)) in active.iter_mut().zip(lower).enumerate() {
+            let Ok(idx) = u32::try_from(idx) else {
+                continue;
+            };
+            let pos = CellPos::new(idx % cols, idx / cols);
+            if self.source_floor(pos) == level.active_floor() {
+                *target = if !level.fog().is_revealed(level.grid(), pos) {
+                    fog
+                } else if self.roof_at(pos) {
+                    roof_color(pos)
+                } else {
+                    dim_lower(source)
                 };
-                if !self.active_surface(CellPos::new(x, y)) {
-                    *color = lower[(y * cols + x) as usize];
-                    for channel in &mut color[..3] {
-                        *channel = ((u16::from(*channel) * u16::from(LOWER_FACTOR)) / 255)
-                            .try_into()
-                            .unwrap_or_default();
-                    }
-                }
             }
         }
     }
-
     #[must_use]
     pub fn cell(&self, pos: CellPos) -> FloorProjection {
         if !self.active.grid().contains(pos) {
@@ -183,10 +236,7 @@ impl<'a> TavernView<'a> {
             }
             return FloorProjection::Active;
         }
-        if self
-            .lower()
-            .is_some_and(|lower| lower.fog().is_revealed(lower.grid(), pos))
-        {
+        if self.lower_revealed(pos) {
             FloorProjection::Below
         } else {
             FloorProjection::Hidden
@@ -266,4 +316,22 @@ fn floor_surface(scene: &Scene, pos: CellPos) -> bool {
     scene
         .cell(pos)
         .is_some_and(|cell| cell.kind == CellKind::Floor)
+}
+
+#[must_use]
+pub fn roof_color(pos: CellPos) -> Rgba {
+    if (pos.x + pos.y).is_multiple_of(2) {
+        [179, 90, 48, 255]
+    } else {
+        [172, 84, 44, 255]
+    }
+}
+
+#[must_use]
+pub fn dim_lower(mut color: Rgba) -> Rgba {
+    for channel in &mut color[..3] {
+        *channel =
+            u8::try_from(u16::from(*channel) * u16::from(LOWER_FACTOR) / 255).unwrap_or_default();
+    }
+    color
 }

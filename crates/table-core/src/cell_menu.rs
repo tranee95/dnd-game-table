@@ -96,6 +96,25 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<Me
             Command::StairMenu(cell),
         ));
         if scene.adjacent_floor(false).is_some() {
+            let view = crate::render::TavernView::new(scene, scene.active_floor());
+            if !view.active_surface(cell) {
+                let floor = view.source_floor(cell);
+                if view.roof_at(cell) {
+                    entries.push(item(
+                        crate::tr!("Убрать клетку крыши", "Remove roof cell"),
+                        Command::EditRoof(floor, cell, crate::scene::RoofEdit::RemoveCell),
+                    ));
+                    entries.push(item(
+                        crate::tr!("Удалить крышу", "Remove roof"),
+                        Command::EditRoof(floor, cell, crate::scene::RoofEdit::RemoveRoof),
+                    ));
+                } else {
+                    entries.push(item(
+                        crate::tr!("Добавить клетку крыши", "Add roof cell"),
+                        Command::EditRoof(floor, cell, crate::scene::RoofEdit::AddCell),
+                    ));
+                }
+            }
             entries.push(item(
                 crate::tr!("Балкон…", "Balcony…"),
                 Command::BalconyMenu(cell),

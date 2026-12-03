@@ -262,3 +262,46 @@ fn all_locations_are_listed_without_expanding() {
     assert_eq!(rows(&campaign, "PIE"), [Row::All, all_pier]);
     assert_eq!(rows(&campaign, "missing"), [Row::All, Row::NoMatches]);
 }
+
+#[test]
+fn active_prop_in_open_air_overlays_the_projected_ground() {
+    let grid = GridSize::new(1, 1).unwrap();
+    let mut scene = Scene::new("Market", grid, ThemeId(0));
+    scene.fog_mut().set_all(grid, true);
+    scene.add_floor_above("Bridge").unwrap();
+    scene.ambient = LightLevel::Bright;
+    scene.fog_mut().set_all(grid, true);
+    scene
+        .add_object(NewObject {
+            prop: "flag".into(),
+            pos: CellPos::new(0, 0),
+            width: 1,
+            height: 1,
+            rotation: Rotation::R0,
+            blocks: Blocks::NONE,
+        })
+        .unwrap();
+    let calibration = Calibration::default();
+    let px = calibration.cell_px();
+    let viewport = Viewport::new(
+        ScreenSize {
+            width_px: px,
+            height_px: px,
+        },
+        calibration,
+    );
+    let rgba = [255, 32, 16, 255];
+    let frame = player_frame(
+        &scene,
+        viewport,
+        |_, _| None,
+        |_| {
+            Some(PropPicture {
+                width: 1,
+                height: 1,
+                rgba: &rgba,
+            })
+        },
+    );
+    assert!(frame.pixels.as_chunks::<4>().0.contains(&rgba));
+}

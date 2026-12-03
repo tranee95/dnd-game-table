@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 use crate::grid::CellPos;
-use crate::render::{BalconyStroke, LOWER_FACTOR, Rgba, TavernView, balcony_strokes};
+use crate::render::{BalconyStroke, LOWER_FACTOR, Rgba, TavernView, balcony_strokes, roof_color};
 use crate::scene::{Cell, Scene};
 use crate::viewport::Viewport;
 
@@ -15,23 +15,60 @@ pub fn floor_frame<'a>(
     mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
     prop: impl Fn(&str) -> Option<PropPicture<'a>>,
 ) -> Picture {
+    projected_frame(scene, viewport, false, mini, prop)
+}
+
+pub(super) fn projected_frame<'a>(
+    scene: &Scene,
+    viewport: Viewport,
+    private: bool,
+    mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
+    prop: impl Fn(&str) -> Option<PropPicture<'a>>,
+) -> Picture {
     let view = TavernView::new(scene, scene.active_floor());
-    let mut active = frame(scene, viewport, FrameView::LiveFloor, &mini, &prop);
-    let lower = view
-        .lower()
-        .map(|level| frame(level, viewport, FrameView::LiveFloor, &mini, &prop));
+    let render = |level: &Scene, with_props: bool| {
+        let objects = |id: &str| if with_props { prop(id) } else { None };
+        if private {
+            super::draft_frame(level, false, &mini, objects)
+        } else {
+            frame(level, viewport, FrameView::LiveFloor, &mini, objects)
+        }
+    };
+    let mut active = render(scene, view.lower().is_none());
+    let lower: BTreeMap<_, _> = view
+        .lower_levels()
+        .map(|level| (level.active_floor(), (level, render(level, true))))
+        .collect();
     let mut marks: BTreeMap<CellPos, Vec<BalconyStroke>> = BTreeMap::new();
-    for (pos, mark) in view.overhead() {
+    let viewer = if private {
+        crate::render::View::Gm
+    } else {
+        crate::render::View::Table
+    };
+    for (pos, mark) in view.overhead_for(viewer) {
         marks.insert(pos, balcony_strokes(mark, true, false));
     }
-    for (pos, mark) in view.shown_balcony() {
+    for (pos, mark) in view.balcony_for(viewer) {
         marks
             .entry(pos)
             .or_default()
-            .extend(balcony_strokes(mark, false, false));
+            .extend(balcony_strokes(mark, false, private));
     }
-    if lower.is_some() || !marks.is_empty() {
-        project_pixels(scene, viewport, &view, &mut active, lower.as_ref(), &marks);
+    if !lower.is_empty() || !marks.is_empty() {
+        project_pixels(scene, viewport, &view, &mut active, &lower, &marks, private);
+    }
+    if view.lower().is_some() {
+        let props = scene
+            .objects()
+            .iter()
+            .filter(|object| private || view.show_active_object(object))
+            .filter_map(|object| Some((object, prop(&object.prop)?)));
+        let light = if private {
+            crate::light::compute_lightmap(scene, crate::light::LightLevel::Bright, &[])
+        } else {
+            crate::spells::light_with_casts(scene, &[])
+        };
+        super::draw_player_props(scene, &light, &mut active, viewport, props, private);
     }
     active
 }
@@ -42,8 +79,9 @@ fn project_pixels(
     viewport: Viewport,
     view: &TavernView<'_>,
     active: &mut Picture,
-    lower: Option<&Picture>,
+    lower: &BTreeMap<usize, (&Scene, Picture)>,
     marks: &BTreeMap<CellPos, Vec<BalconyStroke>>,
+    private: bool,
 ) {
     let grid = scene.grid();
     let screen = viewport.screen();
@@ -62,7 +100,11 @@ fn project_pixels(
             };
             let index = ((y * active.width + x) * 4) as usize;
             let pixel = &mut active.pixels[index..index + 3];
-            if let Some(lower) = lower.filter(|_| !view.active_surface(pos)) {
+            if let Some((floor, lower)) = lower.get(&view.source_floor(pos)) {
+                if view.roof_at(pos) && (private || floor.fog().is_revealed(grid, pos)) {
+                    pixel.copy_from_slice(&roof_color(pos)[..3]);
+                    continue;
+                }
                 for (target, source) in pixel.iter_mut().zip(&lower.pixels[index..index + 3]) {
                     *target = u8::try_from(u16::from(*source) * u16::from(LOWER_FACTOR) / 255)
                         .unwrap_or_default();

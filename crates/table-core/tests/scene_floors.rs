@@ -98,7 +98,7 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
     std::fs::write(&recording, recording_bytes).unwrap();
     save_campaign(root.path(), file, &campaign).unwrap();
     let text = std::fs::read_to_string(manifest).unwrap();
-    assert!(text.contains("format: 13"));
+    assert!(text.contains("format: 14"));
     let (loaded, errors) = load_campaigns(root.path());
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(loaded[0].1, campaign);
@@ -389,4 +389,75 @@ fn floors_from_previous_formats_keep_contents_and_can_save_geometry_and_position
         embedded.scenes()[0].scene.at_floor(1).floor_positions()[0].label,
         "Scout"
     );
+}
+
+#[test]
+fn market_remains_visible_beside_unmarked_upper_rooms() {
+    use table_core::render::TavernView;
+
+    let mut scene = scene_from_ron(include_str!("fixtures/scene_v5.ron")).unwrap();
+    let upstairs = scene.add_floor_above("Market gallery").unwrap();
+    let bridge = CellPos::new(0, 0);
+    scene
+        .set_cell(
+            bridge,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    let view = TavernView::new(&scene, upstairs);
+    assert!(view.active_surface(bridge));
+    assert!(!view.active_surface(CellPos::new(1, 0)));
+    assert_eq!(view.lower().unwrap().active_floor(), 0);
+}
+
+#[test]
+fn roof_edits_survive_reopening_scene_and_embedded_campaign() {
+    use table_core::grid::GridSize;
+    use table_core::render::TavernView;
+    use table_core::scene::{Scene, ThemeId};
+    let mut scene = Scene::new("Bazaar", GridSize::new(11, 6).unwrap(), ThemeId(0));
+    for offset in [0, 6] {
+        for y in 0..5 {
+            for x in 0..5 {
+                let kind = if (1..4).contains(&x) && (1..4).contains(&y) {
+                    CellKind::Floor
+                } else {
+                    CellKind::Wall
+                };
+                scene
+                    .set_cell(
+                        CellPos::new(x + offset, y),
+                        Cell {
+                            kind,
+                            ..Cell::default()
+                        },
+                    )
+                    .unwrap();
+            }
+        }
+    }
+    scene.add_floor_above("Empty").unwrap();
+    let high = scene.add_floor_above("Gallery").unwrap();
+    let left = CellPos::new(2, 2);
+    let right = CellPos::new(8, 2);
+    let view = TavernView::new(&scene, high);
+    assert_eq!(view.source_floor(left), 0);
+    assert!(view.roof_at(left) && view.roof_at(right));
+    assert!(!view.roof_at(CellPos::new(5, 2)));
+    scene.edit_roof(0, left, table_core::scene::RoofEdit::RemoveRoof);
+    scene.edit_roof(0, right, table_core::scene::RoofEdit::RemoveCell);
+    let saved = scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap();
+    let view = TavernView::new(&saved, high);
+    assert!(!view.roof_at(left) && !view.roof_at(right));
+    assert!(view.roof_at(CellPos::new(7, 2)));
+    assert!(!view.roof_at(CellPos::new(1, 2)));
+    let mut campaign = campaign_from_ron(include_str!("fixtures/campaign_v13.ron")).unwrap();
+    let id = campaign.add_scene_copy(&saved, None);
+    let loaded = campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap();
+    assert!(saved.same_content(loaded.scene(id).unwrap()));
+    let legacy = scene_from_ron(include_str!("fixtures/scene_v10.ron")).unwrap();
+    assert!(legacy.same_content(&scene_from_ron(&scene_to_ron(&legacy).unwrap()).unwrap()));
 }

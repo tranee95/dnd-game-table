@@ -10,6 +10,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 mod balcony;
+mod roofs;
+pub use roofs::RoofEdit;
 mod stairs;
 pub use balcony::{BalconyCell, BalconyEdge, BalconyMark, FloorPosition};
 pub use stairs::{Landing, Stair, StairPosition};
@@ -401,6 +403,10 @@ pub struct FloorMap {
     effects: Vec<PlacedEffect>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     balcony: std::collections::BTreeMap<CellPos, BalconyCell>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    roof_edits: std::collections::BTreeMap<CellPos, bool>,
+    #[serde(skip)]
+    roof_cache: roofs::RoofCache,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     floor_positions: Vec<FloorPosition>,
 }
@@ -419,6 +425,8 @@ impl FloorMap {
             fog: Fog::default(),
             effects: Vec::new(),
             balcony: std::collections::BTreeMap::new(),
+            roof_edits: std::collections::BTreeMap::new(),
+            roof_cache: roofs::RoofCache::default(),
             floor_positions: Vec::new(),
         }
     }
@@ -516,6 +524,8 @@ impl TryFrom<SceneIn> for Scene {
                 fog: data.fog,
                 effects: data.effects,
                 balcony: std::collections::BTreeMap::new(),
+                roof_edits: std::collections::BTreeMap::new(),
+                roof_cache: roofs::RoofCache::default(),
                 floor_positions: Vec::new(),
             })],
         };
@@ -542,7 +552,9 @@ impl std::ops::Deref for Scene {
 
 impl std::ops::DerefMut for Scene {
     fn deref_mut(&mut self) -> &mut FloorMap {
-        Arc::make_mut(&mut self.floors[self.active_floor])
+        let floor = Arc::make_mut(&mut self.floors[self.active_floor]);
+        floor.roof_cache = roofs::RoofCache::default();
+        floor
     }
 }
 
@@ -1291,6 +1303,7 @@ impl Scene {
 impl FloorMap {
     fn expand(&mut self, old_grid: GridSize, grid: GridSize, growth: Growth) {
         let Growth { shift_x, shift_y } = growth;
+        self.roof_cache = roofs::RoofCache::default();
         self.fog.regrow(old_grid, grid, shift_x, shift_y);
         let mut cells = vec![Cell::default(); cell_count(grid)];
         let new_cols = grid.cols() as usize;
@@ -1305,6 +1318,10 @@ impl FloorMap {
         self.floor_positions
             .iter_mut()
             .for_each(|p| shift(&mut p.pos));
+        self.roof_edits = std::mem::take(&mut self.roof_edits)
+            .into_iter()
+            .map(|(p, v)| (growth.translate(p), v))
+            .collect();
         self.balcony = std::mem::take(&mut self.balcony)
             .into_iter()
             .map(|(pos, value)| (growth.translate(pos), value))
@@ -1335,6 +1352,9 @@ impl FloorMap {
         }
         if !self.light_zones.iter().all(|z| grid.contains(z.pos)) {
             return corrupt("a light zone lies outside the scene");
+        }
+        if self.roof_edits.keys().any(|&pos| !grid.contains(pos)) {
+            return corrupt("roof outside scene");
         }
         if !self.balcony.keys().all(|&pos| grid.contains(pos)) {
             return corrupt("a balcony mark lies outside the scene");

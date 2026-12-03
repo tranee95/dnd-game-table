@@ -200,8 +200,22 @@ impl TerrainTransitions {
         pos: CellPos,
         revealed_only: bool,
     ) -> Option<EdgeRegion> {
+        self.visible_texture(images, pack, scene, pos, revealed_only, |_| true)
+    }
+
+    #[allow(clippy::cast_precision_loss, clippy::too_many_arguments)]
+    fn visible_texture(
+        &mut self,
+        images: &mut Assets<Image>,
+        pack: &Pack,
+        scene: &Scene,
+        pos: CellPos,
+        revealed_only: bool,
+        surface: impl Fn(CellPos) -> bool,
+    ) -> Option<EdgeRegion> {
         let grid = scene.grid();
-        let revealed = |cell| !revealed_only || scene.fog().is_revealed(grid, cell);
+        let revealed =
+            |cell| surface(cell) && (!revealed_only || scene.fog().is_revealed(grid, cell));
         if !revealed(pos) {
             return None;
         }
@@ -293,34 +307,42 @@ pub(super) fn redraw_table(
     textures.begin_redraw(true);
     let view =
         table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
-    let scene = view.active().table_view();
-    let grid = scene.grid();
+    let active = view.active();
+    let grid = active.grid();
     let (left, top, side) = map_corner(&table);
     let shown = table.session.viewport.shown(grid);
-    for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
-        for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
-            let pos = CellPos::new(x, y);
-            if !view.active_surface(pos) {
-                continue;
+    for (index, floor) in std::iter::once(active)
+        .chain(view.lower_levels())
+        .enumerate()
+    {
+        let scene = floor.table_view();
+        let source = floor.active_floor();
+        let visible = |pos| view.source_floor(pos) == source && !view.roof_at(pos);
+        let depth = index as f32 * super::draw::floors::LOWER_DEPTH;
+        for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
+            for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
+                let pos = CellPos::new(x, y);
+                let Some(region) =
+                    textures.visible_texture(&mut images, &pack, &scene, pos, true, visible)
+                else {
+                    continue;
+                };
+                commands.spawn((
+                    TableTransition,
+                    Sprite {
+                        image: region.image,
+                        rect: Some(region.rect),
+                        custom_size: Some(Vec2::splat(side)),
+                        ..default()
+                    },
+                    Transform::from_xyz(
+                        left + (x as f32 + 0.5) * side,
+                        -(top + (y as f32 + 0.5) * side),
+                        depth + Z_TILES + 0.005,
+                    ),
+                    RenderLayers::layer(TABLE_LAYER),
+                ));
             }
-            let Some(region) = textures.texture(&mut images, &pack, &scene, pos, true) else {
-                continue;
-            };
-            commands.spawn((
-                TableTransition,
-                Sprite {
-                    image: region.image,
-                    rect: Some(region.rect),
-                    custom_size: Some(Vec2::splat(side)),
-                    ..default()
-                },
-                Transform::from_xyz(
-                    left + (x as f32 + 0.5) * side,
-                    -(top + (y as f32 + 0.5) * side),
-                    Z_TILES + 0.005,
-                ),
-                RenderLayers::layer(TABLE_LAYER),
-            ));
         }
     }
 }

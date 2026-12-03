@@ -61,6 +61,12 @@ impl Particle {
         aspect: f32,
         cells: &std::collections::HashSet<CellPos>,
     ) -> bool {
+        self.fit_visible_cells(aspect, |pos| cells.contains(&pos))
+    }
+
+    /// Shrinks the sprite at fog, roof and surface boundaries.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
+    pub fn fit_visible_cells(&mut self, aspect: f32, visible: impl Fn(CellPos) -> bool) -> bool {
         let (sin, cos) = self.angle.sin_cos();
         let half_width = cos.abs().midpoint(aspect * sin.abs());
         let half_height = sin.abs().midpoint(aspect * cos.abs());
@@ -69,7 +75,7 @@ impl Particle {
         for y in (self.y - height).floor() as i32..=(self.y + height).floor() as i32 {
             for x in (self.x - width).floor() as i32..=(self.x + width).floor() as i32 {
                 if let (Ok(col), Ok(row)) = (u32::try_from(x), u32::try_from(y))
-                    && cells.contains(&CellPos::new(col, row))
+                    && visible(CellPos::new(col, row))
                 {
                     continue;
                 }
@@ -1045,6 +1051,25 @@ mod tests {
         };
         // Pointing right: the streaks go right as the gust passes.
         assert!(mean_x(0.7) > mean_x(0.3));
+    }
+
+    #[test]
+    fn smoke_crossing_a_roof_edge_stays_on_the_visible_side() {
+        let mut smoke = Particle {
+            look: Look::Puff,
+            x: 3.75,
+            y: 4.5,
+            size: 2.0,
+            alpha: 1.0,
+            angle: std::f32::consts::FRAC_PI_4,
+            phase: 0.0,
+        };
+        let open = |cell: CellPos| cell.x < 4;
+        assert!(smoke.fit_visible_cells(1.0, open));
+        let half_width = smoke.size / std::f32::consts::SQRT_2;
+        assert!(smoke.x + half_width <= 4.0);
+        smoke.x = 4.1;
+        assert!(!smoke.fit_visible_cells(1.0, open));
     }
 
     #[test]

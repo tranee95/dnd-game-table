@@ -475,6 +475,7 @@ pub(super) fn redraw_tiles(
     old: Query<Entity, With<TileSprite>>,
     redraw: Res<MapRedraw>,
     mut images: ResMut<Assets<Image>>,
+    mut roofs: Local<super::roof::Tiles>,
 ) {
     let dirty = redraw.0.table_floors
         || redraw.0.viewport
@@ -491,18 +492,27 @@ pub(super) fn redraw_tiles(
     };
     let view =
         table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
-    if let Some(lower) = view.lower() {
+    #[allow(clippy::cast_precision_loss)]
+    for (index, lower) in view.lower_levels().enumerate() {
+        let depth = floors::LOWER_DEPTH * (1 + index) as f32;
+        let visible = |pos| {
+            view.source_floor(pos) == lower.active_floor()
+                && !view.roof_at(pos)
+                && lower.fog().is_revealed(lower.grid(), pos)
+        };
         draw_floor_tiles(
             &mut commands,
             &table,
             &pack,
             lower,
-            |pos| view.lower_revealed(pos),
-            |object| view.show_lower_object(object),
-            floors::LOWER_DEPTH,
+            visible,
+            |_| true,
+            Some(&visible),
+            depth,
         );
-        floors::spawn_lower_shade(&mut commands, &mut images, &table, lower);
+        floors::spawn_lower_shade(&mut commands, &mut images, &table, lower, &view, depth);
     }
+    spawn_roofs(&mut commands, &mut images, &mut roofs, &table, &view);
     draw_floor_tiles(
         &mut commands,
         &table,
@@ -510,11 +520,50 @@ pub(super) fn redraw_tiles(
         view.active(),
         |pos| view.draw_active_tile(pos),
         |object| view.show_active_object(object),
+        None,
         0.0,
     );
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::cast_precision_loss)]
+fn spawn_roofs(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    roofs: &mut super::roof::Tiles,
+    table: &Table,
+    view: &table_core::render::TavernView<'_>,
+) {
+    let scene = view.active();
+    let grid = scene.grid();
+    let shown = table.session.viewport.shown(grid);
+    let (left, top, cell) = map_corner(table);
+    for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
+        for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
+            let pos = CellPos::new(x, y);
+            if !view.roof_at(pos) || !view.lower_revealed(pos) {
+                continue;
+            }
+            let Some(source) = view
+                .lower_levels()
+                .find(|level| level.active_floor() == view.source_floor(pos))
+            else {
+                continue;
+            };
+            commands.spawn((
+                TileSprite,
+                roofs.sprite(images, source.roof_cells(), pos, cell),
+                Transform::from_xyz(
+                    left + (x as f32 + 0.5) * cell,
+                    -(top + (y as f32 + 0.5) * cell),
+                    Z_FOG + floors::LOWER_DEPTH + 0.001,
+                ),
+                RenderLayers::layer(TABLE_LAYER),
+            ));
+        }
+    }
+}
+
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 fn draw_floor_tiles(
     commands: &mut Commands,
     table: &Table,
@@ -522,6 +571,7 @@ fn draw_floor_tiles(
     scene: &Scene,
     draw_cell: impl Fn(CellPos) -> bool,
     draw_object: impl Fn(&MapObject) -> bool,
+    clip: Option<&dyn Fn(CellPos) -> bool>,
     depth: f32,
 ) {
     let seen = scene.table_view();
@@ -599,30 +649,129 @@ fn draw_floor_tiles(
             .prop(&object.prop)
             .is_some_and(|p| p.category == "portal");
         let (x, y) = (left + center.x, -(top + center.y));
-        if let Some(shadow) = pack.outlines.get(&object.prop) {
-            let mut sprite = commands.spawn((
-                TileSprite,
-                Sprite {
-                    image: shadow.image.clone(),
-                    custom_size: Some(outline_size(size, tile, shadow)),
-                    ..default()
-                },
-                Transform::from_xyz(x, y, Z_OUTLINES + depth).with_rotation(turn),
-                RenderLayers::layer(TABLE_LAYER),
-            ));
-            portal_motion::mark(&mut sprite, portal, turn);
+        let layers = pack
+            .outlines
+            .get(&object.prop)
+            .map(|shadow| (shadow, outline_size(size, tile, shadow), Z_OUTLINES))
+            .into_iter()
+            .chain([(tile, size, Z_PROPS + prop_lift(i))]);
+        for (image, size, z) in layers {
+            let layer = PropLayer {
+                gm_tint: None,
+                image,
+                size,
+                turn,
+                at: Vec2::new(x, y),
+                z: z + depth,
+                portal,
+            };
+            if let Some(visible) = clip {
+                layer.spawn_clipped(commands, Vec2::new(left, -top), cell, scene.grid(), visible);
+            } else {
+                let mut entity = layer.spawn(commands, None, size, layer.at);
+                portal_motion::mark(&mut entity, portal, turn);
+            }
         }
-        let mut sprite = commands.spawn((
-            TileSprite,
+    }
+}
+
+pub(super) struct PropLayer<'a> {
+    pub(super) image: &'a Tile,
+    pub(super) portal: bool,
+    pub(super) gm_tint: Option<Color>,
+    pub(super) size: Vec2,
+    pub(super) turn: Quat,
+    pub(super) at: Vec2,
+    pub(super) z: f32,
+}
+
+impl PropLayer<'_> {
+    fn spawn<'w>(
+        &self,
+        commands: &'w mut Commands,
+        rect: Option<Rect>,
+        size: Vec2,
+        at: Vec2,
+    ) -> bevy::ecs::system::EntityCommands<'w> {
+        let mut entity = commands.spawn((
             Sprite {
-                image: tile.image.clone(),
+                image: self.image.image.clone(),
+                rect,
+                color: self.gm_tint.unwrap_or(Color::WHITE),
                 custom_size: Some(size),
                 ..default()
             },
-            Transform::from_xyz(x, y, Z_PROPS + prop_lift(i) + depth).with_rotation(turn),
-            RenderLayers::layer(TABLE_LAYER),
+            Transform::from_translation(at.extend(self.z)).with_rotation(self.turn),
         ));
-        portal_motion::mark(&mut sprite, portal, turn);
+        if self.gm_tint.is_some() {
+            entity.insert(super::map_view::GmTile);
+        } else {
+            entity.insert((TileSprite, RenderLayers::layer(TABLE_LAYER)));
+        }
+        entity
+    }
+
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss
+    )]
+    pub(super) fn spawn_clipped(
+        &self,
+        commands: &mut Commands,
+        origin: Vec2,
+        cell: f32,
+        grid: table_core::grid::GridSize,
+        visible: &dyn Fn(CellPos) -> bool,
+    ) {
+        let half = (self.turn * self.size.extend(0.0)).truncate().abs() * 0.5;
+        // Keep intact pictures as one sprite. A rotating portal can sweep a larger
+        // area than its resting footprint, so check its entire sweep before animating.
+        let extent = if self.portal {
+            Vec2::splat(self.size.length() * 0.5)
+        } else {
+            half
+        };
+        let center = (self.at - origin) * Vec2::new(1.0, -1.0) / cell;
+        let min = (center - extent / cell).floor();
+        let max = (center + extent / cell).ceil();
+        if min.x >= 0.0
+            && min.y >= 0.0
+            && max.x <= grid.cols() as f32
+            && max.y <= grid.rows() as f32
+            && (min.y as u32..max.y as u32)
+                .all(|y| (min.x as u32..max.x as u32).all(|x| visible(CellPos::new(x, y))))
+        {
+            let mut entity = self.spawn(commands, None, self.size, self.at);
+            portal_motion::mark(&mut entity, self.portal, self.turn);
+            return;
+        }
+        let top_left = self.at - Vec2::new(half.x, -half.y);
+        let map_start = (top_left - origin) * Vec2::new(1.0, -1.0) / cell;
+        let map_end = map_start + 2.0 * half / cell;
+        let scale = Vec2::new(self.image.width as f32, self.image.height as f32) / self.size;
+        let to_image = |point: Vec2| {
+            let offset = (self.turn.inverse() * (point - self.at).extend(0.0)).truncate();
+            (offset * Vec2::new(1.0, -1.0) + self.size * 0.5) * scale
+        };
+        for y in (map_start.y.floor() as u32)..(map_end.y.ceil() as u32).min(grid.rows()) {
+            for x in (map_start.x.floor() as u32)..(map_end.x.ceil() as u32).min(grid.cols()) {
+                if !visible(CellPos::new(x, y)) {
+                    continue;
+                }
+                let tile_top = origin + Vec2::new(x as f32, -(y as f32)) * cell;
+                let a = Vec2::new(tile_top.x.max(top_left.x), tile_top.y.min(top_left.y));
+                let b = Vec2::new(
+                    (tile_top.x + cell).min(self.at.x + half.x),
+                    (tile_top.y - cell).max(self.at.y - half.y),
+                );
+                if b.x <= a.x || a.y <= b.y {
+                    continue;
+                }
+                let rect = Rect::from_corners(to_image(a), to_image(b));
+                self.spawn(commands, Some(rect), rect.size() / scale, (a + b) * 0.5);
+            }
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use table_core::grid::CellPos;
 use table_core::light::LightMap;
 use table_core::render::balcony_strokes;
 use table_core::render::{
-    LOWER_FACTOR, Palette, TavernView, View, cell_colors, fog_cover, light_shade,
+    LOWER_FACTOR, Palette, TavernView, View, cell_colors, fog_cover, light_shade, roof_color,
 };
 use table_core::scene::{BalconyCell, Scene};
 use table_core::spells::light_on_floor;
@@ -18,7 +18,7 @@ use crate::table::{
     GmView, TABLE_LAYER, Table, Z_FOG, Z_SHADE, gm_map_view, map_corner, spells, ui_font,
 };
 
-pub(super) const LOWER_DEPTH: f32 = -1.0;
+pub(in crate::table) const LOWER_DEPTH: f32 = -1.0;
 
 pub(in crate::table) fn floor_light(table: &Table, scene: &Scene) -> LightMap {
     light_on_floor(scene, |index| {
@@ -67,17 +67,25 @@ pub(super) fn update_table_pixels(
         }
     } else if let Some(mut image) = images.get_mut(&table.map_image) {
         let mut colors = cell_colors(&active.table_view(), light, &palette, View::Table);
-        if let Some(lower) = view.lower() {
+        for lower in view.lower_levels() {
             let lower_colors = cell_colors(
                 &lower.table_view(),
                 &floor_light(table, lower),
                 &palette,
                 View::Table,
             );
-            view.compose(&mut colors, &lower_colors);
+            view.compose_lower(lower, &mut colors, &lower_colors, palette.fog);
         }
         image.data = Some(pixels(colors));
     }
+}
+
+fn image_cell(index: usize, scene: &Scene) -> CellPos {
+    let cols = scene.grid().cols() as usize;
+    CellPos::new(
+        u32::try_from(index % cols).unwrap_or_default(),
+        u32::try_from(index / cols).unwrap_or_default(),
+    )
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -86,11 +94,26 @@ pub(super) fn spawn_lower_shade(
     images: &mut Assets<Image>,
     table: &Table,
     scene: &Scene,
+    view: &TavernView<'_>,
+    depth: f32,
 ) {
     let palette = Palette::default();
     let light = floor_light(table, scene);
     let mut shade = smooth_cell_image(scene);
-    shade.data = Some(pixels(light_shade(scene, &light)));
+    let visible = |pos| view.source_floor(pos) == scene.active_floor();
+    shade.data = Some(pixels(
+        light_shade(scene, &light)
+            .into_iter()
+            .enumerate()
+            .map(|(idx, rgba)| {
+                if visible(image_cell(idx, scene)) {
+                    rgba
+                } else {
+                    [0; 4]
+                }
+            })
+            .collect(),
+    ));
     let mut fog = cell_image(scene);
     let dim_alpha = 1.0 - (f32::from(LOWER_FACTOR) / 255.0).powf(2.2);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -98,7 +121,19 @@ pub(super) fn spawn_lower_shade(
     fog.data = Some(pixels(
         fog_cover(scene, &palette)
             .into_iter()
-            .map(|rgba| if rgba[3] == 0 { [0, 0, 0, dim] } else { rgba })
+            .enumerate()
+            .map(|(idx, rgba)| {
+                let pos = image_cell(idx, scene);
+                if !visible(pos) {
+                    [0; 4]
+                } else if rgba[3] != 0 {
+                    rgba
+                } else if view.roof_at(pos) {
+                    roof_color(pos)
+                } else {
+                    [0, 0, 0, dim]
+                }
+            })
             .collect(),
     ));
     let (left, top, cell) = map_corner(table);
@@ -111,7 +146,7 @@ pub(super) fn spawn_lower_shade(
                 custom_size: Some(size),
                 ..default()
             },
-            Transform::from_xyz(left + size.x / 2.0, -top - size.y / 2.0, z + LOWER_DEPTH),
+            Transform::from_xyz(left + size.x / 2.0, -top - size.y / 2.0, z + depth),
             RenderLayers::layer(TABLE_LAYER),
         ));
     }

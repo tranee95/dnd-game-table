@@ -66,18 +66,8 @@ pub fn draft_frame<'a>(
     mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
     prop_picture: impl Fn(&str) -> Option<PropPicture<'a>>,
 ) -> Picture {
-    use crate::calibration::Calibration;
-    use crate::viewport::ScreenSize;
-
     let grid = scene.grid();
-    let calibration = Calibration::default();
-    let viewport = Viewport::new(
-        ScreenSize {
-            width_px: grid.cols() * calibration.cell_px(),
-            height_px: grid.rows() * calibration.cell_px(),
-        },
-        calibration,
-    );
+    let viewport = full_map_viewport(grid);
     let mut draft = scene.clone();
     draft.fog_mut().set_all(grid, true);
     frame(
@@ -86,6 +76,30 @@ pub fn draft_frame<'a>(
         FrameView::Draft { lit },
         mini,
         prop_picture,
+    )
+}
+
+/// A private full-map image for navigation.
+#[must_use]
+pub fn minimap_frame<'a>(
+    scene: &Scene,
+    mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
+    prop: impl Fn(&str) -> Option<PropPicture<'a>>,
+) -> Picture {
+    floors::projected_frame(scene, full_map_viewport(scene.grid()), true, mini, prop)
+}
+
+fn full_map_viewport(grid: GridSize) -> Viewport {
+    use crate::calibration::Calibration;
+    use crate::viewport::ScreenSize;
+
+    let calibration = Calibration::default();
+    Viewport::new(
+        ScreenSize {
+            width_px: grid.cols() * calibration.cell_px(),
+            height_px: grid.rows() * calibration.cell_px(),
+        },
+        calibration,
     )
 }
 
@@ -148,7 +162,8 @@ fn frame<'a>(
             let mut color = flat[(pos.y * grid.cols() + pos.x) as usize];
             if scene.fog().is_revealed(grid, pos)
                 && let Some(cell) = seen.cell(pos)
-                && (whole_map && cell.kind == CellKind::Void
+                && ((whole_map || matches!(view, FrameView::LiveFloor))
+                    && cell.kind == CellKind::Void
                     || matches!(
                         cell.kind,
                         CellKind::Floor | CellKind::Wall | CellKind::Breach
@@ -183,7 +198,7 @@ fn frame<'a>(
         .objects()
         .iter()
         .filter_map(|object| Some((object, prop_picture(&object.prop)?)));
-    draw_player_props(scene, &light, &mut picture, viewport, props);
+    draw_player_props(scene, &light, &mut picture, viewport, props, false);
     picture
 }
 
@@ -199,6 +214,7 @@ fn draw_player_props<'a>(
     frame: &mut Picture,
     viewport: Viewport,
     props: impl Iterator<Item = (&'a MapObject, PropPicture<'a>)>,
+    private: bool,
 ) {
     let grid = scene.grid();
     let visible = viewport.shown(grid);
@@ -242,7 +258,7 @@ fn draw_player_props<'a>(
                 let Some(pos) = viewport.cell_at(x, y, grid) else {
                     continue;
                 };
-                if !scene.fog().is_revealed(grid, pos) {
+                if !private && !scene.fog().is_revealed(grid, pos) {
                     continue;
                 }
                 let (u, v) = viewport.unturn_pixel(x, y);

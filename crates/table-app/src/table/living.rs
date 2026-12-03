@@ -204,31 +204,100 @@ fn spell_lists(
     }
 }
 
-fn player_spell_particles(
-    table: &Table,
-    t: f32,
+#[derive(Clone, Copy)]
+struct LitParticle {
+    particle: Particle,
+    brightness: f32,
+}
+
+struct EffectFrame<'a> {
+    table: &'a Table,
+    art: &'a Art,
     now: f64,
-    table_all: &mut Vec<Particle>,
-    art: &Art,
-) {
-    let view =
-        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
-    for surface in std::iter::once(view.active()).chain(view.lower()) {
-        let floor = surface.active_floor();
-        spell_lists(
-            table.session.spells_on_floor(floor),
-            t,
-            now,
-            table_all,
-            |cells| {
-                cells
-                    .iter()
-                    .copied()
-                    .filter(|&pos| view.shows_spell_cell(floor, pos))
-                    .collect()
-            },
-            Some(art),
-        );
+    light: &'a LightCache,
+    lower_light: &'a mut HashMap<usize, LightMap>,
+}
+
+impl EffectFrame<'_> {
+    fn projected(&mut self, gm: bool) -> Vec<LitParticle> {
+        let scene = &self.table.session.scene;
+        let selected = if gm {
+            scene.active_floor()
+        } else {
+            self.table.session.table_floor()
+        };
+        let view = table_core::render::TavernView::new(scene, selected);
+        let t = effect_clock(self.now);
+        let mut result = Vec::new();
+        for surface in std::iter::once(view.active()).chain(view.lower_levels()) {
+            let floor = surface.active_floor();
+            let lower = floor != selected;
+            let visible = |pos: CellPos| {
+                surface.grid().contains(pos)
+                    && (gm || surface.fog().is_revealed(surface.grid(), pos))
+                    && (!lower || (view.source_floor(pos) == floor && !view.roof_at(pos)))
+            };
+            let mut frame: Vec<_> = surface
+                .effects()
+                .iter()
+                .filter(|effect| visible(effect.pos))
+                .flat_map(|effect| particles(effect, t))
+                .collect();
+            spell_lists(
+                self.table.session.spells_on_floor(floor),
+                t,
+                self.now,
+                &mut frame,
+                |cells| {
+                    cells
+                        .iter()
+                        .copied()
+                        .filter(|&pos| {
+                            if gm {
+                                visible(pos)
+                            } else {
+                                view.shows_spell_cell(floor, pos)
+                            }
+                        })
+                        .collect()
+                },
+                (!gm).then_some(self.art),
+            );
+            if frame.is_empty() {
+                continue;
+            }
+            let light = if lower {
+                Some(
+                    &*self
+                        .lower_light
+                        .entry(floor)
+                        .or_insert_with(|| super::draw::floors::floor_light(self.table, surface)),
+                )
+            } else if gm {
+                self.light.gm.as_deref()
+            } else {
+                self.light.table.as_deref()
+            };
+            for mut particle in frame {
+                let Some((_, aspect)) = self.art.0.get(&particle.look) else {
+                    continue;
+                };
+                if (lower || !gm) && !particle.fit_visible_cells(*aspect, visible) {
+                    continue;
+                }
+                let depth_factor = if lower {
+                    f32::from(table_core::render::LOWER_FACTOR) / 255.0
+                } else {
+                    1.0
+                };
+                result.push(LitParticle {
+                    brightness: brightness(particle.look, light, particle.x, particle.y)
+                        * depth_factor,
+                    particle,
+                });
+            }
+        }
+        result
     }
 }
 
@@ -242,38 +311,26 @@ pub(super) fn animate_effects(
     table: Res<Table>,
     art: Option<Res<Art>>,
     light: Res<LightCache>,
+    redraw: Res<super::draw::MapRedraw>,
+    mut lower_light: Local<HashMap<usize, LightMap>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     mut pool: Query<(&LivingSprite, &mut Sprite, &mut Transform, &mut Visibility)>,
 ) {
     let Some(art) = art else {
         return;
     };
-    let t = effect_clock(time.elapsed_secs_f64());
-    // The GM sees every effect; the table only those the fog does not hide.
-    let gm_all: Vec<Particle> = table
-        .session
-        .scene
-        .effects()
-        .iter()
-        .flat_map(|e| particles(e, t))
-        .collect();
-    let table_scene = table.session.table_scene();
-    let table_all: Vec<Particle> = table_scene
-        .shown_effects()
-        .flat_map(|e| particles(e, t))
-        .collect();
-    let mut table_all = table_all;
-    let mut gm_all = gm_all;
-    let now = time.elapsed_secs_f64();
-    player_spell_particles(&table, t, now, &mut table_all, &art);
-    spell_lists(
-        &table.session.spells,
-        t,
-        now,
-        &mut gm_all,
-        <[CellPos]>::to_vec,
-        None,
-    );
+    if redraw.0.light || redraw.0.table_floors {
+        lower_light.clear();
+    }
+    let mut frame = EffectFrame {
+        table: &table,
+        art: &art,
+        now: time.elapsed_secs_f64(),
+        light: &light,
+        lower_light: &mut lower_light,
+    };
+    let table_all = frame.projected(false);
+    let gm_all = frame.projected(true);
     let lists = [&table_all, &gm_all];
     // Table: world (0, 0) is the table's top-left pixel, y going down as -y.
     let (left, top, cell) = map_corner(&table);
@@ -304,13 +361,13 @@ pub(super) fn animate_effects(
         } else {
             (table_origin, cell, table_z)
         };
+        let shown = p.brightness;
+        let p = &p.particle;
         let Some((image, aspect)) = art.0.get(&p.look) else {
             *visibility = Visibility::Hidden;
             continue;
         };
         let (at, size) = place(p, *aspect, origin, cell);
-        let light = if living.gm { &light.gm } else { &light.table };
-        let shown = brightness(p.look, light.as_deref(), p.x, p.y);
         if sprite.image != *image {
             sprite.image = image.clone();
         }

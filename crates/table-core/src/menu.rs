@@ -118,6 +118,7 @@ pub enum Command {
     FloorPosition(CellPos),
     BalconyMenu(CellPos),
     BalconySide(CellPos, crate::scene::GateSide),
+    EditRoof(usize, CellPos, crate::scene::RoofEdit),
     SetBalcony(CellPos, crate::scene::BalconyMark, bool),
     /// Asks for the text of a new GM note in the cell.
     AddNoteAt(CellPos),

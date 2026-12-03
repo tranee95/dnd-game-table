@@ -1,0 +1,119 @@
+//! Inferred roofs and sparse corrections on their owning floor.
+use super::{CellKind, CellPos, Scene};
+use std::collections::BTreeSet;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RoofEdit {
+    AddCell,
+    RemoveCell,
+    RemoveRoof,
+}
+
+fn neighbors(p: CellPos) -> impl Iterator<Item = CellPos> {
+    [(0, 1), (0, -1), (1, 0), (-1, 0)]
+        .into_iter()
+        .filter_map(move |(x, y)| {
+            Some(CellPos::new(
+                p.x.checked_add_signed(x)?,
+                p.y.checked_add_signed(y)?,
+            ))
+        })
+}
+
+// Derived data is shared by read-only floor snapshots and excluded from scene equality.
+#[derive(Debug, Default, Clone)]
+pub(super) struct RoofCache(std::sync::OnceLock<std::sync::Arc<BTreeSet<CellPos>>>);
+
+impl PartialEq for RoofCache {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+impl Eq for RoofCache {}
+
+impl Scene {
+    /// Enclosed floor cells carry roofing. Courtyards and marked openings stay open.
+    #[must_use]
+    pub fn roof_cells(&self) -> &BTreeSet<CellPos> {
+        self.roof_cache
+            .0
+            .get_or_init(|| std::sync::Arc::new(self.infer_roofs()))
+    }
+
+    fn infer_roofs(&self) -> BTreeSet<CellPos> {
+        let grid = self.grid();
+        let mut outside = vec![false; self.cells().len()];
+        let mut stack = Vec::new();
+        let mut visit = |p: CellPos, stack: &mut Vec<CellPos>| {
+            let Some(index) = self.index(p) else { return };
+            if !outside[index]
+                && matches!(
+                    self.cells()[index].kind,
+                    CellKind::Floor | CellKind::Void | CellKind::Breach
+                )
+            {
+                outside[index] = true;
+                stack.push(p);
+            }
+        };
+        for x in 0..grid.cols() {
+            visit(CellPos::new(x, 0), &mut stack);
+            visit(CellPos::new(x, grid.rows() - 1), &mut stack);
+        }
+        for y in 0..grid.rows() {
+            visit(CellPos::new(0, y), &mut stack);
+            visit(CellPos::new(grid.cols() - 1, y), &mut stack);
+        }
+        while let Some(p) = stack.pop() {
+            for n in neighbors(p) {
+                visit(n, &mut stack);
+            }
+        }
+        let mut roofs = BTreeSet::new();
+        for (i, cell) in self.cells().iter().enumerate() {
+            if outside[i] || cell.kind != CellKind::Floor {
+                continue;
+            }
+            let Ok(index) = u32::try_from(i) else {
+                continue;
+            };
+            let p = CellPos::new(index % grid.cols(), index / grid.cols());
+            if !self
+                .balcony()
+                .get(&p)
+                .is_some_and(|mark| mark.opening || mark.deck)
+            {
+                roofs.insert(p);
+            }
+        }
+        for (&p, &v) in &self.roof_edits {
+            if v {
+                roofs.insert(p);
+            } else {
+                roofs.remove(&p);
+            }
+        }
+        roofs
+    }
+
+    pub fn edit_roof(&mut self, floor: usize, p: CellPos, edit: RoofEdit) {
+        if floor >= self.floors.len() || !self.grid().contains(p) {
+            return;
+        }
+        let original = self.active_floor();
+        self.select_floor(floor);
+        if edit == RoofEdit::RemoveRoof {
+            let mut cells = self.roof_cells().clone();
+            let mut stack = vec![p];
+            while let Some(q) = stack.pop() {
+                if cells.remove(&q) {
+                    self.roof_edits.insert(q, false);
+                    stack.extend(neighbors(q));
+                }
+            }
+        } else {
+            self.roof_edits.insert(p, edit == RoofEdit::AddCell);
+        }
+        self.select_floor(original);
+    }
+}

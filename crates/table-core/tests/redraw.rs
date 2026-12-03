@@ -124,3 +124,27 @@ fn reopening_the_single_floor_hall_drops_gallery_light_from_both_views() {
     let changes = redraw.update(&gm);
     assert!(changes.light && changes.table_light);
 }
+
+#[test]
+fn a_spell_two_floors_below_invalidates_table_light() {
+    use table_core::spells::{PlacedSpell, Point};
+    let mut gm = tavern();
+    gm.try_add_floor_above("Gallery", |_| Ok::<_, ()>(()))
+        .unwrap();
+    gm.try_add_floor_above("Tower", |_| Ok::<_, ()>(()))
+        .unwrap();
+    gm.show_selected_floor();
+    let mut redraw = RedrawState::default();
+    redraw.update(&gm);
+    gm.select_floor(0);
+    gm.spells.push(PlacedSpell {
+        cast_id: None,
+        spell: 0,
+        cells: vec![CellPos::new(2, 2)],
+        from: Point::new(2.0, 2.0),
+        angle: 0.0,
+        cast_at: 0.0,
+    });
+    gm.select_floor(2);
+    assert!(redraw.update(&gm).table_light);
+}

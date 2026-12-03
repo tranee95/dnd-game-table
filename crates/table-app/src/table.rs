@@ -51,6 +51,7 @@ mod logo;
 mod map_view;
 mod panel;
 mod pointer;
+mod roof;
 mod rulers;
 mod settings;
 mod spells;
