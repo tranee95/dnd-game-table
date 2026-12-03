@@ -86,3 +86,14 @@ fn scene_names_fit_between_the_drag_handle_today_marker_and_action() {
         }
     }
 }
+
+#[test]
+fn preview_heading_leaves_room_for_dismiss_in_the_narrow_menu() {
+    for width in [420.0, 1280.0] {
+        let dock = PanelLayout::new(width, 720.0, None, true);
+        let title = dock.preview_title();
+        assert!(dock.bounds.contains_rect(title));
+        assert!(title.w > 0.0);
+        assert!(title.x + title.w <= dock.dismiss_preview.x);
+    }
+}
