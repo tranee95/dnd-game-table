@@ -760,16 +760,14 @@ impl Panel {
     fn preview_controls(&self, layout: &mut Layout<'_>, menu_showing: bool) {
         let private = layout.private;
         if self.mode == Mode::Registry && menu_showing {
-            layout.controls.push(Control {
-                rect: TileRect {
-                    x: layout.position.panel.x + 12.0,
-                    y: layout.position.panel.y + layout.position.panel.h - 42.0,
-                    w: layout.position.panel.w - 24.0,
-                    h: 32.0,
-                },
-                label: crate::tr!("Снять со стола", "Hide from players").into(),
-                action: Action::HideMenuPicture,
-            });
+            let panel = layout.position.panel;
+            layout.button(
+                12.0,
+                panel.h - 42.0,
+                panel.w - 24.0,
+                crate::tr!("Снять со стола", "Hide from players"),
+                Action::HideMenuPicture,
+            );
         }
         if let Some(private) = private {
             layout.controls.push(Control {
@@ -1134,6 +1132,35 @@ mod tests {
     use super::*;
     use table_core::image_board::ImageBoard;
     use table_core::store::load_campaigns;
+
+    #[test]
+    fn only_visible_menu_controls_can_remove_a_public_handout() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut library = Library::new(directory.path());
+        let mut campaign = Campaign::new("Demo");
+        let id = campaign
+            .handouts_mut()
+            .add(
+                "Letter",
+                HandoutKind::Note,
+                ImageBoard::new(vec![42], [1, 1]).unwrap(),
+            )
+            .unwrap();
+        library.handouts.menu_picture = Some(("demo".into(), id));
+        let mut panel = Panel::new("demo".into(), Mode::Registry);
+        panel.preview = Some(id);
+        for (height, hide_visible) in [(510.0, false), (720.0, true)] {
+            let layout = panel.layout(&library, &campaign, 780.0, height);
+            let has = |action| {
+                layout
+                    .controls
+                    .iter()
+                    .any(|control| control.action == action)
+            };
+            assert_eq!(has(Action::HideMenuPicture), hide_visible);
+            assert!(has(Action::ShowPreview) && has(Action::ClosePreview));
+        }
+    }
 
     #[test]
     fn import_preserves_metadata_edited_while_worker_was_running() {
