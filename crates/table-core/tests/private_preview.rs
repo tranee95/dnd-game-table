@@ -77,3 +77,20 @@ fn entry_outline_uses_square_cells_and_the_calibrated_rotated_view() {
     let (small, full) = map_and_player_frame(bounds, GridSize::new(2, 1).unwrap(), viewport);
     assert_eq!(small, full);
 }
+
+#[test]
+fn scene_name_has_its_own_space_between_row_controls() {
+    for width in [420.0, 1280.0] {
+        let layout = PanelLayout::new(width, 448.0);
+        let (row, drag, action) = layout.row(0);
+        for (today, reorder) in [(false, false), (true, false), (true, true)] {
+            let (name, badge) = layout.scene_labels(0, today, reorder);
+            assert!(name.w >= 60.0);
+            assert!(name.x >= if reorder { drag.x + drag.w } else { row.x });
+            assert!(name.x + name.w <= badge.map_or(action.x, |r| r.x));
+            if let Some(badge) = badge {
+                assert!(badge.x + badge.w <= action.x);
+            }
+        }
+    }
+}
