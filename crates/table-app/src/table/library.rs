@@ -20,6 +20,7 @@ use table_core::campaign::{Campaign, CampaignSceneId};
 use table_core::demo::starter::seed_library;
 use table_core::grid::CellPos;
 use table_core::menu::Command;
+use table_core::nav::Nav;
 use table_core::registry::{SceneEntry, TileRect, filtered};
 use table_core::scene::Scene;
 use table_core::screens::{
@@ -87,9 +88,9 @@ impl From<table_core::nav::Screen> for Screen {
 pub(super) fn navigate<R>(
     library: &mut Library,
     screen: &mut Screen,
-    mv: impl FnOnce(&mut table_core::nav::Nav) -> R,
+    mv: impl FnOnce(&mut Nav) -> R,
 ) -> R {
-    let mut nav = table_core::nav::Nav {
+    let mut nav = Nav {
         screen: (*screen).into(),
         in_trash: library.in_trash,
         picking: library.picking,
@@ -1137,7 +1138,7 @@ fn escape(library: &mut ResMut<Library>, screen: &mut ResMut<Screen>, answer: &m
         EscapeStep::ClearSearch => library.search.clear(),
         EscapeStep::GoBack => {
             library.scroll = 0.0;
-            navigate(library, screen, table_core::nav::Nav::back);
+            navigate(library, screen, Nav::back);
         }
         EscapeStep::Nothing => {}
     }
