@@ -231,15 +231,16 @@ impl StartFocus {
     }
 }
 
-/// Two stacked destinations. Wide windows leave the right half available.
+/// The two start buttons share the window centreline above the footer.
 #[must_use]
 pub fn start_buttons(width: f32, height: f32) -> [(StartItem, TileRect); 2] {
     let (max_width, h) = START_BUTTON;
-    let x = (width * 0.027).clamp(MARGIN, 40.0);
-    let column = if width >= 800.0 { width * 0.45 } else { width };
-    let w = max_width.min((column - 2.0 * x).max(0.0));
-    let top = (height * 0.28)
-        .min(height - 2.0 * h - START_GAP - MARGIN)
+    let w = max_width.min((width - 2.0 * MARGIN).max(0.0));
+    let x = (width - w) / 2.0;
+    let total = 2.0 * h + START_GAP;
+    // The footer begins 120 px above the bottom, with an 8 px gap above it.
+    let top = ((height - total) / 2.0 + 40.0)
+        .min(height - 128.0 - total)
         .max(MARGIN);
     let first = TileRect { x, y: top, w, h };
     [

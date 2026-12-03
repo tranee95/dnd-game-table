@@ -236,7 +236,8 @@ pub(super) fn draw_screens(
 
 fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
     let buttons = start_buttons(pen.width, pen.height);
-    let first = buttons[0].1;
+    let top = buttons[0].1.y;
+    let middle = pen.width / 2.0;
     if let Some(logo) = logo {
         let r = start_logo(pen.width, pen.height, logo.size);
         if r.h >= 1.0 {
@@ -245,20 +246,20 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
     } else {
         pen.text(
             "D&D Table Master",
-            first.x,
-            first.y - 90.0,
+            middle,
+            top - 90.0,
             40.0,
             TEXT,
-            Anchor::CENTER_LEFT,
+            Anchor::CENTER,
         );
     }
     pen.text(
         crate::tr!("С чего начнём?", "Where shall we start?"),
-        first.x,
-        first.y - 24.0,
+        middle,
+        top - 24.0,
         16.0,
         DIM,
-        Anchor::CENTER_LEFT,
+        Anchor::CENTER,
     );
     for (item, r) in buttons {
         let lit = library.hover == Some(Hover::Start(item));
