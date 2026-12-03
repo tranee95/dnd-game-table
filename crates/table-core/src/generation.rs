@@ -1,6 +1,7 @@
 //! Deterministic stone dungeon plans. The preview owns the plan and seeds; files store a Scene.
 
 mod geometry;
+mod landscape;
 mod terrain;
 
 use crate::grid::{CellPos, GridSize};
@@ -75,6 +76,7 @@ pub struct Dungeon {
     options: Options,
     geometry: Geometry,
     base: Scene,
+    outdoor: bool,
 }
 
 impl Dungeon {
@@ -88,7 +90,28 @@ impl Dungeon {
         theme: &SceneTheme,
         pack: &TexturePack,
     ) -> Result<Self, GenerationError> {
-        let geometry = Geometry::new(options).map_err(GenerationError::Size)?;
+        let layout_seed = if theme.id == DUNGEON_THEME {
+            options.seed
+        } else {
+            noise_key(options.seed, theme.id.as_bytes())
+        };
+        let geometry = Geometry::new(Options {
+            seed: layout_seed,
+            ..options
+        })
+        .map_err(GenerationError::Size)?;
+        if theme.id != DUNGEON_THEME {
+            return landscape::generate(options, theme, pack, geometry);
+        }
+        Self::stone_dungeon(options, theme, pack, geometry)
+    }
+
+    fn stone_dungeon(
+        options: Options,
+        theme: &SceneTheme,
+        pack: &TexturePack,
+        geometry: Geometry,
+    ) -> Result<Self, GenerationError> {
         let grid = options.grid;
         let fields = Fields::new(options.seed, grid);
         let wall = material(theme, pack, "hall", CellKind::Wall, 0.0).unwrap_or(Cell {
@@ -173,6 +196,7 @@ impl Dungeon {
         let plan = Self {
             options,
             geometry,
+            outdoor: false,
             base,
         };
         if !plan.reaches_goals(&plan.base, pack) {
@@ -216,7 +240,11 @@ impl Dungeon {
                     hash(room_key ^ noise_key(0, prop.id.as_bytes())),
                 )
             });
-            for prop in furniture.into_iter().take(density.attempts()) {
+            for prop in furniture
+                .into_iter()
+                .filter(|prop| prop.placement != Placement::Crossing)
+                .take(density.attempts())
+            {
                 self.place_prop(
                     &mut scene,
                     room,
@@ -225,6 +253,9 @@ impl Dungeon {
                     room_key ^ noise_key(0, prop.id.as_bytes()),
                 );
             }
+        }
+        if theme.id == "starter_forest" {
+            landscape::woodland(self, &mut scene, density, key, pack, theme);
         }
         if self.reaches_goals(&scene, pack) {
             scene
@@ -268,9 +299,22 @@ impl Dungeon {
                 });
                 if clear
                     && placement::fits(scene, &pack.props, &ghost, prop.placement)
-                    && scene.add_object(new).is_ok()
+                    && let Ok(added) = scene.add_object(new)
                 {
-                    return;
+                    // Placement checks the new object against existing props. Some rules
+                    // are asymmetric, so also validate each overlapping older footprint.
+                    let valid = scene.objects().iter().filter(|o| o.id != added).all(|o| {
+                        let (w, h) = o.footprint();
+                        o.pos.x >= pos.x + width
+                            || o.pos.y >= pos.y + height
+                            || pos.x >= o.pos.x + w
+                            || pos.y >= o.pos.y + h
+                            || !placement::breaks_rules(scene, &pack.props, o.id)
+                    });
+                    if valid {
+                        return;
+                    }
+                    scene.remove_object(added);
                 }
             }
         }
@@ -279,7 +323,7 @@ impl Dungeon {
     /// Checks all targets in one traversal, treating ordinary doors as openable.
     #[must_use]
     pub fn reaches_goals(&self, scene: &Scene, pack: &TexturePack) -> bool {
-        geometry::reachable(scene, pack, &self.geometry.goals)
+        geometry::reachable(scene, pack, &self.geometry.goals, self.outdoor)
     }
 }
 

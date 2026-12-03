@@ -94,6 +94,16 @@ impl Room {
             }))
     }
 
+    /// Elliptical cavern edges, with one to two cells of coherent variation.
+    pub(super) fn ragged_edge(self, pos: CellPos, relief: f64) -> bool {
+        let axis = |coord: u32, lo: u32, hi: u32| {
+            f64::from((2 * coord).abs_diff(lo + hi)) / f64::from(hi - lo + 1)
+        };
+        let dx = axis(pos.x, self.min.x, self.max.x);
+        let dy = axis(pos.y, self.min.y, self.max.y);
+        dx * dx + dy * dy > 0.7 + relief * 0.4
+    }
+
     fn protect(self, p: CellPos) -> bool {
         let c = self.center();
         let (dx, dy) = (p.x.abs_diff(c.x), p.y.abs_diff(c.y));
@@ -282,7 +292,12 @@ pub(super) fn adjacent(grid: GridSize, pos: CellPos) -> impl Iterator<Item = Cel
     .filter(move |&p| grid.contains(p))
 }
 
-pub(super) fn reachable(scene: &Scene, pack: &TexturePack, goals: &[CellPos]) -> bool {
+pub(super) fn reachable(
+    scene: &Scene,
+    pack: &TexturePack,
+    goals: &[CellPos],
+    outdoor: bool,
+) -> bool {
     let grid = scene.grid();
     if !goals.iter().all(|&pos| grid.contains(pos)) {
         return false;
@@ -293,11 +308,32 @@ pub(super) fn reachable(scene: &Scene, pack: &TexturePack, goals: &[CellPos]) ->
     let mut blocked: Vec<_> = positions(grid)
         .map(|pos| {
             scene.cell(pos).is_none_or(|cell| {
-                (cell.kind.blocks().movement && cell.kind.opening().is_none())
+                (cell.kind.blocks().movement
+                    && !(outdoor && cell.kind == CellKind::Void)
+                    && cell.kind.opening().is_none())
                     || pack.material_for(cell).flow
             })
         })
         .collect();
+
+    // Crossings make flowing terrain traversable. Blocking props still win below.
+    for object in scene.objects().iter().filter(|object| {
+        pack.prop(&object.prop)
+            .is_some_and(|prop| prop.placement == crate::placement::Placement::Crossing)
+    }) {
+        let (w, h) = object.footprint();
+        for y in object.pos.y..object.pos.y + h {
+            for x in object.pos.x..object.pos.x + w {
+                let pos = CellPos::new(x, y);
+                if scene
+                    .cell(pos)
+                    .is_some_and(|cell| !cell.kind.is_partition())
+                {
+                    blocked[index(grid, pos)] = false;
+                }
+            }
+        }
+    }
     for object in scene
         .objects()
         .iter()

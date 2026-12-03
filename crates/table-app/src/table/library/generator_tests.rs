@@ -143,6 +143,19 @@ fn generator_registry_actions_preview_reroll_and_save_with_curtain_closed() {
             .scene
             .clone()
     };
+    for (i, &(id, _, _)) in crate::table::generator::THEMES.iter().enumerate() {
+        control(&mut app, window, Action::Theme(i));
+        let state = app
+            .world()
+            .resource::<Library>()
+            .generator
+            .as_ref()
+            .unwrap();
+        assert_eq!(state.selected, i);
+        assert_eq!(state.seed, "100");
+        assert!(state.draft.is_some(), "{id}");
+    }
+    control(&mut app, window, Action::Theme(1));
     let first = draft(&app);
     assert_eq!(first.grid(), GridSize::new(24, 16).unwrap());
     control(&mut app, window, Action::Furnish);
