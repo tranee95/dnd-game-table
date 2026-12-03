@@ -325,3 +325,71 @@ fn procedural_themes_generate_repeatable_editable_scenes_from_the_merged_catalog
     assert!(tested.contains("castle"));
     assert_eq!(tested.len(), PACKS.len() + 5);
 }
+
+#[test]
+fn a_fireball_crosses_a_generated_shoreline_in_both_directions() {
+    use table_core::generation::{Density, Dungeon, Options};
+    use table_core::grid::GridSize;
+    use table_core::spells::{Area, Point, SPELLS, covered, floors::can_cast_from};
+
+    let (_, pack) = catalog();
+    let source =
+        pack_from_ron(include_str!("../../../assets/packs/starter-coast/pack.ron")).unwrap();
+    let theme = scene_themes_from_catalog(
+        include_str!("../../../assets/packs/starter-coast/scene_themes.ron"),
+        &source,
+        &pack,
+    )
+    .unwrap()
+    .into_iter()
+    .find(|theme| theme.id == "starter_coast")
+    .unwrap();
+    let grid = GridSize::new(36, 24).unwrap();
+    let plan = Dungeon::new(
+        Options {
+            grid,
+            rooms: 6,
+            seed: 73,
+        },
+        &theme,
+        &pack,
+    )
+    .unwrap();
+    let scene = plan.furnish(Density::Normal, 0, &theme, &pack);
+    let material = |pos| pack.material_for(scene.cell(pos).unwrap()).id.as_str();
+    let (sand, water) = (0..grid.rows())
+        .flat_map(|y| (1..grid.cols()).map(move |x| (CellPos::new(x - 1, y), CellPos::new(x, y))))
+        .find(|&(sand, water)| {
+            material(sand) == "coast_sand"
+                && material(water) == "coast_water"
+                && !scene
+                    .objects()
+                    .iter()
+                    .any(|prop| prop.blocks.areas && (prop.covers(sand) || prop.covers(water)))
+        })
+        .expect("generated coast must contain an unobstructed sand-to-water boundary");
+
+    let fireball = SPELLS
+        .iter()
+        .find(|spell| spell.name == "Огненный шар")
+        .unwrap();
+    for (origin, neighbor) in [(sand, water), (water, sand)] {
+        let area = Area {
+            shape: fireball.shape,
+            origin: Point::center(origin),
+            angle: 0.0,
+            reach: fireball.reach,
+        };
+        assert!(
+            can_cast_from(&scene, origin),
+            "caster on {}",
+            material(origin)
+        );
+        assert!(
+            covered(&scene, &area).contains(&neighbor),
+            "{} to {}",
+            material(origin),
+            material(neighbor)
+        );
+    }
+}
