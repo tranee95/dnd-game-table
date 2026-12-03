@@ -12,6 +12,11 @@ use crate::files::{
 use crate::registry::{SceneEntry, file_name_for};
 use crate::scene::Scene;
 
+mod campaign_entry;
+pub use campaign_entry::{
+    add_registry_campaign_entry, load_registry_and_campaigns, recover_campaign_entry,
+};
+
 /// Extension of scene files.
 pub const SCENE_EXT: &str = "ron";
 /// Folder inside the registry where deleted scenes wait.

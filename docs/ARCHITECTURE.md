@@ -328,6 +328,14 @@ links. Creating, generating or importing from the campaign picker adds scenes to
 the registry and the campaign. Creation and generation open the campaign copy for editing
 behind the curtain. Successful batch import returns to the campaign list.
 
+`store::campaign_entry` coordinates the two file writes for each new or imported copy.
+The registry's private `.campaign-entry/` directory holds the staged scene, original
+campaign bytes and an intent with hashes of both campaign versions. The campaign is
+written first. Moving the staged scene into a free registry filename commits the pair.
+On reopening the library, an interrupted move can restore the original campaign bytes
+when the on-disk campaign still matches the interrupted write. Recovery preserves
+user-created registry files and subsequent campaign edits.
+
 Campaign format 6 adds ordered scene IDs for
 **For today** and the previous location ID. Earlier campaigns start with an empty selection
 of prepared scenes and no previous location. Format 3 introduced grids of up to 1000 cells
