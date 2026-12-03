@@ -282,7 +282,7 @@ in a campaign scene opens the editor for its groups and transitions. The overlay
 input and draws on the GM screen layer. Preview is explicit and uses the system default
 device for shared audio. The GM can select a separate device for private preview for the
 current app run. If that device is unavailable or has become the shared output, preview
-reports an error. On a campaign map, **Audio** next to **Scenes** shows the current
+reports an error. An output stream failure stops preview and reports the device error to the GM. The library stays open during a batch import so its results reach the campaign. On a campaign map, **Audio** next to **Scenes** shows the current
 voices and opens live controls in the GM window. The panel lets the GM switch music
 and ambience, adjust their levels independently, trigger one-shot sounds, and play
 recordings directly from the campaign library. **Silence** mutes all shared playback,
