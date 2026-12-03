@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use super::Rgba;
+use super::{Rgba, View};
 use crate::grid::CellPos;
 use crate::scene::{BalconyCell, BalconyEdge, CellKind, FloorPosition, MapObject, Scene};
 
@@ -110,19 +110,26 @@ impl<'a> TavernView<'a> {
         self.lower.is_empty() || (self.active_surface(pos) && self.is_active_revealed(pos))
     }
 
-    fn visible_overhead(&self, upper: &Scene, pos: CellPos, mark: BalconyCell) -> bool {
+    fn visible_overhead(
+        &self,
+        upper: &Scene,
+        pos: CellPos,
+        mark: BalconyCell,
+        viewer: View,
+    ) -> bool {
         mark.deck
             && floor_surface(upper, pos)
             && self.active_surface(pos)
-            && self.active.fog().is_revealed(self.active.grid(), pos)
-            && upper.fog().is_revealed(upper.grid(), pos)
+            && (viewer == View::Gm
+                || (self.is_active_revealed(pos) && upper.fog().is_revealed(upper.grid(), pos)))
     }
 
     #[must_use]
     pub fn overhead_at(&self, pos: CellPos) -> Option<BalconyCell> {
         let upper = self.upper.as_ref()?;
         let mark = *upper.balcony().get(&pos)?;
-        self.visible_overhead(upper, pos, mark).then_some(mark)
+        self.visible_overhead(upper, pos, mark, View::Table)
+            .then_some(mark)
     }
 
     pub fn shown_positions(&self) -> impl Iterator<Item = &FloorPosition> {
@@ -133,10 +140,16 @@ impl<'a> TavernView<'a> {
     }
 
     pub fn shown_balcony(&self) -> impl Iterator<Item = (CellPos, BalconyCell)> {
+        self.balcony_for(View::Table)
+    }
+
+    pub(crate) fn balcony_for(&self, viewer: View) -> impl Iterator<Item = (CellPos, BalconyCell)> {
         self.active
             .balcony()
             .iter()
-            .filter_map(|(&pos, &mark)| self.is_active_revealed(pos).then_some((pos, mark)))
+            .filter_map(move |(&pos, &mark)| {
+                (viewer == View::Gm || self.is_active_revealed(pos)).then_some((pos, mark))
+            })
     }
 
     /// The normal fog overlay clips an object on solid active terrain. Reject
@@ -176,14 +189,20 @@ impl<'a> TavernView<'a> {
     }
 
     pub fn overhead(&self) -> impl Iterator<Item = (CellPos, BalconyCell)> + '_ {
-        self.upper.iter().flat_map(|upper| {
-            upper.balcony().iter().filter_map(|(&pos, &mark)| {
-                self.visible_overhead(upper, pos, mark)
+        self.overhead_for(View::Table)
+    }
+
+    pub(crate) fn overhead_for(
+        &self,
+        viewer: View,
+    ) -> impl Iterator<Item = (CellPos, BalconyCell)> + '_ {
+        self.upper.iter().flat_map(move |upper| {
+            upper.balcony().iter().filter_map(move |(&pos, &mark)| {
+                self.visible_overhead(upper, pos, mark, viewer)
                     .then_some((pos, mark))
             })
         })
     }
-
     /// Adds one visible lower level to the flat player map using its own fog.
     pub fn compose_lower(&self, level: &Scene, active: &mut [Rgba], lower: &[Rgba], fog: Rgba) {
         let cols = self.active.grid().cols();

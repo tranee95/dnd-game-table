@@ -40,14 +40,19 @@ pub(super) fn projected_frame<'a>(
         .map(|level| (level.active_floor(), (level, render(level, true))))
         .collect();
     let mut marks: BTreeMap<CellPos, Vec<BalconyStroke>> = BTreeMap::new();
-    for (pos, mark) in view.overhead() {
+    let viewer = if private {
+        crate::render::View::Gm
+    } else {
+        crate::render::View::Table
+    };
+    for (pos, mark) in view.overhead_for(viewer) {
         marks.insert(pos, balcony_strokes(mark, true, false));
     }
-    for (pos, mark) in view.shown_balcony() {
+    for (pos, mark) in view.balcony_for(viewer) {
         marks
             .entry(pos)
             .or_default()
-            .extend(balcony_strokes(mark, false, false));
+            .extend(balcony_strokes(mark, false, private));
     }
     if !lower.is_empty() || !marks.is_empty() {
         project_pixels(scene, viewport, &view, &mut active, &lower, &marks, private);
