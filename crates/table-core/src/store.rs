@@ -38,7 +38,7 @@ impl SavedRevision {
         *self.current() = Some((path, digest));
     }
 
-    fn verify(&self, path: &Path) -> Result<(), StoreError> {
+    fn expected_at(&self, path: &Path) -> Option<String> {
         if let Some((source, expected)) = self.current().as_ref()
             && (source == path
                 || source
@@ -46,7 +46,15 @@ impl SavedRevision {
                     .ok()
                     .zip(path.canonicalize().ok())
                     .is_some_and(|(source, target)| source == target))
-            && campaign_entry::manifest_digest(path)?.as_ref() != Some(expected)
+        {
+            return Some(expected.clone());
+        }
+        None
+    }
+
+    fn verify(&self, path: &Path) -> Result<(), StoreError> {
+        if let Some(expected) = self.expected_at(path)
+            && campaign_entry::manifest_digest(path)?.as_ref() != Some(&expected)
         {
             return Err(FileError::Invalid(
                 "campaign changed on disk; reopen it before saving".into(),
