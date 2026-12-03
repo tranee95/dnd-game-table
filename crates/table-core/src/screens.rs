@@ -333,9 +333,10 @@ pub fn header_buttons(
     };
     let mut buttons = with_back(width, RegistryButton::Back, labels);
     // Leave room for the campaign picker title in either language.
-    if buttons
-        .get(1)
-        .is_some_and(|(_, _, r)| r.x < title_left() + 375.0)
+    if mode == RegistryMode::Pick
+        && buttons
+            .get(1)
+            .is_some_and(|(_, _, r)| r.x < title_left() + 375.0)
     {
         let mut x = MARGIN;
         let mut y = MARGIN + BUTTON_HEIGHT + 10.0;

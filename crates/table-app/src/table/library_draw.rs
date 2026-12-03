@@ -535,9 +535,13 @@ fn draw_page(
         .map(|(_, _, r)| r.x)
         .fold(pen.width - MARGIN, f32::min);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let title_limit = ((title_right - title_left() - 8.0) / 14.0).max(1.0) as usize;
+    let title_limit = if library.picking {
+        (((title_right - title_left() - 8.0) / 14.0).max(1.0) as usize).min(40)
+    } else {
+        40
+    };
     pen.text(
-        &clip(&page.title, title_limit.min(40)),
+        &clip(&page.title, title_limit),
         title_left(),
         MARGIN + 20.0,
         24.0,
@@ -594,7 +598,7 @@ fn draw_search(pen: &mut Pen, library: &Library, r: TileRect) {
     pen.rect(r, PANEL, 11.0);
     let y = r.y + r.h / 2.0;
     if library.search.is_empty() {
-        let hint = if r.w < 470.0 {
+        let hint = if library.picking && r.w < 470.0 {
             crate::tr!(
                 "Поиск по названию, #тегу или теме",
                 "Search by name, #tag or theme"
