@@ -97,6 +97,7 @@ fn quick_floor_buttons_switch_gm_then_show_the_floor_behind_the_curtain() {
             .before(panel::handle_panel)
             .run_if(in_edit),
     );
+    app.update();
     let session = &mut app.world_mut().resource_mut::<Table>().session;
     session
         .try_add_floor_above("Gallery", |_| Ok::<_, ()>(()))
