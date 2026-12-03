@@ -70,14 +70,14 @@ fn main() -> AppExit {
     app.run()
 }
 
-#[cfg(all(test, target_os = "windows"))]
+#[cfg(test)]
 mod tests {
     use bevy::render::settings::{Backends, RenderCreation};
 
     #[test]
-    fn the_windows_renderer_only_uses_vulkan() {
+    fn the_renderer_only_uses_vulkan() {
         let RenderCreation::Automatic(settings) = super::render_plugin().render_creation else {
-            panic!("The Windows renderer must use automatic Vulkan initialization");
+            panic!("The renderer must use automatic Vulkan initialization");
         };
         assert_eq!(settings.backends, Some(Backends::VULKAN));
     }
