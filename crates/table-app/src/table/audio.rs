@@ -629,3 +629,22 @@ pub(super) fn live_label(library: &Library) -> (String, bool) {
         false,
     )
 }
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn back_waits_for_pending_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::new(dir.path());
+        let mut panel = Panel::new("campaign".to_owned(), None);
+        let (send, receive) = mpsc::channel();
+        panel.picker = Some(Mutex::new(receive));
+        let mut preview = Preview::default();
+        assert!(panel.activate(Action::Back, &mut library, &mut preview));
+        send.send(None).unwrap();
+        assert!(panel.receive_import(&mut library));
+        assert!(!panel.activate(Action::Back, &mut library, &mut preview));
+    }
+}
