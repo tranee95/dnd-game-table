@@ -20,7 +20,7 @@ try {
     $orphan = Join-Path $install 'resources/8.0.0/assets/packs/dndavid'
     $null = New-Item -ItemType Directory -Force $orphan
     [IO.File]::WriteAllText((Join-Path $orphan 'pack.ron'),'staged')
-    foreach ($tag in @('7.0.0a', '7.10.0')) {
+    foreach ($tag in @('7.0.0a', '7.10.0', '8.0.0a')) {
         $package = Join-Path $root $tag
         $payload = Join-Path $package "resources/$tag"
         $assets = Join-Path $payload 'assets/packs/dndavid'
@@ -37,7 +37,7 @@ try {
     }
 
     Install-SetupPackage (Join-Path $root '7.0.0a.zip') $install '7.0.0a'
-    Assert-Content (Join-Path $install 'dnd-table.exe') 'game 7.10.0'
+    Assert-Content (Join-Path $install 'dnd-table.exe') 'game 8.0.0a'
     if (@(Get-ChildItem -LiteralPath $install -Filter "*.exe" -Recurse).Count -ne 1) {throw "Expected one game executable."}
     Assert-Content (Join-Path $legacy "custom.txt") "keep"
     $failed = $false
@@ -48,7 +48,7 @@ try {
         $failed = $true
     }
     if (-not $failed) { throw 'A package for the wrong version was installed.' }
-    Assert-Content (Join-Path $install 'dnd-table.exe') 'game 7.10.0'
+    Assert-Content (Join-Path $install 'dnd-table.exe') 'game 8.0.0a'
 } finally {
     if ([IO.Directory]::Exists($root)) { [IO.Directory]::Delete($root, $true) }
 }
