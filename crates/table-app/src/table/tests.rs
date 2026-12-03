@@ -497,8 +497,8 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         .id();
     app.update();
 
-    let closed = PanelLayout::new(1280.0, 720.0, false);
-    let preview = PanelLayout::new(1280.0, 720.0, true);
+    let closed = PanelLayout::new(1280.0, 720.0);
+    let preview = super::campaign_panel::preview_layout(1280.0, 720.0, closed.bounds.x, false);
     let center = |r: TileRect| Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
     let point_at = |app: &mut App, r| {
         app.world_mut()
@@ -550,7 +550,8 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
     click(&mut app, closed.tab);
     press(&mut app, window, KeyCode::KeyM, "МЕЛЬНИЦА");
     click(&mut app, closed.row(0).0);
-    click(&mut app, preview.cancel);
+    let preview = super::campaign_panel::preview_layout(1280.0, 720.0, closed.bounds.x, true);
+    click(&mut app, preview.close);
     assert_eq!(std::fs::read(path.join("demo.ron")).unwrap(), before_cancel);
     assert_eq!(
         app.world().get::<Visibility>(cover),
@@ -1107,6 +1108,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
             Update,
             (
                 library::autosave.run_if(resource_equals(Screen::Edit)),
+                super::handouts::menu_picture,
                 super::image_board::handle_input,
                 super::image_board::draw,
                 library::show_curtain,
@@ -1155,6 +1157,24 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     assert_eq!(imported.search("", None).count(), 2);
     let map = imported.search("City", None).next().unwrap().id();
     let portrait = imported.search("culprit", None).next().unwrap().id();
+
+    let side = PanelLayout::new(1280.0, 720.0, false);
+    let private = super::campaign_panel::preview_layout(1280.0, 720.0, side.panel.x, false);
+    let menu_image = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Sprite, With<super::handouts::MenuPicture>>()
+            .iter(world)
+            .find(|sprite| sprite.image != Handle::default())
+            .map(|sprite| sprite.image.clone())
+    };
+    click_rect(&mut app, side.row(0));
+    assert!(menu_image(&mut app).is_none());
+    click_rect(&mut app, private.show);
+    let presented = menu_image(&mut app).unwrap();
+    click_rect(&mut app, side.row(1));
+    click_rect(&mut app, private.close);
+    assert_eq!(menu_image(&mut app), Some(presented));
 
     {
         let mut lib = app.world_mut().resource_mut::<library::Library>();
@@ -1248,7 +1268,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         .session
         .apply(None, Command::CampaignHandouts);
     app.update();
-    let private = table_core::campaign_panel::PrivatePreviewLayout::new(layout.panel.x, 720.0);
+    let private = super::campaign_panel::preview_layout(1280.0, 720.0, layout.panel.x, true);
     click_rect(&mut app, layout.row(0));
     assert!(
         app.world()
@@ -1455,8 +1475,8 @@ fn evening_in_a_migrated_campaign() {
     };
     let click_rect =
         |app: &mut App, rect: TileRect| click(app, rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-    let layout = PanelLayout::new(1280.0, 720.0, false);
-    let preview = PanelLayout::new(1280.0, 720.0, true);
+    let layout = PanelLayout::new(1280.0, 720.0);
+    let preview = super::campaign_panel::preview_layout(1280.0, 720.0, layout.bounds.x, false);
     let current = |app: &App, channel| {
         app.world()
             .resource::<library::Library>()
@@ -1499,7 +1519,7 @@ fn evening_in_a_migrated_campaign() {
     let side = HandoutLayout::new(1280.0, 720.0, false);
     click_rect(
         &mut app,
-        table_core::campaign_panel::PrivatePreviewLayout::new(side.panel.x, 720.0).show,
+        super::campaign_panel::preview_layout(1280.0, 720.0, side.panel.x, true).show,
     );
     assert_eq!(
         app.world().resource::<Table>().session.active_handout(),
@@ -1531,6 +1551,7 @@ fn evening_in_a_migrated_campaign() {
     );
     assert_eq!(current(&app, music), Some(playing_music));
     assert_eq!(current(&app, ambience).unwrap().id, rain);
+    let preview = super::campaign_panel::preview_layout(1280.0, 720.0, layout.bounds.x, true);
     click_rect(&mut app, preview.show);
     assert_eq!(
         app.world().resource::<Table>().session.scene.name,
