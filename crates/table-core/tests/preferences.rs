@@ -101,7 +101,10 @@ fn language_switch_reaches_the_library_and_editor() {
 
     assert_picker_layout();
 
-    assert_eq!(titles[0], "File");
+    assert_eq!(
+        titles,
+        ["File", "Map", "Scene", "Spells", "Notes", "View", "Floors"]
+    );
     assert!(
         buttons
             .iter()
