@@ -200,6 +200,20 @@ pub(super) fn input(
         && let Some(at) = cursor
     {
         let navigation = layout.navigation(live, opened.then_some(tab), at.x, at.y);
+        if live
+            && opened
+            && navigation.is_none()
+            && let Some(command) = table_core::layout::floor_command_at(window.height(), at.x, at.y)
+            && let Some(table) = table.as_deref_mut()
+            && !table.session.showing_image
+        {
+            table.session.apply(None, command);
+            mouse.reset(MouseButton::Left);
+            library.bypass_change_detection().scene_panel.consumed = true;
+            keys.clear();
+            wheel.clear();
+            return;
+        }
         let editor_click = navigation.is_none()
             && live
             && opened

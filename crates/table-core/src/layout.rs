@@ -27,6 +27,15 @@ pub fn floor_buttons(height: f32) -> [(crate::menu::Command, Rect); 2] {
         (crate::menu::Command::ShowFloor, button(50.0)),
     ]
 }
+
+#[must_use]
+pub fn floor_command_at(height: f32, x: f32, y: f32) -> Option<crate::menu::Command> {
+    floor_buttons(height)
+        .into_iter()
+        .find(|(_, button)| button.contains(x, y))
+        .map(|(command, _)| command)
+}
+
 /// A window narrower than the panel and this much map hides the panel.
 pub const MIN_MAP_WIDTH: f32 = 520.0;
 /// Least space between two ruler labels, so they never run into each other.

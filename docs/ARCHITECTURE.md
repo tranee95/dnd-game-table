@@ -175,7 +175,7 @@ filtered by the fog in core, not only covered by z order.
 The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
 The GM can enable a faint outline of the nearest lower floor through **Floors → Manage floors**.
 Core supplies the edges of that floor’s terrain and the GM map draws them in one texture.
-The GM and the table select their floors independently. The GM footer names both, including in single-floor scenes. Its stack button cycles the GM floor in creation order and the adjacent eye shows it on the table. The top-level Floors menu follows View. It offers add, rename, elevation, ceiling, contour and preview actions and opens the full management panel. In a live campaign the Audio and Scenes buttons share the lower status line.
+The GM and the table select their floors independently. The GM footer names both, including in single-floor scenes. Its stack button cycles the GM floor in creation order and the adjacent eye shows it on the table. Both shortcuts keep the active campaign tab open. The top-level Floors menu follows View. It offers add, rename, elevation, ceiling, contour and preview actions and opens the full management panel. In a live campaign the Audio and Scenes buttons share the lower status line.
 **Show floor on table** changes the displayed floor while preserving the shared viewport,
 calibration, floor fog and curtain state. **Preview** uses the selected floor and live frame
 privately. When a gallery with balcony decking or a floor opening is above another floor,

@@ -224,10 +224,7 @@ pub(super) fn handle_bar(
         .map(|i| i.checked_sub(1).map_or(Hover::Back, Hover::Title))
         .or_else(|| tools.at(cursor.x, cursor.y).map(Hover::Button));
     let hover = hover.or_else(|| {
-        table_core::layout::floor_buttons(window.height())
-            .into_iter()
-            .find(|(_, r)| r.contains(cursor.x, cursor.y))
-            .map(|(command, _)| Hover::Floor(command))
+        table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y).map(Hover::Floor)
     });
     if hover != bar.hover {
         bar.hover = hover;
