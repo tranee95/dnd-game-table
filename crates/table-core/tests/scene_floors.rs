@@ -205,6 +205,38 @@ fn ceiling_input_defaults_to_ten_and_can_select_open_sky() {
 }
 
 #[test]
+fn quick_floor_cycle_uses_creation_order_and_preserves_the_table() {
+    use table_core::calibration::Calibration;
+    use table_core::session::Session;
+    use table_core::viewport::{ScreenSize, Viewport};
+
+    let scene = scene_from_ron(include_str!("fixtures/scene_v5.ron")).unwrap();
+    let viewport = Viewport::new(
+        ScreenSize {
+            width_px: 640,
+            height_px: 480,
+        },
+        Calibration::default(),
+    );
+    let mut gm = Session::new(scene, viewport);
+    assert!(!gm.cycle_floor());
+    for name in ["Gallery", "Cellar"] {
+        gm.try_add_floor_above(name, |_| Ok::<_, ()>(())).unwrap();
+    }
+    assert!(gm.scene.configure_floor("Cellar", -10, Ceiling::Feet(10)));
+    for expected in [0, 1, 2] {
+        assert!(gm.cycle_floor());
+        assert_eq!(gm.scene.active_floor(), expected);
+        assert_eq!(gm.table_floor(), 0);
+    }
+    gm.curtain.close();
+    assert!(gm.show_selected_floor());
+    assert_eq!(gm.table_floor(), 2);
+    assert!(gm.curtain.is_closed());
+    assert_eq!(gm.viewport, viewport);
+}
+
+#[test]
 fn split_party_keeps_the_table_frame_fog_and_curtain_until_the_gm_shows_the_floor() {
     use table_core::calibration::Calibration;
     use table_core::session::Session;
