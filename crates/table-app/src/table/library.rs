@@ -807,7 +807,7 @@ pub(super) fn theme_names(pack: Option<&Pack>) -> Vec<String> {
 /// Creates the default library on first run and hangs the table cover.
 pub(super) fn setup_library(
     mut commands: Commands,
-    mut screen: ResMut<Screen>,
+    screen: Res<Screen>,
     settings: Res<super::settings::Settings>,
     pack: Option<Res<Pack>>,
 ) {
@@ -822,23 +822,18 @@ pub(super) fn setup_library(
     if settings.preferences.data_dir.is_none()
         && let Some(pack) = pack
     {
-        let seeded = seed_library(&library.dir, &pack.def).and_then(|starter| {
+        let seeded = seed_library(&library.dir, &pack.def).and_then(|_| {
             let atlas = crate::textures::find_dir("assets", "packs/dndavid/pack.ron")
                 .ok_or("Missing assets directory for the scene atlas")?
                 .join("scene-atlas");
             table_core::demo::starter::install_atlas(&library.dir, &atlas)
-                .map(|added| starter || added)
         });
-        match seeded {
-            Ok(true) => *screen = Screen::Registry,
-            Ok(false) => {}
-            Err(e) => {
-                warn!("could not create starter scenes: {e}");
-                library.notice = Some(crate::tr_format!(
-                    "Не удалось добавить стартовые сцены: {e}",
-                    "Could not add starter scenes: {e}"
-                ));
-            }
+        if let Err(e) = seeded {
+            warn!("could not create starter scenes: {e}");
+            library.notice = Some(crate::tr_format!(
+                "Не удалось добавить стартовые сцены: {e}",
+                "Could not add starter scenes: {e}"
+            ));
         }
     }
     library.reload();
