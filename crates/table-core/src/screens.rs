@@ -220,7 +220,9 @@ pub fn start_buttons(width: f32, height: f32) -> Vec<(StartItem, TileRect)> {
     #[allow(clippy::cast_precision_loss)]
     let total = StartItem::ALL.len() as f32 * (h + START_GAP) - START_GAP;
     // A little below the middle, leaving room for the title above.
-    let top = ((height - total) / 2.0 + 40.0).max(MARGIN);
+    let top = ((height - total) / 2.0 + 40.0)
+        .min(height - total - 88.0)
+        .max(MARGIN);
     let x = (width - w) / 2.0;
     StartItem::ALL
         .into_iter()

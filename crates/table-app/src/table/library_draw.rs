@@ -327,22 +327,69 @@ fn draw_start(
         DIM,
         Anchor::BOTTOM_LEFT,
     );
-    pen.text(
-        &updater.status,
-        MARGIN,
-        pen.height - bottom - 20.0,
-        13.0,
-        DIM,
-        Anchor::BOTTOM_LEFT,
-    );
-    if updater.failed {
-        pen.button(
-            crate::updater::retry_rect(pen.width, pen.height),
-            crate::tr!("Повторить", "Retry"),
-            false,
-        );
-    }
+    draw_update(pen, updater);
     draw_notice(pen, library);
+}
+
+fn draw_update(pen: &mut Pen, updater: &crate::updater::Updater) {
+    if updater.status.label.is_empty() {
+        return;
+    }
+    let panel = TileRect {
+        x: MARGIN,
+        y: pen.height - 79.0,
+        w: pen.width - 2.0 * MARGIN,
+        h: 46.0,
+    };
+    pen.rect(panel, PANEL, 11.0);
+    let x = panel.x + 12.0;
+    if updater.failed {
+        let retry = crate::updater::retry_rect(pen.width, pen.height);
+        pen.text(
+            crate::tr!("Ошибка обновления", "Update failed"),
+            x,
+            panel.y + 14.0,
+            15.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+        let mut detail = updater.status.label.chars().take_while(|c| !c.is_control());
+        // Reserve room for the retry button even at the minimum GM window size.
+        let mut short = detail.by_ref().take(28).collect::<String>();
+        if detail.next().is_some() {
+            short.push('…');
+        }
+        pen.text(&short, x, panel.y + 32.0, 12.0, DIM, Anchor::CENTER_LEFT);
+        pen.button(retry, crate::tr!("Повторить", "Retry"), false);
+    } else {
+        pen.text(
+            &updater.status.label,
+            x,
+            panel.y + 16.0,
+            15.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+        if let Some(percent) = updater.status.percent {
+            let track = TileRect {
+                x,
+                y: panel.y + 32.0,
+                w: panel.w - 24.0,
+                h: 5.0,
+            };
+            pen.rect(track, BUTTON, 11.4);
+            if percent > 0 {
+                pen.rect(
+                    TileRect {
+                        w: track.w * f32::from(percent) / 100.0,
+                        ..track
+                    },
+                    ACCENT,
+                    11.5,
+                );
+            }
+        }
+    }
 }
 
 #[allow(
