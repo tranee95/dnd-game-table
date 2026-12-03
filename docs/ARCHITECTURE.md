@@ -256,7 +256,7 @@ gameplay audio transitions.
    The multilevel projection tracks both adjacent floors and refreshes their display when
    relevant data changes.
 5. The light cache is refreshed when geometry, objects, light sources, zones, ambient
-   light or placed spells change. `spells::light_on_floor` combines local ambient and painted zones with radius sources on all floors. `light/floors.rs` connects open stairs, balcony edges, railings and floor openings in both directions and charges the path against each source. Fog and lower-floor depth shading apply after lighting.
+   light or placed spells change. `spells::light_on_floor` combines local ambient and painted zones with radius sources on all floors. `light/floors.rs` connects open stairs, balcony edges, railings and floor openings in both directions and charges the path against each source. A separate low ceiling blocks light across balcony edges and openings. An explicitly open stair flight connects its landings. Fog and lower-floor depth shading apply after lighting.
 6. Particles are pure functions of time (`particles`), asked every frame in `living.rs`.
 
 Screens: `Screen` decides which systems run. `Start` and library screens draw with
@@ -324,7 +324,7 @@ The GM floor, table floor and outline toggle live in memory.
 The GM cell menu **Stair** starts and finishes a flight on walkable landings, adjusts
 length in 5 ft steps, sets enclosure, inspects the opposite end or routes via this flight.
 `route` searches (floor, cell, diagonal parity), retaining parity across weighted flights.
-`Session` keeps cumulative feet for each waypoint and a separate hover preview.
+`Session` keeps cumulative feet for each waypoint and a separate hover preview. Changing the effective length of a stair flight clears both measurements.
 `table/aids.rs` draws the selected floor's portion, destination labels and the 30 ft
 movement boundary on the GM map. The status line breaks down walking and stair distances.
 Campaign format 6 adds ordered scene IDs for
