@@ -303,5 +303,5 @@ fn active_prop_in_open_air_overlays_the_projected_ground() {
             })
         },
     );
-    assert!(frame.pixels.chunks_exact(4).any(|pixel| pixel == rgba));
+    assert!(frame.pixels.as_chunks::<4>().0.contains(&rgba));
 }

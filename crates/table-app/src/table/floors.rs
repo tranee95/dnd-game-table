@@ -18,7 +18,7 @@ use crate::table::{
     GmView, TABLE_LAYER, Table, Z_FOG, Z_SHADE, gm_map_view, map_corner, spells, ui_font,
 };
 
-pub(super) const LOWER_DEPTH: f32 = -1.0;
+pub(in crate::table) const LOWER_DEPTH: f32 = -1.0;
 
 pub(in crate::table) fn floor_light(table: &Table, scene: &Scene) -> LightMap {
     light_on_floor(scene, |index| {
