@@ -319,7 +319,7 @@ impl Layout {
             (width - 1090.0 * scale) / 2.0,
             (height - 545.0 * scale) / 2.0,
         );
-        let rect = |x, y, w, h| TileRect {
+        let rect = |x: f32, y: f32, w: f32, h: f32| TileRect {
             x: left + (x + 230.0) * scale,
             y: top + y * scale,
             w: w * scale,
