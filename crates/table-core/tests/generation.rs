@@ -234,7 +234,14 @@ fn houses_and_crossings_have_distinct_walkable_layouts() {
             .map(|pos| scene.cell(pos).unwrap().kind)
             .collect::<Vec<_>>()
     };
-    assert!(kinds("tavern_house") != kinds("roads_crossings"));
+    assert_ne!(kinds("tavern_house"), kinds("roads_crossings"));
+    let goals = |id: &str| {
+        Dungeon::new(options, themes.iter().find(|t| t.id == id).unwrap(), &pack)
+            .unwrap()
+            .goals()
+            .to_vec()
+    };
+    assert_ne!(goals("tavern_house"), goals("roads_crossings"));
 }
 
 #[test]

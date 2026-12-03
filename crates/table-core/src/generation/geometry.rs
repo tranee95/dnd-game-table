@@ -94,6 +94,16 @@ impl Room {
             }))
     }
 
+    /// Elliptical cavern edges, with one to two cells of coherent variation.
+    pub(super) fn ragged_edge(self, pos: CellPos, relief: f64) -> bool {
+        let axis = |coord: u32, lo: u32, hi: u32| {
+            f64::from((2 * coord).abs_diff(lo + hi)) / f64::from(hi - lo + 1)
+        };
+        let dx = axis(pos.x, self.min.x, self.max.x);
+        let dy = axis(pos.y, self.min.y, self.max.y);
+        dx * dx + dy * dy > 0.7 + relief * 0.4
+    }
+
     fn protect(self, p: CellPos) -> bool {
         let c = self.center();
         let (dx, dy) = (p.x.abs_diff(c.x), p.y.abs_diff(c.y));

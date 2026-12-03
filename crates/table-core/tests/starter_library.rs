@@ -299,20 +299,29 @@ fn procedural_themes_generate_repeatable_editable_scenes_from_the_merged_catalog
                         theme.id
                     );
                 }
+                let mut painted = HashSet::new();
                 for y in 0..height {
                     for x in 0..width {
                         let pos = CellPos::new(x, y);
                         let cell = first.cell(pos).unwrap();
                         assert_eq!(Some(cell), alternate.cell(pos));
                         let id = &pack.material_for(cell).id;
+                        painted.insert(id.as_str());
                         assert!(materials.contains(id), "{} at {pos:?}: {id}", theme.id);
                     }
+                }
+                if theme.id == "starter_city" && width == 36 {
+                    assert!(
+                        ["city_street", "city_pavers", "dirt"]
+                            .iter()
+                            .all(|id| painted.contains(id))
+                    );
                 }
             }
         }
     }
     assert_eq!(settlement_layouts.len(), 2);
-    assert!(settlement_layouts[0] != settlement_layouts[1]);
+    assert_ne!(settlement_layouts[0], settlement_layouts[1]);
     assert!(tested.contains("castle"));
     assert_eq!(tested.len(), PACKS.len() + 5);
 }

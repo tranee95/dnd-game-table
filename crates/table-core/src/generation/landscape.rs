@@ -33,8 +33,8 @@ impl Landscape {
                 &["keep"],
             ),
             "starter_city" => (
-                "public_square",
-                "public_square",
+                "backyard",
+                "street",
                 &["public_square", "tavern", "chapel", "smithy"],
                 &["tavern", "chapel", "smithy"],
             ),
@@ -131,6 +131,17 @@ fn paint(theme: &SceneTheme, id: &str, pack: &TexturePack) -> Paint {
     }
 }
 
+fn water(theme: &SceneTheme, pack: &TexturePack) -> Option<Cell> {
+    let liquid = match theme.id.as_str() {
+        "starter_coast" => "tidal_channel",
+        "roads_crossings" => "river_channel",
+        "starter_marsh" => "channel",
+        "starter_volcanic" => "fissure",
+        _ => "",
+    };
+    paint(theme, liquid, pack).flow
+}
+
 pub(super) fn generate(
     options: Options,
     theme: &SceneTheme,
@@ -142,14 +153,7 @@ pub(super) fn generate(
     let fields = Fields::new(options.seed, grid);
     let path = paint(theme, layout.path, pack);
     let ground = paint(theme, layout.ground, pack);
-    let liquid = match theme.id.as_str() {
-        "starter_coast" => "tidal_channel",
-        "roads_crossings" => "river_channel",
-        "starter_marsh" => "channel",
-        "starter_volcanic" => "fissure",
-        _ => "",
-    };
-    let liquid = paint(theme, liquid, pack).flow;
+    let liquid = water(theme, pack);
     let mut scene = Scene::new(
         crate::tr!(&theme.name, &theme.name_en),
         grid,
@@ -180,7 +184,16 @@ pub(super) fn generate(
         let cell = if theme.id == "roads_crossings" && wet {
             liquid.unwrap_or(background)
         } else if let Some(room) = geometry.room_at[i] {
-            floors[room]
+            let chamber = geometry.rooms[room];
+            if theme.id == "starter_caves"
+                && chamber.role == "cavern_chamber"
+                && !geometry.reserved[i]
+                && chamber.ragged_edge(pos, field)
+            {
+                path.wall.unwrap_or(floors[room])
+            } else {
+                floors[room]
+            }
         } else if let Some((wall, threshold)) = walls[i]
             .or(if hallway {
                 path.wall.map(|w| (w, default_threshold))
@@ -193,21 +206,12 @@ pub(super) fn generate(
                     .flatten()
             })
         {
-            if geometry.reserved[i] {
-                Cell {
-                    kind: if theme.id == "castle" && boundary {
-                        CellKind::Gate { open: false }
-                    } else {
-                        CellKind::Door {
-                            open: false,
-                            secret: false,
-                        }
-                    },
-                    ..threshold
-                }
-            } else {
-                wall
-            }
+            opening(
+                wall,
+                threshold,
+                geometry.reserved[i],
+                theme.id == "castle" && boundary,
+            )
         } else if geometry.reserved[i] {
             path.ground
         } else if wet {
@@ -241,13 +245,33 @@ pub(super) fn generate(
     }
 }
 
+fn opening(wall: Cell, threshold: Cell, reserved: bool, gate: bool) -> Cell {
+    if reserved {
+        Cell {
+            kind: if gate {
+                CellKind::Gate { open: false }
+            } else {
+                CellKind::Door {
+                    open: false,
+                    secret: false,
+                }
+            },
+            ..threshold
+        }
+    } else {
+        wall
+    }
+}
+
+type RoomWall = (Cell, Cell);
+
 fn room_palettes(
     geometry: &mut Geometry,
     grid: crate::grid::GridSize,
     layout: &Landscape,
     theme: &SceneTheme,
     pack: &TexturePack,
-) -> (Vec<Option<(Cell, Cell)>>, Vec<Cell>) {
+) -> (Vec<Option<RoomWall>>, Vec<Cell>) {
     let mut walls = vec![None; geometry.kinds.len()];
     let mut floors = Vec::new();
     for (i, room) in geometry.rooms.iter_mut().enumerate() {
@@ -329,13 +353,15 @@ pub(super) fn woodland(
         return;
     }
     let grid = scene.grid();
-    let spacing = match density {
-        super::Density::Sparse => 7,
-        super::Density::Normal => 5,
-        super::Density::Dense => 4,
+    let (minimum_spacing, groups_per_side) = match density {
+        super::Density::Sparse => (7, 16),
+        super::Density::Normal => (5, 24),
+        super::Density::Dense => (4, 32),
     };
     // Bound the object count on a thousand-cell map; placement checks existing footprints.
-    let spacing = spacing.max(grid.cols().max(grid.rows()).div_ceil(32) as usize);
+    let spacing =
+        minimum_spacing.max(grid.cols().max(grid.rows()).div_ceil(groups_per_side) as usize);
+    let mut planted = vec![false; plan.geometry.kinds.len()];
     for y in (0..grid.rows()).step_by(spacing) {
         for x in (0..grid.cols()).step_by(spacing) {
             let sample = super::terrain::coordinate_hash(key, x, y);
@@ -350,7 +376,8 @@ pub(super) fn woodland(
             let clear = (pos.y..pos.y + prop.height).all(|row| {
                 (pos.x..pos.x + prop.width).all(|col| {
                     let i = index(grid, CellPos::new(col, row));
-                    plan.geometry.room_at[i].is_none()
+                    !planted[i]
+                        && plan.geometry.room_at[i].is_none()
                         && !plan.geometry.reserved[i]
                         && plan.geometry.kinds[i] == CellKind::Void
                 })
@@ -363,8 +390,13 @@ pub(super) fn woodland(
                     &crate::placement::ghost(&object),
                     prop.placement,
                 )
+                && scene.add_object(object).is_ok()
             {
-                let _ = scene.add_object(object);
+                for row in pos.y..pos.y + prop.height {
+                    for col in pos.x..pos.x + prop.width {
+                        planted[index(grid, CellPos::new(col, row))] = true;
+                    }
+                }
             }
         }
     }
