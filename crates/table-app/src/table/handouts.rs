@@ -39,6 +39,10 @@ enum Field {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Back,
+    ClosePreview,
+    ShowPreview,
+    HideMenuPicture,
+    Edit(HandoutId),
     Import,
     Search,
     Filter,
@@ -81,11 +85,13 @@ pub(super) struct HandoutUi {
     pub preparing: Option<HandoutId>,
     pub closed_this_frame: bool,
     pub restart: bool,
+    menu_picture: Option<(String, HandoutId)>,
 }
 
 pub(super) struct Panel {
     file: String,
     mode: Mode,
+    preview: Option<HandoutId>,
     query: String,
     kind: Option<HandoutKind>,
     linked_only: bool,
@@ -142,6 +148,7 @@ impl Panel {
         Self {
             file,
             mode,
+            preview: None,
             query: String::new(),
             kind: None,
             linked_only: matches!(mode, Mode::Prepare(_)),
@@ -274,11 +281,16 @@ impl Panel {
     fn hit(&self, library: &Library, window: &Window) -> Option<Action> {
         let point = window.cursor_position()?;
         let campaign = campaign(library, &self.file)?;
-        self.layout(campaign, window.width(), window.height())
-            .controls
-            .into_iter()
-            .find(|control| control.rect.contains(point.x, point.y))
-            .map(|control| control.action)
+        self.layout(
+            campaign,
+            window.width(),
+            window.height(),
+            library.handouts.menu_picture.is_some(),
+        )
+        .controls
+        .into_iter()
+        .find(|control| control.rect.contains(point.x, point.y))
+        .map(|control| control.action)
     }
 
     fn type_key(&mut self, key: &KeyboardInput) {
@@ -298,20 +310,10 @@ impl Panel {
         }
     }
 
-    fn select(&mut self, id: HandoutId, library: &mut Library, table: Option<&mut Table>) -> bool {
+    fn select(&mut self, id: HandoutId, library: &mut Library) -> bool {
         match self.mode {
-            Mode::Registry => {
-                if let Some(card) =
-                    campaign(library, &self.file).and_then(|c| c.handouts().card(id))
-                {
-                    self.metadata = Some(Metadata {
-                        id,
-                        name: card.name().into(),
-                        comment: card.comment().into(),
-                        kind: card.kind(),
-                    });
-                    self.focus = Field::Name;
-                }
+            Mode::Registry | Mode::Show(_) => {
+                self.preview = Some(id);
                 true
             }
             Mode::Prepare(_) if self.linked_only => {
@@ -323,16 +325,6 @@ impl Panel {
                     self.notice = Some(
                         crate::tr!("Добавлено в подборку сцены", "Added to this scene").into(),
                     );
-                }
-                true
-            }
-            Mode::Show(_) => {
-                let collection = campaign(library, &self.file).map(Campaign::handouts);
-                if let (Some(table), Some(collection)) = (table, collection)
-                    && table.session.show_handout(collection, id)
-                {
-                    library.handouts.restart = true;
-                    return false;
                 }
                 true
             }
@@ -349,7 +341,7 @@ impl Panel {
         let mut stay = true;
         match action {
             Action::Back => {
-                stay = self.metadata.take().is_some();
+                stay = self.preview.take().is_some() || self.metadata.take().is_some();
                 self.focus = Field::Search;
             }
             Action::Import => self.start_picker(library),
@@ -364,7 +356,36 @@ impl Panel {
             }
             Action::Earlier => self.top = self.top.saturating_sub(1).min(max_top),
             Action::Later => self.top = (self.top + 1).min(max_top),
-            Action::Card(id) => stay = self.select(id, library, table),
+            Action::Edit(id) => {
+                if let Some(card) =
+                    campaign(library, &self.file).and_then(|c| c.handouts().card(id))
+                {
+                    self.metadata = Some(Metadata {
+                        id,
+                        name: card.name().into(),
+                        comment: card.comment().into(),
+                        kind: card.kind(),
+                    });
+                    self.focus = Field::Name;
+                }
+                self.preview = None;
+            }
+            Action::Card(id) => stay = self.select(id, library),
+            Action::ClosePreview => self.preview = None,
+            Action::HideMenuPicture => library.handouts.menu_picture = None,
+            Action::ShowPreview => {
+                if let Some(id) = self.preview {
+                    if self.mode == Mode::Registry {
+                        library.handouts.menu_picture = Some((self.file.clone(), id));
+                    } else if let (Some(table), Some(campaign)) =
+                        (table, campaign(library, &self.file))
+                        && table.session.show_handout(campaign.handouts(), id)
+                    {
+                        library.handouts.restart = true;
+                        stay = false;
+                    }
+                }
+            }
             Action::Move(id, step) => {
                 if let Mode::Prepare(scene) = self.mode {
                     self.edit_campaign(library, |c| c.handouts_mut().move_by(scene, id, step));
@@ -519,7 +540,12 @@ pub(super) fn panel_input(
     }
     if stay && let Some(campaign) = campaign(library, &panel.file) {
         let max_top = panel
-            .layout(campaign, window.width(), window.height())
+            .layout(
+                campaign,
+                window.width(),
+                window.height(),
+                library.handouts.menu_picture.is_some(),
+            )
             .max_top;
         if let Some(action) = click {
             stay = panel.activate(action, library, table, max_top);
@@ -548,6 +574,7 @@ struct Control {
 }
 
 struct Layout<'a> {
+    preview_frame: TileRect,
     position: PanelLayout,
     controls: Vec<Control>,
     cards: Vec<(&'a Handout, TileRect)>,
@@ -571,12 +598,22 @@ impl Layout<'_> {
 }
 
 impl Panel {
-    fn layout<'a>(&self, campaign: &'a Campaign, width: f32, height: f32) -> Layout<'a> {
-        let body =
-            super::campaign_panel::layout(width, height, self.mode != Mode::Registry, false).body;
-        let position = PanelLayout::within(body);
+    fn layout<'a>(
+        &self,
+        campaign: &'a Campaign,
+        width: f32,
+        height: f32,
+        menu_showing: bool,
+    ) -> Layout<'a> {
+        let dock = super::campaign_panel::layout(width, height, self.mode != Mode::Registry, false);
+        let position = PanelLayout::within(TileRect {
+            x: dock.bounds.x,
+            w: dock.bounds.w,
+            ..dock.body
+        });
         let w = position.panel.w;
         let mut layout = Layout {
+            preview_frame: dock.frame,
             position,
             controls: Vec::new(),
             cards: Vec::new(),
@@ -630,6 +667,37 @@ impl Panel {
                     first
                 };
                 layout.button(12.0, 91.0, 165.0, label, Action::List);
+            }
+        }
+        if self.mode == Mode::Registry && menu_showing {
+            layout.controls.push(Control {
+                rect: TileRect {
+                    y: dock.show.y + 35.0,
+                    ..dock.show
+                },
+                label: crate::tr!("Снять со стола", "Hide from players").into(),
+                action: Action::HideMenuPicture,
+            });
+        }
+        if let Some(id) = self.preview {
+            layout.controls.push(Control {
+                rect: dock.dismiss_preview,
+                label: "×".into(),
+                action: Action::ClosePreview,
+            });
+            layout.controls.push(Control {
+                rect: dock.show,
+                label: crate::tr!("Показать на столе", "Show on the table").into(),
+                action: Action::ShowPreview,
+            });
+            if self.mode == Mode::Registry {
+                layout.button(
+                    184.0,
+                    91.0,
+                    105.0,
+                    crate::tr!("Изменить", "Edit"),
+                    Action::Edit(id),
+                );
             }
         }
         let cards = self.cards(campaign);
@@ -716,7 +784,12 @@ impl Panel {
             return;
         };
         thumbnails.for_campaign(&self.file);
-        let layout = self.layout(campaign, pen.width, pen.height);
+        let layout = self.layout(
+            campaign,
+            pen.width,
+            pen.height,
+            library.handouts.menu_picture.is_some(),
+        );
         let panel = layout.position.panel;
         pen.rect(panel, BACK, 38.0);
         let title = match (self.mode, self.linked_only) {
@@ -733,11 +806,33 @@ impl Panel {
             TEXT,
             Anchor::CENTER_LEFT,
         );
+        if let Some(card) = self.preview.and_then(|id| campaign.handouts().card(id)) {
+            pen.rect(layout.preview_frame, Color::BLACK, 38.0);
+            if let Some((texture, size)) = thumbnails.preview.get(images, card) {
+                let (w, h) = table_core::logo::fit(
+                    (size.x, size.y),
+                    (layout.preview_frame.w, layout.preview_frame.h),
+                );
+                pen.image(
+                    texture,
+                    TileRect {
+                        x: layout.preview_frame.x + (layout.preview_frame.w - w) * 0.5,
+                        y: layout.preview_frame.y + (layout.preview_frame.h - h) * 0.5,
+                        w,
+                        h,
+                    },
+                    39.5,
+                );
+            }
+        } else {
+            thumbnails.preview = FullPicture::default();
+        }
         for control in layout.controls {
             pen.button(
                 control.rect,
                 &control.label,
-                self.hover == Some(control.action),
+                self.hover == Some(control.action)
+                    || matches!(control.action, Action::Card(id) if self.preview == Some(id)),
             );
         }
         if let Some(card) = self
@@ -792,13 +887,9 @@ impl Panel {
             );
         }
         let hint = match (self.mode, self.linked_only) {
-            (Mode::Registry, _) => crate::tr!(
-                "Нажмите карточку, чтобы изменить данные мастера",
-                "Click a card to edit its GM details"
-            ),
-            (Mode::Show(_), _) => crate::tr!(
-                "Нажмите карточку, чтобы показать на ТВ",
-                "Click a card to show it on the TV"
+            (Mode::Registry | Mode::Show(_), _) => crate::tr!(
+                "Выберите материал для предпросмотра",
+                "Select a handout to preview"
             ),
             (Mode::Prepare(_), true) => crate::tr!(
                 "Карточка открывает кадр и метки · × убирает привязку",
@@ -829,6 +920,7 @@ struct Thumbnail {
 pub(super) struct Thumbnails {
     file: String,
     images: BTreeMap<HandoutId, Thumbnail>,
+    preview: FullPicture,
 }
 
 impl Thumbnails {
@@ -874,6 +966,83 @@ impl Thumbnails {
     }
 }
 
+#[derive(Default)]
+pub(super) struct FullPicture(Option<Thumbnail>);
+
+impl FullPicture {
+    #[allow(clippy::cast_precision_loss)]
+    fn get(&mut self, images: &mut Assets<Image>, card: &Handout) -> Option<(Handle<Image>, Vec2)> {
+        let bytes = card.image().shared_bytes();
+        if self
+            .0
+            .as_ref()
+            .is_none_or(|cached| !Arc::ptr_eq(&bytes, &cached.bytes))
+        {
+            let texture = image_board::decode(&bytes)
+                .ok()
+                .map(|([w, h], image)| (images.add(image), Vec2::new(w as f32, h as f32)));
+            self.0 = Some(Thumbnail { bytes, texture });
+        }
+        self.0.as_ref()?.texture.clone()
+    }
+}
+
+/// The campaign menu presents the chosen image over its black table cover.
+#[derive(Component)]
+pub(super) struct MenuPicture;
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn menu_picture(
+    screen: Res<super::library::Screen>,
+    mut library: ResMut<Library>,
+    table: Res<Table>,
+    windows: Query<&Window>,
+    cameras: Query<&Transform, Without<MenuPicture>>,
+    mut parts: Query<(Entity, &mut Sprite, &mut Transform), With<MenuPicture>>,
+    mut images: ResMut<Assets<Image>>,
+    mut cached: Local<FullPicture>,
+    mut commands: Commands,
+) {
+    let selection = library.handouts.menu_picture.as_ref().filter(|(file, _)| {
+        *screen == super::library::Screen::Campaign && library.campaign.as_ref() == Some(file)
+    });
+    let picture = selection
+        .and_then(|(file, id)| campaign(&library, file)?.handouts().card(*id))
+        .and_then(|card| cached.get(&mut images, card));
+    let (Some((handle, size)), Ok(window), Ok(camera)) = (
+        picture,
+        windows.get(table.window),
+        cameras.get(table.camera),
+    ) else {
+        if selection.is_none() && library.handouts.menu_picture.is_some() {
+            library.handouts.menu_picture = None;
+        }
+        cached.0 = None;
+        for (entity, _, _) in &mut parts {
+            commands.entity(entity).despawn();
+        }
+        return;
+    };
+    let (w, h) = table_core::logo::fit((size.x, size.y), (window.width(), window.height()));
+    let mut transform = *camera;
+    transform.translation.z = 52.0;
+    if let Ok((_, mut sprite, mut current)) = parts.single_mut() {
+        sprite.image = handle;
+        sprite.custom_size = Some(Vec2::new(w, h));
+        *current = transform;
+    } else {
+        commands.spawn((
+            MenuPicture,
+            Sprite {
+                image: handle,
+                custom_size: Some(Vec2::new(w, h)),
+                ..default()
+            },
+            transform,
+            bevy::camera::visibility::RenderLayers::layer(super::TABLE_LAYER),
+        ));
+    }
+}
 #[cfg(test)]
 impl Panel {
     pub(super) fn accept_files(&mut self, snapshot: Campaign, paths: &[PathBuf]) {

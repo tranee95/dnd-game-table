@@ -213,7 +213,7 @@ fn curtain_label(table: &Table) -> &'static str {
     }
 }
 
-fn decode(bytes: &[u8]) -> Result<([u32; 2], Image), String> {
+pub(super) fn decode(bytes: &[u8]) -> Result<([u32; 2], Image), String> {
     let rgba = decode_rgba(bytes)?;
     let size = [rgba.width(), rgba.height()];
     Ok((size, rgba_texture(size, rgba.into_raw())))

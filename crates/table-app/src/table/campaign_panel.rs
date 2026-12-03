@@ -11,7 +11,7 @@ use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::campaign::{Campaign, CampaignSceneId, SceneSelection};
 use table_core::campaign_panel::{PanelAction, PanelLayout, Row, Tab, rows};
-use table_core::preview::{PropPicture, player_frame};
+use table_core::preview::{PropPicture, draft_frame};
 use table_core::registry::TileRect;
 use table_core::screens::edit_text;
 use table_core::store::save_campaign;
@@ -314,8 +314,7 @@ pub(super) fn input(
                 ..default()
             };
         }
-    } else if library.scene_panel.selection.selected().is_some()
-        && (hit(layout.cancel, at) || hit(layout.dismiss_preview, at))
+    } else if library.scene_panel.selection.selected().is_some() && hit(layout.dismiss_preview, at)
     {
         library.scene_panel.selection.cancel();
         library.scene_panel.error = None;
@@ -670,9 +669,9 @@ pub(super) fn draw(
                 .as_ref()
                 .is_some_and(|f| &f.file == file && f.id == id && f.viewport == viewport)
         {
-            let picture = player_frame(
+            let picture = draft_frame(
                 scene,
-                viewport,
+                false,
                 |pos, cell| {
                     let pack = pack.as_deref()?;
                     pack.minis
@@ -710,9 +709,23 @@ pub(super) fn draw(
             });
         }
         let title = super::library_draw::clip(&scene.name, 27);
+        pen.rect(
+            TileRect {
+                y: layout.frame.y - 32.0,
+                h: 32.0,
+                ..layout.frame
+            },
+            BACK,
+            81.0,
+        );
         pen.text(
-            header(layout.frame.y - 26.0),
-            &crate::tr_format!("Кадр игроков · {title}", "Player view · {title}"),
+            TileRect {
+                y: layout.frame.y - 32.0,
+                h: 30.0,
+                w: layout.frame.w - 32.0,
+                ..layout.frame
+            },
+            &crate::tr_format!("Предпросмотр · {title}", "Preview · {title}"),
             15.0,
             TEXT,
             false,
@@ -737,13 +750,46 @@ pub(super) fn draw(
                 rect,
                 83.0,
             );
+            let grid = scene.grid();
+            let shown = viewport.for_scene(grid).shown(grid);
+            #[allow(clippy::cast_precision_loss)]
+            let (fw, fh) = (
+                rect.w * shown.cols as f32 / grid.cols() as f32,
+                rect.h * shown.rows as f32 / grid.rows() as f32,
+            );
+            let gold = Color::srgb(1.0, 0.80, 0.36);
+            for edge in [
+                TileRect {
+                    w: fw,
+                    h: 1.0,
+                    ..rect
+                },
+                TileRect {
+                    y: rect.y + fh - 1.0,
+                    w: fw,
+                    h: 1.0,
+                    ..rect
+                },
+                TileRect {
+                    w: 1.0,
+                    h: fh,
+                    ..rect
+                },
+                TileRect {
+                    x: rect.x + fw - 1.0,
+                    w: 1.0,
+                    h: fh,
+                    ..rect
+                },
+            ] {
+                pen.rect(edge, gold, 83.5);
+            }
         }
         pen.button(
             layout.show,
             crate::tr!("Показать на столе", "Show on the table"),
             ACTIVE,
         );
-        pen.button(layout.cancel, crate::tr!("Отмена", "Cancel"), BUTTON);
     } else {
         cache.frame = None;
     }

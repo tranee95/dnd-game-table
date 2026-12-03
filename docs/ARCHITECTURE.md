@@ -203,8 +203,9 @@ editing. **Scene → Scene handouts** opens the current scene's ordered links. F
 the GM can attach cards from the campaign and privately prepare the crop and numbered
 markers. **Scene → Campaign handouts** opens the live picker over the scene, with
 prepared cards first and the rest of the registry below. The picker is on the GM
-screen layer. A card click displays its image immediately using `table/image_board.rs`,
-which also handles the legacy image. The TV uses the picture and public marks only.
+screen layer. In both pickers a row selects a private full-image preview and × dismisses only that preview.
+Show on the table confirms presentation. In play, `table/image_board.rs` handles the live handout and legacy image.
+In the campaign menu the public image stays over the black cover until hidden or the GM leaves the campaign. The TV uses the picture and public marks only.
 The GM can place or move the map's party marker with **Party is here**. The live picker,
 presentation and return leave the scene and its table viewport in place, using the
 existing curtain on top of either picture or map. Showing a handout runs no scene
@@ -265,9 +266,8 @@ ordered rows from `campaign_panel::rows`. **All locations** is a static heading 
 Continue opens the saved current campaign copy directly in game mode behind the closed curtain.
 A campaign without a surviving current copy has no Continue button. Browsing a location
 (including Previous location) sets a GM-only
-selection. `preview::player_frame` uses the same entry viewport as `open_scene` and draws
-calibrated, turned terrain and props with the scene's light and fog. Cancel discards the selection and
-keeps the active map and journal. Confirmation flushes outstanding edits to the outgoing scene,
+selection. The central private preview fits the full map and outlines the entry viewport using calibrated whole cells and its quarter turn.
+Cancelling keeps the active map and journal. Confirmation flushes outstanding edits to the outgoing scene,
 atomically writes the campaign with the visit, then changes the live scene and opens the
 curtain. Scene-specific transitions can hook into the successful confirmation in
 `library_actions::show_campaign_scene`. Only a successful confirmation applies the saved

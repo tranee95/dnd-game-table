@@ -71,6 +71,40 @@ pub enum PanelAction {
     SceneList,
 }
 
+/// Centered in the GM workspace between the toolbar and the right-hand list.
+#[derive(Debug, Clone, Copy)]
+struct PrivatePreviewLayout {
+    pub frame: TileRect,
+    pub close: TileRect,
+    pub show: TileRect,
+}
+
+impl PrivatePreviewLayout {
+    #[must_use]
+    fn beside(list: TileRect) -> Self {
+        let right = list.x;
+        let height = list.h;
+        let w = (right - 24.0).clamp(1.0, 680.0);
+        let h = (height - 182.0).clamp(1.0, 440.0);
+        let x = (right - w) * 0.5;
+        let y = list.y + (height - h) * 0.5;
+        let frame = TileRect { x, y, w, h };
+        let close = TileRect {
+            x: x + w - 30.0,
+            y: y - 32.0,
+            w: 30.0,
+            h: 30.0,
+        };
+        let show = TileRect {
+            x,
+            y: y + h + 3.0,
+            w,
+            h: 32.0,
+        };
+        Self { frame, close, show }
+    }
+}
+
 #[derive(Debug)]
 pub struct PanelLayout {
     pub tab: TileRect,
@@ -84,7 +118,6 @@ pub struct PanelLayout {
     pub clear: TileRect,
     pub previous: TileRect,
     pub show: TileRect,
-    pub cancel: TileRect,
     pub frame: TileRect,
     pub rows: usize,
     x: f32,
@@ -94,13 +127,13 @@ pub struct PanelLayout {
 
 impl PanelLayout {
     #[must_use]
-    pub fn new(w: f32, h: f32, bars: Option<f32>, preview: bool) -> Self {
+    pub fn new(w: f32, h: f32, bars: Option<f32>, _preview: bool) -> Self {
         use crate::layout::EditorLayout;
         let rect = |x, y, w, h| TileRect { x, y, w, h };
         let right = bars
             .and_then(|top| EditorLayout::new(w, h, top).side)
             .map_or(w, |side| side.x);
-        let width = right.min(432.0);
+        let width = (right * 0.55).min(432.0);
         let left = right - width;
         let top = bars.unwrap_or(108.0);
         let bottom = if bars.is_some() { h - 38.0 } else { h };
@@ -113,19 +146,9 @@ impl PanelLayout {
         };
         let x = left + 14.0;
         let inner = width - 28.0;
-        let footer = bottom - 48.0;
-        let frame_h = if preview {
-            (body.h * 0.25).clamp(50.0, 208.0)
-        } else {
-            0.0
-        };
+        let preview = PrivatePreviewLayout::beside(bounds);
         let list_top = body_top + 108.0;
-        let frame_y = footer - frame_h - 8.0;
-        let list_end = if preview {
-            frame_y - 30.0
-        } else {
-            bottom - 24.0
-        };
+        let list_end = bottom - 24.0;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let rows = ((list_end - list_top) / 31.0).max(0.0) as usize;
         let audio_width = (w - 128.0).clamp(1.0, 360.0);
@@ -146,10 +169,9 @@ impl PanelLayout {
             search: rect(x, body_top + 32.0, inner - 36.0, 30.0),
             clear: rect(right - 48.0, body_top + 32.0, 34.0, 30.0),
             previous: rect(x, body_top + 70.0, inner, 28.0),
-            show: rect(x, footer, inner * 0.63, 32.0),
-            cancel: rect(x + inner * 0.63 + 6.0, footer, inner * 0.37 - 6.0, 32.0),
-            dismiss_preview: rect(right - 44.0, frame_y - 29.0, 30.0, 26.0),
-            frame: rect(x, frame_y, inner, frame_h),
+            show: preview.show,
+            dismiss_preview: preview.close,
+            frame: preview.frame,
             rows,
             x,
             list_top,

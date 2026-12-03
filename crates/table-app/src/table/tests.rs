@@ -466,7 +466,6 @@ fn a_table_shore_uses_only_revealed_land_and_water() {
 #[allow(clippy::too_many_lines)]
 fn campaign_panel_actions_keep_the_player_scene_until_show() {
     use table_core::campaign::Campaign;
-    use table_core::campaign_panel::PanelLayout;
     use table_core::registry::TileRect;
     use table_core::store::load_campaigns;
 
@@ -497,8 +496,8 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         .id();
     app.update();
 
-    let closed = PanelLayout::new(1280.0, 720.0, false);
-    let preview = PanelLayout::new(1280.0, 720.0, true);
+    let closed = super::campaign_panel::layout(1280.0, 720.0, false, false);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, false, true);
     let center = |r: TileRect| Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
     let point_at = |app: &mut App, r| {
         app.world_mut()
@@ -547,10 +546,12 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         .campaigns_dir
         .clone();
     let before_cancel = std::fs::read(path.join("demo.ron")).unwrap();
+    let closed = super::campaign_panel::layout(1280.0, 720.0, true, false);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, true, true);
     click(&mut app, closed.tab);
     press(&mut app, window, KeyCode::KeyM, "МЕЛЬНИЦА");
-    click(&mut app, closed.row(0).0);
-    click(&mut app, preview.cancel);
+    click(&mut app, closed.row(1).0);
+    click(&mut app, preview.dismiss_preview);
     assert_eq!(std::fs::read(path.join("demo.ron")).unwrap(), before_cancel);
     assert_eq!(
         app.world().get::<Visibility>(cover),
@@ -560,7 +561,7 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         app.world().resource::<Table>().session.scene.name,
         "Таверна"
     );
-    click(&mut app, closed.row(0).0);
+    click(&mut app, closed.row(1).0);
     click(&mut app, preview.show);
     assert_eq!(
         app.world().resource::<Table>().session.scene.name,
@@ -614,6 +615,7 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         .curtain
         .toggle();
     app.update();
+    let closed = super::campaign_panel::layout(1280.0, 720.0, false, false);
     click_rect(&mut app, window, closed.tab);
     click_rect(&mut app, window, closed.previous);
     press(&mut app, window, KeyCode::Escape, "");
@@ -1256,7 +1258,8 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         (table.session.scene.clone(), table.session.viewport)
     };
     app.update();
-    let layout = PanelLayout::new(1280.0, 720.0, false);
+    let dock = super::campaign_panel::layout(1280.0, 720.0, true, false);
+    let layout = PanelLayout::within(dock.body);
     click(&mut app, layout.panel.x + 70.0, layout.panel.y + 108.0); // From campaign
     click_rect(&mut app, layout.row(0)); // Attach city map
     click(&mut app, layout.panel.x + 70.0, layout.panel.y + 108.0); // Scene selection
@@ -1309,7 +1312,16 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         .session
         .apply(None, Command::CampaignHandouts);
     app.update();
+    let private = super::campaign_panel::layout(1280.0, 720.0, true, true);
     click_rect(&mut app, layout.row(0));
+    assert!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .active_handout()
+            .is_none()
+    );
+    click_rect(&mut app, private.show);
     assert_eq!(
         app.world().resource::<Table>().session.active_handout(),
         Some(map)
@@ -1345,6 +1357,13 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     press(&mut app, gm, KeyCode::KeyC, "Culprit");
     assert_eq!(tv_contents(&mut app), (3, vec!["1".into(), "●".into()]));
     click_rect(&mut app, layout.row(0));
+    click_rect(&mut app, private.dismiss_preview);
+    assert_eq!(
+        app.world().resource::<Table>().session.active_handout(),
+        Some(map)
+    );
+    click_rect(&mut app, layout.row(0));
+    click_rect(&mut app, private.show);
     assert_eq!(
         app.world().resource::<Table>().session.active_handout(),
         Some(portrait)
@@ -1356,6 +1375,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         crate::tr!("Материалы кампании", "Campaign handouts"),
     );
     click_rect(&mut app, layout.row(0));
+    click_rect(&mut app, private.show);
     assert_eq!(tv_contents(&mut app), (3, vec!["1".into(), "●".into()]));
     click_board_button(&mut app, crate::tr!("Вернуться к карте", "Return to map"));
     assert_eq!(tv_contents(&mut app), (0, vec![]));
@@ -1371,6 +1391,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         .apply(None, Command::CampaignHandouts);
     app.update();
     click_rect(&mut app, layout.row(0));
+    click_rect(&mut app, private.show);
     assert_eq!(
         app.world().get::<Visibility>(cover),
         Some(&Visibility::Inherited)
@@ -1402,7 +1423,6 @@ fn evening_in_a_migrated_campaign() {
     use table_core::audio::{
         AudioGroup, AudioTransition, PlaybackChannel, SceneSound, import_audio,
     };
-    use table_core::campaign_panel::PanelLayout;
     use table_core::handouts::{HandoutKind, PanelLayout as HandoutLayout};
     use table_core::image_board::ImageBoard;
     use table_core::registry::TileRect;
@@ -1498,8 +1518,8 @@ fn evening_in_a_migrated_campaign() {
     };
     let click_rect =
         |app: &mut App, rect: TileRect| click(app, rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-    let layout = PanelLayout::new(1280.0, 720.0, false);
-    let preview = PanelLayout::new(1280.0, 720.0, true);
+    let layout = super::campaign_panel::layout(1280.0, 720.0, false, false);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, false, true);
     let current = |app: &App, channel| {
         app.world()
             .resource::<library::Library>()
@@ -1517,6 +1537,8 @@ fn evening_in_a_migrated_campaign() {
     assert_eq!(current(&app, music).unwrap().track, tracks[0]);
     let rain = current(&app, ambience).unwrap().id;
 
+    let layout = super::campaign_panel::layout(1280.0, 720.0, true, false);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, true, true);
     click_rect(&mut app, layout.audio);
     click(&mut app, 640.0, 268.0); // Brawl
     click(&mut app, 1124.0, 114.0); // Lower ambience volume
@@ -1538,7 +1560,8 @@ fn evening_in_a_migrated_campaign() {
         .session
         .apply(None, Command::CampaignHandouts);
     app.update();
-    click_rect(&mut app, HandoutLayout::new(1280.0, 720.0, false).row(0));
+    click_rect(&mut app, HandoutLayout::within(layout.body).row(0));
+    click_rect(&mut app, preview.show);
     assert_eq!(
         app.world().resource::<Table>().session.active_handout(),
         Some(letter)
