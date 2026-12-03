@@ -779,10 +779,10 @@ mod tests {
     }
 
     #[test]
-    fn the_start_menu_has_three_buttons_in_the_middle() {
+    fn the_start_menu_has_two_destinations() {
         let buttons = start_buttons(1280.0, 720.0);
         let items: Vec<StartItem> = buttons.iter().map(|(i, _)| *i).collect();
-        assert_eq!(items, StartItem::ALL);
+        assert_eq!(items, [StartItem::Editor, StartItem::Session]);
         for (_, r) in &buttons {
             assert!(inside(*r, 1280.0, 720.0));
             assert!((r.x + r.w / 2.0 - 640.0).abs() < 1.0, "centered");
@@ -792,10 +792,9 @@ mod tests {
             "in a column"
         );
         let r = buttons[1].1;
-        assert_eq!(hit(&buttons, r.x + 5.0, r.y + 5.0), Some(StartItem::Import));
+        assert_eq!(hit(&buttons, r.x + 5.0, r.y + 5.0), Some(StartItem::Session));
         assert_eq!(hit(&buttons, 2.0, 2.0), None);
         assert_eq!(StartItem::Editor.label(), "Редактор сцен");
-        assert!(StartItem::Editor.enabled() && StartItem::Import.enabled());
         assert!(StartItem::Session.enabled(), "campaigns are here");
         assert_ne!(StartItem::Session.note(), "");
     }
@@ -825,11 +824,11 @@ mod tests {
             assert!(r.w >= f32::from(letters) * 7.0, "{label} fits");
             assert!(r.y + r.h <= search_rect(1280.0).y, "above the search");
         }
-        for mode in [RegistryMode::Trash, RegistryMode::Pick] {
-            let only = header_buttons(1280.0, mode, 3);
-            assert_eq!(only.len(), 1);
-            assert_eq!(only[0].0, RegistryButton::Back);
-        }
+        let pick = header_buttons(1280.0, RegistryMode::Pick, 3);
+        assert!(pick.iter().any(|(button, _, _)| *button == RegistryButton::Import));
+        let trash = header_buttons(1280.0, RegistryMode::Trash, 3);
+        assert_eq!(trash.len(), 1);
+        assert_eq!(trash[0].0, RegistryButton::Back);
     }
 
     #[test]
