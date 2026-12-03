@@ -72,3 +72,53 @@ fn gm_minimap_keeps_roofs_bright_and_dims_only_the_exposed_lower_market() {
     assert_eq!(pixel(bridge), [132, 70, 32, 255]);
     assert_eq!(scene.active_floor(), upper);
 }
+
+#[test]
+fn hidden_deck_annotations_belong_to_the_private_minimap_on_both_floors() {
+    use table_core::calibration::Calibration;
+    use table_core::preview::floor_frame;
+    use table_core::scene::{BalconyMark, GateSide};
+    use table_core::viewport::{ScreenSize, Viewport};
+    let mut scene = Scene::new("Gallery", GridSize::new(3, 3).unwrap(), ThemeId(0));
+    let p = CellPos::new(1, 1);
+    let upper = scene.add_floor_above("Deck").unwrap();
+    scene
+        .set_cell(
+            p,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    let grid = scene.grid();
+    for level in [0, upper] {
+        scene.select_floor(level);
+        scene.fog_mut().set_all(grid, false);
+    }
+    let baseline = scene.clone();
+    scene.set_balcony_mark(p, BalconyMark::Deck, true);
+    scene.set_balcony_mark(p, BalconyMark::Railing(GateSide::North), true);
+    let calibration = Calibration::default();
+    let viewport = Viewport::new(
+        ScreenSize {
+            width_px: 3 * calibration.cell_px(),
+            height_px: 3 * calibration.cell_px(),
+        },
+        calibration,
+    );
+    for level in [upper, 0] {
+        let before = baseline.at_floor(level);
+        let marked = scene.at_floor(level);
+        assert!(
+            floor_frame(&before, viewport, |_, _| None, |_| None)
+                == floor_frame(&marked, viewport, |_, _| None, |_| None),
+            "player fog hides the balcony on floor {level}"
+        );
+        assert!(
+            minimap_frame(&before, |_, _| None, |_| None)
+                != minimap_frame(&marked, |_, _| None, |_| None),
+            "GM sees the balcony on floor {level}"
+        );
+    }
+}
