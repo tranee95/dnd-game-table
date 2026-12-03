@@ -227,7 +227,9 @@ fn reroll_skips_duplicate_furnishings_in_a_small_dungeon() {
     };
     let plan = Dungeon::new(options, theme, &pack).unwrap();
     let current = plan.furnish(Density::Sparse, 0, theme, &pack);
-    let (variant, next) = plan.next_furnishing(Density::Sparse, 0, &current, theme, &pack);
+    let (variant, next) = plan
+        .next_furnishing(Density::Sparse, 0, &current, theme, &pack)
+        .unwrap();
     assert_ne!(current.objects(), next.objects());
     assert_eq!(next, plan.furnish(Density::Sparse, variant, theme, &pack));
 }

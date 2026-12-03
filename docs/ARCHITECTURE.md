@@ -415,7 +415,7 @@ The stone dungeon supports one to 64 rooms, with a minimum eight-cell room slot.
 When a request cannot fit, the dialog can apply the proposed size and room count.
 
 **Another layout** advances the seed. **Change furnishings** advances the object
-variant and reuses the same geometry, materials and wall lights. If a placement repeats, the generator tries up to sixteen successive variants in total. Closing the draft
+variant and reuses the same geometry, materials and wall lights. If a placement repeats, the generator tries up to sixteen successive variants in total. When they all repeat the current arrangement, the dialog keeps the current variant and explains the result. Closing the draft
 discards it. **Create scene** saves through the registry's common scene creation
 path and opens the ordinary editor with the table curtain closed. The new fog mask
 reveals only the approach to the entrance. Seeds, variants

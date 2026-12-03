@@ -242,16 +242,16 @@ impl Dungeon {
         current: &Scene,
         theme: &SceneTheme,
         pack: &TexturePack,
-    ) -> (u64, Scene) {
+    ) -> Option<(u64, Scene)> {
         // A room with no suitable props may have only one possible furnishing.
         for _ in 0..16 {
             variant = variant.wrapping_add(1);
             let next = self.furnish(density, variant, theme, pack);
             if next.objects() != current.objects() {
-                return (variant, next);
+                return Some((variant, next));
             }
         }
-        (variant, current.clone())
+        None
     }
 
     fn place_prop(
