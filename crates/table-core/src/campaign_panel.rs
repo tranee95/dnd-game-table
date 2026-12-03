@@ -1,6 +1,9 @@
 //! Geometry shared by hit testing and drawing of the campaign scene panel.
 
+use crate::grid::GridSize;
 use crate::registry::TileRect;
+use crate::toolbar::Rect;
+use crate::viewport::Viewport;
 
 /// Centered in the GM workspace between the toolbar and the right-hand list.
 #[derive(Debug, Clone, Copy)]
@@ -12,11 +15,12 @@ pub struct PrivatePreviewLayout {
 
 impl PrivatePreviewLayout {
     #[must_use]
-    pub fn new(right: f32, height: f32) -> Self {
-        let w = (right - 24.0).clamp(1.0, 680.0);
-        let h = (height - 182.0).clamp(1.0, 440.0);
-        let x = (right - w) * 0.5;
-        let y = (height - h) * 0.5;
+    pub fn in_workspace(map: Rect, list_left: f32) -> Self {
+        let right = (map.x + map.w).min(list_left);
+        let w = (right - map.x - 12.0).clamp(1.0, 680.0);
+        let h = (map.h - 78.0).clamp(1.0, 440.0);
+        let x = (right + map.x - w) * 0.5;
+        let y = map.y + (map.h - h) * 0.5;
         let frame = TileRect { x, y, w, h };
         let close = TileRect {
             x: x + w - 30.0,
@@ -34,6 +38,35 @@ impl PrivatePreviewLayout {
     }
 }
 
+/// Fits the complete map in square cells, then projects the same entry viewport used by `open_scene`.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn map_and_player_frame(
+    bounds: TileRect,
+    grid: GridSize,
+    viewport: Viewport,
+) -> (TileRect, TileRect) {
+    let cols = grid.cols() as f32;
+    let rows = grid.rows() as f32;
+    let cell = (bounds.w / cols).min(bounds.h / rows);
+    let w = cols * cell;
+    let h = rows * cell;
+    let map = TileRect {
+        x: bounds.x + (bounds.w - w) * 0.5,
+        y: bounds.y + (bounds.h - h) * 0.5,
+        w,
+        h,
+    };
+    let shown = viewport.for_scene(grid).shown(grid);
+    let players = TileRect {
+        x: map.x + shown.first.x as f32 * cell,
+        y: map.y + shown.first.y as f32 * cell,
+        w: shown.cols as f32 * cell,
+        h: shown.rows as f32 * cell,
+    };
+    (map, players)
+}
+
 #[derive(Debug)]
 pub struct PanelLayout {
     pub tab: TileRect,
@@ -43,9 +76,6 @@ pub struct PanelLayout {
     pub search: TileRect,
     pub clear: TileRect,
     pub previous: TileRect,
-    pub show: TileRect,
-    pub cancel: TileRect,
-    pub frame: TileRect,
     pub rows: usize,
     x: f32,
     list_top: f32,
@@ -54,12 +84,11 @@ pub struct PanelLayout {
 
 impl PanelLayout {
     #[must_use]
-    pub fn new(w: f32, h: f32, _preview: bool) -> Self {
+    pub fn new(w: f32, h: f32) -> Self {
         let width = (w * 0.55).min(432.0);
         let left = w - width;
         let x = left + 14.0;
         let inner = width - 28.0;
-        let preview = PrivatePreviewLayout::new(left, h);
         let list_top = 142.0;
         let list_end = h - 36.0;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -74,9 +103,6 @@ impl PanelLayout {
             search: rect(x, 68.0, inner - 36.0, 30.0),
             clear: rect(w - 48.0, 68.0, 34.0, 30.0),
             previous: rect(x, 104.0, inner, 28.0),
-            show: preview.show,
-            cancel: preview.close,
-            frame: preview.frame,
             rows,
             x,
             list_top,

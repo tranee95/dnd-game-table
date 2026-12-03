@@ -866,11 +866,18 @@ pub(super) struct TableCover;
 pub(super) fn show_curtain(
     screen: Res<Screen>,
     table: Res<Table>,
-    mut covers: Query<&mut Visibility, With<TableCover>>,
+    library: Res<Library>,
+    mut covers: Query<(&mut Visibility, Has<super::logo::CurtainLogo>), With<TableCover>>,
 ) {
     let covered = table.session.curtain.covers(*screen == Screen::Edit);
-    for mut visibility in &mut covers {
-        let wanted = if covered {
+    let menu_handout = *screen == Screen::Campaign
+        && library
+            .handouts
+            .menu_picture
+            .as_ref()
+            .is_some_and(|(file, _)| library.campaign.as_ref() == Some(file));
+    for (mut visibility, logo) in &mut covers {
+        let wanted = if covered && !(logo && menu_handout) {
             Visibility::Inherited
         } else {
             Visibility::Hidden

@@ -10,7 +10,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::campaign::{Campaign, CampaignSceneId, SceneSelection};
-use table_core::campaign_panel::PanelLayout;
+use table_core::campaign_panel::{PanelLayout, PrivatePreviewLayout, map_and_player_frame};
 use table_core::preview::{PropPicture, draft_frame};
 use table_core::registry::TileRect;
 use table_core::screens::edit_text;
@@ -49,6 +49,25 @@ pub(super) fn select(library: &mut Library, id: CampaignSceneId) {
         library.scene_panel.selection = selection;
         library.scene_panel.error = None;
     }
+}
+
+pub(super) fn preview_layout(
+    width: f32,
+    height: f32,
+    list_left: f32,
+    live: bool,
+) -> PrivatePreviewLayout {
+    let map = if live {
+        table_core::layout::EditorLayout::new(width, height, super::gm_bar::bars_bottom(width)).map
+    } else {
+        table_core::toolbar::Rect {
+            x: 0.0,
+            y: 108.0,
+            w: width,
+            h: (height - 108.0).max(1.0),
+        }
+    };
+    PrivatePreviewLayout::in_workspace(map, list_left)
 }
 
 fn eligible(screen: Screen, library: &Library) -> bool {
@@ -162,11 +181,7 @@ pub(super) fn input(
     let Ok((entity, window)) = windows.single() else {
         return;
     };
-    let layout = PanelLayout::new(
-        window.width(),
-        window.height(),
-        library.scene_panel.selection.selected().is_some(),
-    );
+    let layout = PanelLayout::new(window.width(), window.height());
     let cursor = window.cursor_position();
     if !library.scene_panel.open {
         keys.clear();
@@ -280,6 +295,12 @@ pub(super) fn input(
     if !mouse.just_pressed(MouseButton::Left) || screen.is_changed() {
         return;
     }
+    let preview = preview_layout(
+        window.width(),
+        window.height(),
+        layout.bounds.x,
+        *screen == Screen::Edit,
+    );
     if hit(layout.close, at) {
         library.scene_panel.selection.cancel();
         library.scene_panel.error = None;
@@ -290,7 +311,7 @@ pub(super) fn input(
         if let Some(id) = previous {
             select(&mut library, id);
         }
-    } else if library.scene_panel.selection.selected().is_some() && hit(layout.show, at) {
+    } else if library.scene_panel.selection.selected().is_some() && hit(preview.show, at) {
         if super::library_actions::show_campaign_scene(
             &mut Ctx {
                 library: &mut library,
@@ -304,7 +325,7 @@ pub(super) fn input(
                 ..default()
             };
         }
-    } else if library.scene_panel.selection.selected().is_some() && hit(layout.cancel, at) {
+    } else if library.scene_panel.selection.selected().is_some() && hit(preview.close, at) {
         library.scene_panel.selection.cancel();
         library.scene_panel.error = None;
     } else {
@@ -408,7 +429,6 @@ struct CachedFrame {
     id: CampaignSceneId,
     viewport: Viewport,
     image: Handle<Image>,
-    pixels: Vec2,
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
@@ -453,7 +473,7 @@ pub(super) fn draw(
         return;
     };
     let selection = panel.selection;
-    let layout = PanelLayout::new(size.x, size.y, selection.selected().is_some());
+    let layout = PanelLayout::new(size.x, size.y);
     let mut pen = PanelPen {
         commands: &mut commands,
         center: size / 2.0,
@@ -625,8 +645,6 @@ pub(super) fn draw(
                     })
                 },
             );
-            #[allow(clippy::cast_precision_loss)]
-            let pixels = Vec2::new(picture.width as f32, picture.height as f32);
             let image = images.add(Image::new(
                 Extent3d {
                     width: picture.width,
@@ -643,91 +661,77 @@ pub(super) fn draw(
                 id,
                 viewport,
                 image,
-                pixels,
             });
         }
-        let title = super::library_draw::clip(&scene.name, 27);
+        let preview = preview_layout(size.x, size.y, layout.bounds.x, *screen == Screen::Edit);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let title =
+            super::library_draw::clip(&scene.name, ((preview.frame.w - 48.0) / 10.0) as usize);
         pen.rect(
             TileRect {
-                y: layout.frame.y - 32.0,
+                y: preview.frame.y - 32.0,
                 h: 32.0,
-                ..layout.frame
+                ..preview.frame
             },
             BACK,
             81.0,
         );
         pen.text(
             TileRect {
-                y: layout.frame.y - 32.0,
+                y: preview.frame.y - 32.0,
                 h: 30.0,
-                w: layout.frame.w - 32.0,
-                ..layout.frame
+                w: preview.frame.w - 32.0,
+                ..preview.frame
             },
-            &crate::tr_format!("Кадр игроков · {title}", "Player view · {title}"),
+            &title,
             15.0,
             TEXT,
             false,
         );
-        pen.rect(layout.frame, Color::BLACK, 82.0);
+        pen.rect(preview.frame, Color::BLACK, 82.0);
         if let Some(frame) = &cache.frame {
-            let fit = (layout.frame.w / frame.pixels.x).min(layout.frame.h / frame.pixels.y);
-            let (w, h) = (frame.pixels.x * fit, frame.pixels.y * fit);
-            let rect = TileRect {
-                x: layout.frame.x + (layout.frame.w - w) / 2.0,
-                y: layout.frame.y + (layout.frame.h - h) / 2.0,
-                w,
-                h,
-            };
+            let (rect, outline) = map_and_player_frame(preview.frame, scene.grid(), viewport);
             pen.sprite(
                 Sprite {
                     image: frame.image.clone(),
-                    custom_size: Some(Vec2::new(w, h)),
+                    custom_size: Some(Vec2::new(rect.w, rect.h)),
                     ..default()
                 },
                 rect,
                 83.0,
             );
-            let grid = scene.grid();
-            let shown = viewport.for_scene(grid).shown(grid);
-            #[allow(clippy::cast_precision_loss)]
-            let (fw, fh) = (
-                rect.w * shown.cols as f32 / grid.cols() as f32,
-                rect.h * shown.rows as f32 / grid.rows() as f32,
-            );
+            let stroke_x = outline.w.min(1.0);
+            let stroke_y = outline.h.min(1.0);
             let gold = Color::srgb(1.0, 0.80, 0.36);
             for edge in [
                 TileRect {
-                    w: fw,
-                    h: 1.0,
-                    ..rect
+                    h: stroke_y,
+                    ..outline
                 },
                 TileRect {
-                    y: rect.y + fh - 1.0,
-                    w: fw,
-                    h: 1.0,
-                    ..rect
+                    y: outline.y + outline.h - stroke_y,
+                    h: stroke_y,
+                    ..outline
                 },
                 TileRect {
-                    w: 1.0,
-                    h: fh,
-                    ..rect
+                    w: stroke_x,
+                    ..outline
                 },
                 TileRect {
-                    x: rect.x + fw - 1.0,
-                    w: 1.0,
-                    h: fh,
-                    ..rect
+                    x: outline.x + outline.w - stroke_x,
+                    w: stroke_x,
+                    ..outline
                 },
             ] {
                 pen.rect(edge, gold, 83.5);
             }
         }
         pen.button(
-            layout.show,
+            preview.show,
             crate::tr!("Показать на столе", "Show on the table"),
             ACTIVE,
         );
-        pen.button(layout.cancel, "×", BUTTON);
+        pen.button(preview.close, "×", BUTTON);
     } else {
         cache.frame = None;
     }
