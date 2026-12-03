@@ -7,7 +7,7 @@
 
 use super::{Area, Point, Reach, Shape, cells_of, covered};
 use crate::grid::CellPos;
-use crate::scene::{BalconyCell, Ceiling, CellKind, GateSide, Landing, Scene};
+use crate::scene::{BalconyCell, Ceiling, CellKind, GateSide, Landing, MapObject, Scene};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -22,17 +22,32 @@ fn playable(map: &Scene, pos: CellPos) -> bool {
 
 #[must_use]
 pub fn can_cast_from(map: &Scene, pos: CellPos) -> bool {
-    playable(map, pos) && !blocked(map, pos)
+    playable(map, pos) && !map.blocks_at(pos).areas
 }
 
-fn blocked(map: &Scene, pos: CellPos) -> bool {
+/// A cast tests many rays against the same floor. Keep decoration out of
+/// repeated footprint checks while preserving rotated and overlapping props.
+struct SpellFloor<'a> {
+    scene: &'a Scene,
+    obstacles: Vec<&'a MapObject>,
+}
+
+impl std::ops::Deref for SpellFloor<'_> {
+    type Target = Scene;
+
+    fn deref(&self) -> &Scene {
+        self.scene
+    }
+}
+
+fn blocked(map: &SpellFloor<'_>, pos: CellPos) -> bool {
     map.cell(pos).is_none_or(|c| {
         if c.kind == CellKind::Void {
             // Empty space above a mapped lower floor can carry a wave.
             map.lower_floor_cell(pos)
                 .is_none_or(|lower| lower.kind == CellKind::Void)
         } else {
-            map.blocks_at(pos).areas
+            c.kind.blocks().areas || map.obstacles.iter().any(|o| o.covers(pos))
         }
     })
 }
@@ -41,7 +56,7 @@ fn elevation(map: &Scene) -> f64 {
     f64::from(map.floor().elevation_ft) / 5.0
 }
 
-fn distance(maps: &[Scene], a: usize, p: Point, b: usize, q: Point) -> f32 {
+fn distance(maps: &[SpellFloor<'_>], a: usize, p: Point, b: usize, q: Point) -> f32 {
     p.distance(q)
         .hypot((elevation(&maps[a]) - elevation(&maps[b])) as f32)
 }
@@ -61,7 +76,7 @@ fn crosses_edge(pos: CellPos, side: GateSide, start: Point, end: Point) -> bool 
     (low..=low + 1.0).contains(&(along + change * (gap / direction)))
 }
 
-fn aperture(upper: &Scene, pos: CellPos, start: Point, end: Point) -> bool {
+fn aperture(upper: &SpellFloor<'_>, pos: CellPos, start: Point, end: Point) -> bool {
     if blocked(upper, pos) {
         return false;
     }
@@ -94,7 +109,7 @@ fn aperture(upper: &Scene, pos: CellPos, start: Point, end: Point) -> bool {
 }
 
 fn segment(
-    maps: &[Scene],
+    maps: &[SpellFloor<'_>],
     source: usize,
     from: Point,
     target: usize,
@@ -183,6 +198,14 @@ pub fn preview(
     if target >= maps.len() || !can_cast_from(source, caster.cell) {
         return Err(caster);
     }
+    let floors: Vec<_> = maps
+        .iter()
+        .map(|scene| SpellFloor {
+            scene,
+            obstacles: scene.objects().iter().filter(|o| o.blocks.areas).collect(),
+        })
+        .collect();
+    let maps = floors.as_slice();
     if area.shape.aimed() {
         if caster.floor == target && Point::center(caster.cell) == area.origin {
             return Err(caster);
@@ -268,13 +291,13 @@ impl Axis {
 }
 
 fn volume_slices(
-    maps: &[Scene],
+    maps: &[SpellFloor<'_>],
     base: usize,
     origin: Point,
     target: usize,
     area: Area,
 ) -> Vec<Vec<CellPos>> {
-    let height = |floor| (elevation(&maps[floor]) - elevation(&maps[base])) as f32;
+    let height = |floor: usize| (elevation(&maps[floor]) - elevation(&maps[base])) as f32;
     let axis = Axis::new(origin, area.origin, height(target));
     let radius = super::extent(area.shape);
     maps.iter()
@@ -323,7 +346,7 @@ fn volume_slices(
 }
 
 fn sphere_slices(
-    maps: &[Scene],
+    maps: &[SpellFloor<'_>],
     target: usize,
     area: Area,
     radius: f32,
