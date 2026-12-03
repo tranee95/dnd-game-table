@@ -449,6 +449,13 @@ pub fn search_rect(width: f32) -> TileRect {
     }
 }
 
+/// Centers of the players, last session and locations captions below the toolbar.
+#[must_use]
+pub fn campaign_caption_centers() -> [f32; 3] {
+    let first = MARGIN + BUTTON_HEIGHT + 12.0;
+    [first, first + 18.0, first + 36.0]
+}
+
 /// Where the tiles go: everything under the header.
 #[must_use]
 pub fn tiles_layout(width: f32, height: f32, count: usize, scroll: f32) -> TileLayout {

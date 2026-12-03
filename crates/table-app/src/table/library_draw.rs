@@ -19,8 +19,8 @@ use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::{Ceiling, Scene};
 use table_core::screens::{FloorAction, SceneField, floor_panel_buttons, new_scene_fields};
 use table_core::screens::{
-    HEADER_HEIGHT, MARGIN, StartItem, menu_rects, search_rect, start_buttons, tiles_layout,
-    title_left,
+    HEADER_HEIGHT, MARGIN, StartItem, campaign_caption_centers, menu_rects, search_rect,
+    start_buttons, tiles_layout, title_left,
 };
 
 use super::library::{
@@ -552,9 +552,7 @@ fn draw_page(
         .map_or(lines.w, |(_, _, rect)| rect.x - MARGIN - 12.0);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let line_limit = (line_width / 7.0) as usize;
-    for (i, line) in page.lines.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss)]
-        let y = lines.y + 9.0 + i as f32 * 19.0;
+    for (line, y) in page.lines.iter().zip(campaign_caption_centers()) {
         pen.text(
             &clip(line, line_limit),
             MARGIN,
