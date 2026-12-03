@@ -34,7 +34,8 @@ pub const SCENE_FORMAT: u32 = 10;
 /// Format 10 supports balcony geometry and floor position markers in embedded scenes.
 /// Format 11 stores those stairs in campaign copies.
 /// Format 12 stores named stair positions in campaign scenes.
-pub const CAMPAIGN_FORMAT: u32 = 12;
+/// Format 13 stores recoverable campaign scene copies. Older campaigns start with empty trash.
+pub const CAMPAIGN_FORMAT: u32 = 13;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -474,21 +475,46 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 12", "format: 13")),
-            Err(FileError::Newer { found: 13, .. })
+            campaign_from_ron(&text.replace("format: 13", "format: 14")),
+            Err(FileError::Newer { found: 14, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
 
-    /// A format 1 campaign still loads, and new ones are written as format 12: a program that
+    #[test]
+    fn format_12_campaign_starts_with_empty_trash_and_round_trips_archived_copies() {
+        let mut campaign =
+            campaign_from_ron(include_str!("../tests/fixtures/campaign_v12.ron")).unwrap();
+        assert!(campaign.trash().is_empty());
+        let id = campaign.current().unwrap();
+        let original = campaign.scene(id).unwrap().clone();
+        assert!(campaign.trash_scene(id));
+        let mut loaded = campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap();
+        assert!(loaded.restore_scene(id));
+        assert_eq!(loaded.scene(id), Some(&original));
+    }
+
+    #[test]
+    fn archived_scene_retains_its_audio_assignments_after_reload() {
+        let mut campaign =
+            campaign_from_ron(include_str!("../tests/fixtures/campaign_v7_audio.ron")).unwrap();
+        let id = campaign.scenes()[0].id;
+        let audio = campaign.audio().clone();
+        assert!(campaign.trash_scene(id));
+        let mut loaded = campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap();
+        assert!(loaded.restore_scene(id));
+        assert_eq!(loaded.audio(), &audio);
+    }
+
+    /// A format 1 campaign still loads, and new ones are written as format 13: a program that
     /// does not know a field refuses the file instead of dropping the field on its next save.
     #[test]
-    fn campaigns_are_written_as_format_12_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_13_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 12"), "{text}");
+        assert!(text.contains("format: 13"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 12", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 13", "format: 1")).unwrap(),
             c
         );
     }

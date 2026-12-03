@@ -114,6 +114,98 @@ fn cells(scene: &Scene) -> Vec<table_core::scene::Cell> {
 }
 
 #[test]
+fn dropped_scene_respects_modal_and_consumes_navigation_click() {
+    use table_core::campaign::Campaign;
+    use table_core::store::{save_campaign, save_scene, scene_path};
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, window, scene) = setup(root.path());
+    save_scene(root.path(), "drop", &scene).unwrap();
+    let drop_scene = || FileDragAndDrop::DroppedFile {
+        window,
+        path_buf: scene_path(root.path(), "drop"),
+    };
+    {
+        let mut library = app.world_mut().resource_mut::<Library>();
+        save_campaign(&library.campaigns_dir, "one", &Campaign::new("one")).unwrap();
+        library.reload();
+        library.campaign = Some("one".into());
+        library.picking = true;
+        library.dialog = Some(super::Dialog::NewScene(super::NewScene::default()));
+    }
+    app.world_mut().write_message(drop_scene());
+    app.update();
+    let library = app.world().resource::<Library>();
+    assert!(library.dialog.is_some());
+    assert!(library.scenes.is_empty());
+    assert!(library.current_campaign().unwrap().1.scenes().is_empty());
+    app.world_mut().resource_mut::<Library>().dialog = None;
+    app.world_mut().write_message(drop_scene());
+    click(&mut app, window, table_core::screens::back_rect());
+    let library = app.world().resource::<Library>();
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Campaign);
+    assert_eq!(library.current_campaign().unwrap().1.scenes().len(), 1);
+}
+
+#[test]
+fn campaign_creation_edits_only_the_campaign_copy() {
+    use table_core::campaign::Campaign;
+    use table_core::store::{load_campaigns, save_campaign};
+
+    for button in [RegistryButton::NewScene, RegistryButton::Generate] {
+        let root = tempfile::tempdir().unwrap();
+        let (mut app, window, _) = setup(root.path());
+        let mut library = app.world_mut().resource_mut::<Library>();
+        save_campaign(&library.campaigns_dir, "test", &Campaign::new("test")).unwrap();
+        library.reload();
+        library.campaign = Some("test".to_owned());
+        library.picking = true;
+        let rect = header_buttons(1280.0, RegistryMode::Pick, 0)
+            .into_iter()
+            .find(|item| item.0 == button)
+            .unwrap()
+            .2;
+        click(&mut app, window, rect);
+        if button == RegistryButton::Generate {
+            {
+                let mut library = app.world_mut().resource_mut::<Library>();
+                let generator = library.generator.as_mut().unwrap();
+                generator.rooms = "4".to_owned();
+                generator.seed = "100".to_owned();
+            }
+            control(&mut app, window, Action::Preview);
+            control(&mut app, window, Action::Create);
+        } else {
+            let yes = app
+                .world()
+                .resource::<Library>()
+                .dialog
+                .as_ref()
+                .unwrap()
+                .rects(1280.0, 800.0)
+                .1
+                .into_iter()
+                .find(|item| item.0)
+                .unwrap()
+                .1;
+            click(&mut app, window, yes);
+        }
+        assert_eq!(*app.world().resource::<Screen>(), Screen::Edit);
+        app.world_mut()
+            .resource_scope(|world, mut library: Mut<Library>| {
+                let mut table = world.resource_mut::<Table>();
+                assert!(table.session.curtain.is_closed());
+                assert!(table.session.in_campaign);
+                let original = table.session.scene.clone();
+                table.session.scene.name = "Edited copy".to_owned();
+                assert!(super::write_open_scene(&mut library, &mut table, 0.0));
+                let saved = load_campaigns(&library.campaigns_dir).0;
+                assert_eq!(saved[0].1.scenes()[0].scene.name, "Edited copy");
+                assert_eq!(load_registry(&library.dir).0[0].1, original);
+            });
+    }
+}
+
+#[test]
 fn generator_registry_actions_preview_reroll_and_save_with_curtain_closed() {
     let root = tempfile::tempdir().unwrap();
     let (mut app, window, old) = setup(root.path());

@@ -309,7 +309,7 @@ fn button_width(label: &str) -> f32 {
 }
 
 /// The registry's buttons: the way back in the corner, the rest right-aligned on the first
-/// line. The campaign picker also offers import.
+/// line, or wrapped below the title when there is insufficient room.
 #[must_use]
 pub fn header_buttons(
     width: f32,
@@ -318,11 +318,7 @@ pub fn header_buttons(
 ) -> Vec<(RegistryButton, String, TileRect)> {
     let labels = match mode {
         RegistryMode::Trash => Vec::new(),
-        RegistryMode::Pick => vec![(
-            RegistryButton::Import,
-            crate::tr!("Импорт…", "Import…").to_owned(),
-        )],
-        RegistryMode::Browse => vec![
+        RegistryMode::Browse | RegistryMode::Pick => vec![
             (
                 RegistryButton::NewScene,
                 crate::tr!("+ Новая сцена", "+ New scene").to_owned(),
@@ -341,7 +337,26 @@ pub fn header_buttons(
             ),
         ],
     };
-    with_back(width, RegistryButton::Back, labels)
+    let mut buttons = with_back(width, RegistryButton::Back, labels);
+    // Leave room for the campaign picker title in either language.
+    if mode == RegistryMode::Pick
+        && buttons
+            .get(1)
+            .is_some_and(|(_, _, r)| r.x < title_left() + 375.0)
+    {
+        let mut x = MARGIN;
+        let mut y = MARGIN + BUTTON_HEIGHT + 10.0;
+        for (_, _, rect) in &mut buttons[1..] {
+            if x > MARGIN && x + rect.w > width - MARGIN {
+                x = MARGIN;
+                y += BUTTON_HEIGHT + 10.0;
+            }
+            rect.x = x;
+            rect.y = y;
+            x += rect.w + 10.0;
+        }
+    }
+    buttons
 }
 
 /// Buttons laid right-aligned on the first line, in order, each as wide as its label.
@@ -469,11 +484,22 @@ pub fn campaign_caption_centers() -> [f32; 3] {
 /// Where the tiles go: everything under the header.
 #[must_use]
 pub fn tiles_layout(width: f32, height: f32, count: usize, scroll: f32) -> TileLayout {
+    tiles_below_header(width, height, count, scroll, HEADER_HEIGHT)
+}
+
+#[must_use]
+pub fn tiles_below_header(
+    width: f32,
+    height: f32,
+    count: usize,
+    scroll: f32,
+    top: f32,
+) -> TileLayout {
     let layout = TileLayout {
         left: MARGIN,
-        top: HEADER_HEIGHT,
+        top,
         width: (width - 2.0 * MARGIN).max(1.0),
-        height: (height - HEADER_HEIGHT - MARGIN).max(1.0),
+        height: (height - top - MARGIN).max(1.0),
         count,
         scroll: 0.0,
     };
@@ -843,11 +869,7 @@ mod tests {
             assert!(r.w >= f32::from(letters) * 7.0, "{label} fits");
             assert!(r.y + r.h <= search_rect(1280.0).y, "above the search");
         }
-        let pick = header_buttons(1280.0, RegistryMode::Pick, 3);
-        assert!(
-            pick.iter()
-                .any(|(button, _, _)| *button == RegistryButton::Import)
-        );
+        assert_eq!(header_buttons(1280.0, RegistryMode::Pick, 3), buttons);
         let trash = header_buttons(1280.0, RegistryMode::Trash, 3);
         assert_eq!(trash.len(), 1);
         assert_eq!(trash[0].0, RegistryButton::Back);

@@ -16,8 +16,8 @@ use table_core::screens::{
     CampaignButton, FloorAction, RegistryButton, TileAction, ceiling_height, new_scene_size,
 };
 use table_core::store::{
-    free_file_name, import_scene, restore_scene, save_campaign, save_scene, trash_campaign,
-    trash_scene,
+    create_scene, free_file_name, read_scene, restore_scene, save_campaign, save_scene, scene_path,
+    trash_campaign, trash_scene,
 };
 
 use super::library::{Button, Ctx, Dialog, Library, Opened, Screen, navigate};
@@ -42,29 +42,35 @@ pub(super) fn start_picker(library: &mut Library) {
 }
 
 /// Imports what the file dialog chose, once it is closed.
-pub(super) fn poll_picker(library: &mut Library) {
+pub(super) fn poll_picker(library: &mut Library) -> bool {
     let got = match library
         .picker
         .as_ref()
         .map(|p| p.lock().map(|r| r.try_recv()))
     {
         Some(Ok(Ok(files))) => files,
-        Some(Ok(Err(TryRecvError::Empty))) | None => return,
+        Some(Ok(Err(TryRecvError::Empty))) | None => return false,
         Some(Ok(Err(TryRecvError::Disconnected)) | Err(_)) => Vec::new(),
     };
     library.picker = None;
-    import_files(library, &got);
+    import_files(library, &got)
 }
 
 /// Copies scene files into the registry after checking them, and says what came in.
-pub(super) fn import_files(library: &mut Library, files: &[PathBuf]) {
+pub(super) fn import_files(library: &mut Library, files: &[PathBuf]) -> bool {
     if files.is_empty() {
-        return;
+        return false;
     }
     let mut added = Vec::new();
     let mut refused = Vec::new();
     for path in files {
-        match import_scene(&library.dir, path) {
+        let result = read_scene(path)
+            .map_err(|e| e.to_string())
+            .and_then(|scene| {
+                let name = free_file_name(&library.dir, &scene.name);
+                save_registry_entry(library, &name, &scene).map(|_| name)
+            });
+        match result {
             Ok(name) => added.push(name),
             Err(e) => refused.push(format!("{}: {e}", file_label(path))),
         }
@@ -87,6 +93,7 @@ pub(super) fn import_files(library: &mut Library, files: &[PathBuf]) {
         ));
     }
     library.notice = Some(notice.join(". "));
+    !added.is_empty()
 }
 
 fn file_label(path: &Path) -> String {
@@ -257,11 +264,31 @@ fn change_campaign(library: &mut Library, change: impl FnOnce(&mut Campaign)) {
     let Some(file) = library.campaign.clone() else {
         return;
     };
-    if let Some(campaign) = library.campaign_mut(&file) {
-        change(campaign);
-        library.previews.clear();
-        store_campaign(library, &file);
+    if let Err(error) = update_campaign(library, &file, change) {
+        library.notice = Some(error);
     }
+}
+
+fn update_campaign<T>(
+    library: &mut Library,
+    file: &str,
+    change: impl FnOnce(&mut Campaign) -> T,
+) -> Result<T, String> {
+    let dir = library.campaigns_dir.clone();
+    let campaign = library
+        .campaign_mut(file)
+        .ok_or_else(|| crate::tr!("Кампания недоступна", "Campaign unavailable").to_owned())?;
+    let mut updated = campaign.clone();
+    let result = change(&mut updated);
+    save_campaign(&dir, file, &updated).map_err(|e| {
+        crate::tr_format!(
+            "Кампания не сохранилась: {e}",
+            "Could not save campaign: {e}"
+        )
+    })?;
+    *campaign = updated;
+    library.previews.clear();
+    Ok(result)
 }
 
 /// Does what the dialog asked, if the answer is yes, and closes it.
@@ -335,7 +362,7 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
             }
         }
         Dialog::RemoveCopy { id, .. } => change_campaign(library, |c| {
-            c.remove_scene(id);
+            c.trash_scene(id);
         }),
         Dialog::RenameCampaign { file, text } => {
             let name = text.trim().to_owned();
@@ -545,16 +572,43 @@ fn new_scene(ctx: &mut Ctx, grid: GridSize, ceiling: Ceiling) {
 pub(super) fn save_new_scene(ctx: &mut Ctx, mut scene: Scene) -> bool {
     let file = free_file_name(&ctx.library.dir, &scene.name);
     scene.name.clone_from(&file);
-    if let Err(e) = save_scene(&ctx.library.dir, &file, &scene) {
-        ctx.library.notice = Some(crate::tr_format!(
-            "Не вышло создать сцену: {e}",
-            "Could not create scene: {e}"
-        ));
-        return false;
-    }
+    let opened = match save_registry_entry(ctx.library, &file, &scene) {
+        Ok(opened) => opened,
+        Err(e) => {
+            ctx.library.notice = Some(crate::tr_format!(
+                "Не вышло создать сцену: {e}",
+                "Could not create scene: {e}"
+            ));
+            return false;
+        }
+    };
     ctx.library.reload();
-    open_registry_scene(ctx, &file);
+    navigate(ctx.library, ctx.screen, Nav::stop_picking);
+    show_on_map(ctx, scene, opened, true);
     true
+}
+
+fn save_registry_entry(library: &mut Library, file: &str, scene: &Scene) -> Result<Opened, String> {
+    create_scene(&library.dir, file, scene).map_err(|e| e.to_string())?;
+    if !library.picking {
+        return Ok(Opened::Registry(file.to_owned()));
+    }
+    let saved = library
+        .campaign
+        .clone()
+        .ok_or_else(|| crate::tr!("Кампания недоступна", "Campaign unavailable").to_owned())
+        .and_then(|campaign| {
+            update_campaign(library, &campaign, |c| {
+                c.add_scene_copy(scene, Some(file.to_owned()))
+            })
+            .map(|id| Opened::Campaign { file: campaign, id })
+        });
+    if let Err(error) = &saved
+        && let Err(cleanup) = std::fs::remove_file(scene_path(&library.dir, file))
+    {
+        return Err(format!("{error}. {file}: {cleanup}"));
+    }
+    saved
 }
 
 /// Copies a registry scene into the open campaign and prepares its preview.
@@ -565,16 +619,15 @@ fn copy_into_campaign(ctx: &mut Ctx, file: &str) {
     let Some(campaign_file) = ctx.library.campaign.clone() else {
         return;
     };
-    let Some(campaign) = ctx.library.campaign_mut(&campaign_file) else {
-        return;
-    };
-    let id = campaign.add_scene_copy(&scene, Some(file.to_owned()));
-    if !store_campaign(ctx.library, &campaign_file) {
-        if let Some(campaign) = ctx.library.campaign_mut(&campaign_file) {
-            campaign.remove_scene(id);
+    let id = match update_campaign(ctx.library, &campaign_file, |campaign| {
+        campaign.add_scene_copy(&scene, Some(file.to_owned()))
+    }) {
+        Ok(id) => id,
+        Err(error) => {
+            ctx.library.notice = Some(error);
+            return;
         }
-        return;
-    }
+    };
     navigate(ctx.library, ctx.screen, Nav::stop_picking);
     super::campaign_panel::select(ctx.library, id);
 }
@@ -649,6 +702,16 @@ pub(super) fn tile_pressed(ctx: &mut Ctx, action: TileAction, key: &str) {
         Screen::Campaign => {
             if let Ok(n) = key.parse::<u32>() {
                 copy_tile(ctx, action, CampaignSceneId(n));
+            }
+        }
+        _ if ctx.library.picking && ctx.library.in_trash => {
+            if action == TileAction::Restore
+                && let Ok(id) = key.parse()
+            {
+                change_campaign(ctx.library, |c| {
+                    c.restore_scene(CampaignSceneId(id));
+                });
+                ctx.library.reload();
             }
         }
         _ if ctx.library.picking => copy_into_campaign(ctx, key),
@@ -777,5 +840,63 @@ pub(super) fn write_open_scene(library: &mut Library, table: &mut Table, now: f6
             table.session.save_note = Some(e.to_string());
             false
         }
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod campaign_entry_tests {
+    use super::*;
+
+    #[test]
+    fn mixed_import_persists_each_good_entry_and_copy() {
+        let root = tempfile::tempdir().unwrap();
+        let mut library = Library::new(root.path());
+        let campaign = Campaign::new("one");
+        save_campaign(&library.campaigns_dir, "one", &campaign).unwrap();
+        library.reload();
+        library.campaign = Some("one".into());
+        library.picking = true;
+        let scene = Scene::new("room", GridSize::new(2, 2).unwrap(), ThemeId(0));
+        save_scene(root.path(), "source", &scene).unwrap();
+        let source = scene_path(root.path(), "source");
+        assert!(!import_files(&mut library, &[]));
+        assert!(import_files(
+            &mut library,
+            &[source.clone(), root.path().join("missing.ron"), source]
+        ));
+        let (_, campaign) = library.current_campaign().unwrap();
+        assert_eq!(library.scenes.len(), 2);
+        assert_eq!(campaign.scenes().len(), 2);
+        for copy in campaign.scenes() {
+            let file = copy.source.as_deref().unwrap();
+            assert_eq!(library.scene(file), Some(&copy.scene));
+        }
+        assert!(library.notice.as_ref().unwrap().contains("missing.ron"));
+    }
+
+    #[test]
+    fn failed_campaign_save_rolls_back_new_registry_entry_and_allows_retry() {
+        let root = tempfile::tempdir().unwrap();
+        let mut library = Library::new(root.path());
+        library.campaigns.push(("one".into(), Campaign::new("one")));
+        library.campaign = Some("one".into());
+        library.picking = true;
+        let scene = Scene::new("room", GridSize::new(2, 2).unwrap(), ThemeId(0));
+        let dir = library.campaigns_dir.clone();
+        library.campaigns_dir = root.path().join("blocked");
+        std::fs::write(&library.campaigns_dir, b"x").unwrap();
+        assert!(save_registry_entry(&mut library, "room", &scene).is_err());
+        assert!(!scene_path(&library.dir, "room").exists());
+        assert!(library.current_campaign().unwrap().1.scenes().is_empty());
+        library.campaigns_dir = dir;
+        assert!(matches!(
+            save_registry_entry(&mut library, "room", &scene).unwrap(),
+            Opened::Campaign { .. }
+        ));
+        assert!(save_registry_entry(&mut library, "room", &scene).is_err());
+        library.reload();
+        assert_eq!(library.current_campaign().unwrap().1.scenes().len(), 1);
+        assert_eq!(library.scenes.len(), 1);
     }
 }

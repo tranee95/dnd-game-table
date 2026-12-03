@@ -93,10 +93,13 @@ fn language_switch_reaches_the_library_and_editor() {
     set_language(Language::English);
     let titles = menu_titles();
     let buttons = header_buttons(900.0, RegistryMode::Browse, 0);
+    assert_picker_layout();
     let spell = SPELLS[0].display_name();
     let mode = Mode::Hand.name();
     let material = pack.materials[0].display_name();
     set_language(Language::Russian);
+
+    assert_picker_layout();
 
     assert_eq!(titles[0], "File");
     assert!(
@@ -109,4 +112,30 @@ fn language_switch_reaches_the_library_and_editor() {
     assert_eq!(material, "Light planks");
     assert_eq!(menu_titles()[0], "Файл");
     assert_eq!(pack.materials[0].display_name(), "Светлые доски");
+}
+
+fn assert_picker_layout() {
+    use table_core::screens::{
+        HEADER_HEIGHT, MARGIN, RegistryMode, header_buttons, hit, search_rect, tiles_below_header,
+    };
+    for width in [420.0, 900.0] {
+        let buttons = header_buttons(width, RegistryMode::Pick, 0);
+        let hits: Vec<_> = buttons
+            .iter()
+            .map(|(button, _, rect)| (*button, *rect))
+            .collect();
+        let offset = hits.iter().map(|(_, r)| r.y - MARGIN).fold(0.0, f32::max);
+        let mut search = search_rect(width);
+        search.y += offset;
+        let tiles = tiles_below_header(width, 640.0, 3, 0.0, HEADER_HEIGHT + offset);
+        for (button, r) in &hits {
+            assert!(r.x >= MARGIN && r.x + r.w <= width - MARGIN);
+            assert!(r.y + r.h <= search.y);
+            assert_eq!(hit(&hits, r.x + r.w / 2.0, r.y + r.h / 2.0), Some(*button));
+        }
+        assert!(buttons[1].2.y >= buttons[0].2.y + buttons[0].2.h);
+        assert!(search.y + search.h <= tiles.top);
+        assert_eq!(tiles.at(search.x, search.y), None);
+        assert_eq!(tiles.at(tiles.left + 1.0, tiles.top + 1.0), Some(0));
+    }
 }

@@ -309,7 +309,7 @@ Playback state starts empty on launch and is outside the scene and campaign form
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 10, `CAMPAIGN_FORMAT` 12). A scene stores a shared grid and independent
+(`SCENE_FORMAT` 10, `CAMPAIGN_FORMAT` 13). A scene stores a shared grid and independent
 floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
 Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
 Standalone format 6 belongs to the experimental large-map build and is refused.
@@ -339,6 +339,12 @@ length in 5 ft steps, sets enclosure, inspects the opposite end or routes via th
 `Session` keeps cumulative feet for each waypoint and a separate hover preview.
 `table/aids.rs` draws the selected floor's portion, destination labels and the 30 ft
 movement boundary on the GM map. The status line breaks down walking and stair distances.
+Campaign format 13 persists trashed campaign copies under their existing scene IDs.
+Earlier campaigns start with empty trash. Restoring a copy keeps its sound and handout
+links. Creating, generating or importing from the campaign picker adds scenes to both
+the registry and the campaign. Creation and generation open the campaign copy for editing
+behind the curtain. Successful batch import returns to the campaign list.
+
 Campaign format 6 adds ordered scene IDs for
 **For today** and the previous location ID. Earlier campaigns start with an empty selection
 of prepared scenes and no previous location. Format 3 introduced grids of up to 1000 cells

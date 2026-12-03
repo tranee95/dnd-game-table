@@ -20,7 +20,7 @@ use table_core::scene::{Ceiling, Scene};
 use table_core::screens::{FloorAction, SceneField, floor_panel_buttons, new_scene_fields};
 use table_core::screens::{
     HEADER_HEIGHT, MARGIN, campaign_caption_centers, menu_rects, search_rect, start_buttons,
-    tiles_layout, title_left,
+    tiles_below_header, title_left,
 };
 
 use super::library::{
@@ -519,13 +519,26 @@ fn draw_page(
             x: 0.0,
             y: 0.0,
             w: pen.width,
-            h: HEADER_HEIGHT - 4.0,
+            h: HEADER_HEIGHT + page.header_offset() - 4.0,
         },
         BACK,
         10.0,
     );
+    let title_right = page
+        .buttons
+        .iter()
+        .skip(1)
+        .filter(|(_, _, r)| (r.y - MARGIN).abs() < f32::EPSILON)
+        .map(|(_, _, r)| r.x)
+        .fold(pen.width - MARGIN, f32::min);
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let title_limit = if library.picking {
+        (((title_right - title_left() - 8.0) / 14.0).max(1.0) as usize).min(40)
+    } else {
+        40
+    };
     pen.text(
-        &clip(&page.title, 40),
+        &clip(&page.title, title_limit),
         title_left(),
         MARGIN + 20.0,
         24.0,
@@ -535,10 +548,11 @@ fn draw_page(
     for (button, label, r) in &page.buttons {
         pen.button(*r, label, library.hover == Some(Hover::Button(*button)));
     }
+    let mut lines = search_rect(pen.width);
+    lines.y += page.header_offset();
     if page.search {
-        draw_search(pen, library);
+        draw_search(pen, library, lines);
     }
-    let lines = search_rect(pen.width);
     let line_width = if page.preview_prefix.ends_with('/') && library.current_campaign().is_some() {
         super::campaign_panel::layout(pen.width, pen.height, false, false).tabs[0].x - MARGIN - 12.0
     } else {
@@ -560,7 +574,7 @@ fn draw_page(
         pen.text(
             page.empty,
             pen.width / 2.0,
-            HEADER_HEIGHT + 80.0,
+            HEADER_HEIGHT + page.header_offset() + 80.0,
             16.0,
             DIM,
             Anchor::CENTER,
@@ -572,22 +586,22 @@ fn draw_page(
     made
 }
 
-fn draw_search(pen: &mut Pen, library: &Library) {
-    let r = search_rect(pen.width);
+fn draw_search(pen: &mut Pen, library: &Library, r: TileRect) {
     pen.rect(r, PANEL, 11.0);
     let y = r.y + r.h / 2.0;
     if library.search.is_empty() {
-        pen.text(
+        let hint = if library.picking && r.w < 470.0 {
+            crate::tr!(
+                "Поиск по названию, #тегу или теме",
+                "Search by name, #tag or theme"
+            )
+        } else {
             crate::tr!(
                 "Поиск: название, #тег или тема. Просто начните печатать",
                 "Search by name, #tag or theme. Just start typing"
-            ),
-            r.x + 12.0,
-            y,
-            14.0,
-            GREYED,
-            Anchor::CENTER_LEFT,
-        );
+            )
+        };
+        pen.text(hint, r.x + 12.0, y, 14.0, GREYED, Anchor::CENTER_LEFT);
     } else {
         let caret = if library.dialog.is_none() { "|" } else { "" };
         let text = format!("{}{caret}", library.search);
@@ -603,7 +617,13 @@ fn draw_tiles(
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
 ) -> Vec<(String, Handle<Image>)> {
-    let layout = tiles_layout(pen.width, pen.height, page.tiles.len(), library.scroll);
+    let layout = tiles_below_header(
+        pen.width,
+        pen.height,
+        page.tiles.len(),
+        library.scroll,
+        HEADER_HEIGHT + page.header_offset(),
+    );
     let mut made = Vec::new();
     pen.z = 3.0;
     for (i, tile) in page.tiles.iter().enumerate() {
@@ -743,8 +763,8 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
                 clip(name, 24)
             ),
             crate::tr!(
-                "Её изменения в этой кампании пропадут; в реестре сцена останется.",
-                "Campaign changes will be lost. The library scene will remain."
+                "Копию можно восстановить из корзины этой кампании.",
+                "You can restore this copy from the campaign trash."
             ),
             crate::tr!("Убрать", "Remove"),
         ),

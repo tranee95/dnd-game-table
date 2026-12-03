@@ -83,7 +83,10 @@ fn read_checked(path: &Path) -> Result<String, StoreError> {
 }
 
 /// Reads a scene file, refusing one too large before reading it all.
-fn read_scene(path: &Path) -> Result<Scene, StoreError> {
+///
+/// # Errors
+/// Returns an error for unreadable files, invalid scenes and unsupported formats.
+pub fn read_scene(path: &Path) -> Result<Scene, StoreError> {
     Ok(scene_from_ron(&read_checked(path)?)?)
 }
 
@@ -113,6 +116,22 @@ pub fn save_scene(dir: &Path, file: &str, scene: &Scene) -> Result<(), StoreErro
     std::fs::create_dir_all(dir)?;
     let text = scene_to_ron(scene)?;
     atomic_write(&scene_path(dir, file), text.as_bytes())?;
+    Ok(())
+}
+
+/// Publishes a complete registry entry only if the filename is still available.
+///
+/// # Errors
+/// Returns an error for invalid scenes, filesystem failures and filename collisions.
+pub fn create_scene(dir: &Path, file: &str, scene: &Scene) -> Result<(), StoreError> {
+    use std::io::Write;
+    let text = scene_to_ron(scene)?;
+    std::fs::create_dir_all(dir)?;
+    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
+    tmp.write_all(text.as_bytes())?;
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(scene_path(dir, file))
+        .map_err(|e| e.error)?;
     Ok(())
 }
 
@@ -165,9 +184,8 @@ pub fn restore_scene(dir: &Path, file: &str) -> Result<String, StoreError> {
 /// The file is too large, not a scene, from a newer program or broken; or an I/O error.
 pub fn import_scene(dir: &Path, source: &Path) -> Result<String, StoreError> {
     let scene = read_scene(source)?;
-    let taken: Vec<String> = scene_files(dir).into_iter().map(|(n, _)| n).collect();
-    let name = file_name_for(&scene.name, &taken);
-    save_scene(dir, &name, &scene)?;
+    let name = free_file_name(dir, &scene.name);
+    create_scene(dir, &name, &scene)?;
     Ok(name)
 }
 

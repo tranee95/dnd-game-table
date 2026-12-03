@@ -23,10 +23,10 @@ use table_core::menu::Command;
 use table_core::registry::{SceneEntry, TileRect, filtered};
 use table_core::scene::Scene;
 use table_core::screens::{
-    Autosave, CampaignButton, EscapeStep, RegistryButton, RegistryMode, StartItem, TileAction,
-    campaign_buttons, campaign_list_buttons, campaign_tile_actions, data_campaigns_dir,
-    data_scenes_dir, dialog_rects_with_height, edit_text, escape_step, header_buttons, hit,
-    menu_rects, start_buttons, tile_actions, tiles_layout,
+    Autosave, CampaignButton, EscapeStep, HEADER_HEIGHT, MARGIN, RegistryButton, RegistryMode,
+    StartItem, TileAction, campaign_buttons, campaign_list_buttons, campaign_tile_actions,
+    data_campaigns_dir, data_scenes_dir, dialog_rects_with_height, edit_text, escape_step,
+    header_buttons, hit, menu_rects, start_buttons, tile_actions, tiles_below_header,
 };
 use table_core::store::{TRASH, load_campaigns, load_registry};
 
@@ -504,10 +504,10 @@ impl Library {
 
     /// What the registry screen shows now.
     pub fn mode(&self) -> RegistryMode {
-        if self.picking {
-            RegistryMode::Pick
-        } else if self.in_trash {
+        if self.in_trash {
             RegistryMode::Trash
+        } else if self.picking {
+            RegistryMode::Pick
         } else {
             RegistryMode::Browse
         }
@@ -585,6 +585,17 @@ fn about(entry: &SceneEntry, themes: &[String]) -> String {
     parts.join(" · ")
 }
 
+impl Page<'_> {
+    pub(super) fn header_offset(&self) -> f32 {
+        self.buttons
+            .iter()
+            .filter_map(|(button, _, r)| {
+                matches!(button, Button::Registry(_)).then_some(r.y - MARGIN)
+            })
+            .fold(0.0, f32::max)
+    }
+}
+
 /// The page of the screen: the registry, the campaigns or a campaign.
 pub(super) fn page<'a>(
     library: &'a Library,
@@ -601,33 +612,49 @@ pub(super) fn page<'a>(
 
 fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Page<'a> {
     let mode = library.mode();
-    let list = if mode == RegistryMode::Trash {
-        &library.trash
+    let campaign = library.current_campaign();
+    let trash_count = if library.picking {
+        campaign.map_or(0, |(_, c)| c.trash().len())
     } else {
-        &library.scenes
+        library.trash.len()
     };
-    let entries: Vec<SceneEntry> = list.iter().map(|(e, _)| e.clone()).collect();
-    let text = if mode == RegistryMode::Trash {
-        ""
-    } else {
-        &library.search
-    };
-    let tiles = filtered(&entries, text, themes)
+    let buttons = header_buttons(width, mode, trash_count)
         .into_iter()
-        .filter_map(|e| list.iter().find(|(x, _)| x.file == e.file))
-        .map(|(e, s)| TileItem {
-            key: e.file.clone(),
-            name: e.name.clone(),
-            about: library
-                .unavailable
-                .get(&Opened::Registry(e.file.clone()))
-                .filter(|_| mode != RegistryMode::Trash)
-                .cloned()
-                .unwrap_or_else(|| about(e, themes)),
-            scene: Some(s),
-            marked: false,
-        })
+        .map(|(b, l, r)| (Button::Registry(b), l, r))
         .collect();
+    if library.picking && mode == RegistryMode::Trash {
+        let name = campaign.map_or("", |(_, c)| c.name.as_str());
+        let tiles = campaign
+            .into_iter()
+            .flat_map(|(_, c)| c.trash())
+            .map(|copy| TileItem {
+                key: copy.id.0.to_string(),
+                name: copy.scene.name.clone(),
+                about: copy.source.clone().unwrap_or_default(),
+                scene: Some(&copy.scene),
+                marked: false,
+            })
+            .collect();
+        return Page {
+            title: crate::tr_format!("Корзина кампании «{name}»", "Trash for “{name}”"),
+            lines: vec![
+                crate::tr!(
+                    "Нажмите на сцену, чтобы восстановить её в кампанию.",
+                    "Click a scene to restore it to the campaign."
+                )
+                .to_owned(),
+            ],
+            search: false,
+            buttons,
+            tiles,
+            actions: tile_actions(true),
+            empty: crate::tr!("Корзина пуста", "Trash is empty"),
+            preview_prefix: format!(
+                "campaign-trash/{}/",
+                library.campaign.as_deref().unwrap_or_default()
+            ),
+        };
+    }
     let (title, actions, empty) = match mode {
         RegistryMode::Trash => (
             crate::tr!(
@@ -638,10 +665,7 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
             crate::tr!("Корзина пуста", "Trash is empty"),
         ),
         RegistryMode::Pick => (
-            crate::tr!(
-                "Какую сцену взять в кампанию?",
-                "Choose a scene for the campaign"
-            ),
+            crate::tr!("Добавить сцену в кампанию", "Add a scene to the campaign"),
             Vec::new(),
             crate::tr!(
                 "Ничего не нашлось: Esc очищает поиск",
@@ -664,16 +688,12 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
             },
         ),
     };
-    let buttons = header_buttons(width, mode, library.trash.len())
-        .into_iter()
-        .map(|(b, l, r)| (Button::Registry(b), l, r))
-        .collect();
     Page {
         title: title.to_owned(),
         lines: Vec::new(),
         search: mode != RegistryMode::Trash,
         buttons,
-        tiles,
+        tiles: registry_tiles(library, mode, themes),
         actions,
         empty,
         preview_prefix: if mode == RegistryMode::Trash {
@@ -682,6 +702,40 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
             String::new()
         },
     }
+}
+
+fn registry_tiles<'a>(
+    library: &'a Library,
+    mode: RegistryMode,
+    themes: &[String],
+) -> Vec<TileItem<'a>> {
+    let list = if mode == RegistryMode::Trash {
+        &library.trash
+    } else {
+        &library.scenes
+    };
+    let entries: Vec<SceneEntry> = list.iter().map(|(e, _)| e.clone()).collect();
+    let text = if mode == RegistryMode::Trash {
+        ""
+    } else {
+        &library.search
+    };
+    filtered(&entries, text, themes)
+        .into_iter()
+        .filter_map(|e| list.iter().find(|(x, _)| x.file == e.file))
+        .map(|(e, s)| TileItem {
+            key: e.file.clone(),
+            name: e.name.clone(),
+            about: library
+                .unavailable
+                .get(&Opened::Registry(e.file.clone()))
+                .filter(|_| mode != RegistryMode::Trash)
+                .cloned()
+                .unwrap_or_else(|| about(e, themes)),
+            scene: Some(s),
+            marked: false,
+        })
+        .collect()
 }
 
 fn campaigns_page(library: &Library, width: f32) -> Page<'_> {
@@ -1119,17 +1173,23 @@ fn hover_at(library: &Library, page: &Page, window: &Window, cursor: Vec2) -> Op
     hit(&buttons, cursor.x, cursor.y)
         .map(Hover::Button)
         .or_else(|| {
-            tiles_layout(w, h, page.tiles.len(), library.scroll)
-                .at(cursor.x, cursor.y)
-                .map(Hover::Tile)
+            tiles_below_header(
+                w,
+                h,
+                page.tiles.len(),
+                library.scroll,
+                HEADER_HEIGHT + page.header_offset(),
+            )
+            .at(cursor.x, cursor.y)
+            .map(Hover::Tile)
         })
 }
 
 fn import_dropped(
     library: &mut ResMut<Library>,
     dropped: &mut MessageReader<FileDragAndDrop>,
-    screen: Screen,
-) {
+    screen: &mut ResMut<Screen>,
+) -> bool {
     let files: Vec<PathBuf> = dropped
         .read()
         .filter_map(|d| match d {
@@ -1138,9 +1198,17 @@ fn import_dropped(
         })
         .collect();
     // Each of these borrows the library mutably, which redraws the screen: only when needed.
-    if !files.is_empty() && screen == Screen::Registry && !library.picking {
-        import_files(library, &files);
+    if !files.is_empty()
+        && library.dialog.is_none()
+        && **screen == Screen::Registry
+        && !(library.picking && library.in_trash)
+        && import_files(library, &files)
+        && library.picking
+    {
+        navigate(library, screen, Nav::back);
+        return true;
     }
+    false
 }
 
 /// The registry and campaign screens: typing, the wheel, clicks on buttons and tiles, the
@@ -1193,6 +1261,7 @@ pub(super) fn screen_input(
     }
     // The click that brought this screen up belongs to the one before.
     if screen.is_changed() || library.scene_panel.captures_input() {
+        dropped.clear();
         keys.clear();
         wheel.clear();
         return;
@@ -1221,9 +1290,19 @@ pub(super) fn screen_input(
         dropped.clear();
         return;
     }
-    import_dropped(&mut library, &mut dropped, *screen);
     if library.picker.is_some() {
-        poll_picker(&mut library);
+        if poll_picker(&mut library) && library.picking {
+            navigate(&mut library, &mut screen, Nav::back);
+        }
+        keys.clear();
+        wheel.clear();
+        dropped.clear();
+        return;
+    }
+    if import_dropped(&mut library, &mut dropped, &mut screen) {
+        keys.clear();
+        wheel.clear();
+        return;
     }
     // The editor and the image board own keyboard input while no library dialog is open.
     // Passing a key through navigation would mark Screen changed and skip the editor systems.
@@ -1253,11 +1332,12 @@ pub(super) fn screen_input(
     let snapshot = page(&library, *screen, w, &themes);
     let keys_of: Vec<String> = snapshot.tiles.iter().map(|t| t.key.clone()).collect();
     let actions = snapshot.actions.clone();
+    let top = HEADER_HEIGHT + snapshot.header_offset();
     let hover = window
         .cursor_position()
         .and_then(|c| hover_at(&library, &snapshot, window, c));
     drop(snapshot);
-    scroll_registry(&mut library, &mut wheel, w, h, keys_of.len());
+    scroll_registry(&mut library, &mut wheel, w, h, keys_of.len(), top);
     set_hover(&mut library, hover);
     set_cursor(&mut commands, entity, icon, hover.is_some());
     let Some(cursor) = window.cursor_position() else {
@@ -1297,6 +1377,7 @@ fn scroll_registry(
     width: f32,
     height: f32,
     entries: usize,
+    top: f32,
 ) {
     let delta: f32 = wheel
         .read()
@@ -1306,7 +1387,7 @@ fn scroll_registry(
         })
         .sum();
     if delta != 0.0 && library.dialog.is_none() {
-        let scroll = tiles_layout(width, height, entries, library.scroll - delta).scroll;
+        let scroll = tiles_below_header(width, height, entries, library.scroll - delta, top).scroll;
         if (scroll - library.scroll).abs() > f32::EPSILON {
             library.scroll = scroll;
             library.menu = None;
