@@ -1,5 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
+mod pinned_tools;
+
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key as LogicalKey, KeyboardInput};
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
@@ -534,7 +536,7 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
     app.update();
 
     let closed = super::campaign_panel::layout(1280.0, 720.0, false, false);
-    let preview = super::campaign_panel::layout(1280.0, 720.0, false, true);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, false, true).preview;
     let center = |r: TileRect| Vec2::new(r.x + r.w / 2.0, r.y + r.h / 2.0);
     let point_at = |app: &mut App, r| {
         app.world_mut()
@@ -546,7 +548,19 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         point_at(app, r);
         click_map(app);
     };
-    click(&mut app, closed.tab);
+    click(&mut app, closed.tabs[2]);
+    click(&mut app, closed.tabs[0]);
+    let players = table_core::screens::campaign_buttons(1280.0, false)
+        .into_iter()
+        .find(|(id, _, _)| *id == table_core::screens::CampaignButton::Players)
+        .unwrap()
+        .2;
+    click(&mut app, players);
+    assert!(matches!(
+        app.world().resource::<library::Library>().dialog,
+        Some(library::Dialog::Players { .. })
+    ));
+    press(&mut app, window, KeyCode::Escape, "");
     point_at(&mut app, closed.row(2).1);
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
@@ -584,11 +598,11 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         .clone();
     let before_cancel = std::fs::read(path.join("demo.ron")).unwrap();
     let closed = super::campaign_panel::layout(1280.0, 720.0, true, false);
-    let preview = super::campaign_panel::layout(1280.0, 720.0, true, true);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, true, true).preview;
     click(&mut app, closed.tab);
     press(&mut app, window, KeyCode::KeyM, "МЕЛЬНИЦА");
     click(&mut app, closed.row(1).0);
-    click(&mut app, preview.dismiss_preview);
+    click(&mut app, preview.close);
     assert_eq!(std::fs::read(path.join("demo.ron")).unwrap(), before_cancel);
     assert_eq!(
         app.world().get::<Visibility>(cover),
@@ -1055,10 +1069,10 @@ fn paint_floor(app: &mut App, window: Entity, cell: CellPos) {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn campaign_audio_actions_open_in_the_gm_window_and_save_the_scene_settings() {
     use table_core::audio::{AudioGroup, AudioTransition, import_audio};
     use table_core::campaign::Campaign;
-    use table_core::screens::{CampaignButton, campaign_buttons};
     use table_core::store::load_campaigns;
 
     let (mut app, window) = editor();
@@ -1087,6 +1101,18 @@ fn campaign_audio_actions_open_in_the_gm_window_and_save_the_scene_settings() {
                 .after(library::screen_input)
                 .run_if(resource_equals(Screen::Edit)),
         );
+    app.add_systems(
+        Update,
+        super::campaign_panel::input.before(library::screen_input),
+    );
+    let camera = app
+        .world_mut()
+        .spawn((
+            super::GmCamera,
+            bevy::camera::visibility::RenderLayers::default(),
+        ))
+        .id();
+    app.add_systems(Update, library::show_screen.after(library::screen_input));
     app.update();
 
     let click = |app: &mut App, x, y| {
@@ -1096,10 +1122,7 @@ fn campaign_audio_actions_open_in_the_gm_window_and_save_the_scene_settings() {
             .set_cursor_position(Some(Vec2::new(x, y)));
         click_map(app);
     };
-    let (_, _, button) = campaign_buttons(1280.0, false)
-        .into_iter()
-        .find(|(button, _, _)| *button == CampaignButton::Audio)
-        .unwrap();
+    let button = super::campaign_panel::layout(1280.0, 720.0, false, false).tabs[2];
     click(
         &mut app,
         button.x + button.w / 2.0,
@@ -1129,15 +1152,29 @@ fn campaign_audio_actions_open_in_the_gm_window_and_save_the_scene_settings() {
             .audio_captures_input()
     );
 
-    click(&mut app, 640.0, 668.0); // Assign recording
+    let layers = app
+        .world()
+        .get::<bevy::camera::visibility::RenderLayers>(camera)
+        .unwrap();
+    assert!(layers.intersects(&bevy::camera::visibility::RenderLayers::layer(0)));
+    assert!(
+        layers.intersects(&bevy::camera::visibility::RenderLayers::layer(
+            library::SCREEN_LAYER
+        ))
+    );
+    let body = super::campaign_panel::layout(1280.0, 720.0, true, false).content;
+    let audio =
+        |app: &mut App, fraction: f32, y: f32| click(app, body.x + fraction * body.w, body.y + y);
+    let footer = body.h - 52.0;
+    audio(&mut app, 0.5, footer); // Assign recording
     press(&mut app, window, KeyCode::KeyB, "bell");
-    click(&mut app, 640.0, 224.0); // Search result
-    click(&mut app, 950.0, 668.0); // Assign
-    click(&mut app, 796.0, 668.0); // Edit
+    audio(&mut app, 0.5, 224.0); // Search result
+    audio(&mut app, 0.75, footer); // Assign
+    audio(&mut app, 0.625, footer); // Edit
     press(&mut app, window, KeyCode::KeyT, " Toll");
-    click(&mut app, 640.0, 274.0); // Loop
-    click(&mut app, 640.0, 668.0); // Save
-    click(&mut app, 1080.0, 188.0); // Start selected
+    audio(&mut app, 0.5, 274.0); // Loop
+    audio(&mut app, 0.5, footer); // Save
+    audio(&mut app, 0.833, 188.0); // Start selected
 
     let dir = &app.world().resource::<library::Library>().campaigns_dir;
     let (loaded, errors) = load_campaigns(dir);
@@ -1160,7 +1197,6 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     use table_core::campaign::Campaign;
     use table_core::handouts::{HandoutKind, PanelLayout};
     use table_core::registry::TileRect;
-    use table_core::screens::{CampaignButton, campaign_buttons};
     use table_core::store::load_campaigns;
 
     let (mut app, gm) = editor();
@@ -1207,6 +1243,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
             Update,
             (
                 library::autosave.run_if(resource_equals(Screen::Edit)),
+                super::handouts::menu_picture,
                 super::image_board::handle_input,
                 super::image_board::draw,
                 library::show_curtain,
@@ -1214,6 +1251,10 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
                 .chain()
                 .after(input::place_on_click),
         );
+    app.add_systems(
+        Update,
+        super::campaign_panel::input.before(library::screen_input),
+    );
     app.update();
 
     let click = |app: &mut App, x, y| {
@@ -1225,11 +1266,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     };
     let click_rect =
         |app: &mut App, rect: TileRect| click(app, rect.x + rect.w * 0.5, rect.y + rect.h * 0.5);
-    let button = campaign_buttons(1280.0, false)
-        .into_iter()
-        .find(|(button, _, _)| *button == CampaignButton::Handouts)
-        .unwrap()
-        .2;
+    let button = super::campaign_panel::layout(1280.0, 720.0, false, false).tabs[1];
     click_rect(&mut app, button);
     {
         let mut library = app.world_mut().resource_mut::<library::Library>();
@@ -1241,7 +1278,18 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
             .unwrap()
             .accept_files(snapshot, &[png.clone(), broken, jpeg.clone()]);
     }
-    app.update();
+    // A tab click while files are being published keeps their receiver alive.
+    click_rect(
+        &mut app,
+        super::campaign_panel::layout(1280.0, 720.0, false, false).tabs[2],
+    );
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .handouts
+            .panel
+            .is_some()
+    );
     std::fs::remove_file(&png).unwrap();
     std::fs::remove_file(&jpeg).unwrap();
     let dir = app
@@ -1255,6 +1303,29 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     assert_eq!(imported.search("", None).count(), 2);
     let map = imported.search("City", None).next().unwrap().id();
     let portrait = imported.search("culprit", None).next().unwrap().id();
+
+    let dock = super::campaign_panel::layout(1280.0, 720.0, false, true).preview;
+    let side = PanelLayout::within(table_core::registry::TileRect {
+        x: dock.bounds.x,
+        w: dock.bounds.w,
+        ..dock.content
+    });
+    let private = dock.preview;
+    let menu_image = |app: &mut App| {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Sprite, With<super::handouts::MenuPicture>>()
+            .iter(world)
+            .find(|sprite| sprite.image != Handle::default())
+            .map(|sprite| sprite.image.clone())
+    };
+    click_rect(&mut app, side.row(0));
+    assert!(menu_image(&mut app).is_none());
+    click_rect(&mut app, private.show);
+    let presented = menu_image(&mut app).unwrap();
+    click_rect(&mut app, side.row(1));
+    click_rect(&mut app, private.close);
+    assert_eq!(menu_image(&mut app), Some(presented));
 
     {
         let mut lib = app.world_mut().resource_mut::<library::Library>();
@@ -1296,7 +1367,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     };
     app.update();
     let dock = super::campaign_panel::layout(1280.0, 720.0, true, false);
-    let layout = PanelLayout::within(dock.body);
+    let layout = PanelLayout::within(dock.content);
     click(&mut app, layout.panel.x + 70.0, layout.panel.y + 108.0); // From campaign
     click_rect(&mut app, layout.row(0)); // Attach city map
     click(&mut app, layout.panel.x + 70.0, layout.panel.y + 108.0); // Scene selection
@@ -1349,7 +1420,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         .session
         .apply(None, Command::CampaignHandouts);
     app.update();
-    let private = super::campaign_panel::layout(1280.0, 720.0, true, true);
+    let private = super::campaign_panel::layout(1280.0, 720.0, true, true).preview;
     click_rect(&mut app, layout.row(0));
     assert!(
         app.world()
@@ -1394,7 +1465,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     press(&mut app, gm, KeyCode::KeyC, "Culprit");
     assert_eq!(tv_contents(&mut app), (3, vec!["1".into(), "●".into()]));
     click_rect(&mut app, layout.row(0));
-    click_rect(&mut app, private.dismiss_preview);
+    click_rect(&mut app, private.close);
     assert_eq!(
         app.world().resource::<Table>().session.active_handout(),
         Some(map)
@@ -1556,7 +1627,7 @@ fn evening_in_a_migrated_campaign() {
     let click_rect =
         |app: &mut App, rect: TileRect| click(app, rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
     let layout = super::campaign_panel::layout(1280.0, 720.0, false, false);
-    let preview = super::campaign_panel::layout(1280.0, 720.0, false, true);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, false, true).preview;
     let current = |app: &App, channel| {
         app.world()
             .resource::<library::Library>()
@@ -1566,21 +1637,21 @@ fn evening_in_a_migrated_campaign() {
     };
     let music = PlaybackChannel::Music;
     let ambience = PlaybackChannel::Ambience;
-    click_rect(&mut app, layout.tab);
     click_rect(&mut app, layout.row(1).0);
     assert!(current(&app, music).is_none());
     assert!(current(&app, ambience).is_none());
     click_rect(&mut app, preview.show);
     assert_eq!(current(&app, music).unwrap().track, tracks[0]);
     let rain = current(&app, ambience).unwrap().id;
-
     let layout = super::campaign_panel::layout(1280.0, 720.0, true, false);
-    let preview = super::campaign_panel::layout(1280.0, 720.0, true, true);
+    let preview = super::campaign_panel::layout(1280.0, 720.0, true, true).preview;
     click_rect(&mut app, layout.audio);
-    click(&mut app, 640.0, 268.0); // Brawl
-    click(&mut app, 1124.0, 114.0); // Lower ambience volume
-    click(&mut app, 1070.0, 190.0); // Effects tab
-    click(&mut app, 640.0, 232.0); // Mug
+    let body = layout.content;
+    let audio = |app: &mut App, x: f32, y: f32| click(app, body.x + x, body.y + y);
+    audio(&mut app, body.w / 2.0, 268.0); // Brawl
+    audio(&mut app, body.w - 156.0, 114.0); // Lower ambience volume
+    audio(&mut app, body.w * 0.83, 190.0); // Effects tab
+    audio(&mut app, body.w / 2.0, 232.0); // Mug
     let effects = app
         .world_mut()
         .resource_mut::<library::Library>()
@@ -1597,7 +1668,7 @@ fn evening_in_a_migrated_campaign() {
         .session
         .apply(None, Command::CampaignHandouts);
     app.update();
-    click_rect(&mut app, HandoutLayout::within(layout.body).row(0));
+    click_rect(&mut app, HandoutLayout::within(layout.content).row(0));
     click_rect(&mut app, preview.show);
     assert_eq!(
         app.world().resource::<Table>().session.active_handout(),
@@ -1615,7 +1686,7 @@ fn evening_in_a_migrated_campaign() {
 
     evening_on_the_stairs(&mut app);
     click_rect(&mut app, layout.audio);
-    click(&mut app, 950.0, 156.0); // Silence
+    audio(&mut app, body.w * 0.75, 156.0); // Silence
     press(&mut app, gm, KeyCode::Escape, "");
     click_rect(&mut app, layout.tab);
     click_rect(&mut app, layout.row(2).0);
@@ -1629,6 +1700,7 @@ fn evening_in_a_migrated_campaign() {
     );
     assert_eq!(current(&app, music), Some(playing_music));
     assert_eq!(current(&app, ambience).unwrap().id, rain);
+    let preview = layout.preview;
     click_rect(&mut app, preview.show);
     assert_eq!(
         app.world().resource::<Table>().session.scene.name,
@@ -1648,15 +1720,40 @@ fn evening_in_a_migrated_campaign() {
     );
 
     click_rect(&mut app, layout.audio);
-    click(&mut app, 950.0, 156.0); // Restore sound
+    audio(&mut app, body.w * 0.75, 156.0); // Restore sound
     app.world_mut()
         .get_mut::<Window>(gm)
         .unwrap()
         .resolution
         .set(420.0, 448.0);
-    click(&mut app, 105.0, 156.0); // Open the library
-    click(&mut app, 210.0, 224.0); // Select the first recording
-    click(&mut app, 80.0, 360.0); // Play as music on the table
+    // Page through the short dock to the requested audio control.
+    let compact_click = |app: &mut App, x: f32, y: f32| {
+        for _ in 0..20 {
+            let dock = app
+                .world()
+                .resource::<library::Library>()
+                .scene_panel
+                .layout(420.0, 448.0, true, false);
+            let middle = dock.content.y + y;
+            if middle - 16.0 >= dock.body.y && middle + 16.0 <= dock.body.y + dock.body.h {
+                click(app, dock.content.x + x, middle);
+                return;
+            }
+            let scroll = if middle < dock.body.y + 16.0 {
+                assert!(dock.page > 0);
+                dock.page_up
+            } else {
+                assert!(dock.page < dock.last_page);
+                dock.page_down
+            };
+            click_rect(app, scroll);
+        }
+        panic!("compact audio control at {x}, {y} was unreachable");
+    };
+    compact_click(&mut app, 105.0, 156.0); // Open the library
+    compact_click(&mut app, 210.0, 224.0); // Select the first recording
+    let compact = super::campaign_panel::layout(420.0, 448.0, true, false);
+    compact_click(&mut app, 80.0, compact.content.h - 88.0); // Play as music on the table
     assert_eq!(current(&app, music).unwrap().track, tracks[0]);
     assert_eq!(current(&app, ambience).unwrap().id, rain);
     assert!(

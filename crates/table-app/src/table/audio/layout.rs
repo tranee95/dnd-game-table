@@ -62,6 +62,7 @@ struct Line {
 
 pub(super) struct WindowLayout {
     body: TileRect,
+    viewport: TileRect,
     width: f32,
     height: f32,
     buttons: Vec<Button>,
@@ -81,11 +82,14 @@ impl WindowLayout {
         width: f32,
         height: f32,
     ) -> Self {
-        let body =
-            crate::table::campaign_panel::layout(width, height, panel.scene.is_some(), false).body;
+        let dock = library
+            .scene_panel
+            .layout(width, height, panel.scene.is_some(), false);
+        let body = dock.content;
         let (width, height) = (body.w, body.h);
         let mut ui = Self {
             body,
+            viewport: dock.body,
             width,
             height,
             buttons: Vec::new(),
@@ -148,6 +152,13 @@ impl WindowLayout {
             button.rect.x += body.x;
             button.rect.y += body.y;
         }
+        ui.buttons
+            .retain(|button| dock.body.contains_rect(button.rect));
+        ui.lines.retain(|line| {
+            let middle = body.y + line.y;
+            middle - line.size * 0.5 >= dock.body.y
+                && middle + line.size * 0.5 <= dock.body.y + dock.body.h
+        });
         ui
     }
 
@@ -812,7 +823,7 @@ impl WindowLayout {
     }
 
     pub(super) fn draw(self, pen: &mut Pen, cursor: Option<Vec2>) {
-        pen.rect(self.body, BACK, 38.0);
+        pen.rect(self.viewport, BACK, 38.0);
         for line in self.lines {
             let width = self.width
                 - if line.size > 18.0 {

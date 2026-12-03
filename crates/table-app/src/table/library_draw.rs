@@ -55,6 +55,7 @@ pub(super) struct Pen<'w, 's, 'a> {
     pub(super) height: f32,
     /// Depth of the text drawn next: over its own backs, under what lies above them.
     z: f32,
+    pub(super) clip: Option<TileRect>,
 }
 
 impl Pen<'_, '_, '_> {
@@ -81,6 +82,12 @@ impl Pen<'_, '_, '_> {
         color: Color,
         anchor: Anchor,
     ) {
+        if self
+            .clip
+            .is_some_and(|v| y - size / 2.0 < v.y || y + size / 2.0 > v.y + v.h)
+        {
+            return;
+        }
         let at = self.at(x, y, self.z);
         self.commands.spawn((
             ScreenPart,
@@ -94,6 +101,9 @@ impl Pen<'_, '_, '_> {
     }
 
     pub(super) fn image(&mut self, image: Handle<Image>, r: TileRect, z: f32) {
+        if self.clip.is_some_and(|v| !v.contains_rect(r)) {
+            return;
+        }
         let at = self.at(r.x + r.w / 2.0, r.y + r.h / 2.0, z);
         self.commands.spawn((
             ScreenPart,
@@ -130,6 +140,34 @@ pub(super) fn clip(text: &str, n: usize) -> String {
         cut.push('…');
         cut
     }
+}
+
+/// Shortens a panel label using its available width and the UI font size.
+pub(super) fn fitted_label(text: &str, width: f32, font_size: f32) -> String {
+    let room = (width - 12.0).max(0.0);
+    let mut used = 0.0;
+    let mut before_ellipsis = 0;
+    for (i, ch) in text.char_indices() {
+        // Use extra room for uppercase Cyrillic, wide Latin letters and fallback fonts.
+        let em = match ch {
+            ' ' | '.' | ',' | ':' | 'i' | 'l' => 0.43,
+            'W' | 'M' | 'm' | 'w' | 'ж' | 'ш' | 'щ' | 'ы' | 'ю' | 'ф' => 1.0,
+            'а'..='я' | 'ё' | 'a'..='z' | '0'..='9' => 0.72,
+            _ => 1.12,
+        };
+        if used + font_size <= room {
+            before_ellipsis = i;
+        }
+        used += em * font_size;
+        if ch.is_control() || used > room {
+            return if room >= font_size {
+                format!("{}…", &text[..before_ellipsis])
+            } else {
+                String::new()
+            };
+        }
+    }
+    text.to_owned()
 }
 
 /// The picture of a scene: its textures shrunk, or plain colours without a pack.
@@ -201,6 +239,7 @@ pub(super) fn draw_screens(
         width: window.width(),
         height: window.height(),
         z: 12.0,
+        clip: None,
     };
     if *screen == Screen::Campaign
         && (library.audio_panel.is_some() || library.handouts.panel.is_some())
@@ -239,7 +278,14 @@ pub(super) fn draw_screens(
             let themes = theme_names(pack.as_deref());
             let made = {
                 let page = page(&library, *screen, pen.width, &themes);
-                draw_page(&mut pen, &library, &page, pack.as_deref(), &mut images)
+                draw_page(
+                    &mut pen,
+                    &library,
+                    &page,
+                    *screen,
+                    pack.as_deref(),
+                    &mut images,
+                )
             };
             // Not a change to redraw for: the pictures are drawn already.
             library.bypass_change_detection().previews.extend(made);
@@ -575,10 +621,18 @@ fn draw_page(
     pen: &mut Pen,
     library: &Library,
     page: &Page,
+    screen: Screen,
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
 ) -> Vec<(String, Handle<Image>)> {
-    let made = draw_tiles(pen, library, page, pack, images);
+    let made = draw_tiles(
+        pen,
+        library,
+        page,
+        super::library::tiles_width(screen, pen.width, pen.height),
+        pack,
+        images,
+    );
     pen.z = 12.0;
     // The header lies over tiles scrolled under it.
     pen.rect(
@@ -620,7 +674,7 @@ fn draw_page(
     if page.search {
         draw_search(pen, library, lines);
     }
-    let line_width = if page.preview_prefix.ends_with('/') && library.current_campaign().is_some() {
+    let line_width = if screen == Screen::Campaign {
         super::campaign_panel::layout(pen.width, pen.height, false, false).tabs[0].x - MARGIN - 12.0
     } else {
         lines.w
@@ -681,11 +735,12 @@ fn draw_tiles(
     pen: &mut Pen,
     library: &Library,
     page: &Page,
+    width: f32,
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
 ) -> Vec<(String, Handle<Image>)> {
     let layout = tiles_below_header(
-        pen.width,
+        width,
         pen.height,
         page.tiles.len(),
         library.scroll,

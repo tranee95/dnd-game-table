@@ -11,6 +11,7 @@ use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::CursorIcon;
 use table_core::campaign::{Campaign, CampaignSceneId};
+use table_core::campaign_panel::PrivatePreviewLayout;
 use table_core::files::{FileError, add_handouts_within_save_limit};
 use table_core::handouts::{Handout, HandoutId, HandoutKind, Handouts, PanelLayout};
 use table_core::registry::TileRect;
@@ -20,7 +21,7 @@ use table_core::store::save_campaign;
 use super::Table;
 use super::image_board;
 use super::library::{Library, Opened, set_cursor};
-use super::library_draw::{BACK, DIM, Pen, TEXT, clip};
+use super::library_draw::{BACK, DIM, Pen, TEXT, clip, fitted_label};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -39,6 +40,7 @@ enum Field {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Action {
     Back,
+    ClosePanel,
     ClosePreview,
     ShowPreview,
     HideMenuPicture,
@@ -85,7 +87,7 @@ pub(super) struct HandoutUi {
     pub preparing: Option<HandoutId>,
     pub closed_this_frame: bool,
     pub restart: bool,
-    menu_picture: Option<(String, HandoutId)>,
+    pub(super) menu_picture: Option<(String, HandoutId)>,
 }
 
 pub(super) struct Panel {
@@ -202,6 +204,10 @@ impl Panel {
         linked.into_iter().chain(others).collect()
     }
 
+    pub(super) const fn importing(&self) -> bool {
+        self.picker.is_some()
+    }
+
     fn start_picker(&mut self, library: &Library) {
         if self.picker.is_some() {
             return;
@@ -281,16 +287,11 @@ impl Panel {
     fn hit(&self, library: &Library, window: &Window) -> Option<Action> {
         let point = window.cursor_position()?;
         let campaign = campaign(library, &self.file)?;
-        self.layout(
-            campaign,
-            window.width(),
-            window.height(),
-            library.handouts.menu_picture.is_some(),
-        )
-        .controls
-        .into_iter()
-        .find(|control| control.rect.contains(point.x, point.y))
-        .map(|control| control.action)
+        self.layout(library, campaign, window.width(), window.height())
+            .controls
+            .into_iter()
+            .find(|control| control.rect.contains(point.x, point.y))
+            .map(|control| control.action)
     }
 
     fn type_key(&mut self, key: &KeyboardInput) {
@@ -341,7 +342,13 @@ impl Panel {
         let mut stay = true;
         match action {
             Action::Back => {
-                stay = self.preview.take().is_some() || self.metadata.take().is_some();
+                stay = self.preview.take().is_some()
+                    || self.metadata.take().is_some()
+                    || self.importing();
+                self.focus = Field::Search;
+            }
+            Action::ClosePanel => {
+                stay = self.metadata.take().is_some() || self.importing();
                 self.focus = Field::Search;
             }
             Action::Import => self.start_picker(library),
@@ -511,9 +518,21 @@ pub(super) fn panel_input(
         .read()
         .filter(|key| window.focused && key.window == entity && key.state == ButtonState::Pressed)
         .collect();
+    let viewport = library
+        .scene_panel
+        .layout(
+            window.width(),
+            window.height(),
+            panel.mode != Mode::Registry,
+            false,
+        )
+        .body;
+    let over_panel = window
+        .cursor_position()
+        .is_some_and(|p| viewport.contains(p.x, p.y));
     let scroll: f32 = wheel
         .read()
-        .filter(|event| window.focused && event.window == entity)
+        .filter(|event| over_panel && window.focused && event.window == entity)
         .map(|event| event.y)
         .sum();
     let hover = panel.hit(library, window);
@@ -540,12 +559,7 @@ pub(super) fn panel_input(
     }
     if stay && let Some(campaign) = campaign(library, &panel.file) {
         let max_top = panel
-            .layout(
-                campaign,
-                window.width(),
-                window.height(),
-                library.handouts.menu_picture.is_some(),
-            )
+            .layout(library, campaign, window.width(), window.height())
             .max_top;
         if let Some(action) = click {
             stay = panel.activate(action, library, table, max_top);
@@ -574,8 +588,9 @@ struct Control {
 }
 
 struct Layout<'a> {
-    preview_frame: TileRect,
+    viewport: TileRect,
     position: PanelLayout,
+    private: Option<PrivatePreviewLayout>,
     controls: Vec<Control>,
     cards: Vec<(&'a Handout, TileRect)>,
     max_top: usize,
@@ -589,9 +604,12 @@ impl Layout<'_> {
             w,
             h: 32.0,
         };
+        if !self.viewport.contains_rect(rect) {
+            return;
+        }
         self.controls.push(Control {
             rect,
-            label: label.into(),
+            label: fitted_label(&label.into(), w, 15.0),
             action,
         });
     }
@@ -600,21 +618,28 @@ impl Layout<'_> {
 impl Panel {
     fn layout<'a>(
         &self,
+        library: &Library,
         campaign: &'a Campaign,
         width: f32,
         height: f32,
-        menu_showing: bool,
     ) -> Layout<'a> {
-        let dock = super::campaign_panel::layout(width, height, self.mode != Mode::Registry, false);
+        let dock = library.scene_panel.layout(
+            width,
+            height,
+            self.mode != Mode::Registry,
+            self.preview.is_some(),
+        );
         let position = PanelLayout::within(TileRect {
             x: dock.bounds.x,
             w: dock.bounds.w,
-            ..dock.body
+            ..dock.content
         });
+        let private = self.preview.map(|_| dock.preview);
         let w = position.panel.w;
         let mut layout = Layout {
-            preview_frame: dock.frame,
             position,
+            viewport: dock.body,
+            private,
             controls: Vec::new(),
             cards: Vec::new(),
             max_top: 0,
@@ -624,7 +649,7 @@ impl Panel {
             8.0,
             80.0,
             crate::tr!("Закрыть", "Close"),
-            Action::Back,
+            Action::ClosePanel,
         );
         if let Some(card) = &self.metadata {
             self.metadata_controls(&mut layout, card, w);
@@ -647,7 +672,7 @@ impl Panel {
                 } else {
                     crate::tr!("Импорт PNG/JPEG", "Import PNG/JPEG")
                 };
-                layout.button(12.0, 91.0, 165.0, label, Action::Import);
+                layout.button(12.0, 91.0, (w - 110.0).min(165.0), label, Action::Import);
             }
             Mode::Prepare(_) | Mode::Show(_) => {
                 let (first, second) = if matches!(self.mode, Mode::Prepare(_)) {
@@ -666,40 +691,17 @@ impl Panel {
                 } else {
                     first
                 };
-                layout.button(12.0, 91.0, 165.0, label, Action::List);
+                layout.button(12.0, 91.0, (w - 110.0).min(165.0), label, Action::List);
             }
         }
-        if self.mode == Mode::Registry && menu_showing {
-            layout.controls.push(Control {
-                rect: TileRect {
-                    y: dock.show.y + 35.0,
-                    ..dock.show
-                },
-                label: crate::tr!("Снять со стола", "Hide from players").into(),
-                action: Action::HideMenuPicture,
-            });
-        }
-        if let Some(id) = self.preview {
-            layout.controls.push(Control {
-                rect: dock.dismiss_preview,
-                label: "×".into(),
-                action: Action::ClosePreview,
-            });
-            layout.controls.push(Control {
-                rect: dock.show,
-                label: crate::tr!("Показать на столе", "Show on the table").into(),
-                action: Action::ShowPreview,
-            });
-            if self.mode == Mode::Registry {
-                layout.button(
-                    184.0,
-                    91.0,
-                    105.0,
-                    crate::tr!("Изменить", "Edit"),
-                    Action::Edit(id),
-                );
-            }
-        }
+        self.preview_controls(&mut layout, library.handouts.menu_picture.is_some());
+        self.card_rows(&mut layout, campaign);
+        layout
+    }
+
+    fn card_rows<'a>(&self, layout: &mut Layout<'a>, campaign: &'a Campaign) {
+        let position = layout.position;
+        let w = position.panel.w;
         let cards = self.cards(campaign);
         layout.max_top = cards.len().saturating_sub(position.visible);
         let top = self.top.min(layout.max_top);
@@ -716,16 +718,36 @@ impl Panel {
         {
             let id = card.id();
             let row = position.row(index);
+            let edit_metadata = self.mode == Mode::Registry && self.preview == Some(id);
+            let reserve = if editing {
+                120.0
+            } else if edit_metadata {
+                62.0
+            } else {
+                0.0
+            };
             let rect = TileRect {
-                w: if editing { row.w - 120.0 } else { row.w },
+                w: row.w - reserve,
                 ..row
             };
+            if !layout.viewport.contains_rect(row) {
+                continue;
+            }
             layout.cards.push((card, rect));
             layout.controls.push(Control {
                 rect,
                 label: String::new(),
                 action: Action::Card(id),
             });
+            if edit_metadata {
+                layout.button(
+                    w - 70.0,
+                    row.y - position.panel.y + 8.0,
+                    58.0,
+                    crate::tr!("Правка", "Edit"),
+                    Action::Edit(id),
+                );
+            }
             if editing {
                 let y = row.y - position.panel.y + 8.0;
                 layout.button(w - 122.0, y, 32.0, "↑", Action::Move(id, -1));
@@ -733,7 +755,34 @@ impl Panel {
                 layout.button(w - 50.0, y, 38.0, "×", Action::Detach(id));
             }
         }
-        layout
+    }
+
+    fn preview_controls(&self, layout: &mut Layout<'_>, menu_showing: bool) {
+        let private = layout.private;
+        if self.mode == Mode::Registry && menu_showing {
+            layout.controls.push(Control {
+                rect: TileRect {
+                    x: layout.position.panel.x + 12.0,
+                    y: layout.position.panel.y + layout.position.panel.h - 42.0,
+                    w: layout.position.panel.w - 24.0,
+                    h: 32.0,
+                },
+                label: crate::tr!("Снять со стола", "Hide from players").into(),
+                action: Action::HideMenuPicture,
+            });
+        }
+        if let Some(private) = private {
+            layout.controls.push(Control {
+                rect: private.close,
+                label: "×".into(),
+                action: Action::ClosePreview,
+            });
+            layout.controls.push(Control {
+                rect: private.show,
+                label: crate::tr!("Показать на столе", "Show on the table").into(),
+                action: Action::ShowPreview,
+            });
+        }
     }
 
     fn metadata_controls(&self, layout: &mut Layout<'_>, card: &Metadata, width: f32) {
@@ -762,9 +811,10 @@ impl Panel {
             ),
             Action::Field(Field::Comment),
         );
-        layout.button(12.0, 136.0, 150.0, card.kind.label(), Action::Kind);
+        let kind_width = (width - 136.0).min(150.0);
+        layout.button(12.0, 136.0, kind_width, card.kind.label(), Action::Kind);
         layout.button(
-            174.0,
+            24.0 + kind_width,
             136.0,
             100.0,
             crate::tr!("Сохранить", "Save"),
@@ -784,14 +834,10 @@ impl Panel {
             return;
         };
         thumbnails.for_campaign(&self.file);
-        let layout = self.layout(
-            campaign,
-            pen.width,
-            pen.height,
-            library.handouts.menu_picture.is_some(),
-        );
+        let layout = self.layout(library, campaign, pen.width, pen.height);
         let panel = layout.position.panel;
-        pen.rect(panel, BACK, 38.0);
+        pen.rect(layout.viewport, BACK, 38.0);
+        pen.clip = Some(layout.viewport);
         let title = match (self.mode, self.linked_only) {
             (Mode::Registry, _) => crate::tr!("Раздаточные материалы", "Handouts"),
             (Mode::Show(_), false) => crate::tr!("Материалы кампании", "Campaign handouts"),
@@ -799,25 +845,41 @@ impl Panel {
             (Mode::Prepare(_), false) => crate::tr!("Из кампании", "From campaign"),
         };
         pen.text(
-            title,
+            &fitted_label(title, panel.w - 100.0, 17.0),
             panel.x + 12.0,
             panel.y + 24.0,
             17.0,
             TEXT,
             Anchor::CENTER_LEFT,
         );
-        if let Some(card) = self.preview.and_then(|id| campaign.handouts().card(id)) {
-            pen.rect(layout.preview_frame, Color::BLACK, 38.0);
+        pen.clip = None;
+        if let (Some(card), Some(private)) = (
+            self.preview.and_then(|id| campaign.handouts().card(id)),
+            layout.private,
+        ) {
+            let header = TileRect {
+                y: private.close.y,
+                h: private.close.h,
+                ..private.frame
+            };
+            pen.rect(header, BACK, 38.0);
+            pen.text(
+                &fitted_label(card.name(), header.w - private.close.w - 8.0, 15.0),
+                header.x + 6.0,
+                header.y + header.h * 0.5,
+                15.0,
+                TEXT,
+                Anchor::CENTER_LEFT,
+            );
+            pen.rect(private.frame, Color::BLACK, 38.0);
             if let Some((texture, size)) = thumbnails.preview.get(images, card) {
-                let (w, h) = table_core::logo::fit(
-                    (size.x, size.y),
-                    (layout.preview_frame.w, layout.preview_frame.h),
-                );
+                let (w, h) =
+                    table_core::logo::fit((size.x, size.y), (private.frame.w, private.frame.h));
                 pen.image(
                     texture,
                     TileRect {
-                        x: layout.preview_frame.x + (layout.preview_frame.w - w) * 0.5,
-                        y: layout.preview_frame.y + (layout.preview_frame.h - h) * 0.5,
+                        x: private.frame.x + (private.frame.w - w) * 0.5,
+                        y: private.frame.y + (private.frame.h - h) * 0.5,
                         w,
                         h,
                     },
@@ -828,6 +890,11 @@ impl Panel {
             thumbnails.preview = FullPicture::default();
         }
         for control in layout.controls {
+            pen.clip = if matches!(control.action, Action::ShowPreview | Action::ClosePreview) {
+                None
+            } else {
+                Some(layout.viewport)
+            };
             pen.button(
                 control.rect,
                 &control.label,
@@ -835,6 +902,7 @@ impl Panel {
                     || matches!(control.action, Action::Card(id) if self.preview == Some(id)),
             );
         }
+        pen.clip = Some(layout.viewport);
         if let Some(card) = self
             .metadata
             .as_ref()
@@ -848,7 +916,9 @@ impl Panel {
                     x: panel.x + 12.0,
                     y: panel.y + 186.0,
                     w: panel.w - 24.0,
-                    h: (panel.h - 246.0).clamp(1.0, 170.0),
+                    h: (panel.h - 246.0)
+                        .clamp(1.0, 170.0)
+                        .min(layout.viewport.h / 2.0),
                 },
             );
         }
@@ -864,13 +934,8 @@ impl Panel {
                     h: 40.0,
                 },
             );
-            let limit = if matches!(self.mode, Mode::Prepare(_)) && self.linked_only {
-                29
-            } else {
-                44
-            };
             pen.text(
-                &clip(card.name(), limit),
+                &fitted_label(card.name(), rect.w - 78.0, 16.0),
                 rect.x + 78.0,
                 rect.y + 15.0,
                 16.0,
@@ -885,6 +950,12 @@ impl Panel {
                 DIM,
                 Anchor::CENTER_LEFT,
             );
+        }
+        if self.mode == Mode::Registry
+            && library.handouts.menu_picture.is_some()
+            && self.metadata.is_none()
+        {
+            return;
         }
         let hint = match (self.mode, self.linked_only) {
             (Mode::Registry | Mode::Show(_), _) => crate::tr!(
@@ -901,7 +972,7 @@ impl Panel {
             ),
         };
         pen.text(
-            &clip(self.notice.as_deref().unwrap_or(hint), 63),
+            &fitted_label(self.notice.as_deref().unwrap_or(hint), panel.w - 24.0, 13.0),
             panel.x + 12.0,
             panel.y + panel.h - 25.0,
             13.0,
@@ -1006,18 +1077,23 @@ pub(super) fn menu_picture(
     let selection = library.handouts.menu_picture.as_ref().filter(|(file, _)| {
         *screen == super::library::Screen::Campaign && library.campaign.as_ref() == Some(file)
     });
+    let surface = windows
+        .get(table.window)
+        .ok()
+        .zip(cameras.get(table.camera).ok());
     let picture = selection
-        .and_then(|(file, id)| campaign(&library, file)?.handouts().card(*id))
-        .and_then(|card| cached.get(&mut images, card));
-    let (Some((handle, size)), Ok(window), Ok(camera)) = (
-        picture,
-        windows.get(table.window),
-        cameras.get(table.camera),
-    ) else {
-        if selection.is_none() && library.handouts.menu_picture.is_some() {
-            library.handouts.menu_picture = None;
+        .zip(surface)
+        .and_then(|((file, id), (window, camera))| {
+            let card = campaign(&library, file)?.handouts().card(*id)?;
+            Some((cached.get(&mut images, card)?, window, camera))
+        });
+    let Some(((handle, size), window, camera)) = picture else {
+        if selection.is_none() {
+            if library.handouts.menu_picture.is_some() {
+                library.handouts.menu_picture = None;
+            }
+            cached.0 = None;
         }
-        cached.0 = None;
         for (entity, _, _) in &mut parts {
             commands.entity(entity).despawn();
         }

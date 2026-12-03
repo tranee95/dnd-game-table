@@ -50,7 +50,7 @@ struct PreviewVoice {
 }
 
 impl Preview {
-    pub(super) fn stop(&mut self) {
+    pub(in crate::table) fn stop(&mut self) {
         self.active = None;
     }
 
