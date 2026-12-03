@@ -68,7 +68,11 @@ impl GmMenu {
         self.swallow = true;
     }
 
-    fn close(&mut self) {
+    pub(super) fn release_click(&mut self) {
+        self.swallow = false;
+    }
+
+    pub(super) fn close(&mut self) {
         if self.open.take().is_some() {
             self.dirty = true;
         }
@@ -186,7 +190,7 @@ pub(super) fn handle_menu(
     mut menu: ResMut<GmMenu>,
 ) {
     if menu.swallow && !mouse.pressed(MouseButton::Left) {
-        menu.swallow = false;
+        menu.release_click();
     }
     if keys.just_pressed(KeyCode::Escape) {
         menu.close();

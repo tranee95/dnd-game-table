@@ -216,11 +216,26 @@ pub(super) fn handle_panel(
             open_tab(&mut panel, tab);
         }
     }
-    type_search(&mut panel, &mut typed);
+    let dock_open = library.as_ref().is_some_and(|l| super::dock_open(l));
+    if dock_open {
+        panel.typing = false;
+        typed.clear();
+        menu.close();
+        if !mouse.pressed(MouseButton::Left) {
+            menu.release_click();
+        }
+    } else {
+        type_search(&mut panel, &mut typed);
+    }
     let Ok(window) = gm_windows.single() else {
         wheel.clear();
         return;
     };
+    if dock_open && !window.focused {
+        wheel.clear();
+        panel.drag = None;
+        return;
+    }
     let Some(side) = editor_layout(window).side else {
         wheel.clear();
         panel.drag = None;
@@ -230,7 +245,12 @@ pub(super) fn handle_panel(
     let labels: Vec<String> = chip_list.iter().map(|(l, _)| l.clone()).collect();
     let layout = PaletteLayout::place(side, &labels, list.len(), panel.first_row);
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-    if !panel.typing && !ctrl && !menu.is_open() && (info.editing || info.placing.is_some()) {
+    if !dock_open
+        && !panel.typing
+        && !ctrl
+        && !menu.is_open()
+        && (info.editing || info.placing.is_some())
+    {
         let sight = layout.in_sight();
         for (n, key) in DIGITS.iter().enumerate() {
             if keys.just_pressed(*key)

@@ -162,16 +162,21 @@ impl Plugin for TablePlugin {
                     follow_table_size,
                     follow_gm_size,
                     (
-                        begin_edit,
-                        handle_keys,
-                        gm_menu::handle_menu,
-                        gm_bar::handle_bar,
-                        panel::handle_panel,
-                        input::pick_on_double_click,
+                        (begin_edit, handle_keys)
+                            .chain()
+                            .run_if(in_edit)
+                            .run_if(campaign_controls_free),
+                        (gm_menu::handle_menu, gm_bar::handle_bar)
+                            .chain()
+                            .run_if(in_edit)
+                            .run_if(editor_tools_free),
+                        panel::handle_panel
+                            .run_if(in_edit.and(editor_tools_free).or(palette_with_dock)),
+                        input::pick_on_double_click
+                            .run_if(in_edit)
+                            .run_if(campaign_controls_free),
                     )
-                        .chain()
-                        .run_if(in_edit)
-                        .run_if(campaign_controls_free),
+                        .chain(),
                     map_view::apply_view_wants,
                     (
                         map_view::zoom_and_drag,
@@ -324,6 +329,29 @@ fn in_edit(
 
 fn campaign_controls_free(library: Res<library::Library>) -> bool {
     !library.scene_panel.captures_input()
+}
+
+fn editor_tools_free(library: Res<library::Library>) -> bool {
+    !library.scene_panel.captures_input() || library.scene_panel.editor_click
+}
+
+fn dock_open(library: &library::Library) -> bool {
+    library.scene_panel.is_open()
+        || library.handouts.panel.is_some()
+        || library.audio_panel.is_some()
+}
+
+fn palette_with_dock(
+    screen: Res<Screen>,
+    table: Option<Res<Table>>,
+    library: Res<library::Library>,
+) -> bool {
+    *screen == Screen::Edit
+        && !screen.is_changed()
+        && table.is_some_and(|t| !t.session.showing_image)
+        && library.dialog.is_none()
+        && library.handouts.preparing.is_none()
+        && dock_open(&library)
 }
 
 /// The GM window's camera: it sees the map and its tools, or the menus before them.
