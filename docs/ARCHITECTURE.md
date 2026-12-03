@@ -118,6 +118,7 @@ bilingual guide when a numeric version tag or `7.0.0a` (Cargo `7.0.0-alpha.1`) p
 `close_when_requested: false`, exit when the primary window closes), then `table::TablePlugin`.
 `build.rs` links the Windows icon resource. `window_icon.rs` applies it to both native
 windows when they open. The release scripts link the same icon into the game and setup.
+The start menu stacks Scene editor (registry) above Campaigns and sessions. Both accept clicks, Tab or arrow navigation and Enter or Space. Scene-file import is available in the registry and its campaign scene picker.
 The start menu displays the running binary's Cargo package version at the lower left.
 The gear at the upper right opens the language, data folder and display settings.
 `diagnostics.rs` adds a file layer for engine and editor events and captures Rust panic

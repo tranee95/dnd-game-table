@@ -25,20 +25,14 @@ pub struct Nav {
 }
 
 impl Nav {
-    /// A big button of the start menu was pressed. Returns true when the file dialog for
-    /// importing scenes should open as well.
-    pub fn start(&mut self, item: StartItem) -> bool {
+    /// Open one of the two destinations on the start screen.
+    pub fn start(&mut self, item: StartItem) {
         self.picking = false;
         self.in_trash = false;
-        match item {
-            StartItem::Editor => self.screen = Screen::Registry,
-            StartItem::Import => {
-                self.screen = Screen::Registry;
-                return true;
-            }
-            StartItem::Session => self.screen = Screen::Campaigns,
-        }
-        false
+        self.screen = match item {
+            StartItem::Editor => Screen::Registry,
+            StartItem::Session => Screen::Campaigns,
+        };
     }
 
     /// The trash button of the registry.
@@ -120,13 +114,7 @@ mod tests {
     #[test]
     fn start_buttons_lead_to_the_registry_and_campaigns() {
         let mut nav = Nav::default();
-        assert!(!nav.start(StartItem::Editor));
-        assert_eq!(nav.screen, Screen::Registry);
-        let mut nav = Nav::default();
-        assert!(
-            nav.start(StartItem::Import),
-            "import also opens the file dialog"
-        );
+        nav.start(StartItem::Editor);
         assert_eq!(nav.screen, Screen::Registry);
         let mut nav = Nav::default();
         nav.start(StartItem::Session);

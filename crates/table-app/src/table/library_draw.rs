@@ -19,8 +19,7 @@ use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::{Ceiling, Scene};
 use table_core::screens::{FloorAction, SceneField, floor_panel_buttons, new_scene_fields};
 use table_core::screens::{
-    HEADER_HEIGHT, MARGIN, StartItem, menu_rects, search_rect, start_buttons, tiles_layout,
-    title_left,
+    HEADER_HEIGHT, MARGIN, menu_rects, search_rect, start_buttons, tiles_layout, title_left,
 };
 
 use super::library::{
@@ -264,28 +263,11 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
     );
     for (item, r) in buttons {
         let lit = library.hover == Some(Hover::Start(item));
-        let back = match (item.enabled(), lit) {
-            (false, _) => PANEL,
-            (true, true) => HOVER,
-            (true, false) => BUTTON,
-        };
-        pen.rect(r, back, 11.0);
-        let (label, note) = if item.enabled() {
-            (TEXT, DIM)
-        } else {
-            (GREYED, GREYED)
-        };
+        pen.rect(r, if lit { HOVER } else { BUTTON }, 11.0);
         let x = r.x + 24.0;
-        pen.text(
-            item.label(),
-            x,
-            r.y + 26.0,
-            21.0,
-            label,
-            Anchor::CENTER_LEFT,
-        );
-        pen.text(item.note(), x, r.y + 51.0, 13.0, note, Anchor::CENTER_LEFT);
-        if item != StartItem::Import {
+        pen.text(item.label(), x, r.y + 26.0, 21.0, TEXT, Anchor::CENTER_LEFT);
+        pen.text(item.note(), x, r.y + 51.0, 13.0, DIM, Anchor::CENTER_LEFT);
+        {
             let mark = TileRect {
                 x: r.x,
                 y: r.y,

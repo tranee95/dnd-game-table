@@ -161,7 +161,7 @@ pub fn floor_panel_buttons(r: TileRect) -> [(FloorAction, TileRect); 9] {
     ]
 }
 
-const START_BUTTON: (f32, f32) = (380.0, 70.0);
+const START_BUTTON: (f32, f32) = (560.0, 80.0);
 const START_GAP: f32 = 20.0;
 const BUTTON_HEIGHT: f32 = 40.0;
 const MENU_ITEM: (f32, f32) = (230.0, 32.0);
@@ -171,18 +171,16 @@ const DIALOG: (f32, f32) = (460.0, 200.0);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartItem {
     Editor,
-    Import,
     Session,
 }
 
 impl StartItem {
-    pub const ALL: [Self; 3] = [Self::Editor, Self::Import, Self::Session];
+    pub const ALL: [Self; 2] = [Self::Editor, Self::Session];
 
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
             Self::Editor => crate::tr!("Редактор сцен", "Scene editor"),
-            Self::Import => crate::tr!("Импорт сцен", "Import scenes"),
             Self::Session => crate::tr!("Кампании и сессии", "Campaigns and sessions"),
         }
     }
@@ -195,28 +193,19 @@ impl StartItem {
                 "реестр сцен: создать, найти, изменить",
                 "Create, find and edit scenes"
             ),
-            Self::Import => crate::tr!(
-                "сцены, сделанные другими мастерами",
-                "Open scenes made by other GMs"
-            ),
             Self::Session => crate::tr!(
                 "продолжить игру с места остановки",
                 "Resume play where you left off"
             ),
         }
     }
-
-    /// Loading a session comes with campaigns; until then its button is shown greyed.
-    #[must_use]
-    pub fn enabled(self) -> bool {
-        true
-    }
 }
 
 /// The start buttons in a column in the middle of the window.
 #[must_use]
 pub fn start_buttons(width: f32, height: f32) -> Vec<(StartItem, TileRect)> {
-    let (w, h) = START_BUTTON;
+    let (max_width, h) = START_BUTTON;
+    let w = max_width.min((width - 2.0 * MARGIN).max(0.0));
     #[allow(clippy::cast_precision_loss)]
     let total = StartItem::ALL.len() as f32 * (h + START_GAP) - START_GAP;
     // A little below the middle, leaving room for the title above.
@@ -303,7 +292,7 @@ fn button_width(label: &str) -> f32 {
 }
 
 /// The registry's buttons: the way back in the corner, the rest right-aligned on the first
-/// line. In the trash and while picking only the way back is shown.
+/// line. The campaign picker also offers import.
 #[must_use]
 pub fn header_buttons(
     width: f32,
@@ -311,7 +300,11 @@ pub fn header_buttons(
     trash_count: usize,
 ) -> Vec<(RegistryButton, String, TileRect)> {
     let labels = match mode {
-        RegistryMode::Trash | RegistryMode::Pick => Vec::new(),
+        RegistryMode::Trash => Vec::new(),
+        RegistryMode::Pick => vec![(
+            RegistryButton::Import,
+            crate::tr!("Импорт…", "Import…").to_owned(),
+        )],
         RegistryMode::Browse => vec![
             (
                 RegistryButton::NewScene,
@@ -792,10 +785,12 @@ mod tests {
             "in a column"
         );
         let r = buttons[1].1;
-        assert_eq!(hit(&buttons, r.x + 5.0, r.y + 5.0), Some(StartItem::Session));
+        assert_eq!(
+            hit(&buttons, r.x + 5.0, r.y + 5.0),
+            Some(StartItem::Session)
+        );
         assert_eq!(hit(&buttons, 2.0, 2.0), None);
         assert_eq!(StartItem::Editor.label(), "Редактор сцен");
-        assert!(StartItem::Session.enabled(), "campaigns are here");
         assert_ne!(StartItem::Session.note(), "");
     }
 
@@ -825,7 +820,10 @@ mod tests {
             assert!(r.y + r.h <= search_rect(1280.0).y, "above the search");
         }
         let pick = header_buttons(1280.0, RegistryMode::Pick, 3);
-        assert!(pick.iter().any(|(button, _, _)| *button == RegistryButton::Import));
+        assert!(
+            pick.iter()
+                .any(|(button, _, _)| *button == RegistryButton::Import)
+        );
         let trash = header_buttons(1280.0, RegistryMode::Trash, 3);
         assert_eq!(trash.len(), 1);
         assert_eq!(trash[0].0, RegistryButton::Back);

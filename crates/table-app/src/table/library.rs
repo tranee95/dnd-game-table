@@ -34,8 +34,7 @@ use table_core::scene::FloorDetails;
 use table_core::screens::{FloorAction, SceneField, floor_panel_buttons, new_scene_fields};
 
 use super::library_actions::{
-    answer_dialog, button_pressed, import_files, poll_picker, start_picker, tile_pressed,
-    write_open_scene,
+    answer_dialog, button_pressed, import_files, poll_picker, tile_pressed, write_open_scene,
 };
 use super::{GmCamera, TABLE_LAYER, Table};
 use crate::textures::Pack;
@@ -926,10 +925,12 @@ fn set_hover(library: &mut ResMut<Library>, hover: Option<Hover>) {
     }
 }
 
-/// The start menu: each button leads to its screen; import opens the file dialog too.
+/// The start menu: mouse and keyboard activate the same destinations.
 pub(super) fn start_input(
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    mut last_cursor: Local<Option<Vec2>>,
     mut screen: ResMut<Screen>,
     mut library: ResMut<Library>,
     mut settings: ResMut<super::settings::Settings>,
@@ -945,27 +946,52 @@ pub(super) fn start_input(
     let over_settings = window
         .cursor_position()
         .is_some_and(|c| table_core::preferences::settings_gear(window.width()).contains(c.x, c.y));
-    if over_settings {
+    if over_settings && mouse.just_pressed(MouseButton::Left) {
         set_hover(&mut library, None);
         set_cursor(&mut commands, entity, icon, true);
-        if mouse.just_pressed(MouseButton::Left) {
-            settings.open = true;
-        }
+        settings.open = true;
         return;
     }
-    let item = window
-        .cursor_position()
-        .and_then(|c| hit(&start_buttons(window.width(), window.height()), c.x, c.y))
-        .filter(|i| i.enabled());
-    set_hover(&mut library, item.map(Hover::Start));
-    set_cursor(&mut commands, entity, icon, item.is_some());
-    if !mouse.just_pressed(MouseButton::Left) {
-        return;
+    let cursor = window.cursor_position();
+    let pointed =
+        cursor.and_then(|c| hit(&start_buttons(window.width(), window.height()), c.x, c.y));
+    if cursor != *last_cursor {
+        *last_cursor = cursor;
+        set_hover(&mut library, pointed.map(Hover::Start));
     }
-    if let Some(item) = item
-        && navigate(&mut library, &mut screen, |nav| nav.start(item))
+    set_cursor(
+        &mut commands,
+        entity,
+        icon,
+        over_settings || pointed.is_some(),
+    );
+    let previous = keys.just_pressed(KeyCode::ArrowUp)
+        || (keys.just_pressed(KeyCode::Tab)
+            && (keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight)));
+    if previous || keys.just_pressed(KeyCode::ArrowDown) || keys.just_pressed(KeyCode::Tab) {
+        let next = match library.hover {
+            Some(Hover::Start(StartItem::Editor)) => StartItem::Session,
+            Some(Hover::Start(StartItem::Session)) => StartItem::Editor,
+            _ if previous => StartItem::Session,
+            _ => StartItem::Editor,
+        };
+        set_hover(&mut library, Some(Hover::Start(next)));
+    }
+    let activate = if mouse.just_pressed(MouseButton::Left) {
+        pointed
+    } else if keys.just_pressed(KeyCode::Enter)
+        || keys.just_pressed(KeyCode::NumpadEnter)
+        || keys.just_pressed(KeyCode::Space)
     {
-        start_picker(&mut library);
+        match library.hover {
+            Some(Hover::Start(item)) => Some(item),
+            _ => None,
+        }
+    } else {
+        None
+    };
+    if let Some(item) = activate {
+        navigate(&mut library, &mut screen, |nav| nav.start(item));
     }
 }
 
