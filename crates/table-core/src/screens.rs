@@ -248,6 +248,32 @@ impl StartFocus {
     }
 }
 
+const UPDATE_CARD_TOP_FROM_BOTTOM: f32 = 120.0;
+
+/// The home update card leaves the running version and a library notice below it.
+#[must_use]
+pub fn update_card(width: f32, height: f32) -> TileRect {
+    let first_action = start_buttons(width, height)[0].1;
+    TileRect {
+        x: first_action.x,
+        y: height - UPDATE_CARD_TOP_FROM_BOTTOM,
+        w: first_action.w,
+        h: 65.0,
+    }
+}
+
+/// The same retry bounds are used for drawing and pointer input.
+#[must_use]
+pub fn update_retry(width: f32, height: f32) -> TileRect {
+    let card = update_card(width, height);
+    TileRect {
+        x: card.x + card.w - 126.0,
+        y: card.y + (card.h - 36.0) / 2.0,
+        w: 115.0,
+        h: 36.0,
+    }
+}
+
 /// The two start buttons share the window centreline above the footer.
 #[must_use]
 pub fn start_buttons(width: f32, height: f32) -> [(StartItem, TileRect); 2] {
@@ -257,7 +283,7 @@ pub fn start_buttons(width: f32, height: f32) -> [(StartItem, TileRect); 2] {
     let total = 2.0 * h + START_GAP;
     // The footer begins 120 px above the bottom, with an 8 px gap above it.
     let top = ((height - total) / 2.0 + 40.0)
-        .min(height - 128.0 - total)
+        .min(height - UPDATE_CARD_TOP_FROM_BOTTOM - total - 8.0)
         .max(MARGIN);
     let first = TileRect { x, y: top, w, h };
     [
@@ -852,6 +878,32 @@ mod tests {
 
     fn inside(r: TileRect, w: f32, h: f32) -> bool {
         r.x >= 0.0 && r.y >= 0.0 && r.x + r.w <= w && r.y + r.h <= h
+    }
+
+    #[test]
+    fn update_card_aligns_with_the_home_action_column() {
+        for width in [420.0, 800.0, 1280.0] {
+            let card = update_card(width, 720.0);
+            let first = start_buttons(width, 720.0)[0].1;
+            assert!((card.x - first.x).abs() < 0.01);
+            assert!((card.w - first.w).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn update_card_clears_actions_and_footer_at_minimum_window_size() {
+        for (width, height) in [(420.0, 448.0), (1280.0, 720.0)] {
+            let card = update_card(width, height);
+            let retry = update_retry(width, height);
+            assert!(
+                start_buttons(width, height)
+                    .iter()
+                    .all(|(_, r)| r.y + r.h < card.y)
+            );
+            assert!(card.y + card.h <= height - 52.0);
+            assert!(card.contains(retry.x, retry.y));
+            assert!(card.contains(retry.x + retry.w, retry.y + retry.h));
+        }
     }
 
     #[test]

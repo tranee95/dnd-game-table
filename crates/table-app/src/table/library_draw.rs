@@ -168,6 +168,7 @@ pub(super) fn draw_screens(
     pack: Option<Res<Pack>>,
     logo: Option<Res<Logo>>,
     mut images: ResMut<Assets<Image>>,
+    updater: Res<crate::updater::Updater>,
     settings: Res<Settings>,
     displays: Res<Displays>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
@@ -183,7 +184,7 @@ pub(super) fn draw_screens(
     let size = (window.width() as u32, window.height() as u32);
     let fresh = library.is_changed()
         || screen.is_changed()
-        || (*screen == Screen::Start && settings.is_changed())
+        || (*screen == Screen::Start && (settings.is_changed() || updater.is_changed()))
         || (settings.open && displays.is_changed())
         || pack.as_ref().is_some_and(Res::is_changed)
         || logo.as_ref().is_some_and(Res::is_changed)
@@ -226,7 +227,7 @@ pub(super) fn draw_screens(
     }
     match *screen {
         Screen::Start if settings.open => draw_settings(&mut pen, &settings, &displays, &library),
-        Screen::Start => draw_start(&mut pen, &library, logo.as_deref()),
+        Screen::Start => draw_start(&mut pen, &library, logo.as_deref(), &updater),
         // Over the map only a dialog is drawn.
         Screen::Edit => {
             draw_dialog(&mut pen, &library);
@@ -249,7 +250,12 @@ pub(super) fn draw_screens(
     }
 }
 
-fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
+fn draw_start(
+    pen: &mut Pen,
+    library: &Library,
+    logo: Option<&Logo>,
+    updater: &crate::updater::Updater,
+) {
     let buttons = start_buttons(pen.width, pen.height);
     let top = buttons[0].1.y;
     let middle = pen.width / 2.0;
@@ -310,7 +316,76 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
         DIM,
         Anchor::BOTTOM_LEFT,
     );
+    draw_update(pen, updater);
     draw_notice(pen, library);
+}
+
+fn draw_update(pen: &mut Pen, updater: &crate::updater::Updater) {
+    if updater.status.label.is_empty() {
+        return;
+    }
+    let panel = table_core::screens::update_card(pen.width, pen.height);
+    pen.rect(panel, PANEL, pen.z - 2.0);
+    let x = panel.x + 12.0;
+    if updater.failed {
+        let retry = table_core::screens::update_retry(pen.width, pen.height);
+        pen.text(
+            crate::tr!("Ошибка обновления", "Update failed"),
+            x,
+            panel.y + 14.0,
+            15.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+        let mut detail = updater.status.label.chars().take_while(|c| !c.is_control());
+        // Reserve room for the retry button even at the minimum GM window size.
+        let detail_limit = if panel.w < 350.0 { 13 } else { 18 };
+        let mut short = detail.by_ref().take(detail_limit).collect::<String>();
+        if detail.next().is_some() {
+            short.push('…');
+        }
+        pen.text(&short, x, panel.y + 32.0, 12.0, DIM, Anchor::CENTER_LEFT);
+        pen.button(retry, crate::tr!("Повторить", "Retry"), false);
+    } else {
+        pen.text(
+            &updater.status.label,
+            x,
+            panel.y + 16.0,
+            15.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+        if let Some(percent) = updater.status.percent {
+            pen.text(
+                crate::tr!(
+                    "Автоперезапуск после проверки — в главном меню.",
+                    "After verification, restart waits for the main menu."
+                ),
+                x,
+                panel.y + 50.0,
+                12.0,
+                DIM,
+                Anchor::CENTER_LEFT,
+            );
+            let track = TileRect {
+                x,
+                y: panel.y + 32.0,
+                w: panel.w - 24.0,
+                h: 5.0,
+            };
+            pen.rect(track, BUTTON, 11.4);
+            if percent > 0 {
+                pen.rect(
+                    TileRect {
+                        w: track.w * f32::from(percent) / 100.0,
+                        ..track
+                    },
+                    ACCENT,
+                    11.5,
+                );
+            }
+        }
+    }
 }
 
 #[allow(

@@ -987,6 +987,7 @@ fn set_hover(library: &mut ResMut<Library>, hover: Option<Hover>) {
 
 /// The start menu: mouse and keyboard activate the same destinations.
 pub(super) fn start_input(
+    mut updater: ResMut<crate::updater::Updater>,
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -1002,6 +1003,17 @@ pub(super) fn start_input(
     // The click that brought this screen up belongs to the one before.
     if screen.is_changed() || settings.open || settings.closed_this_frame || !window.focused {
         *focus = StartFocus::default();
+        return;
+    }
+    if updater.failed
+        && window.cursor_position().is_some_and(|p| {
+            table_core::screens::update_retry(window.width(), window.height()).contains(p.x, p.y)
+        })
+    {
+        set_cursor(&mut commands, entity, icon, true);
+        if mouse.just_pressed(MouseButton::Left) {
+            updater.start();
+        }
         return;
     }
     let over_settings = window

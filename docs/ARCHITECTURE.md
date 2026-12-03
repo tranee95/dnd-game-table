@@ -103,7 +103,7 @@ Screens, files, library
 
 ## Windows release startup
 
-The packaged game checks GitHub Latest in `crates/table-app/src/updater.rs` before creating Bevy or its windows. After confirmation, self_update downloads the release ZIP and the game verifies its size and SHA-256. Assets are staged under `resources/<release tag>/assets` before self-replace installs the new game executable. The updated executable restarts once. Declining or failing an update continues the current game. Updater errors are logged under `%LOCALAPPDATA%/DnD Table/logs/updater.log`. Source builds without packaged assets skip the update check.
+The packaged game builds its first ready menu before starting the update worker. The executable enables this system after the screen systems. A worker in `crates/table-app/src/updater.rs` checks GitHub Latest, reports downloaded bytes, verifies size and SHA-256 and stages the executable and versioned assets under the installation lock. Starting with the following frame, the Last schedule consumes the prepared update once, after navigation, only on the start screen with settings closed. The menu shows status and supports retry. Source builds skip the network check.
 
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and
 packages the single game executable with versioned assets. `tools/build-setup.ps1` embeds that ZIP in the Windows setup

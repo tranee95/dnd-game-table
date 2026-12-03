@@ -14,6 +14,13 @@ pub enum Screen {
     Edit,
 }
 
+impl Screen {
+    #[must_use]
+    pub const fn allows_update_restart(self, settings_open: bool) -> bool {
+        matches!(self, Self::Start) && !settings_open
+    }
+}
+
 /// The screen, and the two modes the registry screen can be in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Nav {
@@ -225,4 +232,19 @@ mod tests {
         assert!(!at(Screen::Start).is_menu());
         assert!(!at(Screen::Edit).is_menu());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn update_commit_waits_for_home_after_navigation() {
+    for screen in [
+        Screen::Registry,
+        Screen::Campaigns,
+        Screen::Campaign,
+        Screen::Edit,
+    ] {
+        assert!(!screen.allows_update_restart(false));
+    }
+    assert!(!Screen::Start.allows_update_restart(true));
+    assert!(Screen::Start.allows_update_restart(false));
 }
