@@ -595,21 +595,17 @@ fn draw_search(pen: &mut Pen, library: &Library, r: TileRect) {
     let y = r.y + r.h / 2.0;
     if library.search.is_empty() {
         let hint = if r.w < 470.0 {
-            crate::tr!("Поиск по названию, #тегу или теме", "Search by name, #tag or theme")
+            crate::tr!(
+                "Поиск по названию, #тегу или теме",
+                "Search by name, #tag or theme"
+            )
         } else {
             crate::tr!(
                 "Поиск: название, #тег или тема. Просто начните печатать",
                 "Search by name, #tag or theme. Just start typing"
             )
         };
-        pen.text(
-            hint,
-            r.x + 12.0,
-            y,
-            14.0,
-            GREYED,
-            Anchor::CENTER_LEFT,
-        );
+        pen.text(hint, r.x + 12.0, y, 14.0, GREYED, Anchor::CENTER_LEFT);
     } else {
         let caret = if library.dialog.is_none() { "|" } else { "" };
         let text = format!("{}{caret}", library.search);

@@ -625,22 +625,35 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
         .collect();
     if library.picking && mode == RegistryMode::Trash {
         let name = campaign.map_or("", |(_, c)| c.name.as_str());
-        let tiles = campaign.into_iter().flat_map(|(_, c)| c.trash()).map(|copy| TileItem {
-            key: copy.id.0.to_string(),
-            name: copy.scene.name.clone(),
-            about: copy.source.clone().unwrap_or_default(),
-            scene: Some(&copy.scene),
-            marked: false,
-        }).collect();
+        let tiles = campaign
+            .into_iter()
+            .flat_map(|(_, c)| c.trash())
+            .map(|copy| TileItem {
+                key: copy.id.0.to_string(),
+                name: copy.scene.name.clone(),
+                about: copy.source.clone().unwrap_or_default(),
+                scene: Some(&copy.scene),
+                marked: false,
+            })
+            .collect();
         return Page {
             title: crate::tr_format!("Корзина кампании «{name}»", "Trash for “{name}”"),
-            lines: vec![crate::tr!("Нажмите на сцену, чтобы восстановить её в кампанию.", "Click a scene to restore it to the campaign.").to_owned()],
+            lines: vec![
+                crate::tr!(
+                    "Нажмите на сцену, чтобы восстановить её в кампанию.",
+                    "Click a scene to restore it to the campaign."
+                )
+                .to_owned(),
+            ],
             search: false,
             buttons,
             tiles,
             actions: tile_actions(true),
             empty: crate::tr!("Корзина пуста", "Trash is empty"),
-            preview_prefix: format!("campaign-trash/{}/", library.campaign.as_deref().unwrap_or_default()),
+            preview_prefix: format!(
+                "campaign-trash/{}/",
+                library.campaign.as_deref().unwrap_or_default()
+            ),
         };
     }
     let (title, actions, empty) = match mode {
