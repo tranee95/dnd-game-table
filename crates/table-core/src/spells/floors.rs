@@ -52,32 +52,40 @@ fn aperture(upper: &Scene, pos: CellPos, start: Point, end: Point) -> bool {
     if blocked(upper, pos) {
         return false;
     }
-    let mark = upper.balcony().get(&pos).copied().unwrap_or_default();
-    if mark.opening
-        || upper
-            .stairs()
-            .iter()
-            .any(|s| s.open && s.ascending(upper)[1] == upper.landing(pos))
+    if upper
+        .stairs()
+        .iter()
+        .any(|s| s.open && s.ascending(upper)[1] == upper.landing(pos))
     {
+        return true;
+    }
+    match upper.cell(pos).map(|cell| cell.kind) {
+        Some(CellKind::Void) => return upper.projected_lower_floor().is_some(),
+        Some(CellKind::Floor) => {}
+        _ => return false,
+    }
+    let mark = upper.balcony().get(&pos).copied().unwrap_or_default();
+    if mark.opening {
         return true;
     }
     for (side, edge) in BalconyCell::SIDES.into_iter().zip(mark.edges) {
         if crosses_edge(pos, side, start, end)
             && edge.is_some()
             && side.neighbor(pos).is_some_and(|n| {
-                upper.grid().contains(n)
-                    && !blocked(upper, n)
-                    && !upper
+                let on_deck = upper
+                    .cell(n)
+                    .is_some_and(|cell| cell.kind == CellKind::Floor)
+                    && upper
                         .balcony()
                         .get(&n)
-                        .is_some_and(|m| m.deck && !m.opening)
+                        .is_some_and(|m| m.deck && !m.opening);
+                !blocked(upper, n) && !on_deck
             })
         {
             return true;
         }
     }
-    upper.cell(pos).is_some_and(|c| c.kind == CellKind::Void)
-        && upper.projected_lower_floor().is_some()
+    false
 }
 
 fn segment(

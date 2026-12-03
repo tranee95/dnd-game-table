@@ -158,10 +158,7 @@ pub(super) fn aim_spell(
         if mouse.just_pressed(MouseButton::Left) && !menu.blocks_mouse() {
             #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
             let pos = CellPos::new(at.x as u32, at.y as u32);
-            let caster = table.session.scene.landing(pos);
-            if table_core::spells::floors::can_cast_from(&table.session.scene, pos) {
-                table.session.spell_caster = Some(caster);
-            }
+            table.session.choose_spell_caster(pos);
         }
         return;
     }

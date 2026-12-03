@@ -286,28 +286,38 @@ impl Session {
         }
     }
 
+    fn spell_barriers(&self, floor: usize) -> Scene {
+        use crate::spells::{Cast, SPELLS, with_casts};
+        let casts: Vec<_> = self
+            .spells_on_floor(floor)
+            .iter()
+            .filter_map(|spell| {
+                SPELLS.get(spell.spell).map(|definition| Cast {
+                    lasting: definition.lasting,
+                    cells: &spell.cells,
+                })
+            })
+            .collect();
+        with_casts(&self.scene.at_floor(floor), &casts)
+    }
+
+    /// Selects an origin on the active floor, including barriers from existing spells.
+    pub fn choose_spell_caster(&mut self, pos: CellPos) {
+        let map = self.spell_barriers(self.scene.active_floor());
+        if crate::spells::floors::can_cast_from(&map, pos) {
+            self.spell_caster = Some(map.landing(pos));
+        }
+    }
+
     #[must_use]
     pub fn spell_preview(
         &self,
         floor: usize,
         area: crate::spells::Area,
     ) -> Option<Result<Vec<Vec<CellPos>>, crate::scene::Landing>> {
-        use crate::spells::{Cast, SPELLS, with_casts};
         let caster = self.spell_caster?;
         let maps: Vec<_> = (0..self.scene.floors().len())
-            .map(|i| {
-                let casts: Vec<_> = self
-                    .spells_on_floor(i)
-                    .iter()
-                    .filter_map(|spell| {
-                        SPELLS.get(spell.spell).map(|definition| Cast {
-                            lasting: definition.lasting,
-                            cells: &spell.cells,
-                        })
-                    })
-                    .collect();
-                with_casts(&self.scene.at_floor(i), &casts)
-            })
+            .map(|i| self.spell_barriers(i))
             .collect();
         Some(crate::spells::floors::preview(&maps, caster, floor, area))
     }
