@@ -480,8 +480,8 @@ a crossing. The registry dialog lists the available shipped biomes, settlements,
 `demo::starter` reads the authored plans in `crates/table-core/src/demo/starter_maps.ron`
 and `demo/biomes/` and builds 40 editable scenes with props, lights, effects, notes and
 named fog areas.
-At first launch with this collection, the default library installs the maps and opens
-the registry. Each completed file is published without replacing existing files.
+At first launch with this collection, the default library installs the maps. The GM
+starts in the main menu and opens the populated registry by choosing Scene Editor. Each completed file is published without replacing existing files.
 Identical copies are reused and name conflicts get numbered copies. The completion
 receipts in `.starter-scenes/<permanent plan ID>` keep subsequent releases from restoring
 deleted maps or overwriting edited ones. Assign a new stable ID to each new authored map.
