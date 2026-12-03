@@ -103,6 +103,11 @@ Screens, files, library
 
 ## Windows release startup
 
+The Windows app requires a Vulkan-capable graphics driver. `crates/table-app/src/main.rs`
+passes only `Backends::VULKAN` to Bevy's `RenderPlugin`. This selection takes precedence over
+`WGPU_BACKEND`, including when it requests DirectX 12. The backend chosen at startup is recorded
+with the adapter in `latest.log`.
+
 The packaged game checks GitHub Latest in `crates/table-app/src/updater.rs` before creating Bevy or its windows. After confirmation, self_update downloads the release ZIP and the game verifies its size and SHA-256. Assets are staged under `resources/<release tag>/assets` before self-replace installs the new game executable. The updated executable restarts once. Declining or failing an update continues the current game. Updater errors are logged under `%LOCALAPPDATA%/DnD Table/logs/updater.log`. Source builds without packaged assets skip the update check.
 
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and

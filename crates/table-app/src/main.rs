@@ -12,11 +12,21 @@ pub(crate) use table_core::{tr, tr_format};
 
 use bevy::log::LogPlugin;
 use bevy::prelude::*;
-use bevy::render::RenderPlugin;
+use bevy::render::{
+    RenderPlugin,
+    settings::{Backends, WgpuSettings},
+};
 use bevy::window::{ExitCondition, WindowResizeConstraints};
 
 fn render_plugin() -> RenderPlugin {
-    RenderPlugin::default()
+    let mut settings = WgpuSettings::default();
+    if cfg!(target_os = "windows") {
+        settings.backends = Some(Backends::VULKAN);
+    }
+    RenderPlugin {
+        render_creation: settings.into(),
+        ..default()
+    }
 }
 
 fn main() -> AppExit {
