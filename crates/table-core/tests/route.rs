@@ -349,3 +349,18 @@ fn a_character_can_only_transfer_to_a_flight_reached_by_the_route() {
     assert_eq!(gm.scene.stairs()[0].positions, []);
     assert_eq!(gm.scene.stairs()[1].positions[0].name, "Lyra");
 }
+
+#[test]
+fn changing_the_length_of_a_measured_stair_clears_the_route() {
+    let mut gm = session();
+    let scene =
+        table_core::files::scene_from_ron(include_str!("fixtures/scene_v9_stairs.ron")).unwrap();
+    gm.open_scene(scene, gm.viewport);
+    let cell = CellPos::new(0, 0);
+    gm.apply(None, Command::RoutePoint(cell));
+    gm.apply(None, Command::TraverseStair(cell));
+    assert_eq!(gm.route_feet(), 15);
+    gm.apply(None, Command::StairLength(cell, Some(true)));
+    assert_eq!(gm.scene.stairs()[0].feet(&gm.scene), 20);
+    assert_eq!(gm.route_feet(), 0);
+}

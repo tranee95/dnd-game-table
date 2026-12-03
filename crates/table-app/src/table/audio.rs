@@ -158,7 +158,14 @@ impl Panel {
         mouse: &ButtonInput<MouseButton>,
         keys: Vec<KeyboardInput>,
     ) -> bool {
-        preview.maintain();
+        if let Some(error) = preview.maintain()
+            && let Some(panel) = &mut library.audio_panel
+        {
+            panel.notice = Some(crate::tr_format!(
+                "Прослушивание остановлено. Проверьте выход и запустите снова. {error}",
+                "Preview stopped. Check the output and try again. {error}"
+            ));
+        }
         if !keys.is_empty() || mouse.just_pressed(MouseButton::Left) {
             Self::input(library, preview, window, mouse, keys.into_iter());
         }
@@ -410,13 +417,28 @@ impl Panel {
         }
     }
 
+    fn go_back(&mut self) -> bool {
+        if !matches!(self.page, Page::Live | Page::Library | Page::Scene) {
+            self.switch(self.return_to);
+            return true;
+        }
+        if self.picker.is_none() {
+            return false;
+        }
+        self.notice = Some(
+            crate::tr!(
+                "Дождитесь завершения импорта",
+                "Wait for the import to finish"
+            )
+            .into(),
+        );
+        true
+    }
+
     /// Returns whether the panel should remain open.
     fn activate(&mut self, action: Action, library: &mut Library, preview: &mut Preview) -> bool {
         match action {
-            Action::Back if matches!(self.page, Page::Live | Page::Library | Page::Scene) => {
-                return false;
-            }
-            Action::Back => self.switch(self.return_to),
+            Action::Back => return self.go_back(),
             Action::Library => self.switch(Page::Library),
             Action::Scene => self.switch(Page::Scene),
             Action::Live => {
@@ -628,4 +650,25 @@ pub(super) fn live_label(library: &Library) -> (String, bool) {
         ),
         false,
     )
+}
+
+#[cfg(test)]
+mod import_tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn back_waits_for_pending_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut library = Library::new(dir.path());
+        let mut panel = Panel::new("campaign".to_owned(), None);
+        let (send, receive) = mpsc::channel();
+        panel.picker = Some(Mutex::new(receive));
+        let mut preview = Preview::default();
+        assert!(panel.activate(Action::Back, &mut library, &mut preview));
+        send.send(None).unwrap();
+        assert!(panel.receive_import(&mut library));
+        assert!(!panel.activate(Action::Back, &mut library, &mut preview));
+    }
 }

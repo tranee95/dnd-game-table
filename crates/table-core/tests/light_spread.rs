@@ -75,6 +75,7 @@ fn hidden_gallery_lamp_lights_the_hall_via_the_railing() {
         ..Cell::default()
     };
     let mut hall = Scene::new("Hall", grid, ThemeId(0));
+    hall.configure_floor("Hall", 0, Ceiling::Feet(20));
     hall.ambient = LightLevel::Dark;
     for x in 0..5 {
         hall.set_cell(pos(x), floor).unwrap();
@@ -118,6 +119,17 @@ fn hidden_gallery_lamp_lights_the_hall_via_the_railing() {
         TavernView::new(&gm.scene, 0).cell(pos(2)),
         FloorProjection::Active
     );
+    gm.select_floor(0);
+    redraw.update(&gm);
+    gm.scene.configure_floor("Hall", 0, Ceiling::Feet(5));
+    assert_eq!(light(&gm).get(pos(3)), LightLevel::Dark);
+    let changes = redraw.update(&gm);
+    assert!(changes.light && changes.table_light);
+    gm.scene.configure_floor("Hall", 0, Ceiling::OpenSky);
+    assert_eq!(light(&gm), lit);
+    let changes = redraw.update(&gm);
+    assert!(changes.light && changes.table_light);
+    gm.select_floor(gallery);
     assert!(gm.show_selected_floor());
     assert_eq!(gm.table_floor(), gallery);
     assert_eq!(light(&gm), lit);

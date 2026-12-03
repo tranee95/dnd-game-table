@@ -103,6 +103,11 @@ Screens, files, library
 
 ## Windows release startup
 
+All desktop builds require a Vulkan-capable graphics driver. `crates/table-app/src/main.rs`
+passes only `Backends::VULKAN` to Bevy's `RenderPlugin`. This selection takes precedence over
+`WGPU_BACKEND`, including when it requests DirectX 12. The backend chosen at startup is recorded
+with the adapter in `latest.log`.
+
 The packaged game checks GitHub Latest in `crates/table-app/src/updater.rs` before creating Bevy or its windows. After confirmation, self_update downloads the release ZIP and the game verifies its size and SHA-256. Assets are staged under `resources/<release tag>/assets` before self-replace installs the new game executable. The updated executable restarts once. Declining or failing an update continues the current game. Updater errors are logged under `%LOCALAPPDATA%/DnD Table/logs/updater.log`. Source builds without packaged assets skip the update check.
 
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and
@@ -187,7 +192,7 @@ mark geometry with the table. The preview uses reduced static textures and props
 The plus and minus buttons next to the minimap change that same calibration.
 The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed.
 Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
-opens it as part of the same action.
+opens it as part of the same action. The campaign scene panel previews the opening floor (index 0), even while the GM is editing another floor.
 The scene menu's **Изображение для игроков** opens a separate presentation over the battle map.
 The GM chooses a PNG or JPEG, zooms with the wheel, pans with the middle button, adds
 round numbered markers with the left button and removes them with the right button. The
@@ -251,7 +256,7 @@ gameplay audio transitions.
    The multilevel projection tracks both adjacent floors and refreshes their display when
    relevant data changes.
 5. The light cache is refreshed when geometry, objects, light sources, zones, ambient
-   light or placed spells change. `spells::light_on_floor` combines local ambient and painted zones with radius sources on all floors. `light/floors.rs` connects open stairs, balcony edges, railings and floor openings in both directions and charges the path against each source. Fog and lower-floor depth shading apply after lighting.
+   light or placed spells change. `spells::light_on_floor` combines local ambient and painted zones with radius sources on all floors. `light/floors.rs` connects open stairs, balcony edges, railings and floor openings in both directions and charges the path against each source. A separate low ceiling blocks light across balcony edges and openings. An explicitly open stair flight connects its landings. Fog and lower-floor depth shading apply after lighting.
 6. Particles are pure functions of time (`particles`), asked every frame in `living.rs`.
 
 Screens: `Screen` decides which systems run. `Start` and library screens draw with
@@ -277,7 +282,7 @@ in a campaign scene opens the editor for its groups and transitions. The overlay
 input and draws on the GM screen layer. Preview is explicit and uses the system default
 device for shared audio. The GM can select a separate device for private preview for the
 current app run. If that device is unavailable or has become the shared output, preview
-reports an error. On a campaign map, **Audio** next to **Scenes** shows the current
+reports an error. An output stream failure stops preview and reports the device error to the GM. The library stays open during a batch import so its results reach the campaign. On a campaign map, **Audio** next to **Scenes** shows the current
 voices and opens live controls in the GM window. The panel lets the GM switch music
 and ambience, adjust their levels independently, trigger one-shot sounds, and play
 recordings directly from the campaign library. **Silence** mutes all shared playback,
@@ -319,7 +324,7 @@ The GM floor, table floor and outline toggle live in memory.
 The GM cell menu **Stair** starts and finishes a flight on walkable landings, adjusts
 length in 5 ft steps, sets enclosure, inspects the opposite end or routes via this flight.
 `route` searches (floor, cell, diagonal parity), retaining parity across weighted flights.
-`Session` keeps cumulative feet for each waypoint and a separate hover preview.
+`Session` keeps cumulative feet for each waypoint and a separate hover preview. Changing the effective length of a stair flight clears both measurements.
 `table/aids.rs` draws the selected floor's portion, destination labels and the 30 ft
 movement boundary on the GM map. The status line breaks down walking and stair distances.
 Campaign format 6 adds ordered scene IDs for
@@ -410,7 +415,7 @@ The stone dungeon supports one to 64 rooms, with a minimum eight-cell room slot.
 When a request cannot fit, the dialog can apply the proposed size and room count.
 
 **Another layout** advances the seed. **Change furnishings** advances the object
-variant and reuses the same geometry, materials and wall lights. Closing the draft
+variant and reuses the same geometry, materials and wall lights. If a placement repeats, the generator tries up to sixteen successive variants in total. When they all repeat the current arrangement, the dialog keeps the current variant and explains the result. Closing the draft
 discards it. **Create scene** saves through the registry's common scene creation
 path and opens the ordinary editor with the table curtain closed. The new fog mask
 reveals only the approach to the entrance. Seeds, variants

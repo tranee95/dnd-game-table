@@ -230,7 +230,7 @@ pub(super) fn draw(pen: &mut Pen, state: &Generator, pack: &Pack, images: &mut A
     }
     if let Some(problem) = state.problem {
         let message = problem_message(problem);
-        let y = if matches!(problem, Problem::Save) {
+        let y = if matches!(problem, Problem::Save | Problem::NoAlternative) {
             437.0
         } else {
             412.0
@@ -287,6 +287,11 @@ fn problem_message(problem: Problem) -> String {
         Problem::Layout => crate::tr!(
             "Не удалось соединить комнаты. Попробуйте другой seed.",
             "Could not connect the rooms. Try another seed."
+        )
+        .to_owned(),
+        Problem::NoAlternative => crate::tr!(
+            "Для этой карты не удалось подобрать другую расстановку.",
+            "Could not find a different furnishing arrangement for this map."
         )
         .to_owned(),
         Problem::Save => crate::tr!(
