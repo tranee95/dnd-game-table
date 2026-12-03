@@ -1849,3 +1849,16 @@ fn stop_and_resume_from_scale(app: &mut App, window: Entity, cell: CellPos) {
     let menu = stair_click(app, window, cell, Command::StairScale(cell, 0));
     scale_click(app, window, cell, menu, 0, Command::ResumeStair(cell, 0));
 }
+
+#[test]
+fn update_worker_starts_only_after_the_first_ready_menu() {
+    let mut app = App::new();
+    app.init_resource::<crate::updater::Updater>()
+        .add_plugins(super::background_updates);
+    app.update();
+    assert!(app.world().resource::<crate::updater::Updater>().status.label.is_empty());
+    app.insert_resource(super::startup::Ready);
+    app.update();
+    // Even a worker that finished instantly cannot install before this frame renders.
+    assert!(!app.world().resource::<crate::updater::Updater>().status.label.is_empty());
+}
