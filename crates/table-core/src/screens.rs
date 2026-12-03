@@ -161,7 +161,7 @@ pub fn floor_panel_buttons(r: TileRect) -> [(FloorAction, TileRect); 9] {
     ]
 }
 
-const START_BUTTON: (f32, f32) = (560.0, 80.0);
+const START_BUTTON: (f32, f32) = (380.0, 70.0);
 const START_GAP: f32 = 20.0;
 const BUTTON_HEIGHT: f32 = 40.0;
 const MENU_ITEM: (f32, f32) = (230.0, 32.0);

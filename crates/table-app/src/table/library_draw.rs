@@ -253,11 +253,11 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
         );
     }
     pen.text(
-        crate::tr!("Главное меню", "Main menu"),
+        crate::tr!("С чего начнём?", "Where shall we start?"),
         first.x,
-        first.y - 28.0,
-        24.0,
-        TEXT,
+        first.y - 24.0,
+        16.0,
+        DIM,
         Anchor::CENTER_LEFT,
     );
     for (item, r) in buttons {
