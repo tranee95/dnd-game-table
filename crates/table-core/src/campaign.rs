@@ -152,6 +152,12 @@ impl Campaign {
     }
 
     #[must_use]
+    pub fn resume_scene(&self) -> Option<(CampaignSceneId, &Scene)> {
+        let id = self.current?;
+        Some((id, self.scene(id)?))
+    }
+
+    #[must_use]
     pub const fn previous(&self) -> Option<CampaignSceneId> {
         self.previous
     }

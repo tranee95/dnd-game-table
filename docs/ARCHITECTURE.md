@@ -258,7 +258,9 @@ Screens: `Screen` decides which systems run. `Start` and library screens draw wi
 `library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
 Opening a scene: `library_actions::show_on_map` sets `Library.open`, calls `open_scene`,
 closes the curtain, switches to `Screen::Edit`.
-For campaigns, choosing a location (including Continue or Previous location) sets a GM-only
+Continue opens the saved current campaign copy directly in game mode behind the closed curtain.
+A campaign without a surviving current copy has no Continue button. Browsing a location
+(including Previous location) sets a GM-only
 selection. `preview::player_frame` uses the same entry viewport as `open_scene` and draws
 calibrated, turned terrain and props with the scene's light and fog. Cancel discards the selection and
 keeps the active map and journal. Confirmation flushes outstanding edits to the outgoing scene,

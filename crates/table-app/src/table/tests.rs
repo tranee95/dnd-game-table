@@ -589,6 +589,67 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         campaign.journal()[0].scenes,
         ["Таверна", "Мельница", "Замок"]
     );
+
+    // Start another app from the saved campaign and browse the previous card.
+    let (mut app, window) = editor();
+    let mut library = library::Library::new(directory.path());
+    library.reload();
+    library.campaign = Some("demo".into());
+    app.insert_resource(library)
+        .insert_resource(Screen::Campaign)
+        .init_resource::<Time>()
+        .add_systems(
+            Update,
+            super::campaign_panel::input.before(library::screen_input),
+        )
+        .add_systems(Update, library::show_curtain.after(input::handle_keys));
+    let cover = app
+        .world_mut()
+        .spawn((library::TableCover, Visibility::Inherited))
+        .id();
+    // An earlier session may have left the curtain open behind the library screen.
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .curtain
+        .toggle();
+    app.update();
+    click_rect(&mut app, window, closed.tab);
+    click_rect(&mut app, window, closed.previous);
+    press(&mut app, window, KeyCode::Escape, "");
+    press(&mut app, window, KeyCode::Escape, "");
+
+    let (_, _, resume) = table_core::screens::campaign_buttons(1280.0, true)
+        .into_iter()
+        .find(|(action, _, _)| *action == table_core::screens::CampaignButton::Continue)
+        .unwrap();
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(center(resume)));
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Edit);
+    assert_eq!(app.world().resource::<Table>().session.scene.name, "Замок");
+    assert_eq!(
+        app.world().get::<Visibility>(cover),
+        Some(&Visibility::Inherited)
+    );
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset(MouseButton::Left);
+    app.update();
+    assert_eq!(
+        app.world().get::<Visibility>(cover),
+        Some(&Visibility::Inherited)
+    );
+    press(&mut app, window, KeyCode::Space, " ");
+    assert_eq!(
+        app.world().get::<Visibility>(cover),
+        Some(&Visibility::Hidden)
+    );
 }
 
 #[test]
