@@ -259,3 +259,64 @@ fn snapshot_reports_a_busy_writer_and_then_works_with_a_read_only_lock_file() {
     assert_eq!(entries.len(), 1);
     assert_eq!(loaded[0].1, one);
 }
+
+#[test]
+fn ordinary_save_publication_and_recovery_exclude_writers_to_the_same_manifest() {
+    let root = tempfile::tempdir().unwrap();
+    let registry = root.path().join("scenes");
+    let campaigns = root.path().join("campaigns");
+    let mut one = Campaign::new("one");
+    save_campaign(&campaigns, "one", &one).unwrap();
+    let mut editor = load_campaigns(&campaigns).0.remove(0).1;
+    editor.players.push("Mira".into());
+    let locks = campaigns.join(".campaign-locks");
+    fs::create_dir_all(&locks).unwrap();
+    let writer = fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(locks.join("one.lock"))
+        .unwrap();
+    writer.try_lock().unwrap();
+    let original = fs::read(scene_path(&campaigns, "one")).unwrap();
+    assert!(save_campaign(&campaigns, "one", &editor).is_err());
+    assert!(
+        add_registry_campaign_entry(
+            &registry,
+            &campaigns,
+            "one",
+            &mut one,
+            "first",
+            &room("first")
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read(scene_path(&campaigns, "one")).unwrap(), original);
+    save_campaign(&campaigns, "other", &Campaign::new("other")).unwrap();
+    interrupted(&registry, &campaigns, "first");
+    let provisional = load_campaigns(&campaigns).0.remove(0).1;
+    assert!(recover_campaign_entry(&registry, &campaigns).is_err());
+    assert!(registry.join(".campaign-entry/intent").is_file());
+    drop(writer);
+    recover_campaign_entry(&registry, &campaigns).unwrap();
+    assert!(save_campaign(&campaigns, "one", &provisional).is_err());
+    assert_eq!(fs::read(scene_path(&campaigns, "one")).unwrap(), original);
+    add_registry_campaign_entry(
+        &registry,
+        &campaigns,
+        "one",
+        &mut one,
+        "first",
+        &room("first"),
+    )
+    .unwrap();
+    let committed = fs::read(scene_path(&campaigns, "one")).unwrap();
+    assert!(save_campaign(&campaigns, "one", &editor).is_err());
+    assert_eq!(fs::read(scene_path(&campaigns, "one")).unwrap(), committed);
+    let old_clone = one.clone();
+    one.players.push("Current editor".into());
+    save_campaign(&campaigns, "one", &one).unwrap();
+    assert!(save_campaign(&campaigns, "one", &old_clone).is_err());
+    assert_eq!(load_campaigns(&campaigns).0[0].1, one);
+}
