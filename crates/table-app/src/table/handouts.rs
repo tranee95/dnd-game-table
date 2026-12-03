@@ -1136,6 +1136,35 @@ mod tests {
     use table_core::store::load_campaigns;
 
     #[test]
+    fn only_visible_menu_controls_can_remove_a_public_handout() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut library = Library::new(directory.path());
+        let mut campaign = Campaign::new("Demo");
+        let id = campaign
+            .handouts_mut()
+            .add(
+                "Letter",
+                HandoutKind::Note,
+                ImageBoard::new(vec![42], [1, 1]).unwrap(),
+            )
+            .unwrap();
+        library.handouts.menu_picture = Some(("demo".into(), id));
+        let mut panel = Panel::new("demo".into(), Mode::Registry);
+        panel.preview = Some(id);
+        for (height, hide_visible) in [(510.0, false), (720.0, true)] {
+            let layout = panel.layout(&library, &campaign, 780.0, height);
+            let has = |action| {
+                layout
+                    .controls
+                    .iter()
+                    .any(|control| control.action == action)
+            };
+            assert_eq!(has(Action::HideMenuPicture), hide_visible);
+            assert!(has(Action::ShowPreview) && has(Action::ClosePreview));
+        }
+    }
+
+    #[test]
     fn import_preserves_metadata_edited_while_worker_was_running() {
         let directory = tempfile::tempdir().unwrap();
         let mut library = Library::new(directory.path());
