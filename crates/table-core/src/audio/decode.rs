@@ -52,6 +52,98 @@ pub fn open_playback(path: &Path, repeat: bool) -> io::Result<Box<dyn Source + S
     }
 }
 
+// Pass only complete audio frames to rmp3. Metadata is legal before or after
+// the bitstream, and the decoder silently skips a short final frame.
+fn mp3_frame_range(bytes: &[u8]) -> io::Result<std::ops::Range<usize>> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid MPEG audio frame");
+    let incomplete = || io::Error::new(io::ErrorKind::UnexpectedEof, "incomplete MPEG audio frame");
+    let mut start = 0;
+    while bytes[start..].starts_with(b"ID3") {
+        let header = bytes.get(start..start + 10).ok_or_else(incomplete)?;
+        let mut length = 0;
+        for &digit in &header[6..10] {
+            if digit >= 128 {
+                return Err(invalid());
+            }
+            length = (length << 7) | usize::from(digit);
+        }
+        let footer = usize::from(header[3] == 4 && header[5] & 0x10 != 0) * 10;
+        start += 10 + length + footer;
+        if start > bytes.len() {
+            return Err(incomplete());
+        }
+    }
+    let mut offset = start;
+    let mut free_size = None;
+    while offset < bytes.len() {
+        let tail = &bytes[offset..];
+        if tail.starts_with(b"TAG")
+            || tail.starts_with(b"APETAGEX")
+            || tail.starts_with(b"ID3")
+            || tail.iter().all(|byte| *byte == 0)
+        {
+            break;
+        }
+        let header = tail.get(..4).ok_or_else(incomplete)?;
+        let version = (header[1] >> 3) & 3;
+        let bitrate = usize::from(header[2] >> 4);
+        let sample_rate = usize::from((header[2] >> 2) & 3);
+        if header[0] != 0xff
+            || header[1] & 0xe6 != 0xe2
+            || version == 1
+            || bitrate == 15
+            || sample_rate == 3
+        {
+            return Err(invalid());
+        }
+        let padding = usize::from((header[2] >> 1) & 1);
+        let length = if bitrate == 0 {
+            // Free-format frames have a constant unpadded length.
+            let size = if let Some(size) = free_size {
+                size
+            } else {
+                let next = tail[4..]
+                    .windows(4)
+                    .position(|h| {
+                        h[0] == 0xff
+                            && h[1] & 0xfe == header[1] & 0xfe
+                            && h[2] & 0xfc == header[2] & 0xfc
+                    })
+                    .ok_or_else(invalid)?
+                    + 4;
+                free_size = Some(next - padding);
+                next - padding
+            };
+            size + padding
+        } else {
+            let rate = [44_100, 48_000, 32_000][sample_rate];
+            let (kbps, coefficient, divisor) = if version == 3 {
+                (
+                    [
+                        0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+                    ][bitrate],
+                    144_000,
+                    1,
+                )
+            } else {
+                (
+                    [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][bitrate],
+                    72_000,
+                    if version == 0 { 4 } else { 2 },
+                )
+            };
+            coefficient * kbps / (rate / divisor) + padding
+        };
+        offset += length;
+        if offset > bytes.len() {
+            return Err(incomplete());
+        }
+    }
+    if offset == start {
+        return Err(invalid());
+    }
+    Ok(start..offset)
+}
 struct Mp3 {
     input: DecoderOwned<Vec<u8>>,
     samples: [Sample; MAX_SAMPLES_PER_FRAME],
@@ -72,6 +164,9 @@ impl Mp3 {
         if bytes.len() as u64 > MAX_MP3_BYTES {
             return Err(io::Error::other("MP3 exceeds the 128 MiB limit"));
         }
+        let audio = mp3_frame_range(&bytes)?;
+        bytes.truncate(audio.end);
+        bytes.drain(..audio.start);
         let mut source = Self {
             input: DecoderOwned::new(bytes),
             samples: [0.0; MAX_SAMPLES_PER_FRAME],

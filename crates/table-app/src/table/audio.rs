@@ -158,7 +158,14 @@ impl Panel {
         mouse: &ButtonInput<MouseButton>,
         keys: Vec<KeyboardInput>,
     ) -> bool {
-        preview.maintain();
+        if let Some(error) = preview.maintain()
+            && let Some(panel) = &mut library.audio_panel
+        {
+            panel.notice = Some(crate::tr_format!(
+                "Прослушивание остановлено. Проверьте выход и запустите снова. {error}",
+                "Preview stopped. Check the output and try again. {error}"
+            ));
+        }
         if !keys.is_empty() || mouse.just_pressed(MouseButton::Left) {
             Self::input(library, preview, window, mouse, keys.into_iter());
         }
@@ -414,6 +421,16 @@ impl Panel {
     fn activate(&mut self, action: Action, library: &mut Library, preview: &mut Preview) -> bool {
         match action {
             Action::Back if matches!(self.page, Page::Live | Page::Library | Page::Scene) => {
+                if self.picker.is_some() {
+                    self.notice = Some(
+                        crate::tr!(
+                            "Дождитесь завершения импорта",
+                            "Wait for the import to finish"
+                        )
+                        .into(),
+                    );
+                    return true;
+                }
                 return false;
             }
             Action::Back => self.switch(self.return_to),
@@ -631,7 +648,9 @@ pub(super) fn live_label(library: &Library) -> (String, bool) {
 }
 
 #[cfg(test)]
-mod review_tests {
+mod import_tests {
+    #![allow(clippy::unwrap_used)]
+
     use super::*;
 
     #[test]

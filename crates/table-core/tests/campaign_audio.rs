@@ -387,7 +387,13 @@ fn truncated_mp3_is_rejected_alongside_a_valid_tagged_recording() {
     bytes.extend(tag);
     fs::write(&complete, bytes).unwrap();
     let mut campaign = Campaign::new("Campaign");
-    let report = import_audio(directory.path(), "campaign", &mut campaign, &[truncated.clone(), complete]).unwrap();
+    let report = import_audio(
+        directory.path(),
+        "campaign",
+        &mut campaign,
+        &[truncated.clone(), complete],
+    )
+    .unwrap();
     assert_eq!(report.added.len(), 1);
     assert_eq!(report.failed.len(), 1);
     assert_eq!(report.failed[0].path, truncated);
