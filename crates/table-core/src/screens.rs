@@ -781,6 +781,18 @@ mod tests {
     }
 
     #[test]
+    fn update_card_clears_actions_and_footer_at_minimum_window_size() {
+        for (width, height) in [(420.0, 448.0), (1280.0, 720.0)] {
+            let card = update_card(width, height);
+            let retry = update_retry(width, height);
+            assert!(start_buttons(width, height).iter().all(|(_, r)| r.y + r.h < card.y));
+            assert!(card.y + card.h <= height - 52.0);
+            assert!(card.contains(retry.x, retry.y));
+            assert!(card.contains(retry.x + retry.w, retry.y + retry.h));
+        }
+    }
+
+    #[test]
     fn the_start_menu_has_three_buttons_in_the_middle() {
         let buttons = start_buttons(1280.0, 720.0);
         let items: Vec<StartItem> = buttons.iter().map(|(i, _)| *i).collect();
