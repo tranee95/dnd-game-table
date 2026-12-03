@@ -1441,6 +1441,17 @@ pub(super) fn autosave(
         library.dialog = Some(Dialog::floor_panel(&table.session));
         return;
     }
+    if let Some(Command::FloorAction(action)) = wants {
+        super::library_actions::floor_action(
+            &mut Ctx {
+                library: &mut library,
+                table: Some(&mut table),
+                screen: &mut screen,
+            },
+            action,
+        );
+        return;
+    }
     if let Some(Command::CampaignHandouts | Command::PrepareHandouts) = wants {
         super::handouts::open_for_scene(&mut library, wants == Some(Command::PrepareHandouts));
         return;

@@ -220,17 +220,17 @@ fn quick_floor_cycle_uses_creation_order_and_preserves_the_table() {
     );
     let mut gm = Session::new(scene, viewport);
     assert!(!gm.cycle_floor());
-    for name in ["Gallery", "Cellar"] {
+    for name in ["Gallery", "Landing"] {
         gm.try_add_floor_above(name, |_| Ok::<_, ()>(())).unwrap();
     }
-    assert!(gm.scene.configure_floor("Cellar", -10, Ceiling::Feet(10)));
+    assert!(gm.scene.configure_floor("Landing", 5, Ceiling::Feet(10)));
     for expected in [0, 1, 2] {
-        assert!(gm.cycle_floor());
+        gm.apply(None, table_core::menu::Command::CycleFloor);
         assert_eq!(gm.scene.active_floor(), expected);
         assert_eq!(gm.table_floor(), 0);
     }
     gm.curtain.close();
-    assert!(gm.show_selected_floor());
+    gm.apply(None, table_core::menu::Command::ShowFloor);
     assert_eq!(gm.table_floor(), 2);
     assert!(gm.curtain.is_closed());
     assert_eq!(gm.viewport, viewport);

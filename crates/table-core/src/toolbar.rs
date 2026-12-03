@@ -115,20 +115,7 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     });
     menus.push(BarMenu {
         title: floors_title.to_owned(),
-        entries: vec![
-            entry(
-                crate::tr!("Управление этажами…", "Manage floors…").to_owned(),
-                Command::Floors,
-            ),
-            entry(
-                crate::tr!("Следующий этаж мастера", "Next GM floor").to_owned(),
-                Command::CycleFloor,
-            ),
-            entry(
-                crate::tr!("Показать этаж на столе", "Show floor on table").to_owned(),
-                Command::ShowFloor,
-            ),
-        ],
+        entries: floor_menu(scene),
     });
     let mut spells = Menu(
         SPELLS
@@ -225,6 +212,42 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
         entries: view,
     });
     menus
+}
+
+fn floor_menu(scene: &Scene) -> Vec<MenuEntry> {
+    use crate::screens::FloorAction;
+    let mut entries = vec![entry(
+        crate::tr!("Управление этажами…", "Manage floors…").to_owned(),
+        Command::Floors,
+    )];
+    for action in [
+        FloorAction::Add,
+        FloorAction::Rename,
+        FloorAction::Elevation,
+        FloorAction::Ceiling,
+        FloorAction::ToggleContour,
+        FloorAction::Preview,
+    ] {
+        let available = match action {
+            FloorAction::ToggleContour => scene.adjacent_floor(false).is_some(),
+            FloorAction::Preview => scene.floors().len() > 1,
+            _ => true,
+        };
+        entries.push(MenuEntry {
+            label: action.title().to_owned(),
+            key: "",
+            command: available.then_some(Command::FloorAction(action)),
+        });
+    }
+    entries.push(entry(
+        crate::tr!("Следующий этаж мастера", "Next GM floor").to_owned(),
+        Command::CycleFloor,
+    ));
+    entries.push(entry(
+        FloorAction::ShowOnTable.title().to_owned(),
+        Command::ShowFloor,
+    ));
+    entries
 }
 
 /// What the menu bar shows at its right end: the scene and its size.

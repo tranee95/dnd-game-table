@@ -36,6 +36,7 @@ pub enum Icon {
     Eye,
     EyeOff,
     Stack,
+    Undo,
     Terrain,
     Walls,
     Props,
@@ -57,7 +58,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::Select,
         Self::Hand,
         Self::Brush,
@@ -72,6 +73,7 @@ impl Icon {
         Self::Eye,
         Self::EyeOff,
         Self::Stack,
+        Self::Undo,
         Self::Terrain,
         Self::Walls,
         Self::Props,
@@ -336,6 +338,16 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
         Command::TurnClockwise,
         false,
     ));
+    out.push(button(
+        Face::Icon(Icon::Undo),
+        "Ctrl+Z",
+        crate::tr!(
+            "Отменить последнее изменение. Ctrl+Z.",
+            "Undo the last edit. Ctrl+Z."
+        ),
+        Command::Undo,
+        false,
+    ));
     let mut edit = button(
         Face::Text(crate::tr!("Правка", "Edit").to_owned()),
         "",
@@ -467,6 +479,7 @@ pub const fn icon_file(icon: Icon) -> &'static str {
         Icon::TurnRight => "clockwise-rotation.svg",
         Icon::Eye => "eye-target.svg",
         Icon::EyeOff => "sight-disabled.svg",
+        Icon::Undo => "backward-time.svg",
         Icon::Stack => "stack.svg",
         Icon::Terrain => "grass.svg",
         Icon::Walls => "brick-wall.svg",
@@ -539,6 +552,7 @@ mod tests {
             Command::ToggleGrid,
             Command::TurnCounterclockwise,
             Command::TurnClockwise,
+            Command::Undo,
             Command::DrawMode,
             Command::FogMode,
             Command::ToggleCurtain,

@@ -291,7 +291,7 @@ pub(super) fn redraw_bar(
             .nth(index)
             .map_or("", |floor| &floor.name);
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-        let limit = ((window.width() - 245.0) / 18.0).clamp(5.0, 40.0) as usize;
+        let limit = ((window.width() - 290.0) / 30.0).clamp(1.0, 40.0) as usize;
         super::library_draw::clip(name, limit)
     };
     let gm_floor = floor_name(table.session.scene.active_floor());

@@ -67,6 +67,23 @@ pub enum FloorAction {
     Preview,
 }
 
+impl FloorAction {
+    #[must_use]
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Below => crate::tr!("Этаж ниже", "Floor below"),
+            Self::Above => crate::tr!("Этаж выше", "Floor above"),
+            Self::Add => crate::tr!("Добавить этаж выше", "Add floor above"),
+            Self::Rename => crate::tr!("Имя этажа", "Floor name"),
+            Self::Elevation => crate::tr!("Отметка пола, футы", "Floor elevation, feet"),
+            Self::Ceiling => crate::tr!("Высота потолка, футы", "Ceiling height, feet"),
+            Self::Preview => crate::tr!("Предпросмотр", "Preview"),
+            Self::ShowOnTable => crate::tr!("Показать этаж на столе", "Show floor on table"),
+            Self::ToggleContour => crate::tr!("Контур нижнего этажа", "Lower floor outline"),
+        }
+    }
+}
+
 #[must_use]
 pub fn new_scene_fields(r: TileRect) -> [(SceneField, TileRect); 3] {
     let field = TileRect {

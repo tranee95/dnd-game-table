@@ -1511,6 +1511,7 @@ impl Session {
             // Saving, leaving and the note dialog need the registry: the autosave does them.
             Command::SaveScene
             | Command::Floors
+            | Command::FloorAction(_)
             | Command::SceneAudio
             | Command::CampaignHandouts
             | Command::PrepareHandouts

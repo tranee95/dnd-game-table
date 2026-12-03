@@ -16,7 +16,7 @@ pub(super) fn update_gm_status(
     screen: Res<Screen>,
     mut fresh: Local<u8>,
     mut last_cell: Local<Option<CellPos>>,
-    mut last_width: Local<f32>,
+    mut last_width: Local<u32>,
     pack: Option<Res<Pack>>,
     mut status: Query<(&mut Text2d, &mut Transform, &mut Anchor), With<GmStatus>>,
     gm_window: Query<&Window, With<PrimaryWindow>>,
@@ -47,11 +47,11 @@ pub(super) fn update_gm_status(
     let cell = window
         .cursor_position()
         .and_then(|c| gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.session.scene.grid()));
-    if !table.is_changed() && *fresh == 0 && *last_cell == cell && *last_width == bar.w {
+    if !table.is_changed() && *fresh == 0 && *last_cell == cell && *last_width == bar.w.to_bits() {
         return;
     }
     *last_cell = cell;
-    *last_width = bar.w;
+    *last_width = bar.w.to_bits();
     *fresh = fresh.saturating_sub(1);
     let v = &table.session.viewport;
     let screen = v.screen();

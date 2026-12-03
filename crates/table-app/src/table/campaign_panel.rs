@@ -463,12 +463,10 @@ pub(super) fn draw(
         pen.button(layout.tab, crate::tr!("Сцены", "Scenes"), BUTTON);
         if *screen == Screen::Edit {
             let (label, active) = super::audio::live_label(&library);
-            let label = if layout.audio.w < 320.0 {
-                crate::tr!("Звук", "Audio")
-            } else {
-                &label
-            };
-            pen.button(layout.audio, label, if active { ACTIVE } else { BUTTON });
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let max_chars = ((layout.audio.w - 12.0) / 8.5).max(1.0) as usize;
+            let label = super::library_draw::clip(&label, max_chars);
+            pen.button(layout.audio, &label, if active { ACTIVE } else { BUTTON });
         }
         return;
     }

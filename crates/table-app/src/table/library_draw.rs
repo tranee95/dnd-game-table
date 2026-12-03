@@ -721,11 +721,9 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
             "",
             crate::tr!("Закрыть", "Close"),
         ),
-        Dialog::FloorValue { action, .. } => (
-            floor_action_title(*action).to_owned(),
-            "",
-            crate::tr!("Готово", "Done"),
-        ),
+        Dialog::FloorValue { action, .. } => {
+            (action.title().to_owned(), "", crate::tr!("Готово", "Done"))
+        }
         Dialog::DeleteScene { name, .. } => (
             crate::tr_format!("Удалить «{}»?", "Delete “{}”?", clip(name, 28)),
             crate::tr!(
@@ -981,20 +979,6 @@ fn marked(label: &str, checked: bool) -> String {
     format!("{mark}  {label}")
 }
 
-fn floor_action_title(action: FloorAction) -> &'static str {
-    match action {
-        FloorAction::Below => crate::tr!("Этаж ниже", "Floor below"),
-        FloorAction::Above => crate::tr!("Этаж выше", "Floor above"),
-        FloorAction::Add => crate::tr!("Добавить этаж выше", "Add floor above"),
-        FloorAction::Rename => crate::tr!("Имя этажа", "Floor name"),
-        FloorAction::Elevation => crate::tr!("Отметка пола, футы", "Floor elevation, feet"),
-        FloorAction::Ceiling => crate::tr!("Высота потолка, футы", "Ceiling height, feet"),
-        FloorAction::Preview => crate::tr!("Предпросмотр", "Preview"),
-        FloorAction::ShowOnTable => crate::tr!("Показать этаж на столе", "Show floor on table"),
-        FloorAction::ToggleContour => crate::tr!("Контур нижнего этажа", "Lower floor outline"),
-    }
-}
-
 #[allow(clippy::cast_precision_loss)]
 fn draw_floor_preview(
     pen: &mut Pen,
@@ -1085,7 +1069,7 @@ fn draw_floor_panel(pen: &mut Pen, r: TileRect, panel: &FloorPanel, hover: Optio
         Anchor::CENTER_LEFT,
     );
     for (action, rect) in floor_panel_buttons(r) {
-        let title = floor_action_title(action);
+        let title = action.title();
         let label = if action == FloorAction::ToggleContour {
             marked(title, panel.contour && panel.below)
         } else {
