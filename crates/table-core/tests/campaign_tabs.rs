@@ -14,17 +14,12 @@ fn live_panel_leaves_the_palette_and_footer_accessible() {
 #[test]
 fn footer_routes_to_scenes_or_live_audio_from_every_tab() {
     let layout = PanelLayout::new(1280.0, 720.0, Some(90.0), true);
-    for active in [
-        None,
-        Some(Tab::Scenes),
-        Some(Tab::Audio),
-        Some(Tab::Handouts),
+    for (active, scenes) in [
+        (None, PanelAction::Open(Tab::Scenes)),
+        (Some(Tab::Scenes), PanelAction::Close),
+        (Some(Tab::Audio), PanelAction::Close),
+        (Some(Tab::Handouts), PanelAction::Close),
     ] {
-        let scenes = if active == Some(Tab::Scenes) {
-            PanelAction::Close
-        } else {
-            PanelAction::Open(Tab::Scenes)
-        };
         let hit = |rect: table_core::registry::TileRect| {
             layout.navigation(true, active, rect.x + 1.0, rect.y + 1.0)
         };
