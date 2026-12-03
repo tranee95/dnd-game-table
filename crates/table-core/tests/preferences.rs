@@ -83,15 +83,17 @@ fn settings_offer_both_roles_for_every_connected_display() {
 
 #[test]
 fn language_switch_reaches_the_library_and_editor() {
+    use table_core::menu::{Command, MenuInfo};
     use table_core::pack::pack_from_ron;
     use table_core::screens::{RegistryButton, RegistryMode, header_buttons};
     use table_core::spells::SPELLS;
-    use table_core::toolbar::menu_titles;
+    use table_core::toolbar::{menu_bar, menu_titles};
     use table_core::tools::Mode;
 
     let pack = pack_from_ron(include_str!("../../../assets/packs/dndavid/pack.ron")).unwrap();
     set_language(Language::English);
     let titles = menu_titles();
+    let menus = menu_bar(&table_core::demo::demo_tavern(), &MenuInfo::default());
     let buttons = header_buttons(900.0, RegistryMode::Browse, 0);
     assert_picker_layout();
     let spell = SPELLS[0].display_name();
@@ -104,6 +106,12 @@ fn language_switch_reaches_the_library_and_editor() {
     assert_eq!(
         titles,
         ["File", "Map", "Scene", "Spells", "Notes", "View", "Floors"]
+    );
+    let view = menus.iter().find(|menu| menu.title == "View").unwrap();
+    assert!(
+        view.entries
+            .iter()
+            .any(|item| item.command == Some(Command::ToggleGrid))
     );
     assert!(
         buttons

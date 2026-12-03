@@ -502,11 +502,11 @@ mod tests {
     fn file_saves_and_goes_back_and_view_holds_grid_zoom_and_layers() {
         let menus = menu_bar(&demo_tavern(), &info());
         let file = &menus[0];
-        assert_eq!(file.title, "Файл");
+        assert_eq!(file.title, crate::tr!("Файл", "File"));
         let got: Vec<Command> = file.entries.iter().filter_map(|e| e.command).collect();
         assert_eq!(got, [Command::SaveScene, Command::ToRegistry]);
-        let view = menus.last().unwrap();
-        assert_eq!(view.title, "Вид");
+        let is_view = |menu: &&BarMenu| menu.title == crate::tr!("Вид", "View");
+        let view = menus.iter().find(is_view).unwrap();
         let got: Vec<Command> = view.entries.iter().filter_map(|e| e.command).collect();
         for c in [
             Command::ToggleGrid,
@@ -524,7 +524,8 @@ mod tests {
         };
         let menus = menu_bar(&demo_tavern(), &grid_on);
         let grid = menus
-            .last()
+            .iter()
+            .find(is_view)
             .unwrap()
             .entries
             .iter()
