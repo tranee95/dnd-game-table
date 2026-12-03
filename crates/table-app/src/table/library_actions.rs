@@ -16,8 +16,8 @@ use table_core::screens::{
     CampaignButton, FloorAction, RegistryButton, TileAction, ceiling_height, new_scene_size,
 };
 use table_core::store::{
-    add_registry_campaign_entry, create_scene, free_file_name, read_scene, restore_scene,
-    save_campaign, save_scene, trash_campaign, trash_scene,
+    add_registry_campaign_entry, create_campaign, create_scene, free_file_name, read_scene,
+    restore_scene, save_campaign, save_scene, trash_campaign, trash_scene,
 };
 
 use super::library::{Button, Ctx, Dialog, Library, Opened, Screen, navigate};
@@ -448,7 +448,7 @@ fn new_campaign(library: &mut Library, name: &str, screen: &mut Screen) {
         name
     };
     let file = free_file_name(&library.campaigns_dir, name);
-    if let Err(e) = save_campaign(&library.campaigns_dir, &file, &Campaign::new(name)) {
+    if let Err(e) = create_campaign(&library.campaigns_dir, &file, &Campaign::new(name)) {
         library.notice = Some(crate::tr_format!(
             "Кампания не создалась: {e}",
             "Could not create campaign: {e}"

@@ -68,6 +68,7 @@ fn interrupted_batch_preserves_finished_items_and_retries_only_the_incomplete_pa
         fs::read_to_string(&manifest).unwrap()
     );
     fs::write(&manifest, annotated).unwrap();
+    one = load_campaigns(&campaigns).0.remove(0).1;
     let before = fs::read(&manifest).unwrap();
     interrupted(&registry, &campaigns, "second");
     assert_ne!(fs::read(&manifest).unwrap(), before);
@@ -258,6 +259,61 @@ fn snapshot_reports_a_busy_writer_and_then_works_with_a_read_only_lock_file() {
     let ((entries, _), (loaded, _)) = snapshot.unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(loaded[0].1, one);
+}
+
+#[test]
+fn two_campaign_creators_that_selected_the_same_name_preserve_the_first_manifest() {
+    use table_core::store::create_campaign;
+
+    let root = tempfile::tempdir().unwrap();
+    let campaigns = root.path();
+    let first_name = free_file_name(campaigns, "game");
+    let second_name = free_file_name(campaigns, "game");
+    assert_eq!(first_name, second_name);
+    let mut first = Campaign::new("game");
+    first.players.push("First window".into());
+    let mut second = Campaign::new("game");
+    second.players.push("Second window".into());
+    create_campaign(campaigns, &first_name, &first).unwrap();
+    let manifest = scene_path(campaigns, &first_name);
+    let original = fs::read(&manifest).unwrap();
+    assert!(create_campaign(campaigns, &second_name, &second).is_err());
+    assert_eq!(fs::read(&manifest).unwrap(), original);
+    assert_eq!(load_campaigns(campaigns).0.len(), 1);
+    let retry = free_file_name(campaigns, "game");
+    create_campaign(campaigns, &retry, &second).unwrap();
+    assert_eq!(fs::read(manifest).unwrap(), original);
+    assert_eq!(load_campaigns(campaigns).0.len(), 2);
+}
+
+#[test]
+fn publication_rejects_a_byte_change_to_the_version_an_editor_loaded() {
+    let root = tempfile::tempdir().unwrap();
+    let registry = root.path().join("registry");
+    let campaigns = root.path().join("campaigns");
+    save_campaign(&campaigns, "one", &Campaign::new("one")).unwrap();
+    let mut editor = load_campaigns(&campaigns).0.remove(0).1;
+    let manifest = scene_path(&campaigns, "one");
+    let annotated = format!(
+        "{}\n// new annotation\n",
+        fs::read_to_string(&manifest).unwrap()
+    );
+    fs::write(&manifest, &annotated).unwrap();
+    assert!(
+        add_registry_campaign_entry(
+            &registry,
+            &campaigns,
+            "one",
+            &mut editor,
+            "room",
+            &room("room")
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), annotated);
+    assert!(!registry.join(".campaign-entry/intent").exists());
+    assert!(!scene_path(&registry, "room").exists());
+    assert!(editor.scenes().is_empty());
 }
 
 #[test]

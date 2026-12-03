@@ -114,6 +114,38 @@ fn cells(scene: &Scene) -> Vec<table_core::scene::Cell> {
 }
 
 #[test]
+fn entering_campaigns_retries_an_initially_locked_library_and_preserves_a_prior_snapshot() {
+    use table_core::campaign::Campaign;
+    use table_core::screens::{data_campaigns_dir, data_scenes_dir};
+    use table_core::store::save_campaign;
+
+    let root = tempfile::tempdir().unwrap();
+    let campaigns = data_campaigns_dir(root.path());
+    save_campaign(&campaigns, "one", &Campaign::new("First")).unwrap();
+    let journal = data_scenes_dir(root.path()).join(".campaign-entry");
+    std::fs::create_dir_all(&journal).unwrap();
+    let writer = std::fs::File::create(journal.join("lock")).unwrap();
+    writer.try_lock().unwrap();
+    let (mut app, _, _) = setup(root.path());
+    app.world_mut().resource_mut::<Library>().reload();
+    assert!(app.world().resource::<Library>().notice.is_some());
+    assert!(app.world().resource::<Library>().campaigns.is_empty());
+    writer.unlock().unwrap();
+    app.world_mut().insert_resource(Screen::Campaigns);
+    app.update();
+    assert_eq!(app.world().resource::<Library>().campaigns.len(), 1);
+    assert!(app.world().resource::<Library>().notice.is_none());
+    writer.try_lock().unwrap();
+    save_campaign(&campaigns, "two", &Campaign::new("Second")).unwrap();
+    app.world_mut().resource_mut::<Library>().reload();
+    assert_eq!(app.world().resource::<Library>().campaigns.len(), 1);
+    writer.unlock().unwrap();
+    app.world_mut().insert_resource(Screen::Registry);
+    app.update();
+    assert_eq!(app.world().resource::<Library>().campaigns.len(), 2);
+}
+
+#[test]
 fn dropped_scene_respects_modal_and_consumes_navigation_click() {
     use table_core::campaign::Campaign;
     use table_core::store::{save_campaign, save_scene, scene_path};

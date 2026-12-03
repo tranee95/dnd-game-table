@@ -222,7 +222,12 @@ pub fn add_registry_campaign_entry(
     let _writer = manifest_lock(campaigns, campaign_file)?;
     let manifest = scene_path(&campaigns.canonicalize()?, campaign_file);
     let original = read_checked(&manifest)?;
-    if campaign_from_ron(&original)? != *campaign {
+    let before = digest(&original);
+    let stale = match campaign.saved_revision.expected_at(&manifest) {
+        Some(expected) => expected != before,
+        None => campaign_from_ron(&original)? != *campaign,
+    };
+    if stale {
         return Err(FileError::Invalid(
             "campaign changed on disk; reopen it before adding a scene".into(),
         )
@@ -242,7 +247,7 @@ pub fn add_registry_campaign_entry(
     let intent = Intent {
         campaign: campaign_file.to_owned(),
         registry: file.to_owned(),
-        before: digest(&original),
+        before,
         after: digest(&after),
     };
     let text = ron::to_string(&intent).map_err(|e| FileError::Invalid(e.to_string()))?;

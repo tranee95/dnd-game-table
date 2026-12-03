@@ -38,7 +38,7 @@ impl SavedRevision {
         *self.current() = Some((path, digest));
     }
 
-    fn verify(&self, path: &Path) -> Result<(), StoreError> {
+    fn expected_at(&self, path: &Path) -> Option<String> {
         if let Some((source, expected)) = self.current().as_ref()
             && (source == path
                 || source
@@ -46,7 +46,15 @@ impl SavedRevision {
                     .ok()
                     .zip(path.canonicalize().ok())
                     .is_some_and(|(source, target)| source == target))
-            && campaign_entry::manifest_digest(path)?.as_ref() != Some(expected)
+        {
+            return Some(expected.clone());
+        }
+        None
+    }
+
+    fn verify(&self, path: &Path) -> Result<(), StoreError> {
+        if let Some(expected) = self.expected_at(path)
+            && campaign_entry::manifest_digest(path)?.as_ref() != Some(&expected)
         {
             return Err(FileError::Invalid(
                 "campaign changed on disk; reopen it before saving".into(),
@@ -179,8 +187,12 @@ pub fn save_scene(dir: &Path, file: &str, scene: &Scene) -> Result<(), StoreErro
 /// # Errors
 /// Returns an error for invalid scenes, filesystem failures and filename collisions.
 pub fn create_scene(dir: &Path, file: &str, scene: &Scene) -> Result<(), StoreError> {
-    use std::io::Write;
     let text = scene_to_ron(scene)?;
+    create_manifest(dir, file, &text)
+}
+
+fn create_manifest(dir: &Path, file: &str, text: &str) -> Result<(), StoreError> {
+    use std::io::Write;
     std::fs::create_dir_all(dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(text.as_bytes())?;
@@ -320,6 +332,21 @@ pub fn save_campaign(dir: &Path, file: &str, campaign: &Campaign) -> Result<(), 
     campaign.saved_revision.verify(&path)?;
     let text = campaign_to_ron(campaign)?;
     atomic_write(&path, text.as_bytes())?;
+    campaign
+        .saved_revision
+        .remember(path, campaign_entry::digest(&text));
+    Ok(())
+}
+
+/// Creates a new campaign under the filename previously chosen by its editor.
+///
+/// # Errors
+/// Returns an error if the filename is taken, the manifest is busy, or saving fails.
+pub fn create_campaign(dir: &Path, file: &str, campaign: &Campaign) -> Result<(), StoreError> {
+    let _writer = campaign_entry::manifest_lock(dir, file)?;
+    let path = scene_path(&dir.canonicalize()?, file);
+    let text = campaign_to_ron(campaign)?;
+    create_manifest(dir, file, &text)?;
     campaign
         .saved_revision
         .remember(path, campaign_entry::digest(&text));
