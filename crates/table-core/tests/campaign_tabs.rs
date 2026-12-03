@@ -69,3 +69,20 @@ fn short_dock_pages_keep_each_control_reachable_below_wrapped_tools() {
         );
     }
 }
+
+#[test]
+fn scene_names_fit_between_the_drag_handle_today_marker_and_action() {
+    for (w, bars) in [(420.0, None), (1280.0, None), (1280.0, Some(124.0))] {
+        let dock = PanelLayout::new(w, 720.0, bars, false);
+        let (row, drag, action) = dock.row(1);
+        for (reorder, today) in [(true, true), (false, true), (false, false)] {
+            let (title, marker) = dock.row_labels(1, reorder, today);
+            assert!(row.contains_rect(title));
+            assert!(dock.body.contains_rect(title));
+            assert!(title.w > 0.0);
+            assert!(title.x >= if reorder { drag.x + drag.w } else { row.x });
+            assert!(title.x + title.w <= marker.map_or(action.x, |m| m.x) + 0.01);
+            assert_eq!(marker.is_some(), today && !reorder);
+        }
+    }
+}
