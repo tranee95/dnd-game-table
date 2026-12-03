@@ -86,7 +86,7 @@ mod tests {
                 logo.y + logo.h + START_LOGO_GAP <= first.y + 0.01,
                 "room for the question above the buttons at {width}×{height}"
             );
-            assert!(close(logo.x, first.x), "aligned with menu heading");
+            assert!(close(logo.x + logo.w / 2.0, width / 2.0), "centred");
             assert!(
                 close(logo.w / logo.h, PICTURE.0 / PICTURE.1),
                 "not stretched"

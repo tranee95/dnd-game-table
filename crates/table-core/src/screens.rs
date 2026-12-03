@@ -808,9 +808,12 @@ mod tests {
         let buttons = start_buttons(1280.0, 720.0);
         let items: Vec<StartItem> = buttons.iter().map(|(i, _)| *i).collect();
         assert_eq!(items, [StartItem::Editor, StartItem::Session]);
-        for (_, r) in &buttons {
-            assert!(inside(*r, 1280.0, 720.0));
-            assert!(r.x + r.w <= 640.0, "leave the right column free");
+        for (width, height) in [(420.0, 448.0), (1280.0, 720.0)] {
+            for (_, r) in start_buttons(width, height) {
+                assert!(inside(r, width, height));
+                assert!((r.x + r.w / 2.0 - width / 2.0).abs() < 0.01);
+                assert!(r.y + r.h <= height - 128.0, "space above the footer");
+            }
         }
         assert!(
             buttons[0].1.y + buttons[0].1.h <= buttons[1].1.y,
