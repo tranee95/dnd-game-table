@@ -825,8 +825,9 @@ mod tests {
             assert!(r.w >= f32::from(letters) * 7.0, "{label} fits");
             assert!(r.y + r.h <= search_rect(1280.0).y, "above the search");
         }
-        for mode in [RegistryMode::Trash, RegistryMode::Pick] {
-            let only = header_buttons(1280.0, mode, 3);
+        assert_eq!(header_buttons(1280.0, RegistryMode::Pick, 3), buttons);
+        {
+            let only = header_buttons(1280.0, RegistryMode::Trash, 3);
             assert_eq!(only.len(), 1);
             assert_eq!(only[0].0, RegistryButton::Back);
         }

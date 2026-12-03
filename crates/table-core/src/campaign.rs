@@ -403,6 +403,21 @@ mod tests {
     }
 
     #[test]
+    fn campaign_trash_restores_the_same_copy_once() {
+        let mut campaign = Campaign::new("test");
+        let id = campaign.add_scene_copy(&crypt(), Some("crypt".into()));
+        campaign.rename_scene(id, "edited");
+        assert!(campaign.trash_scene(id));
+        assert!(!campaign.trash_scene(id));
+        assert!(campaign.scene(id).is_none());
+        assert_eq!(campaign.trash().len(), 1);
+        assert!(campaign.restore_scene(id));
+        assert!(!campaign.restore_scene(id));
+        assert_eq!(campaign.scene(id).unwrap().name, "edited");
+        campaign.validate().unwrap();
+    }
+
+    #[test]
     fn unknown_scene_cannot_be_opened() {
         let mut c = Campaign::new("x");
         assert!(!c.open_scene(CampaignSceneId(42)));
