@@ -214,7 +214,7 @@ impl Panel {
             library.audio_panel = Some(panel);
         } else {
             preview.stop();
-            library.audio_panel_closed = true;
+            library.closed_this_frame.audio = true;
         }
     }
 

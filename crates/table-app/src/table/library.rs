@@ -361,6 +361,13 @@ pub(super) enum Opened {
     Campaign { file: String, id: CampaignSceneId },
 }
 
+/// A dismissed panel owns the key or click that closed it until the next input frame.
+#[derive(Default)]
+pub(super) struct ClosedPanels {
+    dialog: bool,
+    pub(super) audio: bool,
+}
+
 /// The scenes, campaigns and the state of their screens.
 #[derive(Resource)]
 pub(super) struct Library {
@@ -382,7 +389,7 @@ pub(super) struct Library {
     /// The tile menu: which tile, and where it opened.
     pub menu: Option<(String, Vec2)>,
     pub dialog: Option<Dialog>,
-    dialog_closed_this_frame: bool,
+    pub(super) closed_this_frame: ClosedPanels,
     pub generator: Option<super::generator::Generator>,
     pub audio_panel: Option<super::audio::Panel>,
     pub live_audio: table_core::audio::LiveAudio,
@@ -390,8 +397,6 @@ pub(super) struct Library {
     pub live_audio_error: Option<String>,
     pub handouts: super::handouts::HandoutUi,
     pub audio_output: Option<super::audio::Output>,
-    /// Consume the Escape or click that closed audio before the editor reads it.
-    pub audio_panel_closed: bool,
     note_text_history: std::collections::VecDeque<String>,
     pub hover: Option<Hover>,
     /// The last thing that happened, shown at the bottom: imports, errors.
@@ -436,7 +441,7 @@ impl Library {
             picking: false,
             menu: None,
             dialog: None,
-            dialog_closed_this_frame: false,
+            closed_this_frame: ClosedPanels::default(),
             generator: None,
             audio_panel: None,
             live_audio: table_core::audio::LiveAudio::default(),
@@ -444,7 +449,6 @@ impl Library {
             live_audio_error: None,
             handouts: super::handouts::HandoutUi::default(),
             audio_output: None,
-            audio_panel_closed: false,
             note_text_history: std::collections::VecDeque::new(),
             hover: None,
             pending_load: notice
@@ -460,7 +464,7 @@ impl Library {
     }
 
     pub fn dialog_captures_input(&self) -> bool {
-        self.dialog.is_some() || self.dialog_closed_this_frame
+        self.dialog.is_some() || self.closed_this_frame.dialog
     }
 
     pub fn handouts_capture_input(&self) -> bool {
@@ -470,7 +474,7 @@ impl Library {
     }
 
     pub fn audio_captures_input(&self) -> bool {
-        self.audio_panel.is_some() || self.audio_panel_closed
+        self.audio_panel.is_some() || self.closed_this_frame.audio
     }
 
     fn load_due(&self, entering_menu: bool) -> bool {
@@ -1313,7 +1317,7 @@ pub(super) fn screen_input(
     let Ok((entity, window, icon)) = gm_windows.single() else {
         return;
     };
-    library.bypass_change_detection().dialog_closed_this_frame = false;
+    library.bypass_change_detection().closed_this_frame.dialog = false;
     if *screen != Screen::Edit && library.load_due(screen.is_changed()) {
         library.reload();
     }
@@ -1421,7 +1425,7 @@ pub(super) fn screen_input(
     screen.set_if_neq(next_screen);
     // A key that dismisses a dialog belongs to that dialog for this frame.
     if *screen == Screen::Edit && library.dialog.is_none() {
-        library.bypass_change_detection().dialog_closed_this_frame = editor_dialog;
+        library.bypass_change_detection().closed_this_frame.dialog = editor_dialog;
         return;
     }
     let themes = theme_names(pack.as_deref());
@@ -1460,7 +1464,7 @@ pub(super) fn screen_input(
             mouse.reset(MouseButton::Left);
         }
         if editor_dialog && library.dialog.is_none() {
-            library.bypass_change_detection().dialog_closed_this_frame = true;
+            library.bypass_change_detection().closed_this_frame.dialog = true;
         }
         screen.set_if_neq(next_screen);
     }
@@ -1505,8 +1509,8 @@ fn audio_panel_input(
     keys: &mut MessageReader<KeyboardInput>,
     commands: &mut Commands,
 ) -> bool {
-    if library.audio_panel_closed {
-        library.audio_panel_closed = false;
+    if library.closed_this_frame.audio {
+        library.closed_this_frame.audio = false;
     }
     if library.audio_panel.is_none() {
         return false;
