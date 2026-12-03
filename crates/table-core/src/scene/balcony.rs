@@ -68,6 +68,30 @@ pub struct FloorPosition {
 }
 
 impl Scene {
+    /// The lower floor visible through openings and unbuilt cells of this balcony.
+    pub(crate) fn projected_lower_floor(&self) -> Option<usize> {
+        self.balcony()
+            .iter()
+            .any(|(&pos, mark)| {
+                (mark.deck || mark.opening)
+                    && self
+                        .cell(pos)
+                        .is_some_and(|c| c.kind == super::CellKind::Floor)
+            })
+            .then(|| self.adjacent_floor(false))
+            .flatten()
+    }
+
+    /// Outside material is drawn on ordinary maps. Balcony cutaways expose the lower floor.
+    pub(crate) fn active_surface_at(&self, pos: CellPos, projects_lower: bool) -> bool {
+        self.cell(pos).is_some_and(|c| {
+            !projects_lower
+                || (c.kind != super::CellKind::Void
+                    && !(c.kind == super::CellKind::Floor
+                        && self.balcony().get(&pos).is_some_and(|m| m.opening)))
+        })
+    }
+
     #[must_use]
     pub fn balcony(&self) -> &std::collections::BTreeMap<CellPos, BalconyCell> {
         &self.balcony

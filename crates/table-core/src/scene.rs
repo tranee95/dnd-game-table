@@ -93,7 +93,7 @@ impl GateSide {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub enum CellKind {
-    /// Nothing drawn yet: outside the map.
+    /// The theme's outdoor terrain, or open air in a balcony cutaway.
     #[default]
     Void,
     Floor,
@@ -125,7 +125,11 @@ impl CellKind {
             | Self::Gate { open: true }
             | Self::GateLeaf { open: true, .. } => Blocks::NONE,
             // Both allow light through. Movement uses a separate terrain rule for outdoors.
-            Self::Void | Self::Window => Blocks {
+            Self::Void => Blocks {
+                movement: true,
+                ..Blocks::NONE
+            },
+            Self::Window => Blocks {
                 light: false,
                 ..Blocks::ALL
             },

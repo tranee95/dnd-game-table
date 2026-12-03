@@ -15,26 +15,13 @@ fn cell(p: Point) -> CellPos {
     CellPos::new(p.x.floor() as u32, p.y.floor() as u32)
 }
 
-fn playable(map: &Scene, pos: CellPos) -> bool {
-    map.cell(pos).is_some_and(|c| c.kind != CellKind::Void)
-        && !map.balcony().get(&pos).is_some_and(|m| m.opening)
-}
-
 #[must_use]
 pub fn can_cast_from(map: &Scene, pos: CellPos) -> bool {
-    playable(map, pos) && !blocked(map, pos)
+    map.active_surface_at(pos, map.projected_lower_floor().is_some()) && !blocked(map, pos)
 }
 
 fn blocked(map: &Scene, pos: CellPos) -> bool {
-    map.cell(pos).is_none_or(|c| {
-        if c.kind == CellKind::Void {
-            // Empty space above a mapped lower floor can carry a wave.
-            map.lower_floor_cell(pos)
-                .is_none_or(|lower| lower.kind == CellKind::Void)
-        } else {
-            map.blocks_at(pos).areas
-        }
-    })
+    map.blocks_at(pos).areas
 }
 
 fn elevation(map: &Scene) -> f64 {
@@ -90,7 +77,7 @@ fn aperture(upper: &Scene, pos: CellPos, start: Point, end: Point) -> bool {
         }
     }
     upper.cell(pos).is_some_and(|c| c.kind == CellKind::Void)
-        && upper.balcony().values().any(|m| m.deck || m.opening)
+        && upper.projected_lower_floor().is_some()
 }
 
 fn segment(
@@ -206,10 +193,7 @@ pub fn preview(
         return Ok(volume_slices(maps, target, area.origin, target, area));
     }
     let mut result = vec![Vec::new(); maps.len()];
-    result[target] = covered(&maps[target], &area)
-        .into_iter()
-        .filter(|&p| playable(&maps[target], p))
-        .collect();
+    result[target] = covered(&maps[target], &area);
     let Shape::Sphere { radius_ft } = area.shape else {
         return Ok(result);
     };
@@ -281,6 +265,7 @@ fn volume_slices(
         .enumerate()
         .map(|(i, map)| {
             let mut slice = Vec::new();
+            let projects_lower = map.projected_lower_floor().is_some();
             let dz = height(i);
             for y in (origin.y - radius).max(0.0) as u32
                 ..=((origin.y + radius) as u32).min(map.grid().rows() - 1)
@@ -302,7 +287,7 @@ fn volume_slices(
                             a.contains(area.shape, p.x - origin.x, p.y - origin.y, dz)
                         }),
                     };
-                    if !in_volume || !playable(map, pos) {
+                    if !in_volume || !map.active_surface_at(pos, projects_lower) {
                         continue;
                     }
                     let from = if matches!(area.shape, Shape::Cylinder { .. }) {
@@ -329,6 +314,10 @@ fn sphere_slices(
     radius: f32,
     result: &mut [Vec<CellPos>],
 ) {
+    let projects_lower: Vec<_> = maps
+        .iter()
+        .map(|map| map.projected_lower_floor().is_some())
+        .collect();
     let starts = super::start_cells(&maps[target], area.origin);
     let allowed_start = |p: Point| {
         let dx = p.x - area.origin.x;
@@ -338,7 +327,8 @@ fn sphere_slices(
             area.origin.y + dy.signum() * 0.0001,
         ));
         starts.contains(&(i64::from(first.x), i64::from(first.y)))
-            || !playable(&maps[target], first) && !blocked(&maps[target], first)
+            || !maps[target].active_surface_at(first, projects_lower[target])
+                && !blocked(&maps[target], first)
     };
     let mut best = HashMap::new();
     let mut queue = BinaryHeap::new();
@@ -360,7 +350,7 @@ fn sphere_slices(
                 let direct = area.reach == Reach::Through
                     || (allowed_start(p) && segment(maps, target, area.origin, i, p).is_ok());
                 if direct {
-                    if i != target && playable(map, pos) {
+                    if i != target && map.active_surface_at(pos, projects_lower[i]) {
                         result[i].push(pos);
                     }
                     if area.reach == Reach::Spread {
@@ -404,7 +394,9 @@ fn sphere_slices(
                     {
                         continue;
                     }
-                    if best.insert(dest, total).is_none() && playable(other, pos) {
+                    if best.insert(dest, total).is_none()
+                        && other.active_surface_at(pos, projects_lower[floor])
+                    {
                         result[floor].push(pos);
                     }
                     queue.push(Reverse((total, dest)));

@@ -31,11 +31,7 @@ impl<'a> TavernView<'a> {
     pub fn new(scene: &'a Scene, floor: usize) -> Self {
         let active = scene.at_floor(floor);
         let lower = active
-            .balcony()
-            .iter()
-            .any(|(&pos, mark)| (mark.deck || mark.opening) && floor_surface(&active, pos))
-            .then(|| active.adjacent_floor(false))
-            .flatten()
+            .projected_lower_floor()
             .map(|index| scene.at_floor(index));
         let upper = active
             .adjacent_floor(true)
@@ -59,17 +55,7 @@ impl<'a> TavernView<'a> {
 
     #[must_use]
     pub fn active_surface(&self, pos: CellPos) -> bool {
-        if self.lower.is_none() {
-            return true;
-        }
-        let cell = self.active.cell(pos);
-        let opening = cell.is_some_and(|cell| cell.kind == CellKind::Floor)
-            && self
-                .active
-                .balcony()
-                .get(&pos)
-                .is_some_and(|mark| mark.opening);
-        cell.is_some_and(|cell| cell.kind != CellKind::Void) && !opening
+        self.active.active_surface_at(pos, self.lower.is_some())
     }
 
     /// Spell tints and bursts use the fog of the projected surface.
