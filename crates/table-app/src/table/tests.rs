@@ -667,9 +667,15 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
         .toggle();
     app.update();
     let closed = super::campaign_panel::layout(1280.0, 720.0, false, false);
-    click_rect(&mut app, window, closed.tab);
     click_rect(&mut app, window, closed.previous);
-    press(&mut app, window, KeyCode::Escape, "");
+    assert_eq!(
+        app.world()
+            .resource::<library::Library>()
+            .scene_panel
+            .selection
+            .selected(),
+        Some(mill_id)
+    );
     press(&mut app, window, KeyCode::Escape, "");
 
     let (_, _, resume) = table_core::screens::campaign_buttons(1280.0, true)
@@ -1750,10 +1756,11 @@ fn evening_in_a_migrated_campaign() {
         }
         panic!("compact audio control at {x}, {y} was unreachable");
     };
-    compact_click(&mut app, 105.0, 156.0); // Open the library
-    compact_click(&mut app, 210.0, 224.0); // Select the first recording
     let compact = super::campaign_panel::layout(420.0, 448.0, true, false);
-    compact_click(&mut app, 80.0, compact.content.h - 88.0); // Play as music on the table
+    let width = compact.content.w;
+    compact_click(&mut app, width * 0.25, 156.0); // Open the library
+    compact_click(&mut app, width * 0.5, 224.0); // Select the first recording
+    compact_click(&mut app, width * 0.2, compact.content.h - 88.0); // Play as music on the table
     assert_eq!(current(&app, music).unwrap().track, tracks[0]);
     assert_eq!(current(&app, ambience).unwrap().id, rain);
     assert!(
@@ -2013,7 +2020,7 @@ fn stair_click(
     let row = entries
         .iter()
         .position(|e| e.command == Some(command))
-        .unwrap();
+        .unwrap_or_else(|| panic!("missing stair action {command:?} at {cell:?}: {entries:?}"));
     let layout = MenuLayout::place(first.left, first.top, entries.len(), 1280.0, 720.0);
     let (x, y) = layout.row_corner(row);
     app.world_mut()
