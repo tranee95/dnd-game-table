@@ -259,6 +259,9 @@ Screens: `Screen` decides which systems run. `Start` and library screens draw wi
 `library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
 Opening a scene: `library_actions::show_on_map` sets `Library.open`, calls `open_scene`,
 closes the curtain, switches to `Screen::Edit`.
+On the campaign screen and the live map, the Scenes panel draws and hit-tests the same
+ordered rows from `campaign_panel::rows`. **All locations** is a static heading below
+**For today**. Searching filters the locations, and an empty campaign has its own message.
 For campaigns, choosing a location (including Continue or Previous location) sets a GM-only
 selection. `preview::player_frame` uses the same entry viewport as `open_scene` and draws
 calibrated, turned terrain and props with the scene's light and fog. Cancel discards the selection and
