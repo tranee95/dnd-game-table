@@ -8,7 +8,7 @@
 
 ### Установка
 
-Для запуска на Windows нужна видеокарта с поддержкой Vulkan и установленный драйвер Vulkan.
+Для запуска приложения нужна видеокарта с поддержкой Vulkan и установленный драйвер Vulkan.
 
 1. Скачайте `dnd-table-setup-windows-x64.exe` из [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest) и запустите его. После установки откройте **D&D Game Table** из меню «Пуск». Установщик размещает игру в `%LOCALAPPDATA%/Programs/DnD Game Table/` для текущего пользователя.
 2. Для переносного запуска скачайте `dnd-table-windows-x64.zip`, распакуйте весь архив в папку, куда у вас есть право записи, и запускайте `dnd-table.exe` в её корне. Для собственного ярлыка используйте этот же файл.
@@ -95,7 +95,7 @@ The app interface is in Russian. The labels below match the interface so you can
 
 ### Installation
 
-The Windows app requires a Vulkan-capable GPU with a Vulkan driver installed.
+The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 
 1. Download and run `dnd-table-setup-windows-x64.exe` from [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest), then open **D&D Game Table** from the Start menu. Setup installs per user under `%LOCALAPPDATA%/Programs/DnD Game Table/`.
 2. For a portable copy, extract all of `dnd-table-windows-x64.zip` to a writable folder and run `dnd-table.exe` at its root. Point any shortcut at that executable.

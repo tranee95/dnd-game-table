@@ -103,7 +103,7 @@ Screens, files, library
 
 ## Windows release startup
 
-The Windows app requires a Vulkan-capable graphics driver. `crates/table-app/src/main.rs`
+All desktop builds require a Vulkan-capable graphics driver. `crates/table-app/src/main.rs`
 passes only `Backends::VULKAN` to Bevy's `RenderPlugin`. This selection takes precedence over
 `WGPU_BACKEND`, including when it requests DirectX 12. The backend chosen at startup is recorded
 with the adapter in `latest.log`.

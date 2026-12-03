@@ -19,10 +19,10 @@ use bevy::render::{
 use bevy::window::{ExitCondition, WindowResizeConstraints};
 
 fn render_plugin() -> RenderPlugin {
-    let mut settings = WgpuSettings::default();
-    if cfg!(target_os = "windows") {
-        settings.backends = Some(Backends::VULKAN);
-    }
+    let settings = WgpuSettings {
+        backends: Some(Backends::VULKAN),
+        ..default()
+    };
     RenderPlugin {
         render_creation: settings.into(),
         ..default()
