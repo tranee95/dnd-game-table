@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    tags: ['[0-9]+.[0-9]+.[0-9]+', '7.0.0a']
+    tags: ['[0-9]+.[0-9]+.[0-9]+', '[0-9]+.[0-9]+.[0-9]+a']
 
 permissions:
   contents: write
@@ -50,13 +50,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = $env:GITHUB_REF_NAME
-          $notes = (Get-Content -LiteralPath docs/RELEASE_NOTES.md -Raw).Replace('__TAG__', $tag)
+          $notes = Get-Content -LiteralPath docs/RELEASE_NOTES.md -Raw
+          $notes = $notes.Replace('](media/', "](https://raw.githubusercontent.com/$env:GITHUB_REPOSITORY/refs/tags/$tag/docs/media/")
+          $notes = $notes.Replace('](USER_GUIDE.md', "](https://github.com/$env:GITHUB_REPOSITORY/blob/$tag/docs/USER_GUIDE.md")
           Set-Content -LiteralPath target/github-release/notes.md -Value $notes -Encoding utf8
           $publishedTags = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name'
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          . ./tools/release-setup.ps1
+          $candidate = ConvertTo-ReleaseVersion $tag
           $newerTags = $publishedTags | Where-Object {
-            $published = $null
-            ($tag -ne "7.0.0a") -and [version]::TryParse($_, [ref]$published) -and $published -gt [version]$tag
+            $published = ConvertTo-ReleaseVersion $_
+            $null -ne $published -and $published -gt $candidate
           }
           $latest = if ($newerTags) { 'false' } else { 'true' }
           gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag "--latest=$latest" --title "D&D Game Table $tag" --notes-file target/github-release/notes.md target/github-release/dnd-table-setup-windows-x64.exe target/github-release/dnd-table-windows-x64.zip docs/USER_GUIDE.md docs/media/demo.gif

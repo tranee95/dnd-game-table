@@ -2,10 +2,12 @@
 $ErrorActionPreference = 'Stop'
 
 function ConvertTo-ReleaseVersion([string]$Tag) {
-    if ($Tag -cnotmatch '^(?:7\.0\.0a|(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$') { return }
-    if ($Tag -ceq '7.0.0a') {return [version]'7.0.0.0'}
+    if ($Tag -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)a?$') { return }
     $parsed = $null
-    if ([version]::TryParse($Tag, [ref]$parsed)) { [version]::new($parsed.Major,$parsed.Minor,$parsed.Build,1) }
+    if ([version]::TryParse($Tag.TrimEnd('a'), [ref]$parsed)) {
+        $revision = if ($Tag.EndsWith('a')) { 0 } else { 1 }
+        [version]::new($parsed.Major, $parsed.Minor, $parsed.Build, $revision)
+    }
 }
 
 function Test-Resources([string]$Path) {
