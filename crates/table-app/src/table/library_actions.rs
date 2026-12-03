@@ -628,8 +628,15 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
             }
         }
         Button::Campaign(CampaignButton::Continue) => {
-            if let Some(id) = library.current_campaign().and_then(|(_, c)| c.current()) {
-                super::campaign_panel::select(ctx.library, id);
+            if let Some((file, campaign)) = library.current_campaign()
+                && let Some((id, scene)) = campaign.resume_scene()
+            {
+                let opened = Opened::Campaign {
+                    file: file.clone(),
+                    id,
+                };
+                let scene = scene.clone();
+                show_on_map(ctx, scene, opened, false);
             }
         }
     }
