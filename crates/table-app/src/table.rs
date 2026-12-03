@@ -219,7 +219,11 @@ impl Plugin for TablePlugin {
                         draw::portal_motion::animate,
                         spells::glow_spells,
                     ),
-                    (library::show_curtain, image_board::draw),
+                    (
+                        library::show_curtain,
+                        image_board::draw,
+                        handouts::menu_picture,
+                    ),
                     campaign_panel::draw,
                 )
                     .chain()

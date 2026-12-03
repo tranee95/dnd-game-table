@@ -1248,7 +1248,16 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         .session
         .apply(None, Command::CampaignHandouts);
     app.update();
+    let private = table_core::campaign_panel::PrivatePreviewLayout::new(layout.panel.x, 720.0);
     click_rect(&mut app, layout.row(0));
+    assert!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .active_handout()
+            .is_none()
+    );
+    click_rect(&mut app, private.show);
     assert_eq!(
         app.world().resource::<Table>().session.active_handout(),
         Some(map)
@@ -1284,6 +1293,13 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     press(&mut app, gm, KeyCode::KeyC, "Culprit");
     assert_eq!(tv_contents(&mut app), (3, vec!["1".into(), "●".into()]));
     click_rect(&mut app, layout.row(0));
+    click_rect(&mut app, private.close);
+    assert_eq!(
+        app.world().resource::<Table>().session.active_handout(),
+        Some(map)
+    );
+    click_rect(&mut app, layout.row(0));
+    click_rect(&mut app, private.show);
     assert_eq!(
         app.world().resource::<Table>().session.active_handout(),
         Some(portrait)
@@ -1295,6 +1311,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         crate::tr!("Материалы кампании", "Campaign handouts"),
     );
     click_rect(&mut app, layout.row(0));
+    click_rect(&mut app, private.show);
     assert_eq!(tv_contents(&mut app), (3, vec!["1".into(), "●".into()]));
     click_board_button(&mut app, crate::tr!("Вернуться к карте", "Return to map"));
     assert_eq!(tv_contents(&mut app), (0, vec![]));
@@ -1310,6 +1327,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         .apply(None, Command::CampaignHandouts);
     app.update();
     click_rect(&mut app, layout.row(0));
+    click_rect(&mut app, private.show);
     assert_eq!(
         app.world().get::<Visibility>(cover),
         Some(&Visibility::Inherited)
@@ -1478,6 +1496,11 @@ fn evening_in_a_migrated_campaign() {
         .apply(None, Command::CampaignHandouts);
     app.update();
     click_rect(&mut app, HandoutLayout::new(1280.0, 720.0, false).row(0));
+    let side = HandoutLayout::new(1280.0, 720.0, false);
+    click_rect(
+        &mut app,
+        table_core::campaign_panel::PrivatePreviewLayout::new(side.panel.x, 720.0).show,
+    );
     assert_eq!(
         app.world().resource::<Table>().session.active_handout(),
         Some(letter)
