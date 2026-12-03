@@ -178,7 +178,7 @@ pub fn floor_panel_buttons(r: TileRect) -> [(FloorAction, TileRect); 9] {
     ]
 }
 
-const START_BUTTON: (f32, f32) = (560.0, 80.0);
+const START_BUTTON: (f32, f32) = (380.0, 70.0);
 const START_GAP: f32 = 20.0;
 const BUTTON_HEIGHT: f32 = 40.0;
 const MENU_ITEM: (f32, f32) = (230.0, 32.0);
@@ -192,8 +192,6 @@ pub enum StartItem {
 }
 
 impl StartItem {
-    pub const ALL: [Self; 2] = [Self::Editor, Self::Session];
-
     #[must_use]
     pub fn label(self) -> &'static str {
         match self {
@@ -218,25 +216,60 @@ impl StartItem {
     }
 }
 
-/// The start buttons in a column in the middle of the window.
+/// The highlighted destination follows pointer movement or the last keyboard step.
+#[derive(Debug, Default)]
+pub struct StartFocus {
+    cursor: Option<(f32, f32)>,
+    pointed: Option<StartItem>,
+    selected: Option<StartItem>,
+}
+
+impl StartFocus {
+    pub fn point(&mut self, cursor: Option<(f32, f32)>, pointed: Option<StartItem>) {
+        if self.cursor != cursor || self.pointed != pointed {
+            self.cursor = cursor;
+            self.pointed = pointed;
+            self.selected = pointed;
+        }
+    }
+
+    pub fn step(&mut self, previous: bool) {
+        self.selected = Some(match self.selected {
+            Some(StartItem::Editor) => StartItem::Session,
+            Some(StartItem::Session) => StartItem::Editor,
+            None if previous => StartItem::Session,
+            None => StartItem::Editor,
+        });
+    }
+
+    #[must_use]
+    pub const fn selected(&self) -> Option<StartItem> {
+        self.selected
+    }
+}
+
+/// The two start buttons share the window centreline above the footer.
 #[must_use]
-pub fn start_buttons(width: f32, height: f32) -> Vec<(StartItem, TileRect)> {
+pub fn start_buttons(width: f32, height: f32) -> [(StartItem, TileRect); 2] {
     let (max_width, h) = START_BUTTON;
     let w = max_width.min((width - 2.0 * MARGIN).max(0.0));
-    #[allow(clippy::cast_precision_loss)]
-    let total = StartItem::ALL.len() as f32 * (h + START_GAP) - START_GAP;
-    // A little below the middle, leaving room for the title above.
-    let top = ((height - total) / 2.0 + 40.0).max(MARGIN);
     let x = (width - w) / 2.0;
-    StartItem::ALL
-        .into_iter()
-        .enumerate()
-        .map(|(i, item)| {
-            #[allow(clippy::cast_precision_loss)]
-            let y = top + i as f32 * (h + START_GAP);
-            (item, TileRect { x, y, w, h })
-        })
-        .collect()
+    let total = 2.0 * h + START_GAP;
+    // The footer begins 120 px above the bottom, with an 8 px gap above it.
+    let top = ((height - total) / 2.0 + 40.0)
+        .min(height - 128.0 - total)
+        .max(MARGIN);
+    let first = TileRect { x, y: top, w, h };
+    [
+        (StartItem::Editor, first),
+        (
+            StartItem::Session,
+            TileRect {
+                y: top + h + START_GAP,
+                ..first
+            },
+        ),
+    ]
 }
 
 /// The item whose rectangle holds the point.
@@ -826,9 +859,12 @@ mod tests {
         let buttons = start_buttons(1280.0, 720.0);
         let items: Vec<StartItem> = buttons.iter().map(|(i, _)| *i).collect();
         assert_eq!(items, [StartItem::Editor, StartItem::Session]);
-        for (_, r) in &buttons {
-            assert!(inside(*r, 1280.0, 720.0));
-            assert!((r.x + r.w / 2.0 - 640.0).abs() < 1.0, "centered");
+        for (width, height) in [(420.0, 448.0), (1280.0, 720.0)] {
+            for (_, r) in start_buttons(width, height) {
+                assert!(inside(r, width, height));
+                assert!((r.x + r.w / 2.0 - width / 2.0).abs() < 0.01);
+                assert!(r.y + r.h <= height - 128.0, "space above the footer");
+            }
         }
         assert!(
             buttons[0].1.y + buttons[0].1.h <= buttons[1].1.y,
@@ -842,6 +878,35 @@ mod tests {
         assert_eq!(hit(&buttons, 2.0, 2.0), None);
         assert_eq!(StartItem::Editor.label(), "Редактор сцен");
         assert_ne!(StartItem::Session.note(), "");
+    }
+
+    #[test]
+    fn start_cards_keep_their_size_and_fit_a_small_window() {
+        let [(_, first), (_, second)] = start_buttons(1440.0, 810.0);
+        assert_eq!((first.w, first.h), (380.0, 70.0));
+        assert_eq!((second.w, second.h), (first.w, first.h));
+        let [(_, first), (_, second)] = start_buttons(300.0, 200.0);
+        assert!(inside(first, 300.0, 200.0));
+        assert!(inside(second, 300.0, 200.0));
+        assert!(first.y + first.h < second.y);
+    }
+
+    #[test]
+    fn start_focus_tracks_reentry_resize_and_keyboard() {
+        let mut focus = StartFocus::default();
+        let cursor = Some((50.0, 250.0));
+        focus.point(cursor, Some(StartItem::Editor));
+        focus.step(false);
+        focus.point(cursor, Some(StartItem::Editor));
+        assert_eq!(focus.selected(), Some(StartItem::Session));
+        focus.point(cursor, None);
+        assert_eq!(focus.selected(), None);
+        focus = StartFocus::default();
+        focus.point(cursor, Some(StartItem::Editor));
+        assert_eq!(focus.selected(), Some(StartItem::Editor));
+        focus.point(None, None);
+        focus.step(true);
+        assert_eq!(focus.selected(), Some(StartItem::Session));
     }
 
     #[test]

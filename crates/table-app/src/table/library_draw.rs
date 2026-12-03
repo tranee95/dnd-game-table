@@ -251,7 +251,7 @@ pub(super) fn draw_screens(
 
 fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
     let buttons = start_buttons(pen.width, pen.height);
-    let top = buttons.first().map_or(200.0, |(_, r)| r.y);
+    let top = buttons[0].1.y;
     let middle = pen.width / 2.0;
     if let Some(logo) = logo {
         let r = start_logo(pen.width, pen.height, logo.size);
@@ -282,15 +282,7 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
         let x = r.x + 24.0;
         pen.text(item.label(), x, r.y + 26.0, 21.0, TEXT, Anchor::CENTER_LEFT);
         pen.text(item.note(), x, r.y + 51.0, 13.0, DIM, Anchor::CENTER_LEFT);
-        {
-            let mark = TileRect {
-                x: r.x,
-                y: r.y,
-                w: 4.0,
-                h: r.h,
-            };
-            pen.rect(mark, ACCENT, 11.5);
-        }
+        pen.rect(TileRect { w: 4.0, ..r }, ACCENT, 11.5);
     }
     let gear = settings_gear(pen.width);
     pen.rect(gear, BUTTON, 11.0);
