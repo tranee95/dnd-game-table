@@ -273,3 +273,86 @@ fn generator_registry_actions_preview_reroll_and_save_with_curtain_closed() {
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].1, alternate);
 }
+
+#[test]
+fn compact_generator_exposes_every_shipped_theme_without_overlapping_controls() {
+    use crate::table::generator::THEMES;
+    use crate::textures::Pack;
+    use std::collections::BTreeSet;
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, window, _) = setup(root.path());
+    let open = header_buttons(1280.0, RegistryMode::Browse, 0)
+        .into_iter()
+        .find(|(button, _, _)| *button == RegistryButton::Generate)
+        .unwrap()
+        .2;
+    click(&mut app, window, open);
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .resolution
+        .set(420.0, 448.0);
+    app.world_mut()
+        .resource_mut::<Library>()
+        .generator
+        .as_mut()
+        .unwrap()
+        .seed = "73".to_owned();
+    control(&mut app, window, Action::Preview);
+    let state = app
+        .world()
+        .resource::<Library>()
+        .generator
+        .as_ref()
+        .unwrap();
+    let layout = Layout::new(420.0, 448.0, state);
+    let mut ids = BTreeSet::new();
+    let pack = app.world().resource::<Pack>();
+    let catalog: BTreeSet<_> = pack.scene_themes.iter().map(|t| t.id.clone()).collect();
+    assert_eq!(catalog.len(), 13);
+    let mut buttons = Vec::new();
+    for (index, &(action, rect)) in layout.items.iter().enumerate() {
+        assert!(
+            rect.x >= layout.panel.x
+                && rect.y >= layout.panel.y
+                && rect.x + rect.w <= layout.panel.x + layout.panel.w
+                && rect.y + rect.h <= layout.panel.y + layout.panel.h,
+            "{action:?} outside panel"
+        );
+        assert!(
+            layout.items[index + 1..]
+                .iter()
+                .all(|(_, other)| rect.x + rect.w <= other.x
+                    || other.x + other.w <= rect.x
+                    || rect.y + rect.h <= other.y
+                    || other.y + other.h <= rect.y),
+            "{action:?} overlaps another control"
+        );
+        if let Action::Theme(i) = action {
+            let id = THEMES[i].0;
+            assert!(ids.insert(id.to_owned()));
+            let theme = pack
+                .scene_themes
+                .iter()
+                .find(|theme| theme.id == id)
+                .unwrap();
+            buttons.push((
+                action,
+                i,
+                crate::tr!(&theme.name, &theme.name_en).to_owned(),
+            ));
+        }
+    }
+    assert_eq!(ids, catalog);
+    for (action, i, name) in buttons {
+        control(&mut app, window, action);
+        let state = app
+            .world()
+            .resource::<Library>()
+            .generator
+            .as_ref()
+            .unwrap();
+        assert_eq!(state.selected, i);
+        assert_eq!(state.draft.as_ref().unwrap().scene.name, name);
+    }
+}
