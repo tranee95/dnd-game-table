@@ -444,6 +444,31 @@ mod tests {
     }
 
     #[test]
+    fn failed_launch_restores_old_binary_in_isolated_install() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let exe = dir.path().join("game.exe");
+        fs::write(&exe, b"previous")?;
+        let result = replace_and_launch(&exe, || {
+            fs::remove_file(&exe)?;
+            fs::write(&exe, b"next")
+        }, || Err(io::Error::other("spawn failed")));
+        assert!(result.is_err());
+        assert_eq!(fs::read(exe)?, b"previous");
+        Ok(())
+    }
+
+    #[test]
+    fn progress_uses_bytes_written_to_disk() -> Result<()> {
+        let mut file = tempfile::tempfile()?;
+        let progress = Mutex::new(Progress::default());
+        let mut counter = Counter { file: &mut file, bytes: 0, total: 5, tag: "8.0.0", progress: &progress };
+        counter.write_all(b"ab")?;
+        assert_eq!(progress.lock().unwrap().percent, Some(40));
+        counter.write_all(b"cde")?;
+        assert_eq!(progress.lock().unwrap().percent, Some(100));
+        Ok(())
+    }
+    #[test]
     fn only_verified_payload_replaces_the_running_binary() -> Result<()> {
         let resources = tempfile::tempdir()?;
         let (version, _) =
