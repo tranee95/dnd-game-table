@@ -928,6 +928,7 @@ fn set_hover(library: &mut ResMut<Library>, hover: Option<Hover>) {
 
 /// The start menu: each button leads to its screen; import opens the file dialog too.
 pub(super) fn start_input(
+    mut updater: ResMut<crate::updater::Updater>,
     mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     mut screen: ResMut<Screen>,
@@ -940,6 +941,17 @@ pub(super) fn start_input(
     };
     // The click that brought this screen up belongs to the one before.
     if screen.is_changed() || settings.open || settings.closed_this_frame {
+        return;
+    }
+    if updater.failed
+        && window.cursor_position().is_some_and(|p| {
+            crate::updater::retry_rect(window.width(), window.height()).contains(p.x, p.y)
+        })
+    {
+        set_cursor(&mut commands, entity, icon, true);
+        if mouse.just_pressed(MouseButton::Left) {
+            updater.start();
+        }
         return;
     }
     let over_settings = window

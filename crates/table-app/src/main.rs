@@ -16,9 +16,6 @@ use bevy::window::{ExitCondition, WindowResizeConstraints};
 
 fn main() -> AppExit {
     let settings = table::Settings::default();
-    if updater::before_start() {
-        return AppExit::Success;
-    }
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -46,6 +43,9 @@ fn main() -> AppExit {
     .insert_resource(bevy::render::error_handler::RenderErrorHandler(
         diagnostics::render_error,
     ))
+    .init_resource::<updater::Updater>()
+    .add_systems(Startup, |mut u: ResMut<updater::Updater>| u.start())
+    .add_systems(Last, updater::poll)
     .insert_resource(settings)
     .add_plugins(table::TablePlugin)
     .add_systems(Startup, diagnostics::started);

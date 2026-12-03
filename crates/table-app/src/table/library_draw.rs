@@ -168,6 +168,7 @@ pub(super) fn draw_screens(
     pack: Option<Res<Pack>>,
     logo: Option<Res<Logo>>,
     mut images: ResMut<Assets<Image>>,
+    updater: Res<crate::updater::Updater>,
     settings: Res<Settings>,
     displays: Res<Displays>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
@@ -183,7 +184,7 @@ pub(super) fn draw_screens(
     let size = (window.width() as u32, window.height() as u32);
     let fresh = library.is_changed()
         || screen.is_changed()
-        || (*screen == Screen::Start && settings.is_changed())
+        || (*screen == Screen::Start && (settings.is_changed() || updater.is_changed()))
         || (settings.open && displays.is_changed())
         || pack.as_ref().is_some_and(Res::is_changed)
         || logo.as_ref().is_some_and(Res::is_changed)
@@ -212,7 +213,7 @@ pub(super) fn draw_screens(
     }
     match *screen {
         Screen::Start if settings.open => draw_settings(&mut pen, &settings, &displays, &library),
-        Screen::Start => draw_start(&mut pen, &library, logo.as_deref()),
+        Screen::Start => draw_start(&mut pen, &library, logo.as_deref(), &updater),
         // Over the map only a dialog is drawn.
         Screen::Edit => {
             draw_dialog(&mut pen, &library);
@@ -235,7 +236,12 @@ pub(super) fn draw_screens(
     }
 }
 
-fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
+fn draw_start(
+    pen: &mut Pen,
+    library: &Library,
+    logo: Option<&Logo>,
+    updater: &crate::updater::Updater,
+) {
     let buttons = start_buttons(pen.width, pen.height);
     let top = buttons.first().map_or(200.0, |(_, r)| r.y);
     let middle = pen.width / 2.0;
@@ -321,6 +327,21 @@ fn draw_start(pen: &mut Pen, library: &Library, logo: Option<&Logo>) {
         DIM,
         Anchor::BOTTOM_LEFT,
     );
+    pen.text(
+        &updater.status,
+        MARGIN,
+        pen.height - bottom - 20.0,
+        13.0,
+        DIM,
+        Anchor::BOTTOM_LEFT,
+    );
+    if updater.failed {
+        pen.button(
+            crate::updater::retry_rect(pen.width, pen.height),
+            crate::tr!("Повторить", "Retry"),
+            false,
+        );
+    }
     draw_notice(pen, library);
 }
 
