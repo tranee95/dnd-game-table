@@ -363,6 +363,23 @@ mod tests {
     use crate::grid::{CellPos, GridSize};
     use crate::scene::{Cell, CellKind, ThemeId};
 
+    #[test]
+    fn resume_after_restart_uses_only_the_last_played_copy() {
+        let mut campaign = Campaign::new("test");
+        let played = campaign.add_scene_copy(&crypt(), None);
+        let browsed = campaign.add_scene_copy(&crypt(), None);
+        assert!(campaign.resume_scene().is_none());
+        let mut selection = SceneSelection::default();
+        assert!(selection.select(&campaign, played));
+        assert!(selection.show(&mut campaign, "2026-12-03"));
+        assert!(selection.select(&campaign, browsed));
+        let saved = crate::files::campaign_to_ron(&campaign).unwrap();
+        let mut loaded = crate::files::campaign_from_ron(&saved).unwrap();
+        assert_eq!(loaded.resume_scene().unwrap().0, played);
+        loaded.remove_scene(played);
+        assert!(loaded.resume_scene().is_none());
+    }
+
     fn crypt() -> Scene {
         Scene::new("Склеп", GridSize::new(8, 8).unwrap(), ThemeId(3))
     }
