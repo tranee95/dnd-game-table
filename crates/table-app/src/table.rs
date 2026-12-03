@@ -94,6 +94,22 @@ const Z_PROPS: f32 = -0.7;
 const Z_SHADE: f32 = -0.5;
 const Z_FOG: f32 = -0.4;
 
+/// Enable packaged-game updates only in the executable. Headless table tests use an offline menu.
+pub(crate) fn background_updates(app: &mut App) {
+    app.add_systems(
+        Update,
+        (|mut updater: ResMut<crate::updater::Updater>| updater.start())
+            .after(TableSet::Screens)
+            .run_if(resource_exists::<startup::Ready>.and(run_once)),
+    )
+    // Last precedes frame presentation. Give the first menu frame a chance to render.
+    .add_systems(
+        Last,
+        crate::updater::poll
+            .run_if(resource_exists::<startup::Ready>.and(not(resource_added::<startup::Ready>))),
+    );
+}
+
 pub struct TablePlugin;
 
 impl Plugin for TablePlugin {
@@ -115,7 +131,6 @@ impl Plugin for TablePlugin {
             .init_resource::<spells::SpellAim>()
             .init_resource::<image_board::Presentation>()
             .init_resource::<crate::updater::Updater>()
-            .add_systems(Last, crate::updater::poll)
             .init_resource::<settings::Settings>()
             .init_resource::<settings::Displays>()
             .init_resource::<Screen>()

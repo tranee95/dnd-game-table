@@ -43,9 +43,8 @@ fn main() -> AppExit {
     .insert_resource(bevy::render::error_handler::RenderErrorHandler(
         diagnostics::render_error,
     ))
-    .add_systems(Startup, |mut u: ResMut<updater::Updater>| u.start())
     .insert_resource(settings)
-    .add_plugins(table::TablePlugin)
+    .add_plugins((table::TablePlugin, table::background_updates))
     .add_systems(Startup, diagnostics::started);
     #[cfg(all(windows, target_env = "msvc"))]
     app.add_systems(Update, window_icon::apply);

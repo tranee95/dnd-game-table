@@ -103,7 +103,7 @@ Screens, files, library
 
 ## Windows release startup
 
-The packaged game opens its menu immediately. A worker in `crates/table-app/src/updater.rs` checks GitHub Latest, reports downloaded bytes, verifies size and SHA-256 and stages the executable and versioned assets under the installation lock. The Last schedule consumes the prepared update once, after navigation, only on the start screen with settings closed. The menu shows status and supports retry. Source builds skip the network check.
+The packaged game builds its first ready menu before starting the update worker. The executable enables this system after the screen systems. A worker in `crates/table-app/src/updater.rs` checks GitHub Latest, reports downloaded bytes, verifies size and SHA-256 and stages the executable and versioned assets under the installation lock. Starting with the following frame, the Last schedule consumes the prepared update once, after navigation, only on the start screen with settings closed. The menu shows status and supports retry. Source builds skip the network check.
 
 `tools/build-release.ps1` verifies that the package version matches Cargo, then builds and
 packages the single game executable with versioned assets. `tools/build-setup.ps1` embeds that ZIP in the Windows setup
