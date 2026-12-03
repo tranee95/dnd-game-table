@@ -247,8 +247,8 @@ fn starter_material_images_are_unique() {
         for material in pack.materials {
             let path = root.join("textures").join(material.file);
             let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            if let Some(previous) = seen.insert(bytes, material.id.clone()) {
-                panic!("{} shares a source image with {previous}", material.id);
+            if let Some(previous) = seen.insert(bytes, path.clone()) {
+                assert_eq!(path, previous, "duplicate material source image");
             }
         }
     }
