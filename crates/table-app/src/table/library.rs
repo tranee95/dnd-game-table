@@ -1260,7 +1260,7 @@ pub(super) fn screen_input(
     mut commands: Commands,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut keys: MessageReader<KeyboardInput>,
-    keyboard: Res<ButtonInput<KeyCode>>,
+    mut keyboard: ResMut<ButtonInput<KeyCode>>,
     mut wheel: MessageReader<MouseWheel>,
     mut dropped: MessageReader<FileDragAndDrop>,
     mut audio_preview: NonSendMut<super::audio::Preview>,
@@ -1360,6 +1360,10 @@ pub(super) fn screen_input(
     // The table is borrowed only when used: borrowing it mutably marks it changed.
     let ctrl = super::input::ctrl_active(&keyboard);
     if let Some(yes) = type_keys(&mut library, &mut keys, &mut next_screen, ctrl) {
+        if *screen == Screen::Edit {
+            // This frame's key presses belong to the dialog, including the key that closed it.
+            keyboard.clear();
+        }
         answer_dialog(
             &mut Ctx {
                 library: &mut library,
