@@ -804,6 +804,16 @@ mod tests {
     }
 
     #[test]
+    fn update_card_aligns_with_the_home_action_column() {
+        for width in [420.0, 800.0, 1280.0] {
+            let card = update_card(width, 720.0);
+            let first = start_buttons(width, 720.0)[0].1;
+            assert!((card.x - first.x).abs() < 0.01);
+            assert!((card.w - first.w).abs() < 0.01);
+        }
+    }
+
+    #[test]
     fn update_card_clears_actions_and_footer_at_minimum_window_size() {
         for (width, height) in [(420.0, 448.0), (1280.0, 720.0)] {
             let card = update_card(width, height);
