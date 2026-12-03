@@ -14,17 +14,20 @@ const ARCHIVE: &str = "dnd-table-windows-x64.zip";
 const LIMIT: u64 = 256 * 1024 * 1024;
 
 fn stable(name: &str) -> Option<Version> {
-    if name == "7.0.0a" {
-        return Version::parse("7.0.0-alpha.1").ok();
+    let base = name.strip_suffix('a').unwrap_or(name);
+    let mut version = Version::parse(base).ok()?;
+    if !version.pre.is_empty() || !version.build.is_empty() {
+        return None;
     }
-    Version::parse(name)
-        .ok()
-        .filter(|v| v.pre.is_empty() && v.build.is_empty())
+    if base != name {
+        version.pre = semver::Prerelease::new("alpha.1").ok()?;
+    }
+    Some(version)
 }
 
 fn release_tag(version: &Version) -> String {
-    if version.to_string() == "7.0.0-alpha.1" {
-        "7.0.0a".into()
+    if version.pre.as_str() == "alpha.1" {
+        format!("{}.{}.{}a", version.major, version.minor, version.patch)
     } else {
         version.to_string()
     }
@@ -585,6 +588,20 @@ mod tests {
                 .percent,
             Some(100)
         );
+        Ok(())
+    }
+    #[test]
+    fn published_tags_round_trip_in_release_order() -> Result<()> {
+        let mut previous = None;
+        for tag in ["7.0.0a", "7.0.2", "8.0.0a", "8.0.0"] {
+            let version = stable(tag).ok_or("invalid release tag")?;
+            assert_eq!(release_tag(&version), tag);
+            assert!(previous.as_ref().is_none_or(|old| old < &version));
+            previous = Some(version);
+        }
+        for tag in ["8.0.0-beta.1", "8.0.0-alpha.1a", "8.0.0+locala"] {
+            assert!(stable(tag).is_none());
+        }
         Ok(())
     }
     #[test]

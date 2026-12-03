@@ -2,7 +2,7 @@
 
 param(
     [Parameter(Mandatory)]
-    [ValidatePattern('^(?:7\.0\.0a|(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$')]
+    [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)a?$')]
     [string]$Version,
     [Parameter(Mandatory)]
     [string]$Archive

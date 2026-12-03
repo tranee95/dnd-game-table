@@ -117,7 +117,9 @@ packages the single game executable with versioned assets. `tools/build-setup.ps
 executable. Setup uses the same version directories and installation lock as the updater.
 It installs under the current user's Local AppData directory and adds a Start menu shortcut
 to the game. `.github/workflows/release.yml` publishes setup, the ZIP, demo GIF and
-bilingual guide when a numeric version tag or `7.0.0a` (Cargo `7.0.0-alpha.1`) points to a commit on `main`.
+bilingual guide when an `X.Y.Z` or `X.Y.Za` tag points to a commit on `main`. Cargo uses
+`X.Y.Z-alpha.1` for the latter (for example, `8.0.0a` uses `8.0.0-alpha.1`). The updater,
+setup and release workflow order that tag immediately before the corresponding numeric release.
 
 ## table-app layout
 
