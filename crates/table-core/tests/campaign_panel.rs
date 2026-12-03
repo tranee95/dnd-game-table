@@ -223,3 +223,33 @@ fn player_frame_masks_secret_doors_and_keeps_scene_lights_and_openings() {
     );
     assert_eq!(sample(5 * px / 2), flat[2]);
 }
+
+#[test]
+fn preview_opens_on_ground_floor_while_gm_edits_upstairs() {
+    let grid = GridSize::new(1, 1).unwrap();
+    let mut scene = Scene::new("Tower", grid, ThemeId(0));
+    scene.fog_mut().set_all(grid, false);
+    let viewport = Viewport::new(
+        ScreenSize {
+            width_px: 64,
+            height_px: 64,
+        },
+        Calibration::default(),
+    );
+    let preview = |scene: &Scene| player_frame(scene, viewport, |_, _| None, |_| None);
+    let ground = preview(&scene);
+    assert_eq!(scene.add_floor_above("Balcony"), Some(1));
+    scene
+        .set_cell(
+            CellPos::new(0, 0),
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    assert!(
+        preview(&scene) == ground,
+        "panel should preview the floor opened by Show"
+    );
+}

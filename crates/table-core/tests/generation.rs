@@ -214,3 +214,20 @@ fn dungeon_doors_cannot_be_bypassed_inside_the_plan() {
         assert_eq!(doors, rooms * 2);
     }
 }
+
+#[test]
+fn reroll_skips_duplicate_furnishings_in_a_small_dungeon() {
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    let options = Options {
+        grid: GridSize::new(9, 9).unwrap(),
+        rooms: 1,
+        seed: 19,
+    };
+    let plan = Dungeon::new(options, theme, &pack).unwrap();
+    let current = plan.furnish(Density::Sparse, 0, theme, &pack);
+    let (variant, next) = plan.next_furnishing(Density::Sparse, 0, &current, theme, &pack);
+    assert_ne!(current.objects(), next.objects());
+    assert_eq!(next, plan.furnish(Density::Sparse, variant, theme, &pack));
+}
