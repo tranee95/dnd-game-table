@@ -188,6 +188,40 @@ fn stale_campaign_cannot_overwrite_a_second_writer() {
     assert!(!scene_path(&registry, "second").exists());
 }
 
+#[cfg(windows)]
+#[test]
+fn sharing_violation_leaves_the_intent_pending_until_retry() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let registry = root.path().join("scenes");
+    let campaigns = root.path().join("campaigns");
+    let mut one = Campaign::new("one");
+    save_campaign(&campaigns, "one", &one).unwrap();
+    let manifest = scene_path(&campaigns, "one");
+    let old_bytes = fs::read(&manifest).unwrap();
+    interrupted(&registry, &campaigns, "room");
+    let locked = fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(&manifest)
+        .unwrap();
+    assert!(recover_campaign_entry(&registry, &campaigns).is_err());
+    assert!(registry.join(".campaign-entry/intent").is_file());
+    assert!(registry.join(".campaign-entry/stage").is_file());
+    assert!(!scene_path(&registry, "room").exists());
+    drop(locked);
+    recover_campaign_entry(&registry, &campaigns).unwrap();
+    assert_eq!(fs::read(&manifest).unwrap(), old_bytes);
+    let name = free_file_name(&registry, "room");
+    assert_eq!(name, "room");
+    add_registry_campaign_entry(&registry, &campaigns, "one", &mut one, &name, &room("room"))
+        .unwrap();
+    recover_campaign_entry(&registry, &campaigns).unwrap();
+    assert_eq!(load_registry(&registry).0.len(), 1);
+    assert_eq!(load_campaigns(&campaigns).0[0].1.scenes().len(), 1);
+}
+
 #[test]
 fn snapshot_reports_a_busy_writer_and_then_works_with_a_read_only_lock_file() {
     use table_core::store::load_registry_and_campaigns;
