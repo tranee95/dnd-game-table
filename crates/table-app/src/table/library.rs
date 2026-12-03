@@ -395,6 +395,8 @@ pub(super) struct Library {
     pub hover: Option<Hover>,
     /// The last thing that happened, shown at the bottom: imports, errors.
     pub notice: Option<String>,
+    /// Retry a failed snapshot on menu entry or when the deadline is reached.
+    pending_load: Option<(std::time::Instant, String)>,
     /// Pictures by tile key, made when first drawn.
     pub previews: HashMap<String, Handle<Image>>,
     pub open: Option<Opened>,
@@ -443,6 +445,9 @@ impl Library {
             audio_panel_closed: false,
             note_text_history: std::collections::VecDeque::new(),
             hover: None,
+            pending_load: notice
+                .as_ref()
+                .map(|message| (std::time::Instant::now(), message.clone())),
             notice,
             previews: HashMap::new(),
             open: None,
@@ -462,20 +467,36 @@ impl Library {
         self.audio_panel.is_some() || self.audio_panel_closed
     }
 
+    fn load_due(&self, entering_menu: bool) -> bool {
+        self.pending_load
+            .as_ref()
+            .is_some_and(|(next, _)| entering_menu || std::time::Instant::now() >= *next)
+    }
+
     /// Reads the folders again; pictures are made anew when drawn.
     pub fn reload(&mut self) {
         let ((scenes, errors), (campaigns, campaign_errors)) =
             match table_core::store::load_registry_and_campaigns(&self.dir, &self.campaigns_dir) {
                 Ok(snapshot) => snapshot,
                 Err(error) => {
-                    self.notice = Some(crate::tr_format!(
-                        "Не удалось прочитать реестр и кампании: {error}",
-                        "Could not read the registry and campaigns: {error}"
+                    let notice = crate::tr_format!(
+                        "Повторяем загрузку реестра и кампаний: {error}",
+                        "Retrying the scene and campaign lists: {error}"
+                    );
+                    self.notice = Some(notice.clone());
+                    self.pending_load = Some((
+                        std::time::Instant::now() + std::time::Duration::from_secs(1),
+                        notice,
                     ));
                     return;
                 }
             };
         let (trash, _) = load_registry(&self.dir.join(TRASH));
+        if let Some((_, old_notice)) = self.pending_load.take()
+            && self.notice.as_ref() == Some(&old_notice)
+        {
+            self.notice = None;
+        }
         self.scenes = scenes;
         self.trash = trash;
         self.campaigns = campaigns;
@@ -1012,6 +1033,9 @@ pub(super) fn start_input(
     let Ok((entity, window, icon)) = gm_windows.single() else {
         return;
     };
+    if library.load_due(screen.is_changed()) {
+        library.reload();
+    }
     // The click that brought this screen up belongs to the one before.
     if screen.is_changed() || settings.open || settings.closed_this_frame {
         return;
@@ -1220,6 +1244,9 @@ pub(super) fn screen_input(
     let Ok((entity, window, icon)) = gm_windows.single() else {
         return;
     };
+    if *screen != Screen::Edit && library.load_due(screen.is_changed()) {
+        library.reload();
+    }
     if audio_panel_input(
         &mut library,
         &mut audio_preview,
