@@ -28,11 +28,11 @@ struct Intent {
     after: String,
 }
 
-fn digest(text: &str) -> String {
+pub(super) fn digest(text: &str) -> String {
     format!("{:x}", Sha256::digest(text.as_bytes()))
 }
 
-fn manifest_digest(path: &Path) -> io::Result<Option<String>> {
+pub(super) fn manifest_digest(path: &Path) -> io::Result<Option<String>> {
     let file = match fs::File::open(path) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -51,15 +51,24 @@ fn safe_stem(stem: &str) -> bool {
         && !stem.contains([':', '/', '\\'])
 }
 
-fn lock(journal: &Path) -> Result<fs::File, StoreError> {
+fn exclusive_lock(path: &Path) -> Result<fs::File, StoreError> {
     let file = fs::File::options()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
-        .open(journal.join("lock"))?;
+        .open(path)?;
     file.try_lock().map_err(std::io::Error::from)?;
     Ok(file)
+}
+
+pub(super) fn manifest_lock(campaigns: &Path, file: &str) -> Result<fs::File, StoreError> {
+    if !safe_stem(file) {
+        return Err(FileError::Invalid("invalid campaign filename".into()).into());
+    }
+    let locks = campaigns.join(".campaign-locks");
+    fs::create_dir_all(&locks)?;
+    exclusive_lock(&locks.join(format!("{file}.lock")))
 }
 
 fn forget(journal: &Path) -> Result<(), StoreError> {
@@ -103,6 +112,18 @@ fn recover_locked(journal: &Path, registry: &Path, campaigns: &Path) -> Result<(
     if !safe_stem(&intent.campaign) || !safe_stem(&intent.registry) {
         return Err(FileError::Invalid("invalid campaign entry filename".into()).into());
     }
+    let _writer = manifest_lock(campaigns, &intent.campaign)?;
+    reconcile(journal, registry, campaigns, &intent)
+}
+
+/// The caller holds both the journal lock and this manifest's writer lock.
+fn reconcile(
+    journal: &Path,
+    registry: &Path,
+    campaigns: &Path,
+    intent: &Intent,
+) -> Result<(), StoreError> {
+    let stage = journal.join("stage");
     // On systems without rename-no-replace, tempfile can link and then unlink.
     // Both names after a crash mean the scene was published. Windows moves it directly.
     #[cfg(unix)]
@@ -153,7 +174,7 @@ fn read_lock(registry: &Path, campaigns: &Path) -> Result<Option<fs::File>, Stor
         }
         Err(error) => return Err(error.into()),
     }
-    let writer = lock(&journal)?;
+    let writer = exclusive_lock(&journal.join("lock"))?;
     recover_locked(&journal, registry, campaigns)?;
     Ok(Some(writer))
 }
@@ -196,9 +217,10 @@ pub fn add_registry_campaign_entry(
     }
     let journal = registry.join(JOURNAL);
     fs::create_dir_all(&journal)?;
-    let _lock = lock(&journal)?;
+    let _lock = exclusive_lock(&journal.join("lock"))?;
     recover_locked(&journal, registry, campaigns)?;
-    let manifest = scene_path(campaigns, campaign_file);
+    let _writer = manifest_lock(campaigns, campaign_file)?;
+    let manifest = scene_path(&campaigns.canonicalize()?, campaign_file);
     let original = read_checked(&manifest)?;
     if campaign_from_ron(&original)? != *campaign {
         return Err(FileError::Invalid(
@@ -233,9 +255,10 @@ pub fn add_registry_campaign_entry(
         return Err(error.into());
     }
     if let Err(error) = publish(&stage, &entry) {
-        recover_locked(&journal, registry, campaigns)?;
+        reconcile(&journal, registry, campaigns, &intent)?;
         return Err(error);
     }
+    updated.saved_revision.remember(manifest, intent.after);
     *campaign = updated;
     // A completed move already committed the pair. Cleanup is safe to repeat on startup.
     let _ = forget(&journal);

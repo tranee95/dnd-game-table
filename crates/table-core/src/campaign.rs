@@ -47,6 +47,9 @@ pub struct JournalEntry {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Campaign {
+    /// Last disk version seen by this editor, excluded from saved game data and equality.
+    #[serde(skip)]
+    pub(crate) saved_revision: crate::store::SavedRevision,
     pub name: String,
     pub players: Vec<String>,
     scenes: Vec<CampaignScene>,
@@ -106,6 +109,7 @@ impl Campaign {
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
         Self {
+            saved_revision: crate::store::SavedRevision::default(),
             name: name.into(),
             players: Vec::new(),
             scenes: Vec::new(),

@@ -314,7 +314,9 @@ fn ordinary_save_publication_and_recovery_exclude_writers_to_the_same_manifest()
     let committed = fs::read(scene_path(&campaigns, "one")).unwrap();
     assert!(save_campaign(&campaigns, "one", &editor).is_err());
     assert_eq!(fs::read(scene_path(&campaigns, "one")).unwrap(), committed);
+    let old_clone = one.clone();
     one.players.push("Current editor".into());
     save_campaign(&campaigns, "one", &one).unwrap();
+    assert!(save_campaign(&campaigns, "one", &old_clone).is_err());
     assert_eq!(load_campaigns(&campaigns).0[0].1, one);
 }

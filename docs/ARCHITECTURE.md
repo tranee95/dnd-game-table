@@ -334,7 +334,11 @@ campaign bytes and an intent with hashes of both campaign versions. The campaign
 written first. Moving the staged scene into a free registry filename commits the pair.
 On reopening the library, an interrupted move can restore the original campaign bytes
 when the on-disk campaign still matches the interrupted write. Recovery preserves
-user-created registry files and subsequent campaign edits.
+user-created registry files and subsequent campaign edits. Each campaign has a writer
+lock in the campaign directory's private `.campaign-locks/` folder. Ordinary saves,
+trash moves, publication and recovery acquire the same lock for that manifest. An editor
+retains the fingerprint of the version it loaded or saved. Its clones retain independent
+fingerprints so an older editor detects a conflict before replacing a newer manifest.
 
 Campaign format 6 adds ordered scene IDs for
 **For today** and the previous location ID. Earlier campaigns start with an empty selection
