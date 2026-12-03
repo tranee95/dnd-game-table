@@ -350,7 +350,8 @@ fn draw_update(pen: &mut Pen, updater: &crate::updater::Updater) {
         );
         let mut detail = updater.status.label.chars().take_while(|c| !c.is_control());
         // Reserve room for the retry button even at the minimum GM window size.
-        let mut short = detail.by_ref().take(28).collect::<String>();
+        let detail_limit = if panel.w < 350.0 { 13 } else { 18 };
+        let mut short = detail.by_ref().take(detail_limit).collect::<String>();
         if detail.next().is_some() {
             short.push('…');
         }
@@ -368,8 +369,8 @@ fn draw_update(pen: &mut Pen, updater: &crate::updater::Updater) {
         if let Some(percent) = updater.status.percent {
             pen.text(
                 crate::tr!(
-                    "После проверки игра перезапустится из главного меню.",
-                    "After verification, the game restarts from the main menu."
+                    "Автоперезапуск после проверки — в главном меню.",
+                    "After verification, restart waits for the main menu."
                 ),
                 x,
                 panel.y + 50.0,

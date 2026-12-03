@@ -213,13 +213,16 @@ impl StartItem {
     }
 }
 
+const UPDATE_CARD_TOP_FROM_BOTTOM: f32 = 120.0;
+
 /// The home update card leaves the running version and a library notice below it.
 #[must_use]
 pub fn update_card(width: f32, height: f32) -> TileRect {
+    let first_action = start_buttons(width, height)[0].1;
     TileRect {
-        x: MARGIN,
-        y: height - 120.0,
-        w: width - 2.0 * MARGIN,
+        x: first_action.x,
+        y: height - UPDATE_CARD_TOP_FROM_BOTTOM,
+        w: first_action.w,
         h: 65.0,
     }
 }
@@ -244,7 +247,7 @@ pub fn start_buttons(width: f32, height: f32) -> Vec<(StartItem, TileRect)> {
     let total = StartItem::ALL.len() as f32 * (h + START_GAP) - START_GAP;
     // A little below the middle, leaving room for the title above.
     let top = ((height - total) / 2.0 + 40.0)
-        .min(update_card(width, height).y - total - 8.0)
+        .min(height - UPDATE_CARD_TOP_FROM_BOTTOM - total - 8.0)
         .max(MARGIN);
     let x = (width - w) / 2.0;
     StartItem::ALL
