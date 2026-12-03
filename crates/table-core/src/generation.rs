@@ -233,6 +233,27 @@ impl Dungeon {
         }
     }
 
+    /// Advances the object seed, skipping repeated placements in constrained rooms.
+    #[must_use]
+    pub fn next_furnishing(
+        &self,
+        density: Density,
+        mut variant: u64,
+        current: &Scene,
+        theme: &SceneTheme,
+        pack: &TexturePack,
+    ) -> (u64, Scene) {
+        // A room with no suitable props may have only one possible furnishing.
+        for _ in 0..16 {
+            variant = variant.wrapping_add(1);
+            let next = self.furnish(density, variant, theme, pack);
+            if next.objects() != current.objects() {
+                return (variant, next);
+            }
+        }
+        (variant, current.clone())
+    }
+
     fn place_prop(
         &self,
         scene: &mut Scene,

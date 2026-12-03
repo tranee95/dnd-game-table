@@ -251,10 +251,19 @@ impl Generator {
 
     fn refurnish(&mut self, theme: &SceneTheme, pack: &Pack, advance: bool) {
         if let Some(draft) = &mut self.draft {
-            draft.variant = draft.variant.wrapping_add(u64::from(advance));
-            draft.scene = draft
-                .plan
-                .furnish(self.density, draft.variant, theme, &pack.def);
+            if advance {
+                (draft.variant, draft.scene) = draft.plan.next_furnishing(
+                    self.density,
+                    draft.variant,
+                    &draft.scene,
+                    theme,
+                    &pack.def,
+                );
+            } else {
+                draft.scene = draft
+                    .plan
+                    .furnish(self.density, draft.variant, theme, &pack.def);
+            }
         }
         self.problem = None;
     }

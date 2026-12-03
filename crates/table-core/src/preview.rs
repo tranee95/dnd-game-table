@@ -55,7 +55,12 @@ pub fn player_frame<'a>(
     mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
     prop_picture: impl Fn(&str) -> Option<PropPicture<'a>>,
 ) -> Picture {
-    floor_frame(scene, viewport.for_scene(scene.grid()), mini, prop_picture)
+    floor_frame(
+        &scene.at_floor(0),
+        viewport.for_scene(scene.grid()),
+        mini,
+        prop_picture,
+    )
 }
 
 /// A full map for the GM draft, with actual textures, props and optionally scene lighting.
