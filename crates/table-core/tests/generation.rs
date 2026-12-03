@@ -214,3 +214,25 @@ fn dungeon_doors_cannot_be_bypassed_inside_the_plan() {
         assert_eq!(doors, rooms * 2);
     }
 }
+
+#[test]
+fn houses_and_crossings_have_distinct_walkable_layouts() {
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let options = Options {
+        grid: GridSize::new(36, 24).unwrap(),
+        rooms: 4,
+        seed: 21,
+    };
+    let kinds = |id: &str| {
+        let theme = themes.iter().find(|theme| theme.id == id).unwrap();
+        let plan = Dungeon::new(options, theme, &pack).unwrap();
+        let scene = plan.furnish(Density::Dense, 1, theme, &pack);
+        assert!(plan.reaches_goals(&scene, &pack));
+        (0..24)
+            .flat_map(|y| (0..36).map(move |x| table_core::grid::CellPos::new(x, y)))
+            .map(|pos| scene.cell(pos).unwrap().kind)
+            .collect::<Vec<_>>()
+    };
+    assert!(kinds("tavern_house") != kinds("roads_crossings"));
+}
