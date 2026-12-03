@@ -1304,7 +1304,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
     let map = imported.search("City", None).next().unwrap().id();
     let portrait = imported.search("culprit", None).next().unwrap().id();
 
-    let dock = super::campaign_panel::layout(1280.0, 720.0, false, true).preview;
+    let dock = super::campaign_panel::layout(1280.0, 720.0, false, true);
     let side = PanelLayout::within(table_core::registry::TileRect {
         x: dock.bounds.x,
         w: dock.bounds.w,
