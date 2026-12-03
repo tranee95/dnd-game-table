@@ -261,6 +261,31 @@ fn snapshot_reports_a_busy_writer_and_then_works_with_a_read_only_lock_file() {
 }
 
 #[test]
+fn two_campaign_creators_that_selected_the_same_name_preserve_the_first_manifest() {
+    use table_core::store::create_campaign;
+
+    let root = tempfile::tempdir().unwrap();
+    let campaigns = root.path();
+    let first_name = free_file_name(campaigns, "game");
+    let second_name = free_file_name(campaigns, "game");
+    assert_eq!(first_name, second_name);
+    let mut first = Campaign::new("game");
+    first.players.push("First window".into());
+    let mut second = Campaign::new("game");
+    second.players.push("Second window".into());
+    create_campaign(campaigns, &first_name, &first).unwrap();
+    let manifest = scene_path(campaigns, &first_name);
+    let original = fs::read(&manifest).unwrap();
+    assert!(create_campaign(campaigns, &second_name, &second).is_err());
+    assert_eq!(fs::read(&manifest).unwrap(), original);
+    assert_eq!(load_campaigns(campaigns).0.len(), 1);
+    let retry = free_file_name(campaigns, "game");
+    create_campaign(campaigns, &retry, &second).unwrap();
+    assert_eq!(fs::read(manifest).unwrap(), original);
+    assert_eq!(load_campaigns(campaigns).0.len(), 2);
+}
+
+#[test]
 fn ordinary_save_publication_and_recovery_exclude_writers_to_the_same_manifest() {
     let root = tempfile::tempdir().unwrap();
     let registry = root.path().join("scenes");

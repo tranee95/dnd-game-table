@@ -326,6 +326,9 @@ pub fn save_campaign(dir: &Path, file: &str, campaign: &Campaign) -> Result<(), 
     Ok(())
 }
 
+/// Entry point used when the GM creates a new campaign.
+pub use save_campaign as create_campaign;
+
 /// Path of a scene file in a folder.
 #[must_use]
 pub fn scene_path(dir: &Path, file: &str) -> PathBuf {
