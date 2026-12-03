@@ -98,4 +98,9 @@
             (id: "marsh_bank", materials: ["swamp", "dirt"], props: ["tree_dead_2"]),
         ],
     ),
+    (id: "castle", name: "Замки", name_en: "Castles", zones: [
+        (id: "courtyard", materials: ["cobble", "road_stone", "grass"], props: ["well", "crate_small", "barrel"]),
+        (id: "keep", materials: ["stone_tiles", "wall_grey"], props: ["throne", "flag_blue", "bench", "column_stone"]),
+        (id: "gate", materials: ["cobble", "wall_grey"], props: ["flag_crimson", "crate"]),
+    ]),
 ]

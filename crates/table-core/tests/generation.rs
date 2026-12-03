@@ -236,3 +236,62 @@ fn houses_and_crossings_have_distinct_walkable_layouts() {
     };
     assert!(kinds("tavern_house") != kinds("roads_crossings"));
 }
+
+#[test]
+fn the_road_crosses_running_water_on_an_editable_bridge() {
+    use table_core::grid::CellPos;
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = themes
+        .iter()
+        .find(|theme| theme.id == "roads_crossings")
+        .unwrap();
+    for seed in 0..8 {
+        let plan = Dungeon::new(
+            Options {
+                grid: GridSize::new(24, 16).unwrap(),
+                rooms: 4,
+                seed,
+            },
+            theme,
+            &pack,
+        )
+        .unwrap();
+        let mut scene = plan.furnish(Density::Dense, 0, theme, &pack);
+        let entry = plan.goals()[0];
+        let bridge = scene.object_at(entry).unwrap();
+        let end = CellPos::new(entry.x, bridge.footprint().1 - 1);
+        let id = bridge.id;
+        assert!(!pack.material_for(scene.cell(entry).unwrap()).flow);
+        assert!(!pack.material_for(scene.cell(end).unwrap()).flow);
+        assert!(
+            pack.material_for(scene.cell(CellPos::new(entry.x, 1)).unwrap())
+                .flow
+        );
+        assert!(plan.reaches_goals(&scene, &pack));
+        scene.remove_object(id).unwrap();
+        assert!(!plan.reaches_goals(&scene, &pack));
+    }
+}
+
+#[test]
+fn castle_approaches_pass_through_editable_gates() {
+    use table_core::scene::CellKind;
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = themes.iter().find(|theme| theme.id == "castle").unwrap();
+    let options = Options {
+        grid: GridSize::new(36, 24).unwrap(),
+        rooms: 5,
+        seed: 21,
+    };
+    let plan = Dungeon::new(options, theme, &pack).unwrap();
+    let scene = plan.furnish(Density::Dense, 0, theme, &pack);
+    for pos in [plan.goals().first().unwrap(), plan.goals().last().unwrap()] {
+        assert_eq!(
+            scene.cell(*pos).unwrap().kind,
+            CellKind::Gate { open: false }
+        );
+    }
+    assert!(plan.reaches_goals(&scene, &pack));
+}

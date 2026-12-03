@@ -235,3 +235,84 @@ fn lodge_undergrowth_preserves_established_landmark_ids() {
         assert_eq!(lodge.cell(plant.pos).unwrap().kind, CellKind::Void);
     }
 }
+
+#[test]
+fn procedural_themes_generate_repeatable_editable_scenes_from_the_merged_catalog() {
+    use table_core::generation::{Density, Dungeon, Options};
+    use table_core::grid::GridSize;
+
+    let (_, pack) = catalog();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs");
+    let mut tested = HashSet::new();
+    let mut settlement_layouts = Vec::new();
+    for folder in std::iter::once("dndavid").chain(PACKS) {
+        let dir = root.join(folder);
+        let source = pack_from_ron(&fs::read_to_string(dir.join("pack.ron")).unwrap()).unwrap();
+        let manifest = fs::read_to_string(dir.join("scene_themes.ron")).unwrap();
+        for theme in scene_themes_from_catalog(&manifest, &source, &pack).unwrap() {
+            assert!(tested.insert(theme.id.clone()));
+            let materials: HashSet<_> = theme.zones.iter().flat_map(|z| &z.materials).collect();
+            let props: HashSet<_> = theme.zones.iter().flat_map(|z| &z.props).collect();
+            for (width, height, rooms, seed) in [(13, 10, 1, 71), (36, 24, 6, 73)] {
+                let options = Options {
+                    grid: GridSize::new(width, height).unwrap(),
+                    rooms,
+                    seed,
+                };
+                let generate = || {
+                    Dungeon::new(options, &theme, &pack)
+                        .unwrap_or_else(|e| panic!("{} {options:?}: {e:?}", theme.id))
+                };
+                let plan = generate();
+                let furnish =
+                    |plan: &Dungeon, variant| plan.furnish(Density::Dense, variant, &theme, &pack);
+                let first = furnish(&plan, 0);
+                let alternate = furnish(&plan, 1);
+                if width == 36 && matches!(theme.id.as_str(), "starter_city" | "starter_frost") {
+                    let kinds: Vec<_> = (0..height)
+                        .flat_map(|y| (0..width).map(move |x| CellPos::new(x, y)))
+                        .map(|pos| first.cell(pos).unwrap().kind)
+                        .collect();
+                    settlement_layouts.push(kinds);
+                }
+                assert_eq!(first, furnish(&generate(), 0), "{}", theme.id);
+                for scene in [&first, &alternate] {
+                    assert!(
+                        scene.validate().is_ok() && plan.reaches_goals(scene, &pack),
+                        "{}",
+                        theme.id
+                    );
+                    let bad = misplaced(scene, &pack.props);
+                    assert!(
+                        bad.is_empty(),
+                        "{} {options:?}: {:?}",
+                        theme.id,
+                        scene
+                            .objects()
+                            .iter()
+                            .filter(|o| bad.contains(&o.id))
+                            .collect::<Vec<_>>()
+                    );
+                    assert!(
+                        scene.objects().iter().all(|p| props.contains(&p.prop)),
+                        "{}",
+                        theme.id
+                    );
+                }
+                for y in 0..height {
+                    for x in 0..width {
+                        let pos = CellPos::new(x, y);
+                        let cell = first.cell(pos).unwrap();
+                        assert_eq!(Some(cell), alternate.cell(pos));
+                        let id = &pack.material_for(cell).id;
+                        assert!(materials.contains(id), "{} at {pos:?}: {id}", theme.id);
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(settlement_layouts.len(), 2);
+    assert!(settlement_layouts[0] != settlement_layouts[1]);
+    assert!(tested.contains("castle"));
+    assert_eq!(tested.len(), PACKS.len() + 5);
+}

@@ -1315,8 +1315,8 @@ fn open_generator(ctx: &mut Ctx, pack: Option<&Pack>) {
     if ctx.library.generator.is_none() {
         ctx.library.notice = Some(
             crate::tr!(
-                "Тема каменного подземелья недоступна",
-                "The Stone dungeon theme is unavailable"
+                "Нет доступных тем генерации",
+                "No scene generation themes are available"
             )
             .to_owned(),
         );

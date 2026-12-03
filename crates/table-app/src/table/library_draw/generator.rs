@@ -2,7 +2,7 @@ use super::{
     ACCENT, Anchor, Assets, BUTTON, Color, DIM, Extent3d, HOVER, Image, ImageSampler, PANEL, Pack,
     Pen, RenderAssetUsages, SHADE, TEXT, TextureDimension, TextureFormat, TileRect,
 };
-use crate::table::generator::{Action, Field, Generator, Layout, Problem, theme};
+use crate::table::generator::{Action, Field, Generator, Layout, Problem, THEMES};
 use table_core::generation::{Density, default_rooms};
 use table_core::grid::GridSize;
 use table_core::preview::{Picture, PropPicture, draft_frame};
@@ -118,7 +118,10 @@ fn label(action: Action, state: &Generator) -> (String, bool) {
         ),
         Action::Create => (crate::tr!("Создать сцену", "Create scene"), false),
         Action::Cancel => (crate::tr!("Закрыть", "Close"), false),
-        Action::Theme => ("", true),
+        Action::Theme(i) => {
+            let (_, ru, en) = THEMES[i];
+            (crate::tr!(ru, en), state.selected == i)
+        }
     };
     (short.0.to_owned(), short.1)
 }
@@ -134,9 +137,6 @@ fn controls(pen: &mut Pen, state: &Generator, layout: &Layout) {
             BUTTON
         };
         pen.rect(rect, color, 28.0);
-        if action == Action::Theme {
-            continue;
-        }
         let label = if selected && matches!(action, Action::Field(_)) {
             format!("{label}▏")
         } else {
@@ -173,7 +173,7 @@ pub(super) fn draw(pen: &mut Pen, state: &Generator, pack: &Pack, images: &mut A
     let text = |pen: &mut Pen, x: f32, y: f32, line: &str, size: f32, color| {
         pen.text(
             line,
-            panel.x + x * scale,
+            panel.x + (x + 230.0) * scale,
             panel.y + y * scale,
             size * scale,
             color,
@@ -188,20 +188,21 @@ pub(super) fn draw(pen: &mut Pen, state: &Generator, pack: &Pack, images: &mut A
         24.0,
         TEXT,
     );
-    draw_image(pen, images, picture(&state.sample, pack), layout.sample);
-    if let Some(theme) = theme(pack) {
-        text(
-            pen,
-            150.0,
-            99.0,
-            if crate::tr!("ru", "en") == "en" {
-                &theme.name_en
-            } else {
-                &theme.name
-            },
-            12.0,
-            TEXT,
-        );
+    text(
+        pen,
+        -217.0,
+        45.0,
+        crate::tr!("Биом и тип локации", "Biome and location"),
+        16.0,
+        TEXT,
+    );
+    let (_, ru, en) = THEMES[state.selected];
+    text(pen, 22.0, 96.0, crate::tr!(ru, en), 20.0, TEXT);
+    if state.draft.is_none()
+        && state.problem.is_none()
+        && THEMES[state.selected].0 == table_core::generation::DUNGEON_THEME
+    {
+        draw_image(pen, images, picture(&state.sample, pack), layout.preview);
     }
     draw_form(pen, state, text);
     if let Some(draft) = &state.draft {
