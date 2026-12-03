@@ -23,12 +23,20 @@ use super::{Table, ui_font};
 use crate::textures::Pack;
 
 #[derive(Default)]
+enum FrameInput {
+    #[default]
+    Free,
+    Panel,
+    /// The panel closed and the editor tools can handle the same click.
+    EditorTools,
+}
+
+#[derive(Default)]
 pub(super) struct ScenePanel {
     open: bool,
     body_page: usize,
     search_focused: bool,
-    consumed: bool,
-    pub(super) editor_click: bool,
+    input: FrameInput,
     search: String,
     scroll: usize,
     dragging: Option<CampaignSceneId>,
@@ -48,7 +56,11 @@ impl ScenePanel {
     }
 
     pub(super) const fn consumed(&self) -> bool {
-        self.consumed
+        !matches!(self.input, FrameInput::Free)
+    }
+
+    pub(super) const fn editor_click(&self) -> bool {
+        matches!(self.input, FrameInput::EditorTools)
     }
 
     pub(super) const fn is_open(&self) -> bool {
@@ -56,7 +68,7 @@ impl ScenePanel {
     }
 
     pub(super) const fn captures_input(&self) -> bool {
-        self.open || self.consumed
+        self.open || self.consumed()
     }
 }
 
@@ -101,7 +113,7 @@ fn switch(library: &mut Library, tab: Option<Tab>, live: bool) {
     let file = file.clone();
     library.menu = None;
     library.scene_panel = ScenePanel {
-        consumed: true,
+        input: FrameInput::Panel,
         ..default()
     };
     library.audio_panel = None;
@@ -119,7 +131,7 @@ fn switch(library: &mut Library, tab: Option<Tab>, live: bool) {
             library.handouts.panel = Some(super::handouts::Panel::new(
                 file,
                 super::handouts::Mode::Registry,
-            ))
+            ));
         }
         None => {}
     }
@@ -167,8 +179,7 @@ pub(super) fn input(
     time: Res<Time>,
 ) {
     let panel = &mut library.bypass_change_detection().scene_panel;
-    panel.consumed = false;
-    panel.editor_click = false;
+    panel.input = FrameInput::Free;
     if !eligible(*screen, &library) {
         if !matches!(*screen, Screen::Campaign | Screen::Edit)
             && (library.scene_panel.open
@@ -209,7 +220,7 @@ pub(super) fn input(
         {
             table.session.apply(None, command);
             mouse.reset(MouseButton::Left);
-            library.bypass_change_detection().scene_panel.consumed = true;
+            library.bypass_change_detection().scene_panel.input = FrameInput::Panel;
             keys.clear();
             wheel.clear();
             return;
@@ -242,7 +253,7 @@ pub(super) fn input(
                 PanelAction::BodyPage(page) => library.scene_panel.body_page = page,
                 PanelAction::Close => switch(&mut library, None, live),
                 PanelAction::Open(target) if target != tab || !opened => {
-                    switch(&mut library, Some(target), live)
+                    switch(&mut library, Some(target), live);
                 }
                 PanelAction::Open(_) => {}
                 PanelAction::LiveAudio => {
@@ -255,7 +266,7 @@ pub(super) fn input(
                 }
             }
             if editor_click {
-                library.scene_panel.editor_click = true;
+                library.scene_panel.input = FrameInput::EditorTools;
             } else {
                 mouse.reset(MouseButton::Left);
             }
@@ -321,7 +332,9 @@ pub(super) fn input(
             panel.scroll = 0;
         }
     }
-    library.bypass_change_detection().scene_panel.consumed = consumed;
+    if consumed {
+        library.bypass_change_detection().scene_panel.input = FrameInput::Panel;
+    }
     let scroll: f32 = wheel
         .read()
         .filter(|event| event.window == entity)
@@ -409,7 +422,7 @@ pub(super) fn input(
             time.elapsed_secs_f64(),
         ) {
             library.scene_panel = ScenePanel {
-                consumed: true,
+                input: FrameInput::Panel,
                 ..default()
             };
         }

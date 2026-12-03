@@ -1,13 +1,13 @@
 use table_core::calibration::Calibration;
-use table_core::grid::{CellPos, GridSize};
+use table_core::grid::{CellPos, GridError, GridSize};
 use table_core::scene::{BalconyMark, Cell, CellKind, Scene, ThemeId};
 use table_core::session::Session;
 use table_core::spells::{Area, Armed, Point, Reach, Shape};
 use table_core::viewport::{ScreenSize, Viewport};
 
-fn ground() -> Session {
-    let scene = Scene::new("Ground", GridSize::new(9, 9).unwrap(), ThemeId(0));
-    Session::new(
+fn ground() -> Result<Session, GridError> {
+    let scene = Scene::new("Ground", GridSize::new(9, 9)?, ThemeId(0));
+    Ok(Session::new(
         scene,
         Viewport::new(
             ScreenSize {
@@ -16,7 +16,7 @@ fn ground() -> Session {
             },
             Calibration::default(),
         ),
-    )
+    ))
 }
 
 fn surface(kind: CellKind, look: u8) -> Cell {
@@ -29,7 +29,7 @@ fn surface(kind: CellKind, look: u8) -> Cell {
 
 #[test]
 fn repainting_a_gallery_opening_seals_the_throw_onto_outdoor_ground() {
-    let mut session = ground();
+    let mut session = ground().unwrap();
     let pos = CellPos::new(4, 4);
     let caster = session.scene.landing(pos);
     let upper = session.scene.add_floor_above("Gallery").unwrap();
@@ -59,7 +59,7 @@ fn repainting_a_gallery_opening_seals_the_throw_onto_outdoor_ground() {
 
 #[test]
 fn outdoor_fireball_preview_and_placed_slices_match_across_a_gallery() {
-    let mut session = ground();
+    let mut session = ground().unwrap();
     let grass = CellPos::new(4, 4);
     let road = CellPos::new(3, 4);
     let water = CellPos::new(2, 4);
@@ -107,7 +107,7 @@ fn outdoor_fireball_preview_and_placed_slices_match_across_a_gallery() {
 fn choosing_a_caster_on_the_road_respects_a_wall_of_force() {
     use table_core::spells::{Lasting, PlacedSpell, SPELLS};
 
-    let mut session = ground();
+    let mut session = ground().unwrap();
     let road = CellPos::new(3, 3);
     session
         .scene

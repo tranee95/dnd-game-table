@@ -223,11 +223,11 @@ pub fn add_registry_campaign_entry(
     let manifest = scene_path(&campaigns.canonicalize()?, campaign_file);
     let original = read_checked(&manifest)?;
     let before = digest(&original);
-    let stale = match campaign.saved_revision.expected_at(&manifest) {
+    let manifest_changed = match campaign.saved_revision.expected_at(&manifest) {
         Some(expected) => expected != before,
         None => campaign_from_ron(&original)? != *campaign,
     };
-    if stale {
+    if manifest_changed {
         return Err(FileError::Invalid(
             "campaign changed on disk; reopen it before adding a scene".into(),
         )

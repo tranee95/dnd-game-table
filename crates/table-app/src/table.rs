@@ -363,7 +363,7 @@ fn campaign_controls_free(library: Res<library::Library>) -> bool {
 }
 
 fn editor_tools_free(library: Res<library::Library>) -> bool {
-    !library.scene_panel.captures_input() || library.scene_panel.editor_click
+    !library.scene_panel.captures_input() || library.scene_panel.editor_click()
 }
 
 fn dock_open(library: &library::Library) -> bool {

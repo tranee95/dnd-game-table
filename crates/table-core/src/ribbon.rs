@@ -552,7 +552,7 @@ mod tests {
                 );
                 match mode {
                     Mode::Route => {
-                        expected.push((Some(Command::ClearRoute), Face::Icon(Icon::Trash)))
+                        expected.push((Some(Command::ClearRoute), Face::Icon(Icon::Trash)));
                     }
                     Mode::PropScatter => {
                         let density = info.tools.vegetation_density;
@@ -566,7 +566,7 @@ mod tests {
                         (Some(Command::HideAll), Face::Icon(Icon::EyeOff)),
                     ]),
                     Mode::SpellCast | Mode::SpellRemove => {
-                        expected.push((Some(Command::ClearSpells), Face::Icon(Icon::Trash)))
+                        expected.push((Some(Command::ClearSpells), Face::Icon(Icon::Trash)));
                     }
                     _ => {}
                 }

@@ -236,9 +236,8 @@ impl StartFocus {
     pub fn step(&mut self, previous: bool) {
         self.selected = Some(match self.selected {
             Some(StartItem::Editor) => StartItem::Session,
-            Some(StartItem::Session) => StartItem::Editor,
             None if previous => StartItem::Session,
-            None => StartItem::Editor,
+            Some(StartItem::Session) | None => StartItem::Editor,
         });
     }
 

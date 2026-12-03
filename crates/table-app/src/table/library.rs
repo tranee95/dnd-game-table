@@ -1033,13 +1033,22 @@ fn set_hover(library: &mut ResMut<Library>, hover: Option<Hover>) {
     }
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct StartControls<'w, 's> {
+    mouse: Res<'w, ButtonInput<MouseButton>>,
+    keys: Res<'w, ButtonInput<KeyCode>>,
+    focus: Local<'s, StartFocus>,
+}
+
 /// The start menu: mouse and keyboard activate the same destinations.
 pub(super) fn start_input(
     mut updater: ResMut<crate::updater::Updater>,
     mut commands: Commands,
-    mouse: Res<ButtonInput<MouseButton>>,
-    keys: Res<ButtonInput<KeyCode>>,
-    mut focus: Local<StartFocus>,
+    StartControls {
+        mouse,
+        keys,
+        mut focus,
+    }: StartControls,
     mut screen: ResMut<Screen>,
     mut library: ResMut<Library>,
     mut settings: ResMut<super::settings::Settings>,
@@ -1264,13 +1273,14 @@ fn import_dropped(
         })
         .collect();
     // Each of these borrows the library mutably, which redraws the screen: only when needed.
-    if !files.is_empty()
-        && library.dialog.is_none()
-        && **screen == Screen::Registry
-        && !(library.picking && library.in_trash)
-        && import_files(library, &files)
-        && library.picking
+    if files.is_empty()
+        || library.dialog.is_some()
+        || **screen != Screen::Registry
+        || (library.picking && library.in_trash)
     {
+        return false;
+    }
+    if import_files(library, &files) && library.picking {
         navigate(library, screen, Nav::back);
         return true;
     }
