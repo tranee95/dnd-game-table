@@ -2142,21 +2142,21 @@ fn update_worker_starts_only_after_the_first_ready_menu() {
     app.init_resource::<crate::updater::Updater>()
         .add_plugins(super::background_updates);
     app.update();
-    assert!(
+    assert_eq!(
         app.world()
             .resource::<crate::updater::Updater>()
             .status
-            .label
-            .is_empty()
+            .label,
+        ""
     );
     app.insert_resource(super::startup::Ready);
     app.update();
     // Even a worker that finished instantly cannot install before this frame renders.
-    assert!(
-        !app.world()
+    assert_ne!(
+        app.world()
             .resource::<crate::updater::Updater>()
             .status
-            .label
-            .is_empty()
+            .label,
+        ""
     );
 }

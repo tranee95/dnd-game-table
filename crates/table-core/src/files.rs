@@ -485,7 +485,7 @@ mod tests {
     fn format_12_campaign_starts_with_empty_trash_and_round_trips_archived_copies() {
         let mut campaign =
             campaign_from_ron(include_str!("../tests/fixtures/campaign_v12.ron")).unwrap();
-        assert!(campaign.trash().is_empty());
+        assert_eq!(campaign.trash(), []);
         let id = campaign.current().unwrap();
         let original = campaign.scene(id).unwrap().clone();
         assert!(campaign.trash_scene(id));

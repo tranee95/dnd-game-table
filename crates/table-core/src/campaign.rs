@@ -476,9 +476,9 @@ mod tests {
         assert!(campaign.scene(id).is_none());
         assert_eq!(campaign.trash().len(), 1);
         assert!(campaign.current().is_none());
-        assert!(campaign.today().is_empty());
+        assert_eq!(campaign.today(), []);
         assert_eq!(campaign.journal(), other_campaign.journal());
-        assert!(other_campaign.trash().is_empty());
+        assert_eq!(other_campaign.trash(), []);
         assert_eq!(other_campaign.current(), Some(id));
         assert!(campaign.restore_scene(id));
         assert!(!campaign.restore_scene(id));

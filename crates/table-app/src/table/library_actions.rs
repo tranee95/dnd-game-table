@@ -894,7 +894,7 @@ mod campaign_entry_tests {
         std::fs::create_dir(&blocked).unwrap();
         assert!(save_registry_entry(&mut library, "room", &scene).is_err());
         assert!(!scene_path(&library.dir, "room").exists());
-        assert!(library.current_campaign().unwrap().1.scenes().is_empty());
+        assert_eq!(library.current_campaign().unwrap().1.scenes(), []);
         std::fs::remove_dir(blocked).unwrap();
         assert!(matches!(
             save_registry_entry(&mut library, "room", &scene).unwrap(),

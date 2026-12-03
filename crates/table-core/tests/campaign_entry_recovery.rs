@@ -313,7 +313,7 @@ fn publication_rejects_a_byte_change_to_the_version_an_editor_loaded() {
     assert_eq!(fs::read_to_string(&manifest).unwrap(), annotated);
     assert!(!registry.join(".campaign-entry/intent").exists());
     assert!(!scene_path(&registry, "room").exists());
-    assert!(editor.scenes().is_empty());
+    assert_eq!(editor.scenes(), []);
 }
 
 #[test]

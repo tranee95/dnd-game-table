@@ -129,7 +129,7 @@ fn entering_campaigns_retries_an_initially_locked_library_and_preserves_a_prior_
     let (mut app, _, _) = setup(root.path());
     app.world_mut().resource_mut::<Library>().reload();
     assert!(app.world().resource::<Library>().notice.is_some());
-    assert!(app.world().resource::<Library>().campaigns.is_empty());
+    assert_eq!(app.world().resource::<Library>().campaigns.as_slice(), []);
     writer.unlock().unwrap();
     app.world_mut().insert_resource(Screen::Campaigns);
     app.update();
@@ -174,8 +174,8 @@ fn dropped_scene_respects_modal_and_consumes_navigation_click() {
     app.update();
     let library = app.world().resource::<Library>();
     assert!(library.dialog.is_some());
-    assert!(library.scenes.is_empty());
-    assert!(library.current_campaign().unwrap().1.scenes().is_empty());
+    assert_eq!(library.scenes.as_slice(), []);
+    assert_eq!(library.current_campaign().unwrap().1.scenes(), []);
     app.world_mut().resource_mut::<Library>().dialog = None;
     app.world_mut().write_message(drop_scene());
     click(&mut app, window, table_core::screens::back_rect());
