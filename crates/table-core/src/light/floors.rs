@@ -1,7 +1,7 @@
 //! Shortest paths between authored openings. Costs use thousandths of a foot.
 use super::{CELL_FT, LightLevel, LightMap, LightSource, ray_clear};
 use crate::grid::CellPos;
-use crate::scene::{BalconyCell, Landing, Scene};
+use crate::scene::{BalconyCell, Ceiling, Landing, Scene};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -24,12 +24,14 @@ fn passages(floors: &[Scene]) -> Passages {
             continue;
         };
         let lower = &floors[index];
-        let rise = u64::from(
-            lower
-                .floor()
-                .elevation_ft
-                .abs_diff(upper.floor().elevation_ft),
-        ) * 1000;
+        let rise_ft = lower
+            .floor()
+            .elevation_ft
+            .abs_diff(upper.floor().elevation_ft);
+        if matches!(lower.floor().ceiling, Ceiling::Feet(height) if height < rise_ft) {
+            continue;
+        }
+        let rise = u64::from(rise_ft) * 1000;
         for (&pos, mark) in upper.balcony() {
             if mark.opening {
                 link(upper.landing(pos), lower.landing(pos), rise);

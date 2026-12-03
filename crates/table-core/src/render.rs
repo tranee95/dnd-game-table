@@ -108,6 +108,7 @@ impl RedrawState {
                     let after = scene.at_floor(index);
                     before.grid() != after.grid()
                         || before.floor().elevation_ft != after.floor().elevation_ft
+                        || before.floor().ceiling != after.floor().ceiling
                         || before.balcony() != after.balcony()
                         || before.ambient != after.ambient
                         || before.lights() != after.lights()
