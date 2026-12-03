@@ -89,6 +89,16 @@ pub fn draft_frame<'a>(
     )
 }
 
+/// A private full-map image for navigation.
+#[must_use]
+pub fn minimap_frame<'a>(
+    scene: &Scene,
+    mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
+    prop: impl Fn(&str) -> Option<PropPicture<'a>>,
+) -> Picture {
+    draft_frame(scene, false, mini, prop)
+}
+
 enum FrameView {
     LiveFloor,
     Draft { lit: bool },
