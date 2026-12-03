@@ -390,3 +390,17 @@ fn floors_from_previous_formats_keep_contents_and_can_save_geometry_and_position
         "Scout"
     );
 }
+
+#[test]
+fn market_remains_visible_beside_unmarked_upper_rooms() {
+    use table_core::render::TavernView;
+
+    let mut scene = scene_from_ron(include_str!("fixtures/scene_v5.ron")).unwrap();
+    let upstairs = scene.add_floor_above("Market gallery").unwrap();
+    let bridge = CellPos::new(0, 0);
+    scene.set_cell(bridge, Cell { kind: CellKind::Floor, ..Cell::default() }).unwrap();
+    let view = TavernView::new(&scene, upstairs);
+    assert!(view.active_surface(bridge));
+    assert!(!view.active_surface(CellPos::new(1, 0)));
+    assert_eq!(view.lower().unwrap().active_floor(), 0);
+}
