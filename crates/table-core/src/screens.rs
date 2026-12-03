@@ -213,6 +213,29 @@ impl StartItem {
     }
 }
 
+/// The home update card leaves the running version and a library notice below it.
+#[must_use]
+pub fn update_card(width: f32, height: f32) -> TileRect {
+    TileRect {
+        x: MARGIN,
+        y: height - 120.0,
+        w: width - 2.0 * MARGIN,
+        h: 65.0,
+    }
+}
+
+/// The same retry bounds are used for drawing and pointer input.
+#[must_use]
+pub fn update_retry(width: f32, height: f32) -> TileRect {
+    let card = update_card(width, height);
+    TileRect {
+        x: card.x + card.w - 126.0,
+        y: card.y + (card.h - 36.0) / 2.0,
+        w: 115.0,
+        h: 36.0,
+    }
+}
+
 /// The start buttons in a column in the middle of the window.
 #[must_use]
 pub fn start_buttons(width: f32, height: f32) -> Vec<(StartItem, TileRect)> {
@@ -221,7 +244,7 @@ pub fn start_buttons(width: f32, height: f32) -> Vec<(StartItem, TileRect)> {
     let total = StartItem::ALL.len() as f32 * (h + START_GAP) - START_GAP;
     // A little below the middle, leaving room for the title above.
     let top = ((height - total) / 2.0 + 40.0)
-        .min(height - total - 88.0)
+        .min(update_card(width, height).y - total - 8.0)
         .max(MARGIN);
     let x = (width - w) / 2.0;
     StartItem::ALL
@@ -785,7 +808,11 @@ mod tests {
         for (width, height) in [(420.0, 448.0), (1280.0, 720.0)] {
             let card = update_card(width, height);
             let retry = update_retry(width, height);
-            assert!(start_buttons(width, height).iter().all(|(_, r)| r.y + r.h < card.y));
+            assert!(
+                start_buttons(width, height)
+                    .iter()
+                    .all(|(_, r)| r.y + r.h < card.y)
+            );
             assert!(card.y + card.h <= height - 52.0);
             assert!(card.contains(retry.x, retry.y));
             assert!(card.contains(retry.x + retry.w, retry.y + retry.h));

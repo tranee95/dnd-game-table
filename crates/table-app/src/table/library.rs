@@ -945,7 +945,7 @@ pub(super) fn start_input(
     }
     if updater.failed
         && window.cursor_position().is_some_and(|p| {
-            crate::updater::retry_rect(window.width(), window.height()).contains(p.x, p.y)
+            table_core::screens::update_retry(window.width(), window.height()).contains(p.x, p.y)
         })
     {
         set_cursor(&mut commands, entity, icon, true);

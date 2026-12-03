@@ -335,16 +335,11 @@ fn draw_update(pen: &mut Pen, updater: &crate::updater::Updater) {
     if updater.status.label.is_empty() {
         return;
     }
-    let panel = TileRect {
-        x: MARGIN,
-        y: pen.height - 79.0,
-        w: pen.width - 2.0 * MARGIN,
-        h: 46.0,
-    };
-    pen.rect(panel, PANEL, 11.0);
+    let panel = table_core::screens::update_card(pen.width, pen.height);
+    pen.rect(panel, PANEL, pen.z - 2.0);
     let x = panel.x + 12.0;
     if updater.failed {
-        let retry = crate::updater::retry_rect(pen.width, pen.height);
+        let retry = table_core::screens::update_retry(pen.width, pen.height);
         pen.text(
             crate::tr!("Ошибка обновления", "Update failed"),
             x,
@@ -371,6 +366,17 @@ fn draw_update(pen: &mut Pen, updater: &crate::updater::Updater) {
             Anchor::CENTER_LEFT,
         );
         if let Some(percent) = updater.status.percent {
+            pen.text(
+                crate::tr!(
+                    "После проверки игра перезапустится из главного меню.",
+                    "After verification, the game restarts from the main menu."
+                ),
+                x,
+                panel.y + 50.0,
+                12.0,
+                DIM,
+                Anchor::CENTER_LEFT,
+            );
             let track = TileRect {
                 x,
                 y: panel.y + 32.0,

@@ -499,15 +499,6 @@ pub(crate) fn poll(
         }
     }
 }
-pub(crate) fn retry_rect(width: f32, height: f32) -> table_core::registry::TileRect {
-    table_core::registry::TileRect {
-        x: width - 142.0,
-        y: height - 74.0,
-        w: 115.0,
-        h: 36.0,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
