@@ -56,4 +56,3 @@ other franchises are not used.
 | Темнота | moon.svg | Lorc |
 | Убрать | trash-can.svg | Delapouite |
 | Следующий этаж мастера | stack.svg | [Delapouite](https://game-icons.net/1x1/delapouite/stack.html) |
-| Отмена | backward-time.svg | [Delapouite](https://game-icons.net/1x1/delapouite/backward-time.html) |
