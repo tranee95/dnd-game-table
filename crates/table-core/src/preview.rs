@@ -148,7 +148,8 @@ fn frame<'a>(
             let mut color = flat[(pos.y * grid.cols() + pos.x) as usize];
             if scene.fog().is_revealed(grid, pos)
                 && let Some(cell) = seen.cell(pos)
-                && (whole_map && cell.kind == CellKind::Void
+                && ((whole_map || matches!(view, FrameView::LiveFloor))
+                    && cell.kind == CellKind::Void
                     || matches!(
                         cell.kind,
                         CellKind::Floor | CellKind::Wall | CellKind::Breach

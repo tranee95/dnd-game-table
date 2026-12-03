@@ -1535,6 +1535,9 @@ impl Session {
             Command::ShowFloor => {
                 self.show_selected_floor();
             }
+            Command::EditRoof(floor, pos, edit) => {
+                self.scene.edit_roof(floor, pos, edit);
+            }
             Command::SetBalcony(cell, mark, enabled) => {
                 self.scene.set_balcony_mark(cell, mark, enabled);
             }

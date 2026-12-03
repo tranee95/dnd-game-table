@@ -5,7 +5,9 @@
 //! darkness is dark; the GM sees through fog (dimmed) and never loses the map in darkness.
 
 mod tavern;
-pub use tavern::{BalconyStroke, FloorProjection, LOWER_FACTOR, TavernView, balcony_strokes};
+pub use tavern::{
+    BalconyStroke, FloorProjection, LOWER_FACTOR, TavernView, balcony_strokes, roof_color,
+};
 
 use crate::grid::CellPos;
 use crate::layers::{Layer, Layers};
@@ -45,25 +47,20 @@ pub struct RedrawState {
     viewport: Option<Viewport>,
     lower_contour: bool,
     table_floor: usize,
-    table_spells: [Vec<PlacedSpell>; 2],
+    table_spells: Vec<Vec<PlacedSpell>>,
 }
 
 impl RedrawState {
-    fn update_table_spells(&mut self, session: &Session) -> [bool; 2] {
-        if session.scene.floors().len() < 2 {
-            self.table_spells.iter_mut().for_each(Vec::clear);
-            return [false; 2];
+    fn update_table_spells(&mut self, session: &Session) -> bool {
+        let floors = session.scene.floors().len();
+        if floors < 2 {
+            self.table_spells.clear();
+            return false;
         }
-        let table_floor = session.table_floor();
-        let scene = session.table_scene();
-        let casts = [
-            session.spells_on_floor(table_floor),
-            scene
-                .adjacent_floor(false)
-                .map_or(&[], |floor| session.spells_on_floor(floor)),
-        ];
-        let mut changed = [false; 2];
-        for ((last, casts), changed) in self.table_spells.iter_mut().zip(casts).zip(&mut changed) {
+        self.table_spells.resize_with(floors, Vec::new);
+        let mut changed = false;
+        for (floor, last) in self.table_spells.iter_mut().enumerate() {
+            let casts = session.spells_on_floor(floor);
             if last.len() != casts.len()
                 || last
                     .iter()
@@ -72,7 +69,7 @@ impl RedrawState {
             {
                 last.clear();
                 last.extend_from_slice(casts);
-                *changed = true;
+                changed = true;
             }
         }
         changed
@@ -86,13 +83,7 @@ impl RedrawState {
             {
                 return true;
             }
-            let previous = old.at_floor(table_floor);
-            let current = scene.at_floor(table_floor);
-            [false, true].into_iter().any(|above| {
-                let next = current.adjacent_floor(above);
-                next != previous.adjacent_floor(above)
-                    || next.is_some_and(|floor| !scene.same_floor(old, floor))
-            })
+            (0..scene.floors().len()).any(|index| !scene.same_floor(old, index))
         })
     }
 
@@ -190,10 +181,8 @@ impl RedrawState {
                 .scene
                 .as_ref()
                 .is_some_and(|old| old.floors().len() > 1);
-        let shared_light = multilevel
-            && (self.floor_lighting_changed(scene)
-                || spells
-                || casts_changed.into_iter().any(|changed| changed));
+        let shared_light =
+            multilevel && (self.floor_lighting_changed(scene) || spells || casts_changed);
         let table_floors =
             multilevel && (shared_light || self.table_projection_changed(scene, table_floor));
         let table_light =
@@ -213,11 +202,11 @@ impl RedrawState {
             pixels,
             fog,
             viewport,
-            tiles: grid || cells || objects || viewport,
+            tiles: grid || cells || objects || viewport || table_floors,
             gm_contour: contour_changed,
             table_floors,
             table_light,
-            gm_map: cells || pixels,
+            gm_map: cells || pixels || table_floors,
             gm_props: grid || objects || notes || floor_changed,
             grid: viewport,
         }

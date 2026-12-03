@@ -185,9 +185,7 @@ Core supplies the edges of that floor’s terrain and the GM map draws them in o
 The GM and the table select their floors independently. The GM footer names both, including in single-floor scenes. Its stack button cycles the GM floor in creation order and the adjacent eye shows it on the table. Both shortcuts keep the active campaign tab open. The top-level Floors menu follows View. It offers add, rename, elevation, ceiling, contour and preview actions and opens the full management panel. In a live campaign the Audio and Scenes buttons share the lower status line.
 **Show floor on table** changes the displayed floor while preserving the shared viewport,
 calibration, floor fog and curtain state. **Preview** uses the selected floor and live frame
-privately. When a gallery with balcony decking or a floor opening is above another floor,
-`render::TavernView` puts the nearest lower floor behind the active terrain at reduced
-brightness and applies each floor's own fog. From below it provides only the overhead deck
+privately. Above the ground floor, `render::TavernView` looks through void and marked floor openings by elevation until it finds a surface. Lower terrain and props retain about 65% brightness and the source floor supplies player fog. The GM editor projects the same coordinates. Roofs inferred by `scene/roofs.rs` cover enclosed floor cells at full brightness. A flood fill from map edges crosses floor, void and breaches to identify the exterior. An enclosed void courtyard or marked opening leaves a hole in the surrounding roof. The GM can uncover a fully paved courtyard manually. Both textured views use the shared clay slopes and ridge caps in `table/roof.rs`. The context menu lets the GM add or cut one roof cell and remove a connected roof. These actions target the floor that owns the roof. Ordinary painting and object selection target the selected floor. From below it provides only the overhead deck
 and its marked edges, with a translucent footprint that leaves the hall grid readable.
 `table/draw.rs` draws both textures and props at their respective depths, and
 `table/floors.rs` paints the annotations. `preview::floor_frame` shares the projection and
@@ -354,6 +352,8 @@ length in 5 ft steps, sets enclosure, inspects the opposite end or routes via th
 `Session` keeps cumulative feet for each waypoint and a separate hover preview.
 `table/aids.rs` draws the selected floor's portion, destination labels and the 30 ft
 movement boundary on the GM map. The status line breaks down walking and stair distances.
+Scene format 11 and campaign format 14 save sparse roof additions and removals per floor. Earlier maps infer their initial roofs from the wall layout. Grid growth translates manual roof edits alongside the terrain.
+
 Campaign format 13 persists trashed campaign copies under their existing scene IDs.
 Earlier campaigns start with empty trash. Restoring a copy keeps its sound and handout
 links. Creating, generating or importing from the campaign picker adds scenes to both

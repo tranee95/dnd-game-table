@@ -18,7 +18,9 @@ use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
 use table_core::palette::effect_look;
 use table_core::placement;
-use table_core::render::{Palette, View, cell_colors, gm_overview, gm_shade};
+use table_core::render::{
+    LOWER_FACTOR, Palette, TavernView, View, cell_colors, gm_overview, gm_shade, roof_color,
+};
 use table_core::scene::{CellKind, Scene};
 use table_core::toolbar::Rect as UiRect;
 use table_core::tools::Mode;
@@ -58,6 +60,7 @@ pub(super) struct GmMapState {
     /// What the map drawing shows.
     drawn_for: Option<String>,
     shade: Option<(Entity, Handle<Image>)>,
+    roof: super::roof::Tiles,
     overview_layers: Option<Layers>,
     /// Where the mouse was last frame while dragging the map.
     drag_from: Option<Vec2>,
@@ -284,17 +287,43 @@ pub(super) fn redraw_gm_map(
     // GM camera: world origin at the window center, y up.
     let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
     let middle = to_world(left + w / 2.0, top + h / 2.0);
+    let projection = TavernView::new(scene, scene.active_floor());
     let textured = pack.is_some() && cell >= TEXTURE_MIN_CELL;
-    let overview = pack.is_some() && !textured;
+    let overview = !textured && (pack.is_some() || projection.lower().is_some());
     if overview {
         if (redraw.0.gm_map || state.overview_layers != Some(gm_view.layers))
             && let Some(mut image) = images.get_mut(&table.gm_image)
         {
-            image.data = Some(pixels(gm_overview(
-                scene,
-                &Palette::default(),
-                gm_view.layers,
-            )));
+            let palette = Palette::default();
+            let map_colors = |level: &Scene| {
+                if pack.is_some() {
+                    gm_overview(level, &palette, gm_view.layers)
+                } else {
+                    let map = super::draw::floors::floor_light(&table, level);
+                    cell_colors(level, &map, &palette, View::Gm)
+                }
+            };
+            let mut colors = map_colors(scene);
+            for level in projection.lower_levels() {
+                project_gm_pixels(
+                    &projection,
+                    level,
+                    &mut colors,
+                    &map_colors(level),
+                    |pos, mut rgba| {
+                        if projection.roof_at(pos) {
+                            return roof_color(pos);
+                        }
+                        for channel in &mut rgba[..3] {
+                            *channel =
+                                u8::try_from(u16::from(*channel) * u16::from(LOWER_FACTOR) / 255)
+                                    .unwrap_or_default();
+                        }
+                        rgba
+                    },
+                );
+            }
+            image.data = Some(pixels(colors));
         }
         state.overview_layers = Some(gm_view.layers);
     } else if state.overview_layers.take().is_some()
@@ -330,6 +359,40 @@ pub(super) fn redraw_gm_map(
     if rebuild_geometry && table.session.show_lower_floor {
         draw_lower_floor_outline(&mut commands, &mut images, scene, &view, window);
     }
+    if rebuild_geometry
+        && gm_view.layers.shows(Layer::Props)
+        && let Some(pack) = pack.as_deref()
+    {
+        for level in projection.lower_levels() {
+            let visible = |pos: CellPos| {
+                pos.x >= cx0
+                    && pos.x < cx1
+                    && pos.y >= cy0
+                    && pos.y < cy1
+                    && projection.source_floor(pos) == level.active_floor()
+                    && !projection.roof_at(pos)
+            };
+            for (index, object) in level.objects().iter().enumerate() {
+                if let Some(tile) = pack.props.get(&object.prop) {
+                    let (size, turn, center) = super::draw::prop_sprite(object, tile, cell);
+                    let at = to_world(left + center.x, top + center.y);
+                    let layer = super::draw::PropLayer {
+                        image: tile,
+                        size,
+                        turn,
+                        at,
+                        z: Z_DOORS + 0.01 + super::draw::prop_lift(index),
+                        portal: pack
+                            .def
+                            .prop(&object.prop)
+                            .is_some_and(|p| p.category == "portal"),
+                        gm_tint: Some(Color::srgb_u8(LOWER_FACTOR, LOWER_FACTOR, LOWER_FACTOR)),
+                    };
+                    layer.spawn_clipped(&mut commands, to_world(left, top), cell, grid, &visible);
+                }
+            }
+        }
+    }
     if textured && let Some(pack) = pack.as_deref() {
         let floor = gm_view.layers.shows(Layer::Floor);
         let walls = gm_view.layers.shows(Layer::Walls);
@@ -362,92 +425,129 @@ pub(super) fn redraw_gm_map(
             }
         }
         let src = pack.def.cell_px;
-        for y in (cy0..cy1).filter(|_| rebuild_geometry) {
-            for x in cx0..cx1 {
-                let pos = CellPos::new(x, y);
-                let Some(c) = scene.cell(pos) else { continue };
-                let wall = c.kind == CellKind::Wall;
-                #[allow(clippy::cast_precision_loss)]
-                let at = to_world(
-                    left + (x as f32 + 0.5) * cell,
-                    top + (y as f32 + 0.5) * cell,
-                );
-                if (wall && walls) || (!wall && floor) {
-                    let material = pack.def.material_for(c);
-                    if let Some(tile) = pack.tiles.get(&material.id) {
-                        let (sample, turned) = table_core::walls::wall_sample(scene, pos, c.kind);
-                        let (sx, sy) = tile_offset(sample, src, tile.width, tile.height);
-                        #[allow(clippy::cast_precision_loss)]
-                        let rect =
-                            Rect::new(sx as f32, sy as f32, (sx + src) as f32, (sy + src) as f32);
-                        let mut sprite = commands.spawn((
+        for (depth, scene) in std::iter::once(scene)
+            .chain(projection.lower_levels())
+            .enumerate()
+        {
+            #[allow(clippy::cast_precision_loss)]
+            let z = -(depth as f32);
+            let tint = if depth == 0 {
+                Color::WHITE
+            } else {
+                Color::srgb_u8(LOWER_FACTOR, LOWER_FACTOR, LOWER_FACTOR)
+            };
+            for y in (cy0..cy1).filter(|_| rebuild_geometry) {
+                for x in cx0..cx1 {
+                    let pos = CellPos::new(x, y);
+                    if projection.source_floor(pos) != scene.active_floor() {
+                        continue;
+                    }
+                    let Some(c) = scene.cell(pos) else { continue };
+                    let wall = c.kind == CellKind::Wall;
+                    #[allow(clippy::cast_precision_loss)]
+                    let at = to_world(
+                        left + (x as f32 + 0.5) * cell,
+                        top + (y as f32 + 0.5) * cell,
+                    );
+                    if projection.roof_at(pos) {
+                        commands.spawn((
                             GmTile,
-                            Sprite {
-                                image: tile.image.clone(),
-                                rect: Some(rect),
-                                // A hair bigger, so no seams show between cells.
-                                custom_size: Some(Vec2::splat(cell + 0.5)),
-                                ..default()
-                            },
-                            Transform::from_xyz(at.x, at.y, Z_TILES)
-                                .with_rotation(wall_turn(turned)),
+                            state
+                                .roof
+                                .sprite(&mut images, scene.roof_cells(), pos, cell),
+                            Transform::from_xyz(at.x, at.y, Z_DOORS + z + 0.08),
                         ));
-                        if material.flow {
-                            sprite.insert(Flowing {
-                                rest: rect.min,
-                                tile: UVec2::new(tile.width, tile.height),
-                            });
+                        continue;
+                    }
+                    if (wall && walls) || (!wall && floor) {
+                        let material = pack.def.material_for(c);
+                        if let Some(tile) = pack.tiles.get(&material.id) {
+                            let (sample, turned) =
+                                table_core::walls::wall_sample(scene, pos, c.kind);
+                            let (sx, sy) = tile_offset(sample, src, tile.width, tile.height);
+                            #[allow(clippy::cast_precision_loss)]
+                            let rect = Rect::new(
+                                sx as f32,
+                                sy as f32,
+                                (sx + src) as f32,
+                                (sy + src) as f32,
+                            );
+                            let mut sprite = commands.spawn((
+                                GmTile,
+                                Sprite {
+                                    image: tile.image.clone(),
+                                    rect: Some(rect),
+                                    color: tint,
+                                    // A hair bigger, so no seams show between cells.
+                                    custom_size: Some(Vec2::splat(cell + 0.5)),
+                                    ..default()
+                                },
+                                Transform::from_xyz(at.x, at.y, Z_TILES + z)
+                                    .with_rotation(wall_turn(turned)),
+                            ));
+                            if material.flow {
+                                sprite.insert(Flowing {
+                                    rest: rect.min,
+                                    tile: UVec2::new(tile.width, tile.height),
+                                });
+                            }
+                        }
+                        if cell >= GRID_MIN_CELL
+                            && let Some(region) =
+                                transitions.texture(&mut images, pack, scene, pos, false)
+                        {
+                            commands.spawn((
+                                GmTile,
+                                Sprite {
+                                    image: region.image,
+                                    rect: Some(region.rect),
+                                    color: tint,
+                                    custom_size: Some(Vec2::splat(cell)),
+                                    ..default()
+                                },
+                                Transform::from_xyz(at.x, at.y, Z_TILES + z + 0.005),
+                            ));
                         }
                     }
-                    if cell >= GRID_MIN_CELL
-                        && let Some(region) =
-                            transitions.texture(&mut images, pack, scene, pos, false)
+                    if walls && c.kind == CellKind::Breach {
+                        for piece in table_core::walls::breach_rubble(scene, pos) {
+                            commands.spawn((
+                                GmTile,
+                                rubble_sprite(pack, Vec2::new(piece.width, piece.height) * cell),
+                                Transform::from_xyz(
+                                    at.x + piece.left * cell,
+                                    at.y - piece.top * cell,
+                                    Z_DOORS + z,
+                                )
+                                .with_rotation(Quat::from_rotation_z(0.25)),
+                            ));
+                        }
+                    }
+                    if walls
+                        && let Some((size, offset, color)) =
+                            opening_sprite(scene, pos, c.kind, cell)
                     {
                         commands.spawn((
                             GmTile,
-                            Sprite {
-                                image: region.image,
-                                rect: Some(region.rect),
-                                custom_size: Some(Vec2::splat(cell)),
-                                ..default()
-                            },
-                            Transform::from_xyz(at.x, at.y, Z_TILES + 0.005),
+                            Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.6), size + 2.0),
+                            Transform::from_xyz(
+                                at.x + offset.x,
+                                at.y + offset.y,
+                                Z_DOORS + z - 0.01,
+                            ),
                         ));
-                    }
-                }
-                if walls && c.kind == CellKind::Breach {
-                    for piece in table_core::walls::breach_rubble(scene, pos) {
+                        // The GM sees a secret door in its own colour.
+                        let color = if matches!(c.kind, CellKind::Door { secret: true, .. }) {
+                            SECRET_DOOR_COLOR
+                        } else {
+                            color
+                        };
                         commands.spawn((
                             GmTile,
-                            rubble_sprite(pack, Vec2::new(piece.width, piece.height) * cell),
-                            Transform::from_xyz(
-                                at.x + piece.left * cell,
-                                at.y - piece.top * cell,
-                                Z_DOORS,
-                            )
-                            .with_rotation(Quat::from_rotation_z(0.25)),
+                            Sprite::from_color(color, size),
+                            Transform::from_xyz(at.x + offset.x, at.y + offset.y, Z_DOORS + z),
                         ));
                     }
-                }
-                if walls
-                    && let Some((size, offset, color)) = opening_sprite(scene, pos, c.kind, cell)
-                {
-                    commands.spawn((
-                        GmTile,
-                        Sprite::from_color(Color::srgba(0.0, 0.0, 0.0, 0.6), size + 2.0),
-                        Transform::from_xyz(at.x + offset.x, at.y + offset.y, Z_DOORS - 0.01),
-                    ));
-                    // The GM sees a secret door in its own colour.
-                    let color = if matches!(c.kind, CellKind::Door { secret: true, .. }) {
-                        SECRET_DOOR_COLOR
-                    } else {
-                        color
-                    };
-                    commands.spawn((
-                        GmTile,
-                        Sprite::from_color(color, size),
-                        Transform::from_xyz(at.x + offset.x, at.y + offset.y, Z_DOORS),
-                    ));
                 }
             }
         }
@@ -468,7 +568,19 @@ pub(super) fn redraw_gm_map(
                 let _ = images.insert(&handle, cell_image(scene));
             }
             if let Some(mut image) = images.get_mut(&handle) {
-                image.data = Some(pixels(gm_shade(scene, map, lit, fog)));
+                let mut shade = gm_shade(scene, map, lit, fog);
+                for level in projection.lower_levels() {
+                    let light = super::draw::floors::floor_light(&table, level);
+                    let source = gm_shade(level, &light, lit, fog);
+                    project_gm_pixels(&projection, level, &mut shade, &source, |pos, rgba| {
+                        if projection.roof_at(pos) {
+                            [0; 4]
+                        } else {
+                            rgba
+                        }
+                    });
+                }
+                image.data = Some(pixels(shade));
             }
             let shade = Sprite {
                 image: handle.clone(),
@@ -559,6 +671,25 @@ pub(super) fn redraw_gm_map(
             rows = cy1 - cy0,
             "Slow GM map rebuild"
         );
+    }
+}
+
+fn project_gm_pixels(
+    projection: &TavernView<'_>,
+    level: &Scene,
+    target: &mut [[u8; 4]],
+    source: &[[u8; 4]],
+    pixel: impl Fn(CellPos, [u8; 4]) -> [u8; 4],
+) {
+    let cols = level.grid().cols() as usize;
+    for (index, (target, &rgba)) in target.iter_mut().zip(source).enumerate() {
+        let pos = CellPos::new(
+            u32::try_from(index % cols).unwrap_or_default(),
+            u32::try_from(index / cols).unwrap_or_default(),
+        );
+        if projection.source_floor(pos) == level.active_floor() {
+            *target = pixel(pos, rgba);
+        }
     }
 }
 

@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 use crate::grid::CellPos;
-use crate::render::{BalconyStroke, LOWER_FACTOR, Rgba, TavernView, balcony_strokes};
+use crate::render::{BalconyStroke, LOWER_FACTOR, Rgba, TavernView, balcony_strokes, roof_color};
 use crate::scene::{Cell, Scene};
 use crate::viewport::Viewport;
 
@@ -16,10 +16,25 @@ pub fn floor_frame<'a>(
     prop: impl Fn(&str) -> Option<PropPicture<'a>>,
 ) -> Picture {
     let view = TavernView::new(scene, scene.active_floor());
-    let mut active = frame(scene, viewport, FrameView::LiveFloor, &mini, &prop);
-    let lower = view
-        .lower()
-        .map(|level| frame(level, viewport, FrameView::LiveFloor, &mini, &prop));
+    let mut active = frame(scene, viewport, FrameView::LiveFloor, &mini, |id| {
+        if view.lower().is_some() {
+            None
+        } else {
+            prop(id)
+        }
+    });
+    let lower: BTreeMap<_, _> = view
+        .lower_levels()
+        .map(|floor| {
+            (
+                floor.active_floor(),
+                (
+                    floor,
+                    frame(floor, viewport, FrameView::LiveFloor, &mini, &prop),
+                ),
+            )
+        })
+        .collect();
     let mut marks: BTreeMap<CellPos, Vec<BalconyStroke>> = BTreeMap::new();
     for (pos, mark) in view.overhead() {
         marks.insert(pos, balcony_strokes(mark, true, false));
@@ -30,8 +45,22 @@ pub fn floor_frame<'a>(
             .or_default()
             .extend(balcony_strokes(mark, false, false));
     }
-    if lower.is_some() || !marks.is_empty() {
-        project_pixels(scene, viewport, &view, &mut active, lower.as_ref(), &marks);
+    if !lower.is_empty() || !marks.is_empty() {
+        project_pixels(scene, viewport, &view, &mut active, &lower, &marks);
+    }
+    if view.lower().is_some() {
+        let props = scene
+            .objects()
+            .iter()
+            .filter(|object| view.show_active_object(object))
+            .filter_map(|object| Some((object, prop(&object.prop)?)));
+        super::draw_player_props(
+            scene,
+            &crate::spells::light_with_casts(scene, &[]),
+            &mut active,
+            viewport,
+            props,
+        );
     }
     active
 }
@@ -42,7 +71,7 @@ fn project_pixels(
     viewport: Viewport,
     view: &TavernView<'_>,
     active: &mut Picture,
-    lower: Option<&Picture>,
+    lower: &BTreeMap<usize, (&Scene, Picture)>,
     marks: &BTreeMap<CellPos, Vec<BalconyStroke>>,
 ) {
     let grid = scene.grid();
@@ -62,7 +91,11 @@ fn project_pixels(
             };
             let index = ((y * active.width + x) * 4) as usize;
             let pixel = &mut active.pixels[index..index + 3];
-            if let Some(lower) = lower.filter(|_| !view.active_surface(pos)) {
+            if let Some((floor, lower)) = lower.get(&view.source_floor(pos)) {
+                if view.roof_at(pos) && floor.fog().is_revealed(grid, pos) {
+                    pixel.copy_from_slice(&roof_color(pos)[..3]);
+                    continue;
+                }
                 for (target, source) in pixel.iter_mut().zip(&lower.pixels[index..index + 3]) {
                     *target = u8::try_from(u16::from(*source) * u16::from(LOWER_FACTOR) / 255)
                         .unwrap_or_default();
