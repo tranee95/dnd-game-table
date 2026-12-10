@@ -43,7 +43,7 @@ pub(super) struct Presentation {
     drag: Option<Vec2>,
     picker: Option<Mutex<Receiver<PickerResult>>>,
     notice: Option<String>,
-    picture: Option<Picture>,
+    picture: Option<Arc<Picture>>,
     source: Option<HandoutMode>,
     placing_party: bool,
 }
@@ -83,10 +83,45 @@ fn active_handout<'a>(table: &Table, library: &'a Library) -> Option<ActiveHando
     })
 }
 
-struct Picture {
+pub(super) struct Picture {
     bytes: Arc<[u8]>,
-    size: [u32; 2],
-    texture: Option<Handle<Image>>,
+    pub(super) size: [u32; 2],
+    pub(super) texture: Option<Handle<Image>>,
+}
+
+impl Picture {
+    pub(super) fn matches(&self, board: &ImageBoard) -> bool {
+        Arc::ptr_eq(&board.shared_bytes(), &self.bytes) && self.size == board.size()
+    }
+}
+
+/// A viewer owns the texture. The lookup table only links simultaneous viewers.
+#[derive(Resource, Default)]
+pub(super) struct SharedPictures(Vec<std::sync::Weak<Picture>>);
+
+impl SharedPictures {
+    pub(super) fn get(&mut self, images: &mut Assets<Image>, board: &ImageBoard) -> Arc<Picture> {
+        self.0.retain(|entry| entry.strong_count() > 0);
+        if let Some(picture) = self
+            .0
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .find(|p| p.matches(board))
+        {
+            return picture;
+        }
+        let texture = decode(board.bytes())
+            .ok()
+            .filter(|(size, _)| *size == board.size())
+            .map(|(_, image)| images.add(image));
+        let picture = Arc::new(Picture {
+            bytes: board.shared_bytes(),
+            size: board.size(),
+            texture,
+        });
+        self.0.push(Arc::downgrade(&picture));
+        picture
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -288,7 +323,9 @@ fn load(path: &Path) -> Result<Loaded, String> {
 pub(super) fn load_handout(path: &Path) -> Result<ImageBoard, String> {
     let bytes = read_image(path)?;
     let rgba = decode_rgba(&bytes)?;
-    make_board(bytes, [rgba.width(), rgba.height()])
+    let board = make_board(bytes, [rgba.width(), rgba.height()])?;
+    let _ = board.thumbnail(|| Some(make_thumbnail(rgba)));
+    Ok(board)
 }
 
 fn make_board(bytes: Vec<u8>, size: [u32; 2]) -> Result<ImageBoard, String> {
@@ -296,12 +333,22 @@ fn make_board(bytes: Vec<u8>, size: [u32; 2]) -> Result<ImageBoard, String> {
         .ok_or_else(|| crate::tr!("Пустое изображение", "Empty image").into())
 }
 
-pub(super) fn thumbnail(bytes: &[u8]) -> Result<(Image, [u32; 2]), String> {
-    let thumb = image::DynamicImage::ImageRgba8(decode_rgba(bytes)?)
+fn make_thumbnail(rgba: image::RgbaImage) -> table_core::preview::Picture {
+    let thumb = image::DynamicImage::ImageRgba8(rgba)
         .thumbnail(192, 128)
         .into_rgba8();
-    let size = [thumb.width(), thumb.height()];
-    Ok((rgba_texture(size, thumb.into_raw()), size))
+    table_core::preview::Picture {
+        width: thumb.width(),
+        height: thumb.height(),
+        pixels: thumb.into_raw(),
+    }
+}
+
+/// Older saved images prepare their thumbnail lazily on first display.
+pub(super) fn thumbnail(board: &ImageBoard) -> Option<(Image, [u32; 2])> {
+    let thumb = board.thumbnail(|| decode_rgba(board.bytes()).ok().map(make_thumbnail))?;
+    let size = [thumb.width, thumb.height];
+    Some((rgba_texture(size, thumb.pixels.clone()), size))
 }
 
 pub(super) fn image_dialog() -> rfd::FileDialog {
@@ -386,11 +433,11 @@ fn poll_image(
     });
     match replacement {
         Ok(Some(Loaded { board, texture })) => {
-            state.picture = Some(Picture {
+            state.picture = Some(Arc::new(Picture {
                 bytes: board.shared_bytes(),
                 size: board.size(),
                 texture: Some(images.add(texture)),
-            });
+            }));
             state.view = ImageView::default();
             table.session.begin_edit();
             table.session.scene.image_board = Some(board);
@@ -407,37 +454,34 @@ fn poll_image(
     }
 }
 
-fn sync_picture(state: &mut Presentation, board: Option<&ImageBoard>, images: &mut Assets<Image>) {
+fn sync_picture(
+    state: &mut Presentation,
+    board: Option<&ImageBoard>,
+    images: &mut Assets<Image>,
+    shared: &mut SharedPictures,
+) {
     let Some(board) = board else {
         state.picture = None;
         return;
     };
-    let bytes = board.shared_bytes();
     if state
         .picture
         .as_ref()
-        .is_some_and(|picture| Arc::ptr_eq(&bytes, &picture.bytes) && picture.size == board.size())
+        .is_some_and(|picture| picture.matches(board))
     {
         return;
     }
-    let texture = match decode(&bytes) {
-        Ok((size, image)) if size == board.size() => Some(images.add(image)),
-        _ => {
-            state.notice = Some(
-                crate::tr!(
-                    "Не удалось открыть сохранённое изображение",
-                    "Could not open the saved image"
-                )
-                .into(),
-            );
-            None
-        }
-    };
-    state.picture = Some(Picture {
-        bytes,
-        size: board.size(),
-        texture,
-    });
+    let picture = shared.get(images, board);
+    if picture.texture.is_none() {
+        state.notice = Some(
+            crate::tr!(
+                "Не удалось открыть сохранённое изображение",
+                "Could not open the saved image"
+            )
+            .into(),
+        );
+    }
+    state.picture = Some(picture);
 }
 
 fn edit_markers(
@@ -537,6 +581,7 @@ pub(super) fn handle_input(
     mouse: Res<ButtonInput<MouseButton>>,
     mut wheel: MessageReader<MouseWheel>,
     mut state: ResMut<Presentation>,
+    mut shared: ResMut<SharedPictures>,
     mut table: ResMut<Table>,
     mut images: ResMut<Assets<Image>>,
     mut commands: Commands,
@@ -576,7 +621,7 @@ pub(super) fn handle_input(
         .map_or(table.session.scene.image_board.as_ref(), |handout| {
             Some(handout.picture.image)
         });
-    sync_picture(&mut state, board, &mut images);
+    sync_picture(&mut state, board, &mut images, &mut shared);
     if entering
         || !window.focused
         || library.dialog_captures_input()
@@ -625,6 +670,7 @@ pub(super) fn handle_input(
             &mut state,
             table.session.scene.image_board.as_ref(),
             &mut images,
+            &mut shared,
         );
     }
     if !source.is_some_and(|mode| mode.preparing)

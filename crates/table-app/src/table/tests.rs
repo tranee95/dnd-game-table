@@ -1245,6 +1245,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         .insert_resource(Screen::Campaign)
         .init_resource::<Time>()
         .init_resource::<super::image_board::Presentation>()
+        .init_resource::<super::image_board::SharedPictures>()
         .add_systems(
             Update,
             (
@@ -1608,6 +1609,7 @@ fn evening_in_a_migrated_campaign() {
         .insert_resource(Screen::Campaign)
         .init_resource::<Time>()
         .init_resource::<super::image_board::Presentation>()
+        .init_resource::<super::image_board::SharedPictures>()
         .add_systems(
             Update,
             super::campaign_panel::input.before(library::screen_input),
@@ -2159,4 +2161,73 @@ fn update_worker_starts_only_after_the_first_ready_menu() {
             .label,
         ""
     );
+}
+
+#[test]
+fn minimap_reuses_pixels_for_ambient_light_and_fog() {
+    let (mut app, _) = editor();
+    app.add_systems(Update, panel::redraw_panel);
+    app.update();
+    let id = app
+        .world()
+        .resource::<Assets<Image>>()
+        .ids()
+        .next()
+        .unwrap();
+    app.world_mut()
+        .resource_mut::<Assets<Image>>()
+        .get_mut(id)
+        .unwrap()
+        .texture_descriptor
+        .label = Some("cached minimap");
+    for command in [Command::NextLight, Command::RevealAll, Command::HideAll] {
+        app.world_mut()
+            .resource_mut::<Table>()
+            .session
+            .apply(None, command);
+        app.update();
+        assert_eq!(
+            app.world()
+                .resource::<Assets<Image>>()
+                .get(id)
+                .unwrap()
+                .texture_descriptor
+                .label,
+            Some("cached minimap"),
+            "{command:?} rebuilt the minimap"
+        );
+    }
+    let pos = CellPos::new(1, 1);
+    let mut table = app.world_mut().resource_mut::<Table>();
+    let mut cell = table.session.scene.cell(pos).unwrap();
+    cell.look = cell.look.wrapping_add(1);
+    table.session.scene.set_cell(pos, cell).unwrap();
+    app.update();
+    assert_ne!(
+        app.world()
+            .resource::<Assets<Image>>()
+            .get(id)
+            .unwrap()
+            .texture_descriptor
+            .label,
+        Some("cached minimap")
+    );
+}
+
+// The Windows UI uses the installed Segoe UI face for persistent labels.
+#[cfg(windows)]
+#[test]
+fn editor_redraws_reuse_the_system_font_behind_live_labels() {
+    use bevy::text::FontCx;
+
+    let mut app = App::new();
+    app.init_resource::<FontCx>()
+        .add_plugins(super::TablePlugin);
+    let mut cx = app.world_mut().resource_mut::<FontCx>();
+    let family = cx.collection.family_by_name("Segoe UI").unwrap();
+    let source = family.default_font().unwrap().source();
+    let live_label = cx.source_cache.get(source).unwrap();
+    cx.source_cache.prune(0, false);
+    let redrawn_label = cx.source_cache.get(source).unwrap();
+    assert_eq!(live_label.id(), redrawn_label.id());
 }

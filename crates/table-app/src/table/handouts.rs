@@ -827,6 +827,7 @@ impl Panel {
         library: &Library,
         images: &mut Assets<Image>,
         thumbnails: &mut Thumbnails,
+        shared: &mut image_board::SharedPictures,
     ) {
         let Some(campaign) = campaign(library, &self.file) else {
             return;
@@ -870,7 +871,7 @@ impl Panel {
                 Anchor::CENTER_LEFT,
             );
             pen.rect(private.frame, Color::BLACK, 38.0);
-            if let Some((texture, size)) = thumbnails.preview.get(images, card) {
+            if let Some((texture, size)) = thumbnails.preview.get(images, card, shared) {
                 let (w, h) =
                     table_core::logo::fit((size.x, size.y), (private.frame.w, private.frame.h));
                 pen.image(
@@ -993,6 +994,10 @@ pub(super) struct Thumbnails {
 }
 
 impl Thumbnails {
+    pub(super) fn preview_closed(&mut self) {
+        self.preview = FullPicture::default();
+    }
+
     fn for_campaign(&mut self, file: &str) {
         if self.file != file {
             self.file = file.into();
@@ -1011,9 +1016,9 @@ impl Thumbnails {
         let thumb = self
             .images
             .entry(card.id())
-            .or_insert_with(|| Self::make(images, Arc::clone(&bytes)));
+            .or_insert_with(|| Self::make(images, card.image()));
         if !Arc::ptr_eq(&thumb.bytes, &bytes) {
-            *thumb = Self::make(images, bytes);
+            *thumb = Self::make(images, card.image());
         }
         if let Some((image, size)) = &thumb.texture {
             let scale = (rect.w / size.x).min(rect.h / size.y);
@@ -1027,32 +1032,31 @@ impl Thumbnails {
     }
 
     #[allow(clippy::cast_precision_loss)]
-    fn make(images: &mut Assets<Image>, bytes: Arc<[u8]>) -> Thumbnail {
-        let texture = image_board::thumbnail(&bytes)
-            .ok()
+    fn make(images: &mut Assets<Image>, board: &table_core::image_board::ImageBoard) -> Thumbnail {
+        let bytes = board.shared_bytes();
+        let texture = image_board::thumbnail(board)
             .map(|(image, [w, h])| (images.add(image), Vec2::new(w as f32, h as f32)));
         Thumbnail { bytes, texture }
     }
 }
 
 #[derive(Default)]
-pub(super) struct FullPicture(Option<Thumbnail>);
+pub(super) struct FullPicture(Option<Arc<image_board::Picture>>);
 
 impl FullPicture {
     #[allow(clippy::cast_precision_loss)]
-    fn get(&mut self, images: &mut Assets<Image>, card: &Handout) -> Option<(Handle<Image>, Vec2)> {
-        let bytes = card.image().shared_bytes();
-        if self
-            .0
-            .as_ref()
-            .is_none_or(|cached| !Arc::ptr_eq(&bytes, &cached.bytes))
-        {
-            let texture = image_board::decode(&bytes)
-                .ok()
-                .map(|([w, h], image)| (images.add(image), Vec2::new(w as f32, h as f32)));
-            self.0 = Some(Thumbnail { bytes, texture });
+    fn get(
+        &mut self,
+        images: &mut Assets<Image>,
+        card: &Handout,
+        shared: &mut image_board::SharedPictures,
+    ) -> Option<(Handle<Image>, Vec2)> {
+        if self.0.as_ref().is_none_or(|p| !p.matches(card.image())) {
+            self.0 = Some(shared.get(images, card.image()));
         }
-        self.0.as_ref()?.texture.clone()
+        let picture = self.0.as_ref()?;
+        let [w, h] = picture.size;
+        Some((picture.texture.clone()?, Vec2::new(w as f32, h as f32)))
     }
 }
 
@@ -1070,6 +1074,7 @@ pub(super) fn menu_picture(
     mut parts: Query<(Entity, &mut Sprite, &mut Transform), With<MenuPicture>>,
     mut images: ResMut<Assets<Image>>,
     mut cached: Local<FullPicture>,
+    mut shared: ResMut<image_board::SharedPictures>,
     mut commands: Commands,
 ) {
     let selection = library.handouts.menu_picture.as_ref().filter(|(file, _)| {
@@ -1083,7 +1088,7 @@ pub(super) fn menu_picture(
         .zip(surface)
         .and_then(|((file, id), (window, camera))| {
             let card = campaign(&library, file)?.handouts().card(*id)?;
-            Some((cached.get(&mut images, card)?, window, camera))
+            Some((cached.get(&mut images, card, &mut shared)?, window, camera))
         });
     let Some(((handle, size), window, camera)) = picture else {
         if selection.is_none() {
@@ -1132,6 +1137,28 @@ mod tests {
     use super::*;
     use table_core::image_board::ImageBoard;
     use table_core::store::load_campaigns;
+
+    #[test]
+    fn two_handout_viewers_share_one_full_texture() {
+        let mut cards = Handouts::default();
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/packs/dndavid/effects/lantern.png");
+        let original = image_board::load_handout(&path).unwrap();
+        let thumb = original
+            .thumbnail(|| panic!("import must prime the thumbnail"))
+            .unwrap();
+        assert!(thumb.width <= 192 && thumb.height <= 128);
+
+        let id = cards.add("Map", HandoutKind::Map, original).unwrap();
+        let card = cards.card(id).unwrap();
+        let mut images = Assets::<Image>::default();
+        let mut gm = FullPicture::default();
+        let mut table = FullPicture::default();
+        let mut shared = image_board::SharedPictures::default();
+        let first = gm.get(&mut images, card, &mut shared).unwrap().0;
+        let second = table.get(&mut images, card, &mut shared).unwrap().0;
+        assert_eq!(first.id(), second.id());
+    }
 
     #[test]
     fn only_visible_menu_controls_can_remove_a_public_handout() {

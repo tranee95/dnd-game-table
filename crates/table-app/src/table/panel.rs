@@ -627,11 +627,15 @@ pub(super) fn redraw_panel(
     let Ok(window) = gm_windows.single() else {
         return;
     };
+    let pack_changed = pack.as_ref().is_some_and(Res::is_changed);
     let pack = pack.as_deref();
     let art = art.as_deref();
-    // The minimap's picture follows the scene.
-    let mut new_picture = false;
-    if table.is_changed() && panel.minimap_scene.as_ref() != Some(&table.session.scene) {
+    let new_picture = pack_changed
+        || panel
+            .minimap_scene
+            .as_ref()
+            .is_none_or(|old| table.is_changed() && !old.same_minimap(&table.session.scene));
+    if new_picture {
         let image = make_minimap(&table.session.scene, pack);
         if let Some(handle) = &panel.minimap {
             let _ = images.insert(handle, image);
@@ -639,7 +643,6 @@ pub(super) fn redraw_panel(
             panel.minimap = Some(images.add(image));
         }
         panel.minimap_scene = Some(table.session.scene.clone());
-        new_picture = true;
     }
     let Some(side) = editor_layout(window).side else {
         if panel.drawn_for.take().is_some() {
@@ -670,7 +673,7 @@ pub(super) fn redraw_panel(
         view.visible(grid),
         shown_cells,
         scene_theme(&table).0,
-        new_picture || pack.is_none(),
+        pack.is_some(),
         gm_view.table_frame,
     );
     if !new_picture && panel.drawn_for.as_ref() == Some(&key) {

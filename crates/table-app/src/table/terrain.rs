@@ -14,9 +14,8 @@ use table_core::terrain_edges::{Sample, overlay};
 
 use super::draw::MapRedraw;
 use super::{TABLE_LAYER, Table, Z_TILES, map_corner};
-use crate::textures::Pack;
+use crate::textures::{EDGE_PIXELS, Pack};
 
-const EDGE_PIXELS: u32 = 32;
 const SLOT_SIDE: u32 = EDGE_PIXELS + 2;
 const SLOTS_PER_ROW: u32 = 16;
 const PAGE_SIDE: u32 = SLOT_SIDE * SLOTS_PER_ROW;
@@ -173,8 +172,13 @@ struct TerrainPixels<'a> {
 }
 
 impl TerrainPixels<'_> {
-    fn at(&self, x: u32, y: u32) -> Option<Sample> {
-        let start = ((self.y + y) * self.width + self.x + x) as usize * 4;
+    fn at(&self, x: u32, y: u32, src: u32, side: u32, turned: bool) -> Option<Sample> {
+        let (x, y) = if turned {
+            (y, src - 1 - x * src / side)
+        } else {
+            (x, y * src / side)
+        };
+        let start = ((self.y + y) * self.width + self.x + x) as usize * 3;
         Some(Sample {
             rgb: self.pixels.get(start..start + 3)?.try_into().ok()?,
             flowing: self.flowing,
@@ -255,8 +259,8 @@ impl TerrainTransitions {
             let (x, y) = tile_offset(sample, src, tile.width, tile.height);
             Some(TerrainPixels {
                 pixels: pack.terrain_pixels.get(&material.id)?,
-                width: tile.width,
-                x,
+                width: tile.width / src * side,
+                x: x / src * side,
                 y,
                 flowing: material.flow,
             })
@@ -273,9 +277,7 @@ impl TerrainTransitions {
                 ];
                 pixels.extend_from_slice(&overlay(pos, uv, base.flow, |delta| {
                     let index = NEIGHBORS.iter().position(|&offset| offset == delta)?;
-                    let (x, y) = (x * src / side, y * src / side);
-                    let (x, y) = if turned { (y, src - 1 - x) } else { (x, y) };
-                    neighbors[index].as_ref()?.at(x, y)
+                    neighbors[index].as_ref()?.at(x, y, src, side, turned)
                 }));
             }
         }
@@ -352,6 +354,41 @@ mod tests {
     #![allow(clippy::unwrap_used)]
 
     use super::*;
+
+    #[test]
+    fn compact_samples_match_source_pixels_in_both_orientations() {
+        for src in [16u32, 32, 64, 65] {
+            let width = 2 * src;
+            let rgba: Vec<_> = (0..width * width)
+                .flat_map(|i| {
+                    let r = u8::try_from(i % width).unwrap();
+                    let g = u8::try_from(i / width).unwrap();
+                    [r, g, r ^ g, 255]
+                })
+                .collect();
+            let pixels = crate::textures::edge_pixels(&rgba, src);
+            let side = src.min(EDGE_PIXELS);
+            let tile = TerrainPixels {
+                pixels: &pixels,
+                width: 2 * side,
+                x: side,
+                y: src,
+                flowing: true,
+            };
+            for turned in [false, true] {
+                for y in 0..side {
+                    for x in 0..side {
+                        let (u, v) = (x * src / side, y * src / side);
+                        let (u, v) = if turned { (v, src - 1 - u) } else { (u, v) };
+                        let offset = (((src + v) * width + src + u) * 4) as usize;
+                        let sample = tile.at(x, y, src, side, turned).unwrap();
+                        assert_eq!(sample.rgb, rgba[offset..offset + 3]);
+                        assert!(sample.flowing);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn atlas_keeps_the_same_gpu_images_across_repeated_refreshes() {

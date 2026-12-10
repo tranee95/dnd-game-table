@@ -383,7 +383,7 @@ impl Default for FloorDetails {
 pub struct FloorMap {
     details: FloorDetails,
     /// Row by row, `grid.cols() * grid.rows()` cells.
-    cells: Vec<Cell>,
+    cells: Arc<Vec<Cell>>,
     objects: Vec<MapObject>,
     notes: Vec<Note>,
     next_id: u32,
@@ -397,7 +397,7 @@ pub struct FloorMap {
     light_zones: Vec<LightZone>,
     /// Hidden and revealed cells. Missing in older files: everything starts hidden.
     #[serde(default)]
-    fog: Fog,
+    fog: Arc<Fog>,
     /// Fires, lamps, smoke, flies, birds and wind. Missing in older files.
     #[serde(default)]
     effects: Vec<PlacedEffect>,
@@ -415,14 +415,14 @@ impl FloorMap {
     fn empty(grid: GridSize) -> Self {
         Self {
             details: FloorDetails::default(),
-            cells: vec![Cell::default(); cell_count(grid)],
+            cells: Arc::new(vec![Cell::default(); cell_count(grid)]),
             objects: Vec::new(),
             notes: Vec::new(),
             next_id: 1,
             ambient: LightLevel::Dark,
             lights: Vec::new(),
             light_zones: Vec::new(),
-            fog: Fog::default(),
+            fog: Arc::default(),
             effects: Vec::new(),
             balcony: std::collections::BTreeMap::new(),
             roof_edits: std::collections::BTreeMap::new(),
@@ -514,14 +514,14 @@ impl TryFrom<SceneIn> for Scene {
             Some(floors) => floors,
             None => vec![Arc::new(FloorMap {
                 details: FloorDetails::default(),
-                cells: data.cells.ok_or("missing scene cells")?,
+                cells: Arc::new(data.cells.ok_or("missing scene cells")?),
                 objects: data.objects.ok_or("missing scene objects")?,
                 notes: data.notes.ok_or("missing scene notes")?,
                 next_id: data.next_id.ok_or("missing scene ID counter")?,
                 ambient: data.ambient,
                 lights: data.lights,
                 light_zones: data.light_zones,
-                fog: data.fog,
+                fog: Arc::new(data.fog),
                 effects: data.effects,
                 balcony: std::collections::BTreeMap::new(),
                 roof_edits: std::collections::BTreeMap::new(),
@@ -563,39 +563,55 @@ impl std::ops::DerefMut for Scene {
 pub(crate) struct UndoEdit {
     before: Scene,
     sparse: Option<Vec<(usize, Cell)>>,
+    fog: crate::fog::FogUndo,
 }
 
 impl UndoEdit {
     pub(crate) fn between(mut before: Scene, after: &Scene) -> Self {
         let mut sparse = None;
-        if before.grid == after.grid {
+        if Arc::ptr_eq(&before.cells, &after.cells) {
+            // Use the current terrain on undo even after interleaved terrain edits.
+            before.cells = Arc::default();
+            sparse = Some(Vec::new());
+        } else if before.grid == after.grid {
             let changed = before
                 .cells
                 .iter()
-                .zip(&after.cells)
+                .zip(after.cells.iter())
                 .filter(|(a, b)| a != b)
                 .count();
             if changed * size_of::<(usize, Cell)>() < before.cells.len() * size_of::<Cell>() {
                 sparse = Some(
                     std::mem::take(&mut before.cells)
-                        .into_iter()
-                        .zip(&after.cells)
+                        .iter()
+                        .copied()
+                        .zip(after.cells.iter())
                         .enumerate()
                         .filter_map(|(i, (a, b))| (a != *b).then_some((i, a)))
                         .collect(),
                 );
             }
         }
-        Self { before, sparse }
+        let fog = if before.grid == after.grid && before.active_floor == after.active_floor {
+            crate::fog::FogUndo::between(&mut before.fog, &after.fog)
+        } else {
+            crate::fog::FogUndo::Snapshot
+        };
+        Self {
+            before,
+            sparse,
+            fog,
+        }
     }
 
     pub(crate) fn restore(mut self, scene: &mut Scene) {
         if let Some(changes) = self.sparse {
             self.before.cells = std::mem::take(&mut scene.cells);
             for (i, cell) in changes {
-                self.before.cells[i] = cell;
+                Arc::make_mut(&mut self.before.cells)[i] = cell;
             }
         }
+        self.fog.restore(&mut self.before.fog, &mut scene.fog);
         *scene = self.before;
     }
 }
@@ -645,6 +661,25 @@ impl Scene {
         let mut scene = self.clone();
         scene.active_floor = index;
         std::borrow::Cow::Owned(scene)
+    }
+
+    /// Whether the private navigation minimap can reuse its rasterized image.
+    /// The minimap reveals all fog and supplies its own ambient light, but
+    /// authored per-cell light zones still affect its terrain and prop colors.
+    #[must_use]
+    pub fn same_minimap(&self, other: &Self) -> bool {
+        self.active_floor == other.active_floor
+            && self.grid == other.grid
+            && self.floors.len() == other.floors.len()
+            && self.floors.iter().zip(&other.floors).all(|(a, b)| {
+                Arc::ptr_eq(a, b)
+                    || (a.details.elevation_ft == b.details.elevation_ft
+                        && a.cells == b.cells
+                        && a.objects == b.objects
+                        && a.balcony == b.balcony
+                        && a.roof_edits == b.roof_edits
+                        && a.light_zones == b.light_zones)
+            })
     }
 
     pub(crate) fn same_floor(&self, other: &Self, index: usize) -> bool {
@@ -727,7 +762,7 @@ impl Scene {
         name.clone_into(&mut floor.details.name);
         floor.details.elevation_ft = elevation_ft;
         floor.ambient = LightLevel::Bright;
-        floor.fog.set_all(self.grid, true);
+        Arc::make_mut(&mut floor.fog).set_all(self.grid, true);
         self.active_floor = self.floors.len();
         self.floors.push(Arc::new(floor));
         Some(self.active_floor)
@@ -793,9 +828,9 @@ impl Scene {
             && let Some(partner) = self.gate_partner(pos, toward)
             && let CellKind::GateLeaf { open, .. } = self.cells[partner].kind
         {
-            self.cells[partner].kind = CellKind::Gate { open };
+            Arc::make_mut(&mut self.cells)[partner].kind = CellKind::Gate { open };
         }
-        self.cells[i] = cell;
+        Arc::make_mut(&mut self.cells)[i] = cell;
         Ok(())
     }
 
@@ -809,7 +844,7 @@ impl Scene {
     /// cells changed.
     pub fn paint_theme(&mut self, theme: ThemeId) -> usize {
         let mut changed = 0;
-        for cell in &mut self.cells {
+        for cell in Arc::make_mut(&mut self.cells) {
             if cell.theme != theme {
                 cell.theme = theme;
                 changed += 1;
@@ -826,11 +861,11 @@ impl Scene {
         let i = self.index(pos).ok_or(SceneError::OutOfBounds(pos))?;
         let kind = self.cells[i].kind;
         let open = !kind.opening().ok_or(SceneError::NotADoor(pos))?;
-        self.cells[i].kind = match kind {
+        let new_kind = match kind {
             CellKind::Door { secret, .. } => CellKind::Door { open, secret },
             CellKind::GateLeaf { toward, .. } => {
                 if let Some(partner) = self.gate_partner(pos, toward) {
-                    self.cells[partner].kind = CellKind::GateLeaf {
+                    Arc::make_mut(&mut self.cells)[partner].kind = CellKind::GateLeaf {
                         open,
                         toward: toward.opposite(),
                     };
@@ -839,6 +874,7 @@ impl Scene {
             }
             _ => CellKind::Gate { open },
         };
+        Arc::make_mut(&mut self.cells)[i].kind = new_kind;
         Ok(open)
     }
 
@@ -1059,14 +1095,14 @@ impl Scene {
 
     /// Fog methods take the grid: `let g = scene.grid(); scene.fog_mut().brush(g, ...)`.
     pub fn fog_mut(&mut self) -> &mut Fog {
-        &mut self.fog
+        Arc::make_mut(&mut self.fog)
     }
 
     /// The scene as the table shows it: closed secret doors are walls.
     #[must_use]
     pub fn table_view(&self) -> Self {
         let mut seen = self.clone();
-        for cell in &mut seen.cells {
+        for cell in Arc::make_mut(&mut seen.cells) {
             if cell.kind
                 == (CellKind::Door {
                     open: false,
@@ -1304,14 +1340,14 @@ impl FloorMap {
     fn expand(&mut self, old_grid: GridSize, grid: GridSize, growth: Growth) {
         let Growth { shift_x, shift_y } = growth;
         self.roof_cache = roofs::RoofCache::default();
-        self.fog.regrow(old_grid, grid, shift_x, shift_y);
+        Arc::make_mut(&mut self.fog).regrow(old_grid, grid, shift_x, shift_y);
         let mut cells = vec![Cell::default(); cell_count(grid)];
         let new_cols = grid.cols() as usize;
         for (row, line) in self.cells.chunks(old_grid.cols() as usize).enumerate() {
             let start = (row + shift_y as usize) * new_cols + shift_x as usize;
             cells[start..start + line.len()].copy_from_slice(line);
         }
-        self.cells = cells;
+        self.cells = Arc::new(cells);
         let shift = |p: &mut CellPos| *p = growth.translate(*p);
         self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
         self.notes.iter_mut().for_each(|n| shift(&mut n.pos));
@@ -1431,6 +1467,40 @@ mod tests {
             theme: ThemeId(1),
             look: 0,
         }
+    }
+
+    #[test]
+    fn sparse_fog_undo_drops_the_old_mask_and_restores_its_cells() {
+        let mut current = scene(128, 128);
+        let grid = current.grid();
+        current.fog_mut().set_all(grid, true);
+        let original = current.clone();
+        let changed = CellPos::new(4, 7);
+        current.fog_mut().set_revealed(grid, changed, false);
+        let first = UndoEdit::between(original.clone(), &current);
+        let sparse = current.clone();
+        current.fog_mut().set_all(grid, false);
+        UndoEdit::between(sparse.clone(), &current).restore(&mut current);
+        assert_eq!(current, sparse);
+        assert!(!first.before.fog().is_revealed(grid, CellPos::new(0, 0)));
+        first.restore(&mut current);
+        assert_eq!(current, original);
+    }
+
+    #[test]
+    fn light_and_fog_edits_share_unchanged_terrain_with_snapshots() {
+        let mut current = scene(100, 100);
+        let snapshot = current.clone();
+        current.ambient = LightLevel::Bright;
+        assert!(std::ptr::eq(snapshot.cells(), current.cells()));
+        assert!(std::ptr::eq(snapshot.fog(), current.fog()));
+        let grid = current.grid();
+        current.fog_mut().set_all(grid, true);
+        assert!(std::ptr::eq(snapshot.cells(), current.cells()));
+        current
+            .set_cell(CellPos::new(1, 1), cell(CellKind::Wall))
+            .unwrap();
+        assert_ne!(snapshot.cells(), current.cells());
     }
 
     fn barrel(x: u32, y: u32) -> NewObject {
@@ -1930,7 +2000,7 @@ mod tests {
     #[test]
     fn validation_catches_broken_data() {
         let mut s = scene(4, 4);
-        s.cells.pop();
+        Arc::make_mut(&mut s.cells).pop();
         assert!(matches!(s.validate(), Err(SceneError::Corrupt(_))));
 
         let mut s = scene(4, 4);

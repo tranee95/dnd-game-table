@@ -238,6 +238,7 @@ pub(super) fn draw_screens(
     old: Query<Entity, With<ScreenPart>>,
     mut drawn_for: Local<Option<(u32, u32)>>,
     mut thumbnails: Local<super::handouts::Thumbnails>,
+    mut shared: ResMut<super::image_board::SharedPictures>,
     table: Option<Res<super::Table>>,
 ) {
     let (Some(mut library), Ok(window)) = (library, gm_windows.single()) else {
@@ -281,9 +282,16 @@ pub(super) fn draw_screens(
     }
     if let Some(panel) = &library.handouts.panel {
         pen.z = 40.0;
-        panel.draw(&mut pen, &library, &mut images, &mut thumbnails);
+        panel.draw(
+            &mut pen,
+            &library,
+            &mut images,
+            &mut thumbnails,
+            &mut shared,
+        );
         return;
     }
+    thumbnails.preview_closed();
     if let Some(panel) = &library.audio_panel {
         pen.z = 40.0;
         panel.draw(&mut pen, &library, window.cursor_position());

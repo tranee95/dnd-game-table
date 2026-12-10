@@ -18,6 +18,8 @@ use table_core::particles::Look;
 use table_core::preview::{Picture, shrink};
 use table_core::render::Rgba;
 
+pub(crate) const EDGE_PIXELS: u32 = 32;
+
 const PACK: &str = "assets/packs/dndavid";
 
 /// A loaded tile: the GPU image and its size in pixels.
@@ -33,7 +35,7 @@ pub struct Pack {
     pub def: TexturePack,
     pub scene_themes: Vec<table_core::pack::generation::SceneTheme>,
     pub tiles: HashMap<String, Tile>,
-    /// Full-size RGBA tiles used by the shared terrain transitions.
+    /// RGB columns sampled by edge overlays; retain every row for rotated walls.
     pub terrain_pixels: HashMap<String, Vec<u8>>,
     /// Prop pictures by prop id. A prop whose picture fails to load is simply not drawn.
     pub props: HashMap<String, Tile>,
@@ -164,6 +166,21 @@ type Tiles = (
     HashMap<String, Vec<u8>>,
 );
 
+/// Both orientations sample the same source columns. Rotated walls may use
+/// different rows, so retain the full height of each source tile.
+pub(crate) fn edge_pixels(rgba: &[u8], cell_px: u32) -> Vec<u8> {
+    let side = EDGE_PIXELS.min(cell_px);
+    let pitch = cell_px as usize * 4;
+    let mut rgb = Vec::with_capacity(rgba.len() / pitch * side as usize * 3);
+    for cell_row in rgba.chunks_exact(pitch) {
+        for x in 0..side {
+            let offset = (x * cell_px / side) as usize * 4;
+            rgb.extend_from_slice(&cell_row[offset..offset + 3]);
+        }
+    }
+    rgb
+}
+
 /// Every material's tile; one that fails breaks the pack.
 fn load_tiles(
     dir: &Path,
@@ -186,7 +203,7 @@ fn load_tiles(
         if let Some(data) = image.data.as_ref() {
             let side = pack.cell_px;
             minis.insert(material.id.clone(), Minis::of(data, width, height, side));
-            terrain_pixels.insert(material.id.clone(), data.clone());
+            terrain_pixels.insert(material.id.clone(), edge_pixels(data, side));
         }
         tiles.insert(
             material.id.clone(),
@@ -416,6 +433,24 @@ mod tests {
             "starter-volcanic",
         ] {
             assert!(errors.contains(missing), "{missing}");
+        }
+    }
+
+    #[test]
+    fn terrain_transitions_store_only_sampled_rgb_columns() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Image>>()
+            .add_systems(Startup, load_pack);
+        app.update();
+        let pack = app.world().resource::<Pack>();
+        let cell = pack.def.cell_px as usize;
+        for (id, bytes) in &pack.terrain_pixels {
+            let tile = &pack.tiles[id];
+            assert_eq!(
+                bytes.len(),
+                tile.width as usize / cell * cell.min(32) * tile.height as usize * 3,
+                "{id}"
+            );
         }
     }
 
