@@ -144,6 +144,7 @@ impl Plugin for TablePlugin {
             .init_resource::<terrain::TerrainTransitions>()
             .init_resource::<spells::SpellAim>()
             .init_resource::<image_board::Presentation>()
+            .init_resource::<image_board::SharedPictures>()
             .init_resource::<crate::updater::Updater>()
             .init_resource::<settings::Settings>()
             .init_resource::<settings::Displays>()

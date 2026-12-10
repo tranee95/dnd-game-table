@@ -1,6 +1,8 @@
 //! Saved player-facing images and markers, and the shared viewport for presenting them.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+use crate::preview::Picture;
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -11,20 +13,40 @@ pub const MAX_IMAGE_PIXELS: u64 = 32_000_000;
 pub(crate) const MAX_MARKERS: usize = 99;
 const MAX_ZOOM: f32 = 16.0;
 
-#[derive(Clone, PartialEq, Eq)]
-struct ImageBytes(Arc<[u8]>);
+#[derive(Clone)]
+struct ImageBytes {
+    data: Arc<[u8]>,
+    thumbnail: Arc<OnceLock<Option<Picture>>>,
+}
+
+impl ImageBytes {
+    fn new(data: Vec<u8>) -> Self {
+        Self {
+            data: data.into(),
+            thumbnail: Arc::default(),
+        }
+    }
+}
+
+impl PartialEq for ImageBytes {
+    fn eq(&self, other: &Self) -> bool {
+        self.data == other.data
+    }
+}
+
+impl Eq for ImageBytes {}
 
 impl std::fmt::Debug for ImageBytes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ImageBytes")
-            .field("len", &self.0.len())
+            .field("len", &self.data.len())
             .finish()
     }
 }
 
 impl Serialize for ImageBytes {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&STANDARD.encode(&self.0))
+        serializer.serialize_str(&STANDARD.encode(&self.data))
     }
 }
 
@@ -36,7 +58,7 @@ impl<'de> Deserialize<'de> for ImageBytes {
         }
         STANDARD
             .decode(encoded)
-            .map(|bytes| Self(bytes.into()))
+            .map(Self::new)
             .map_err(serde::de::Error::custom)
     }
 }
@@ -54,7 +76,7 @@ impl ImageBoard {
     pub fn new(bytes: Vec<u8>, size: [u32; 2]) -> Option<Self> {
         (!bytes.is_empty() && bytes.len() <= MAX_IMAGE_BYTES && supported_size(size)).then(|| {
             Self {
-                bytes: ImageBytes(bytes.into()),
+                bytes: ImageBytes::new(bytes),
                 size,
                 markers: Vec::new(),
             }
@@ -63,13 +85,18 @@ impl ImageBoard {
 
     #[must_use]
     pub fn bytes(&self) -> &[u8] {
-        &self.bytes.0
+        &self.bytes.data
     }
 
     /// Undo and saved copies share the encoded data, including when marks change.
     #[must_use]
     pub fn shared_bytes(&self) -> Arc<[u8]> {
-        Arc::clone(&self.bytes.0)
+        Arc::clone(&self.bytes.data)
+    }
+
+    #[must_use]
+    pub fn thumbnail(&self, make: impl FnOnce() -> Option<Picture>) -> Option<&Picture> {
+        self.bytes.thumbnail.get_or_init(make).as_ref()
     }
 
     #[must_use]

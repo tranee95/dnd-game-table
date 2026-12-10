@@ -1245,6 +1245,7 @@ fn campaign_handout_clicks_present_only_public_content_and_restore_the_battle() 
         .insert_resource(Screen::Campaign)
         .init_resource::<Time>()
         .init_resource::<super::image_board::Presentation>()
+        .init_resource::<super::image_board::SharedPictures>()
         .add_systems(
             Update,
             (
@@ -1608,6 +1609,7 @@ fn evening_in_a_migrated_campaign() {
         .insert_resource(Screen::Campaign)
         .init_resource::<Time>()
         .init_resource::<super::image_board::Presentation>()
+        .init_resource::<super::image_board::SharedPictures>()
         .add_systems(
             Update,
             super::campaign_panel::input.before(library::screen_input),

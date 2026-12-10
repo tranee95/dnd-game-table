@@ -29,7 +29,7 @@ with a test. `table-app` only turns core's answers into entities and sprites.
 Session and keys
 - `Session` records up to 30 completed scene edits for Ctrl+Z. Sparse terrain edits retain
   previous values of changed cells. The input schedule groups held-button edits until release.
-  Scene snapshots share terrain and fog buffers until the corresponding data changes.
+  Scene snapshots share terrain and fog buffers until the corresponding data changes. Sparse fog undo stores flipped cell indices and restores the previous area metadata; dense edits and grid changes use snapshots.
   Opening a scene clears history, route and pointer. The note dialog keeps its own text history.
 - The Select tool has Pointer, Hand and Route modes. `Session` stores their transient state.
   Double-clicking an object enters Select. R or the wheel rotates the carried preview,
@@ -157,7 +157,7 @@ constants and a few shared helpers. Submodules in `table/` (the last four were c
 | `settings.rs` | settings page input, native data-folder picker, and connected display inventory |
 | `input.rs` | keys (`key_of` maps the window's key codes to core's `Key`), left button fog brush, placing, right-button remove, the thin wrappers `apply`/`sync_tools`/`select_at` over `Session` |
 | `draw.rs` | the table's map, tiles, doors, wall lines, props, grid, GM props, note marks, water flow |
-| `terrain.rs` | terrain edges with sand along animated water and rotated walls. Each window reuses up to 16 atlas textures. Slots used by the current redraw stay pinned. The table uses only revealed cells |
+| `terrain.rs` | terrain edges with sand along animated water and rotated walls. Each window reuses up to 16 atlas textures. CPU source samples retain RGB at overlay-column resolution and all rows for rotated walls. Slots used by the current redraw stay pinned. The table uses only revealed cells |
 | `map_view.rs` wall contours | the GM walls layer clips the shared masonry silhouette to the viewport and draws it above terrain, below doors and shading |
 | `status.rs` | the GM window's status line |
 | `textures.rs` (in `src/`) | loads `assets/packs/dndavid` into `Pack` (GPU images) |
@@ -196,6 +196,8 @@ mark geometry with the table. Spell origins and area slices use the same active 
 materials carry spells across the grid, while a balcony cutaway carries rays through air
 and shows the affected cells on the exposed lower surface. Walls, closed doors and area-blocking
 objects still constrain sight and spread. The preview uses reduced static textures and props.
+Handout import prepares a small thumbnail from the decoded original. Loaded originals share their thumbnail across snapshots; older saves generate it on demand. Simultaneous GM and player views share the decoded image through weak cache entries.
+
 The editor shares system font data across label redraws so glyph atlas textures can be reused.
 
 The navigation minimap uses the full GM floor projection, with private terrain and props, bright roofs and shaded lower surfaces. It reuses its image across ambient-light and fog edits. Terrain, props, painted light zones, roof or balcony changes, floor selection and texture-pack changes refresh the image. It overlays the independent GM and table frames. The plus and minus buttons next to the minimap change that same calibration.
