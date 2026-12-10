@@ -563,6 +563,7 @@ impl std::ops::DerefMut for Scene {
 pub(crate) struct UndoEdit {
     before: Scene,
     sparse: Option<Vec<(usize, Cell)>>,
+    fog: crate::fog::FogUndo,
 }
 
 impl UndoEdit {
@@ -591,7 +592,16 @@ impl UndoEdit {
                 );
             }
         }
-        Self { before, sparse }
+        let fog = if before.grid == after.grid && before.active_floor == after.active_floor {
+            crate::fog::FogUndo::between(&mut before.fog, &after.fog)
+        } else {
+            crate::fog::FogUndo::Snapshot
+        };
+        Self {
+            before,
+            sparse,
+            fog,
+        }
     }
 
     pub(crate) fn restore(mut self, scene: &mut Scene) {
@@ -601,6 +611,7 @@ impl UndoEdit {
                 Arc::make_mut(&mut self.before.cells)[i] = cell;
             }
         }
+        self.fog.restore(&mut self.before.fog, &mut scene.fog);
         *scene = self.before;
     }
 }

@@ -6,6 +6,7 @@
 //! stay secret until revealed.
 
 use std::fmt;
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
@@ -105,6 +106,60 @@ pub struct Fog {
     revealed: RevealMask,
     areas: Vec<FogArea>,
     next_area: u32,
+}
+
+/// Undo reuses unchanged fog, records flipped indices for sparse edits, and
+/// keeps the old snapshot when it is smaller than the index list.
+#[derive(Debug)]
+pub(crate) enum FogUndo {
+    Snapshot,
+    Unchanged,
+    Flipped(Vec<usize>),
+}
+
+impl FogUndo {
+    pub(crate) fn between(before: &mut Arc<Fog>, after: &Arc<Fog>) -> Self {
+        if Arc::ptr_eq(before, after) {
+            *before = Default::default();
+            return Self::Unchanged;
+        }
+        let old = &before.revealed.bits;
+        let new = &after.revealed.bits;
+        if old.len() != new.len() || old.is_empty() {
+            return Self::Snapshot;
+        }
+        let count = old.iter().zip(new).filter(|(a, b)| a != b).count();
+        if count * size_of::<usize>() >= old.len() {
+            return Self::Snapshot;
+        }
+        let mut flipped = Vec::with_capacity(count);
+        flipped.extend(
+            old.iter()
+                .zip(new)
+                .enumerate()
+                .filter_map(|(i, (a, b))| (a != b).then_some(i)),
+        );
+        *before = Arc::new(Fog {
+            areas: before.areas.clone(),
+            next_area: before.next_area,
+            revealed: RevealMask::default(),
+        });
+        Self::Flipped(flipped)
+    }
+
+    pub(crate) fn restore(self, before: &mut Arc<Fog>, current: &mut Arc<Fog>) {
+        match self {
+            Self::Snapshot => {}
+            Self::Unchanged => *before = std::mem::take(current),
+            Self::Flipped(indices) => {
+                let mut mask = std::mem::take(&mut Arc::make_mut(current).revealed);
+                for i in indices {
+                    mask.bits[i] = !mask.bits[i];
+                }
+                Arc::make_mut(before).revealed = mask;
+            }
+        }
+    }
 }
 
 impl Fog {
