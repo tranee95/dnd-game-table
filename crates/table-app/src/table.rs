@@ -117,6 +117,12 @@ pub struct TablePlugin;
 impl Plugin for TablePlugin {
     #[expect(clippy::too_many_lines, reason = "Lists systems in execution order.")]
     fn build(&self, app: &mut App) {
+        // Reuse a system font's identity while live labels still hold its data.
+        // Bevy keys glyph atlas textures by that identity.
+        app.world_mut()
+            .get_resource_or_init::<bevy::text::FontCx>()
+            .source_cache
+            .make_shared();
         app.add_systems(
             PostUpdate,
             campaign_panel::clip_labels
