@@ -1433,6 +1433,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn light_and_fog_edits_share_unchanged_terrain_with_snapshots() {
+        let mut current = scene(100, 100);
+        let snapshot = current.clone();
+        current.ambient = LightLevel::Bright;
+        assert!(std::ptr::eq(snapshot.cells(), current.cells()));
+        assert!(std::ptr::eq(snapshot.fog(), current.fog()));
+        let grid = current.grid();
+        current.fog_mut().set_all(grid, true);
+        assert!(std::ptr::eq(snapshot.cells(), current.cells()));
+        current.set_cell(CellPos::new(1, 1), cell(CellKind::Wall)).unwrap();
+        assert_ne!(snapshot.cells(), current.cells());
+    }
+
     fn barrel(x: u32, y: u32) -> NewObject {
         NewObject {
             prop: "barrel".into(),
