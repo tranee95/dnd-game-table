@@ -29,6 +29,7 @@ with a test. `table-app` only turns core's answers into entities and sprites.
 Session and keys
 - `Session` records up to 30 completed scene edits for Ctrl+Z. Sparse terrain edits retain
   previous values of changed cells. The input schedule groups held-button edits until release.
+  Scene snapshots share terrain and fog buffers until the corresponding data changes.
   Opening a scene clears history, route and pointer. The note dialog keeps its own text history.
 - The Select tool has Pointer, Hand and Route modes. `Session` stores their transient state.
   Double-clicking an object enters Select. R or the wheel rotates the carried preview,
