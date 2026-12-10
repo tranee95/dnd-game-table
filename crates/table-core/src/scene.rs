@@ -652,6 +652,25 @@ impl Scene {
         std::borrow::Cow::Owned(scene)
     }
 
+    /// Whether the private navigation minimap can reuse its rasterized image.
+    /// The minimap reveals all fog and supplies its own ambient light, but
+    /// authored per-cell light zones still affect its terrain and prop colors.
+    #[must_use]
+    pub fn same_minimap(&self, other: &Self) -> bool {
+        self.active_floor == other.active_floor
+            && self.grid == other.grid
+            && self.floors.len() == other.floors.len()
+            && self.floors.iter().zip(&other.floors).all(|(a, b)| {
+                Arc::ptr_eq(a, b)
+                    || (a.details.elevation_ft == b.details.elevation_ft
+                        && a.cells == b.cells
+                        && a.objects == b.objects
+                        && a.balcony == b.balcony
+                        && a.roof_edits == b.roof_edits
+                        && a.light_zones == b.light_zones)
+            })
+    }
+
     pub(crate) fn same_floor(&self, other: &Self, index: usize) -> bool {
         match (self.floors.get(index), other.floors.get(index)) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,

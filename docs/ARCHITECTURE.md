@@ -196,7 +196,7 @@ mark geometry with the table. Spell origins and area slices use the same active 
 materials carry spells across the grid, while a balcony cutaway carries rays through air
 and shows the affected cells on the exposed lower surface. Walls, closed doors and area-blocking
 objects still constrain sight and spread. The preview uses reduced static textures and props.
-The navigation minimap uses the full GM floor projection, with private terrain and props, bright roofs and shaded lower surfaces. It overlays the independent GM and table frames. The plus and minus buttons next to the minimap change that same calibration.
+The navigation minimap uses the full GM floor projection, with private terrain and props, bright roofs and shaded lower surfaces. It reuses its image across ambient-light and fog edits. Terrain, props, painted light zones, roof or balcony changes, floor selection and texture-pack changes refresh the image. It overlays the independent GM and table frames. The plus and minus buttons next to the minimap change that same calibration.
 The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed.
 Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
 opens it as part of the same action.
