@@ -2160,3 +2160,54 @@ fn update_worker_starts_only_after_the_first_ready_menu() {
         ""
     );
 }
+
+#[test]
+fn minimap_reuses_pixels_for_ambient_light_and_fog() {
+    let (mut app, _) = editor();
+    app.add_systems(Update, panel::redraw_panel);
+    app.update();
+    let id = app
+        .world()
+        .resource::<Assets<Image>>()
+        .ids()
+        .next()
+        .unwrap();
+    app.world_mut()
+        .resource_mut::<Assets<Image>>()
+        .get_mut(id)
+        .unwrap()
+        .texture_descriptor
+        .label = Some("cached minimap");
+    for command in [Command::NextLight, Command::RevealAll, Command::HideAll] {
+        app.world_mut()
+            .resource_mut::<Table>()
+            .session
+            .apply(None, command);
+        app.update();
+        assert_eq!(
+            app.world()
+                .resource::<Assets<Image>>()
+                .get(id)
+                .unwrap()
+                .texture_descriptor
+                .label,
+            Some("cached minimap"),
+            "{command:?} rebuilt the minimap"
+        );
+    }
+    let pos = CellPos::new(1, 1);
+    let mut table = app.world_mut().resource_mut::<Table>();
+    let mut cell = table.session.scene.cell(pos).unwrap();
+    cell.look = cell.look.wrapping_add(1);
+    table.session.scene.set_cell(pos, cell).unwrap();
+    app.update();
+    assert_ne!(
+        app.world()
+            .resource::<Assets<Image>>()
+            .get(id)
+            .unwrap()
+            .texture_descriptor
+            .label,
+        Some("cached minimap")
+    );
+}
