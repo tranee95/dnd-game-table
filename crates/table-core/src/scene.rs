@@ -1459,6 +1459,24 @@ mod tests {
     }
 
     #[test]
+    fn sparse_fog_undo_drops_the_old_mask_and_restores_its_cells() {
+        let mut current = scene(128, 128);
+        let grid = current.grid();
+        current.fog_mut().set_all(grid, true);
+        let original = current.clone();
+        let changed = CellPos::new(4, 7);
+        current.fog_mut().set_revealed(grid, changed, false);
+        let first = UndoEdit::between(original.clone(), &current);
+        let sparse = current.clone();
+        current.fog_mut().set_all(grid, false);
+        UndoEdit::between(sparse.clone(), &current).restore(&mut current);
+        assert_eq!(current, sparse);
+        assert!(!first.before.fog().is_revealed(grid, CellPos::new(0, 0)));
+        first.restore(&mut current);
+        assert_eq!(current, original);
+    }
+
+    #[test]
     fn light_and_fog_edits_share_unchanged_terrain_with_snapshots() {
         let mut current = scene(100, 100);
         let snapshot = current.clone();
