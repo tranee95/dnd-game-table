@@ -1134,6 +1134,27 @@ mod tests {
     use table_core::store::load_campaigns;
 
     #[test]
+    fn two_handout_viewers_share_one_full_texture() {
+        let mut cards = Handouts::default();
+        let bytes = include_bytes!("../../../../assets/branding/logo.png").to_vec();
+        let size = image_board::decode(&bytes).unwrap().0;
+        let id = cards
+            .add(
+                "Map",
+                HandoutKind::Map,
+                ImageBoard::new(bytes, size).unwrap(),
+            )
+            .unwrap();
+        let card = cards.card(id).unwrap();
+        let mut images = Assets::<Image>::default();
+        let mut gm = FullPicture::default();
+        let mut table = FullPicture::default();
+        let first = gm.get(&mut images, card).unwrap().0;
+        let second = table.get(&mut images, card).unwrap().0;
+        assert_eq!(first.id(), second.id());
+    }
+
+    #[test]
     fn only_visible_menu_controls_can_remove_a_public_handout() {
         let directory = tempfile::tempdir().unwrap();
         let mut library = Library::new(directory.path());

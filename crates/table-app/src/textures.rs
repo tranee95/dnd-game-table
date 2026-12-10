@@ -420,6 +420,24 @@ mod tests {
     }
 
     #[test]
+    fn terrain_transitions_store_only_sampled_rgb_columns() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Image>>()
+            .add_systems(Startup, load_pack);
+        app.update();
+        let pack = app.world().resource::<Pack>();
+        let cell = pack.def.cell_px as usize;
+        for (id, bytes) in &pack.terrain_pixels {
+            let tile = &pack.tiles[id];
+            assert_eq!(
+                bytes.len(),
+                tile.width as usize / cell * cell.min(32) * tile.height as usize * 3,
+                "{id}"
+            );
+        }
+    }
+
+    #[test]
     fn startup_decodes_the_shipped_catalogs_for_all_starter_scenes() {
         let mut app = App::new();
         app.init_resource::<Assets<Image>>()
