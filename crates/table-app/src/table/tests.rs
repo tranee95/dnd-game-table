@@ -2211,3 +2211,21 @@ fn minimap_reuses_pixels_for_ambient_light_and_fog() {
         Some("cached minimap")
     );
 }
+
+// The Windows UI uses the installed Segoe UI face for persistent labels.
+#[cfg(windows)]
+#[test]
+fn editor_redraws_reuse_the_system_font_behind_live_labels() {
+    use bevy::text::FontCx;
+
+    let mut app = App::new();
+    app.init_resource::<FontCx>()
+        .add_plugins(super::TablePlugin);
+    let mut cx = app.world_mut().resource_mut::<FontCx>();
+    let family = cx.collection.family_by_name("Segoe UI").unwrap();
+    let source = family.default_font().unwrap().source();
+    let live_label = cx.source_cache.get(source).unwrap();
+    cx.source_cache.prune(0, false);
+    let redrawn_label = cx.source_cache.get(source).unwrap();
+    assert_eq!(live_label.id(), redrawn_label.id());
+}
