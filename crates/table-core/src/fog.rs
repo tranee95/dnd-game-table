@@ -120,7 +120,7 @@ pub(crate) enum FogUndo {
 impl FogUndo {
     pub(crate) fn between(before: &mut Arc<Fog>, after: &Arc<Fog>) -> Self {
         if Arc::ptr_eq(before, after) {
-            *before = Default::default();
+            *before = Arc::default();
             return Self::Unchanged;
         }
         let old = &before.revealed.bits;

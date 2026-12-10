@@ -40,7 +40,7 @@ impl std::fmt::Debug for ImageBytes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ImageBytes")
             .field("len", &self.data.len())
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
