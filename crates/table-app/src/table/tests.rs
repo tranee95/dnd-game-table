@@ -90,6 +90,33 @@ fn editor() -> (App, Entity) {
 }
 
 #[test]
+fn page_keys_move_one_gm_floor_without_wrapping() {
+    let (mut app, _) = editor();
+    let session = &mut app.world_mut().resource_mut::<Table>().session;
+    session
+        .try_add_floor_above("Gallery", |_| Ok::<_, ()>(()))
+        .unwrap();
+    session.select_floor(0);
+    for (key, expected) in [
+        (KeyCode::PageUp, 1),
+        (KeyCode::PageUp, 1),
+        (KeyCode::PageDown, 0),
+        (KeyCode::PageDown, 0),
+    ] {
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(key);
+        app.update();
+        let session = &app.world().resource::<Table>().session;
+        assert_eq!(session.scene.active_floor(), expected);
+        assert_eq!(session.table_floor(), 0);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset(key);
+    }
+}
+
+#[test]
 fn quick_floor_buttons_switch_gm_then_show_the_floor_behind_the_curtain() {
     let (mut app, window) = editor();
     app.init_resource::<super::gm_bar::GmBar>().add_systems(
