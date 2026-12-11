@@ -199,6 +199,9 @@ Handout import prepares a small thumbnail from the decoded original. Loaded orig
 The editor shares system font data across label redraws so glyph atlas textures can be reused.
 
 The navigation minimap uses the full GM floor projection, with private terrain and props, bright roofs and shaded lower surfaces. It reuses its image across ambient-light and fog edits. Terrain, props, painted light zones, roof or balcony changes, floor selection and texture-pack changes refresh the image. It overlays the independent GM and table frames. The plus and minus buttons next to the minimap change that same calibration.
+Dragging the **Table** label on the GM map or the gold frame on the minimap moves the
+shared player viewport by whole cells while keeping the grab point. A left click elsewhere
+on the minimap centers the player viewport there. A right drag moves the GM view.
 The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed.
 Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
 opens it as part of the same action.
