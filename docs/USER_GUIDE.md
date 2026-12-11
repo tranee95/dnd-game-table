@@ -20,14 +20,14 @@
 1. Подключите телевизор и в меню `Win+P` выберите **Расширить**. На дополнительном экране откроется полноэкранный стол. При одном дисплее стол открывается обычным окном, поэтому сцену можно подготовить и без телевизора.
 2. В окне мастера откройте **Редактор сцен** и выберите **Таверна (демо)**. Она добавляется автоматически, когда реестр пуст. На столе сначала видна шторка с логотипом. Она закрывается при каждом открытии сцены.
 3. Положите миниатюру на экран и подберите сторону клетки клавишами `+` и `−` или соответствующими кнопками у мини-карты. Одна клетка равна 5 футам, размер меняется шагами по 16 физических пикселей. Начальный размер — 64 пикселя. Колесо над картой мастера меняет масштаб только у мастера.
-4. Стрелками сдвигайте вид стола, клавишами `,` и `.` поворачивайте его на 90°. На мини-карте перетаскивание левой кнопкой двигает вид стола, правой — вид мастера. Кнопка **Рамка** выделяет на карте мастера показанный игрокам фрагмент.
+4. Стрелками сдвигайте вид стола, клавишами `,` и `.` поворачивайте его на 90°. На мини-карте перетаскивание левой кнопкой двигает вид стола, правой — вид мастера. Включите **Рамку**, чтобы двигать вид стола и с основной карты. Для этого перетащите подпись рамки левой кнопкой.
 5. Нажмите `Space` или **Шторка**, когда будете готовы показать карту. Игроки увидят клетки, которые мастер открыл, и их содержимое. Закрытие шторки сохраняет текущую маску тумана.
 
 ### Реестр сцен
 
-- **Новая сцена** открывает поле размеров. Введите ширину и высоту в клетках, например `42×28`, или оставьте поле пустым для 30 × 20. Допустимо от 1 до 1000 клеток по каждой стороне. Новая сцена начинается с открытой маской тумана и дневным уличным светом. Перед игрой настройте туман и проверьте вид на столе.
+- В окне **Новая сцена** введите название и размеры в клетках, например `42×28`. Если оставить поле размеров пустым, получится карта 30 × 20. Допустимо от 1 до 1000 клеток по каждой стороне. Новая сцена начинается с открытой маской тумана и дневным уличным светом. Перед игрой настройте туман и проверьте вид на столе.
 - По карточке щёлкните, чтобы открыть сцену. Правая кнопка показывает действия **Открыть**, **Переименовать**, **Теги** и **Удалить**. Указывайте несколько тегов через запятую. В поиск можно вводить название или тему. Запрос вида `#таверна` ищет точный тег.
-- **Импорт сцен** на главном экране и **Импорт…** в реестре добавляют локальные файлы `.ron`. Чтобы передать свою сцену другому мастеру, скопируйте её `.ron` из каталога сцен. Показанное игрокам изображение и его маркеры входят в файл сцены.
+- Кнопка **Импорт…** в реестре и в окне выбора сцены для кампании добавляет локальные файлы `.ron`. Чтобы передать свою сцену другому мастеру, скопируйте её `.ron` из каталога сцен. Показанное игрокам изображение и его маркеры входят в файл сцены.
 - Удалённая сцена перемещается в **Корзину**. Откройте её, вызовите меню карточки и выберите **Восстановить**. `Esc` закрывает открытый диалог или меню и помогает вернуться на предыдущий экран.
 
 ### Редактор карты
@@ -91,7 +91,7 @@
 
 [Install](#installation) · [Displays](#two-displays-and-calibration) · [Scenes](#scene-library) · [Editor](#map-editor) · [Play](#run-a-session) · [Images](#player-image) · [Campaigns](#campaigns-and-sessions) · [Saves](#saves-and-diagnostics)
 
-The app interface is in Russian. The labels below match the interface so you can find each command.
+Choose English or Russian in the main menu settings. This guide includes the Russian labels alongside their English equivalents.
 
 ### Installation
 
@@ -107,14 +107,14 @@ The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 1. Connect the TV and select **Extend** with `Win+P`. The player table opens fullscreen on the extra display. With one display, it opens in a regular window so the GM can prepare a scene without the TV.
 2. In the GM window open **Редактор сцен** (Scene Editor) and choose **Таверна (демо)** (Sample Tavern). An empty library gets this scene automatically. The table shows the curtain with the logo whenever you open a scene.
 3. Place a miniature on the TV. Adjust grid size with `+` and `−` or the minimap buttons. One cell represents 5 feet. Grid size starts at 64 physical pixels and changes in 16-pixel steps. Scrolling over the GM map changes the GM zoom.
-4. Use arrow keys to pan the table and `,` or `.` to rotate it in quarter turns. Drag the minimap with the left button to move the table view and with the right button to move the GM view. **Рамка** (Frame) outlines the visible table area on the GM map.
+4. Use arrow keys to pan the table and `,` or `.` to rotate it in quarter turns. Drag the minimap with the left button to move the table view and with the right button to move the GM view. Enable **Рамка** (Frame) to move the table view from the main map by dragging the frame label with the left button.
 5. Press `Space` or **Шторка** (Curtain) to show the scene. The player screen shows revealed cells and their contents. Closing the curtain preserves the fog mask.
 
 ### Scene library
 
-- **Новая сцена** (New Scene) asks for width and height in cells. Enter a size such as `42×28`, or leave it blank for 30 × 20. Each side can be 1 to 1000 cells. A new scene starts with its fog mask revealed and ambient outdoor lighting set to daylight. Set up fog before showing the map.
+- **Новая сцена** (New Scene) asks for a name and the map dimensions in cells. Enter a size such as `42×28`, or leave the size blank for 30 × 20. Each side can be 1 to 1000 cells. A new scene starts with its fog mask revealed and ambient outdoor lighting set to daylight. Set up fog before showing the map.
 - Click a scene tile to open it. Right-click for Open, Rename, Tags and Delete. Separate tags with commas. Search by name, theme or tag. A query such as `#tavern` matches an exact tag.
-- **Импорт сцен** (Import Scenes) on the start screen or **Импорт…** (Import) in the library adds local `.ron` files. To share a scene, copy its `.ron` file from the scene directory. The file includes any player image and its markers.
+- **Импорт…** (Import) in the scene library or campaign scene picker adds local `.ron` files. To share a scene, copy its `.ron` file from the scene directory. The file includes any player image and its markers.
 - Deleted scenes move to **Корзина** (Trash). Open it and choose **Восстановить** (Restore) from a tile menu. `Esc` dismisses a dialog or menu and can take you back from a library screen.
 
 ### Map editor

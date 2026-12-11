@@ -524,10 +524,8 @@ mod tests {
         assert_eq!(loaded.audio(), &audio);
     }
 
-    /// A format 1 campaign still loads, and new ones are written as format 13: a program that
-    /// does not know a field refuses the file instead of dropping the field on its next save.
     #[test]
-    fn campaigns_are_written_as_format_13_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_16_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(text.contains("format: 16"), "{text}");
