@@ -13,7 +13,7 @@ use bevy::window::PrimaryWindow;
 use table_core::files::atomic_write;
 use table_core::grid::CellPos;
 use table_core::light::LightLevel;
-use table_core::menu::{Command, MenuInfo};
+use table_core::menu::MenuInfo;
 use table_core::palette::{
     CHIP_FONT, COLUMNS, FAVORITES_FILE, Filter, HOTKEYS, PAD, PaletteItem, PaletteLayout, PanelHit,
     Picture, RECENT_MAX, TAB_FONT, Tab, caption, chips, favorites_from_text, favorites_to_text,
