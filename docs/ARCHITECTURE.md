@@ -587,3 +587,4 @@ folder) and being worked off:
 - the table and GM rebuild their visible tiles as a batch when tile data changes;
   the GM map also rebuilds its tiles when updating the shade overlay;
 - Campaigns store all their scene copies in one file.
+Scene format 12 and campaign format 15 normalize legacy floor spacing to 30 ft. Both active and trashed campaign copies retain stable landing indices. Named stair positions beyond a shortened flight move to its final landing.

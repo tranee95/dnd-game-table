@@ -98,7 +98,7 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
     std::fs::write(&recording, recording_bytes).unwrap();
     save_campaign(root.path(), file, &campaign).unwrap();
     let text = std::fs::read_to_string(manifest).unwrap();
-    assert!(text.contains("format: 14"));
+    assert!(text.contains("format: 15"));
     let (loaded, errors) = load_campaigns(root.path());
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(loaded[0].1, campaign);
@@ -473,4 +473,16 @@ fn legacy_stair_position_moves_to_the_new_landing() {
     scene.validate().unwrap();
     let reopened = scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap();
     assert_eq!(reopened, scene);
+}
+
+#[test]
+fn embedded_stair_position_migrates_like_the_standalone_copy() {
+    let campaign =
+        campaign_from_ron(include_str!("fixtures/campaign_v14_floor_stack.ron")).unwrap();
+    let scene = &campaign.scenes()[0].scene;
+    assert_eq!(scene.stairs()[0].positions[0].feet, 30);
+    assert_eq!(
+        campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap(),
+        campaign
+    );
 }

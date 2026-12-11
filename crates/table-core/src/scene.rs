@@ -741,6 +741,38 @@ impl Scene {
         true
     }
 
+    /// Keeps storage indices stable while making floor spacing uniform. When the
+    /// ground storey is missing, its divider sits between two storeys.
+    pub(crate) fn normalize_floor_stack(&mut self) {
+        let mut order: Vec<_> = self
+            .floors()
+            .enumerate()
+            .map(|(i, f)| (f.elevation_ft, i))
+            .collect();
+        order.sort_unstable();
+        let below = order.partition_point(|(height, _)| *height < 0);
+        let offset = match order.get(below) {
+            Some((0, _)) => 0,
+            Some(_) if below == 0 => 30,
+            Some(_) => 15,
+            None => 0,
+        };
+        for (rank, (_, index)) in order.into_iter().enumerate() {
+            // The serialized file limit bounds the number of floors below i32::MAX / 30.
+            let height = (i32::try_from(rank).unwrap_or_default()
+                - i32::try_from(below).unwrap_or_default())
+                * 30
+                + offset;
+            Arc::make_mut(&mut self.floors[index]).details.elevation_ft = height;
+        }
+        for i in 0..self.stairs.len() {
+            let feet = self.stairs[i].feet(self);
+            for position in &mut self.stairs[i].positions {
+                position.feet = position.feet.min(feet);
+            }
+        }
+    }
+
     /// Creates an empty floor with the same grid and selects it.
     pub fn add_floor_above(&mut self, name: &str) -> Option<usize> {
         let name = name.trim();
@@ -1309,7 +1341,7 @@ impl Scene {
                 p.name.trim().is_empty()
                     || !names.insert(&p.name)
                     || p.feet == 0
-                    || p.feet >= stair.feet(self)
+                    || p.feet > stair.feet(self)
                     || p.feet % 5 != 0
             }) {
                 return corrupt("invalid stair position");
