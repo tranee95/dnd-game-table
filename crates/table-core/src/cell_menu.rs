@@ -100,6 +100,17 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<Me
             if !view.active_surface(cell) {
                 let floor = view.source_floor(cell);
                 if view.roof_at(cell) {
+                    use crate::scene::{RoofEdit, RoofMaterial};
+                    for (material, name) in [
+                        (RoofMaterial::Clay, crate::tr!("Черепица", "Clay tiles")),
+                        (RoofMaterial::Slate, crate::tr!("Сланец", "Slate")),
+                        (RoofMaterial::Shingle, crate::tr!("Гонт", "Wood shingles")),
+                    ] {
+                        entries.push(item(
+                            name,
+                            Command::EditRoof(floor, cell, RoofEdit::Finish(material)),
+                        ));
+                    }
                     entries.push(item(
                         crate::tr!("Убрать клетку крыши", "Remove roof cell"),
                         Command::EditRoof(floor, cell, crate::scene::RoofEdit::RemoveCell),
@@ -188,19 +199,23 @@ pub fn stair_menu(
             "Площадка недоступна",
             "Landing is blocked"
         ))]
-    } else if session
-        .pending_stair
-        .is_some_and(|start| start.floor != end.floor)
-    {
-        vec![item(
-            crate::tr!("Соединить площадки", "Connect landings"),
-            Command::FinishStair(cell),
-        )]
     } else {
-        vec![item(
-            crate::tr!("Начать лестницу здесь", "Start stair here"),
-            Command::StartStair(cell),
-        )]
+        [true, false]
+            .into_iter()
+            .map(|above| MenuEntry {
+                label: if above {
+                    crate::tr!("Лестница наверх", "Stairs up")
+                } else {
+                    crate::tr!("Лестница вниз", "Stairs down")
+                }
+                .to_owned(),
+                key: "",
+                command: session
+                    .scene
+                    .adjacent_floor(above)
+                    .map(|_| Command::LinkStair(cell, above)),
+            })
+            .collect()
     }
 }
 

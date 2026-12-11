@@ -246,6 +246,12 @@ impl Campaign {
         &self.journal
     }
 
+    pub(crate) fn normalize_floor_stacks(&mut self) {
+        for copy in self.scenes.iter_mut().chain(&mut self.trash) {
+            copy.scene.normalize_floor_stack();
+        }
+    }
+
     #[must_use]
     pub fn trash(&self) -> &[CampaignScene] {
         &self.trash

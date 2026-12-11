@@ -286,7 +286,7 @@ impl EffectFrame<'_> {
                     continue;
                 }
                 let depth_factor = if lower {
-                    f32::from(table_core::render::LOWER_FACTOR) / 255.0
+                    f32::from(view.brightness(surface.active_floor())) / 255.0
                 } else {
                     1.0
                 };

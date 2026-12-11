@@ -88,6 +88,7 @@ impl ToolKind {
                 Mode::TerrainRect,
                 Mode::TerrainFill,
                 Mode::TerrainErase,
+                Mode::CutFloor,
             ],
             Self::Walls => &[
                 Mode::WallRect,
@@ -126,6 +127,7 @@ pub enum Mode {
     TerrainFill,
     /// Turns cells back into the default ground outside.
     TerrainErase,
+    CutFloor,
     /// The edge of a rectangle, empty inside.
     WallRect,
     /// Walls on a rectangle's edge, floor inside.
@@ -140,6 +142,9 @@ pub enum Mode {
     Window,
     /// Walls and doors under the brush become floor.
     WallRemove,
+    WoodRail,
+    IronRail,
+    StoneRail,
     PropPlace,
     PropScatter,
     /// Props under the brush go.
@@ -216,11 +221,23 @@ pub(crate) enum ModePreview {
     FogRoom,
     HideCell,
     HideBrush,
+    CutSurface,
     LightBrush,
     Door,
 }
 
 impl Mode {
+    #[must_use]
+    pub const fn rail(self, side: crate::scene::GateSide) -> Option<crate::scene::BalconyMark> {
+        use crate::scene::BalconyMark;
+        match self {
+            Self::WoodRail => Some(BalconyMark::Railing(side)),
+            Self::IronRail => Some(BalconyMark::IronRailing(side)),
+            Self::StoneRail => Some(BalconyMark::StoneRailing(side)),
+            _ => None,
+        }
+    }
+
     #[must_use]
     #[expect(
         clippy::too_many_lines,
@@ -305,6 +322,14 @@ impl Mode {
                 icon: Icon::Fill,
                 preview: ModePreview::TerrainRoom,
             },
+            Self::CutFloor => ModeSpec {
+                name: "Убрать пол",
+                english_name: "Cut floor",
+                hint: "Вырезает проём в полу или видимой крыше.",
+                english_hint: "Cut an opening in the floor or visible roof.",
+                preview: ModePreview::CutSurface,
+                ..Self::TerrainErase.spec()
+            },
             Self::TerrainErase => ModeSpec {
                 action: ModeAction::EraseTerrain,
                 tool: ToolKind::Terrain,
@@ -315,6 +340,21 @@ impl Mode {
                 english_hint: "Restore cells under the brush to outdoor ground.",
                 icon: Icon::Erase,
                 preview: ModePreview::Default,
+            },
+            Self::WoodRail | Self::IronRail | Self::StoneRail => ModeSpec {
+                name: match self {
+                    Self::WoodRail => "Деревянные перила",
+                    Self::IronRail => "Кованые перила",
+                    _ => "Каменная балюстрада",
+                },
+                english_name: match self {
+                    Self::WoodRail => "Wood railing",
+                    Self::IronRail => "Iron railing",
+                    _ => "Stone balustrade",
+                },
+                hint: "Выберите край настила у проёма.",
+                english_hint: "Choose the deck edge beside the opening.",
+                ..Self::WallLine.spec()
             },
             Self::WallRect => ModeSpec {
                 action: ModeAction::Wall(Tool::Rect),

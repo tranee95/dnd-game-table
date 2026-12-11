@@ -161,7 +161,7 @@ fn frame<'a>(
             };
             let mut color = flat[(pos.y * grid.cols() + pos.x) as usize];
             if scene.fog().is_revealed(grid, pos)
-                && let Some(cell) = seen.cell(pos)
+                && let Some(cell) = seen.terrain_cell(pos)
                 && ((whole_map || matches!(view, FrameView::LiveFloor))
                     && cell.kind == CellKind::Void
                     || matches!(
@@ -194,9 +194,11 @@ fn frame<'a>(
         height,
         pixels,
     };
+    let stairs: Vec<_> = scene.projected_stair_pictures().collect();
     let props = scene
         .objects()
         .iter()
+        .chain(&stairs)
         .filter_map(|object| Some((object, prop_picture(&object.prop)?)));
     draw_player_props(scene, &light, &mut picture, viewport, props, false);
     picture
@@ -355,12 +357,12 @@ pub fn preview<'a>(
     for cy in 0..grid.rows() {
         for cx in 0..grid.cols() {
             let pos = CellPos::new(cx, cy);
-            let Some(cell) = scene.cell(pos) else {
-                continue;
-            };
+            let terrain = scene.terrain_cell(pos);
             let index = (cy * grid.cols() + cx) as usize;
             let plain = flat.get(index).copied().unwrap_or([0, 0, 0, 255]);
-            let texture = mini(pos, cell).filter(|m| m.len() >= (MINI * MINI) as usize);
+            let texture = terrain
+                .and_then(|cell| mini(pos, cell))
+                .filter(|m| m.len() >= (MINI * MINI) as usize);
             for y in 0..px {
                 for x in 0..px {
                     // A cell smaller than MINI takes every few pixels of the texture.

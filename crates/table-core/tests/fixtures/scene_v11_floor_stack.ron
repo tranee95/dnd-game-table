@@ -1,0 +1,31 @@
+(
+    format: 11,
+    scene: (
+        stairs: [(ends: ((floor: 0, cell: (x: 0, y: 0)), (floor: 1, cell: (x: 0, y: 0))), open: true, manual_ft: None, positions: [(name: "Guard", feet: 65)])],
+        name: "Tavern",
+        theme: (0),
+        grid: (cols: 2, rows: 1),
+        floors: [
+            (
+                details: (name: "Hall", elevation_ft: 0, ceiling: Feet(20)),
+                cells: [(kind: Floor, theme: (0), look: 0), (kind: Wall, theme: (0), look: 0)],
+                objects: [],
+                notes: [],
+                next_id: 1,
+                ambient: Bright,
+                fog: (revealed: (len: 2, runs: [(0, 1)]), areas: [], next_area: 0),
+            ),
+            (
+                details: (name: "Gallery", elevation_ft: 80, ceiling: OpenSky),
+                floor_positions: [(pos: (x: 0, y: 0), label: "Mira")],
+                cells: [(kind: Floor, theme: (0), look: 0), (kind: Void, theme: (0), look: 0)],
+                objects: [],
+                notes: [],
+                next_id: 1,
+                ambient: Dim,
+                fog: (revealed: (len: 2, runs: [(0, 2)]), areas: [], next_area: 0),
+            ),
+        ],
+        tags: [],
+    ),
+)

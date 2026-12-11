@@ -100,10 +100,10 @@ fn hall_stair_gallery_costs_35_feet_and_keeps_tv_downstairs() {
         gm.apply(None, Command::RoutePoint(pos(start)));
         gm.select_floor(to);
         gm.apply(None, Command::RoutePoint(pos(end)));
-        assert_eq!(gm.route_feet(), 35);
+        assert_eq!(gm.route_feet(), 55);
         let (last, _) = gm
             .measured_points()
-            .take_while(|(_, m)| m.feet <= 30)
+            .take_while(|(_, m)| m.feet <= 50)
             .last()
             .unwrap();
         assert_eq!(last, pos(if from == 0 { 5 } else { 1 }));
@@ -129,7 +129,7 @@ fn legacy_balcony_files_keep_markers_and_new_stairs_round_trip() {
     gm.apply(None, Command::StairLength(cell, Some(true)));
     gm.scene.grow_to_include(-1, -1).unwrap();
     let stair = &gm.scene.stairs()[0];
-    assert_eq!(stair.manual_ft, Some(15));
+    assert_eq!(stair.manual_ft, Some(35));
     assert!(!stair.open);
     assert!(stair.ends.iter().all(|p| p.cell == CellPos::new(1, 1)));
     gm.select_floor(0);
@@ -177,14 +177,14 @@ fn preview_and_forced_stair_preserve_parity_and_exclude_blocked_landings() {
     assert_eq!(gm.unreachable_target(), Some(p(8, 8)));
     gm.preview_route(None, Some(goal));
     assert_eq!(gm.unreachable_target(), None);
-    assert_eq!(gm.measured_points().last().unwrap().1.feet, 30);
+    assert_eq!(gm.measured_points().last().unwrap().1.feet, 50);
     assert_eq!(gm.route_feet(), 0);
     assert_eq!(gm.table_floor(), 0);
     gm.select_floor(0);
     gm.apply(None, Command::TraverseStair(base));
     assert_eq!(gm.scene.active_floor(), 1);
     gm.apply(None, Command::RoutePoint(goal));
-    assert_eq!(gm.route_feet(), 30);
+    assert_eq!(gm.route_feet(), 50);
     gm.apply(None, Command::ClearRoute);
     gm.scene
         .set_cell(
@@ -235,11 +235,11 @@ fn automatic_route_chooses_shorter_flight_and_manual_route_uses_selected_one() {
     gm.apply(None, Command::RoutePoint(a));
     gm.select_floor(1);
     gm.apply(None, Command::RoutePoint(a));
-    assert_eq!(gm.route_feet(), 20);
+    assert_eq!(gm.route_feet(), 40);
     gm.apply(None, Command::ClearRoute);
     gm.select_floor(0);
     gm.apply(None, Command::TraverseStair(a));
-    assert_eq!(gm.route_feet(), 30);
+    assert_eq!(gm.route_feet(), 50);
     assert_eq!(gm.table_floor(), 0);
 }
 
@@ -348,4 +348,32 @@ fn a_character_can_only_transfer_to_a_flight_reached_by_the_route() {
     assert!(gm.stop_on_stair(next, "Lyra", 5));
     assert_eq!(gm.scene.stairs()[0].positions, []);
     assert_eq!(gm.scene.stairs()[1].positions[0].name, "Lyra");
+}
+
+#[test]
+fn choosing_stair_up_creates_both_landings_immediately() {
+    let mut gm = session();
+    let cell = CellPos::new(1, 1);
+    let upper = gm.scene.add_floor_above("Gallery").unwrap();
+    gm.scene
+        .set_cell(
+            cell,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    gm.select_floor(0);
+    let command = table_core::cell_menu::stair_menu(&gm, cell, None)
+        .into_iter()
+        .find(|entry| entry.label == "Лестница наверх")
+        .and_then(|entry| entry.command)
+        .unwrap();
+    gm.apply(None, command);
+    assert_eq!(gm.scene.stairs().len(), 1);
+    let stair = &gm.scene.stairs()[0];
+    assert_eq!(stair.ascending(&gm.scene)[1].floor, upper);
+    assert!(stair.ends.iter().all(|landing| landing.cell == cell));
+    assert_eq!(gm.table_floor(), 0);
 }

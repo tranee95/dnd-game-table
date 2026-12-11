@@ -13,3 +13,5 @@ Original prop sprites (stacked firewood, woodland fern) created for DnD Table co
 `objects/timber_stairs.png` — original timber stairs sprite from the same CC0 project artwork, rendered from above on transparency.
 
 `objects/ridge_tent.png` — Ridge tent, original project artwork created with OpenAI image generation and released under the CC0 terms above.
+
+All themes share the original procedural clay roofing, slate and wood shingles for enclosed buildings, and wood, iron and stone railing patterns for gallery and atrium edges. DnD Table generates the artwork in `table/roof.rs` and `table/floors.rs`.

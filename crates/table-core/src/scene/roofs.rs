@@ -2,8 +2,20 @@
 use super::{CellKind, CellPos, Scene};
 use std::collections::BTreeSet;
 
+/// The roof pattern chosen by the map author.
+#[derive(
+    Debug, Default, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub enum RoofMaterial {
+    #[default]
+    Clay,
+    Slate,
+    Shingle,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoofEdit {
+    Finish(RoofMaterial),
     AddCell,
     RemoveCell,
     RemoveRoof,
@@ -38,6 +50,10 @@ impl Scene {
         self.roof_cache
             .0
             .get_or_init(|| std::sync::Arc::new(self.infer_roofs()))
+    }
+
+    pub(crate) fn explicit_roof(&self, pos: CellPos) -> bool {
+        self.roof_edits.get(&pos) == Some(&true)
     }
 
     fn infer_roofs(&self) -> BTreeSet<CellPos> {
@@ -81,11 +97,47 @@ impl Scene {
             if !self
                 .balcony()
                 .get(&p)
-                .is_some_and(|mark| mark.opening || mark.deck)
+                .is_some_and(|mark| mark.opening || mark.deck || mark.rails().is_some())
             {
                 roofs.insert(p);
             }
         }
+        // Extend the enclosed footprint only onto structural boundary cells.
+        // A corner meets the interior diagonally between two structural sides.
+        let wall = |pos| {
+            self.cell(pos).is_some_and(|cell| {
+                matches!(
+                    cell.kind,
+                    CellKind::Wall
+                        | CellKind::Door { .. }
+                        | CellKind::Window
+                        | CellKind::Gate { .. }
+                        | CellKind::GateLeaf { .. }
+                )
+            })
+        };
+        let mut eaves = BTreeSet::new();
+        for &inside in &roofs {
+            eaves.extend(neighbors(inside).filter(|&pos| wall(pos)));
+            for dx in [-1, 1] {
+                for dy in [-1, 1] {
+                    let (Some(x), Some(y)) = (
+                        inside.x.checked_add_signed(dx),
+                        inside.y.checked_add_signed(dy),
+                    ) else {
+                        continue;
+                    };
+                    let corner = CellPos::new(x, y);
+                    if wall(corner)
+                        && wall(CellPos::new(x, inside.y))
+                        && wall(CellPos::new(inside.x, y))
+                    {
+                        eaves.insert(corner);
+                    }
+                }
+            }
+        }
+        roofs.extend(eaves);
         for (&p, &v) in &self.roof_edits {
             if v {
                 roofs.insert(p);
@@ -96,23 +148,42 @@ impl Scene {
         roofs
     }
 
+    #[must_use]
+    pub fn roof_material(&self, pos: CellPos) -> RoofMaterial {
+        self.roof_materials.get(&pos).copied().unwrap_or_default()
+    }
+
     pub fn edit_roof(&mut self, floor: usize, p: CellPos, edit: RoofEdit) {
         if floor >= self.floors.len() || !self.grid().contains(p) {
             return;
         }
         let original = self.active_floor();
         self.select_floor(floor);
-        if edit == RoofEdit::RemoveRoof {
+        if matches!(edit, RoofEdit::RemoveRoof | RoofEdit::Finish(_)) {
             let mut cells = self.roof_cells().clone();
             let mut stack = vec![p];
             while let Some(q) = stack.pop() {
                 if cells.remove(&q) {
-                    self.roof_edits.insert(q, false);
+                    match edit {
+                        RoofEdit::Finish(RoofMaterial::Clay) => {
+                            self.roof_materials.remove(&q);
+                        }
+                        RoofEdit::Finish(style) => {
+                            self.roof_materials.insert(q, style);
+                        }
+                        _ => {
+                            self.roof_edits.insert(q, false);
+                            self.roof_materials.remove(&q);
+                        }
+                    }
                     stack.extend(neighbors(q));
                 }
             }
         } else {
             self.roof_edits.insert(p, edit == RoofEdit::AddCell);
+            if edit == RoofEdit::RemoveCell {
+                self.roof_materials.remove(&p);
+            }
         }
         self.select_floor(original);
     }

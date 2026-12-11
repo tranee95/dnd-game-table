@@ -30,6 +30,9 @@ fn an_open_atrium_preserves_the_roof_around_it() {
     let opening = CellPos::new(4, 2);
     scene.set_balcony_mark(opening, BalconyMark::FloorOpening, true);
     let roofs = scene.roof_cells();
+    assert!(roofs.contains(&CellPos::new(1, 1)), "corner eave");
+    assert!(roofs.contains(&CellPos::new(1, 4)), "wall eave");
+    assert!(!roofs.contains(&CellPos::new(0, 4)), "outside ground");
     assert!(roofs.contains(&CellPos::new(2, 4)));
     assert!(roofs.contains(&CellPos::new(6, 4)));
     assert!(!roofs.contains(&CellPos::new(4, 4)));

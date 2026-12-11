@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 use crate::grid::CellPos;
-use crate::render::{BalconyStroke, LOWER_FACTOR, Rgba, TavernView, balcony_strokes, roof_color};
+use crate::render::{BalconyStroke, Rgba, TavernView, balcony_strokes};
 use crate::scene::{Cell, Scene};
 use crate::viewport::Viewport;
 
@@ -45,8 +45,18 @@ pub(super) fn projected_frame<'a>(
     } else {
         crate::render::View::Table
     };
+    for (pos, mark, factor) in view.lower_rails(viewer) {
+        let mut strokes = balcony_strokes(mark, false, false);
+        for stroke in &mut strokes {
+            stroke.color = crate::render::dim_lower(stroke.color, factor);
+        }
+        marks.insert(pos, strokes);
+    }
     for (pos, mark) in view.overhead_for(viewer) {
-        marks.insert(pos, balcony_strokes(mark, true, false));
+        marks
+            .entry(pos)
+            .or_default()
+            .extend(balcony_strokes(mark, true, false));
     }
     for (pos, mark) in view.balcony_for(viewer) {
         marks
@@ -58,10 +68,12 @@ pub(super) fn projected_frame<'a>(
         project_pixels(scene, viewport, &view, &mut active, &lower, &marks, private);
     }
     if view.lower().is_some() {
+        let stairs: Vec<_> = scene.projected_stair_pictures().collect();
         let props = scene
             .objects()
             .iter()
             .filter(|object| private || view.show_active_object(object))
+            .chain(&stairs)
             .filter_map(|object| Some((object, prop(&object.prop)?)));
         let light = if private {
             crate::light::compute_lightmap(scene, crate::light::LightLevel::Bright, &[])
@@ -91,6 +103,8 @@ fn project_pixels(
         u32::try_from((2 * u64::from(n) + 1) * u64::from(extent) / (2 * u64::from(size)))
             .unwrap_or_default()
     };
+    let mut previous = None;
+    let mut surface = None;
     for y in 0..active.height {
         let py = sample(y, screen.height_px.max(1), active.height);
         for x in 0..active.width {
@@ -100,14 +114,27 @@ fn project_pixels(
             };
             let index = ((y * active.width + x) * 4) as usize;
             let pixel = &mut active.pixels[index..index + 3];
-            if let Some((floor, lower)) = lower.get(&view.source_floor(pos)) {
-                if view.roof_at(pos) && (private || floor.fog().is_revealed(grid, pos)) {
-                    pixel.copy_from_slice(&roof_color(pos)[..3]);
+            // Adjacent pixels often sample the same map cell.
+            if previous != Some(pos) {
+                previous = Some(pos);
+                surface = lower.get(&view.source_floor(pos)).map(|(floor, picture)| {
+                    let visible = private || floor.fog().is_revealed(grid, pos);
+                    let roof = (visible && view.roof_at(pos)).then(|| view.roof_color_at(pos));
+                    let factor = if visible {
+                        view.brightness(floor.active_floor())
+                    } else {
+                        255
+                    };
+                    (picture, roof, u16::from(factor))
+                });
+            }
+            if let Some((picture, roof, factor)) = surface {
+                if let Some(color) = roof {
+                    pixel.copy_from_slice(&color[..3]);
                     continue;
                 }
-                for (target, source) in pixel.iter_mut().zip(&lower.pixels[index..index + 3]) {
-                    *target = u8::try_from(u16::from(*source) * u16::from(LOWER_FACTOR) / 255)
-                        .unwrap_or_default();
+                for (target, source) in pixel.iter_mut().zip(&picture.pixels[index..index + 3]) {
+                    *target = u8::try_from(u16::from(*source) * factor / 255).unwrap_or_default();
                 }
             }
             if let Some(strokes) = marks.get(&pos) {

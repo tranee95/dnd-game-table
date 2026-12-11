@@ -148,3 +148,29 @@ fn a_spell_two_floors_below_invalidates_table_light() {
     gm.select_floor(2);
     assert!(redraw.update(&gm).table_light);
 }
+
+#[test]
+fn contour_button_cycles_available_neighbors_on_the_gm_only() {
+    let mut session = tavern();
+    session.scene.insert_floor("Gallery", true).unwrap();
+    session.select_floor(0);
+    session.scene.insert_floor("Cellar", false).unwrap();
+    session.select_floor(0);
+    let mut redraw = RedrawState::default();
+    redraw.update(&session);
+    for expected in [(true, false), (false, true), (true, true), (false, false)] {
+        session.apply(None, Command::CycleFloorContours);
+        assert_eq!(
+            (session.show_lower_floor, session.show_upper_floor),
+            expected
+        );
+        assert_eq!(
+            redraw.update(&session),
+            RedrawChanges {
+                gm_contour: true,
+                ..RedrawChanges::default()
+            }
+        );
+        assert_eq!(session.table_floor(), 0);
+    }
+}

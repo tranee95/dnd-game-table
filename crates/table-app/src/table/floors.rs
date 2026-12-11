@@ -7,9 +7,7 @@ use bevy::window::PrimaryWindow;
 use table_core::grid::CellPos;
 use table_core::light::LightMap;
 use table_core::render::balcony_strokes;
-use table_core::render::{
-    LOWER_FACTOR, Palette, TavernView, View, cell_colors, fog_cover, light_shade, roof_color,
-};
+use table_core::render::{Palette, TavernView, View, cell_colors, fog_cover, light_shade};
 use table_core::scene::{BalconyCell, Scene};
 use table_core::spells::light_on_floor;
 
@@ -115,7 +113,7 @@ pub(super) fn spawn_lower_shade(
             .collect(),
     ));
     let mut fog = cell_image(scene);
-    let dim_alpha = 1.0 - (f32::from(LOWER_FACTOR) / 255.0).powf(2.2);
+    let dim_alpha = 1.0 - (f32::from(view.brightness(scene.active_floor())) / 255.0).powf(2.2);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let dim = (dim_alpha * 255.0).round() as u8;
     fog.data = Some(pixels(
@@ -129,7 +127,7 @@ pub(super) fn spawn_lower_shade(
                 } else if rgba[3] != 0 {
                     rgba
                 } else if view.roof_at(pos) {
-                    roof_color(pos)
+                    view.roof_color_at(pos)
                 } else {
                     [0, 0, 0, dim]
                 }
@@ -171,17 +169,43 @@ impl Marks<'_, '_, '_> {
         ));
     }
 
-    fn balcony(&mut self, at: Vec2, mark: BalconyCell, overhead: bool, editing: bool) {
+    fn balcony(&mut self, at: Vec2, mark: BalconyCell, overhead: bool, editing: bool, factor: u8) {
         let z = if editing { -0.29 } else { -0.32 };
         for stroke in balcony_strokes(mark, overhead, editing) {
             let [dx, dy] = stroke.center;
-            let [red, green, blue, alpha] = stroke.color;
+            let [red, green, blue, alpha] = table_core::render::dim_lower(stroke.color, factor);
             self.rect(
                 at + Vec2::new(dx, -dy) * self.side,
                 Vec2::from_array(stroke.size) * self.side,
                 if alpha == 255 { z + 0.01 } else { z },
                 Color::srgba_u8(red, green, blue, alpha),
             );
+        }
+    }
+
+    fn stairs(
+        &mut self,
+        scene: &Scene,
+        at: impl Fn(CellPos) -> Vec2,
+        visible: impl Fn(CellPos) -> bool,
+    ) {
+        for stair in scene.stairs() {
+            let [bottom, top] = stair.ascending(scene);
+            let up = bottom.floor == scene.active_floor();
+            let end = if up { bottom } else { top };
+            if end.floor != scene.active_floor() || !visible(end.cell) {
+                continue;
+            }
+            self.commands.spawn((
+                FloorAnnotation,
+                Text2d::new(if up { "↑" } else { "↓" }),
+                ui_font((self.side * 0.28).clamp(8.0, 20.0)),
+                TextColor(Color::WHITE),
+                Transform::from_translation(
+                    (at(end.cell) + Vec2::new(0.32, -0.30) * self.side).extend(-0.24),
+                ),
+                RenderLayers::layer(self.layer),
+            ));
         }
     }
 
@@ -242,12 +266,21 @@ pub(in crate::table) fn redraw_annotations(
         layer: TABLE_LAYER,
         side,
     };
+    for (pos, mark, factor) in view
+        .lower_rails(View::Table)
+        .filter(|(pos, _, _)| in_frame(*pos))
+    {
+        paint.balcony(at(pos), mark, false, false, factor);
+    }
     for (pos, mark) in view.overhead().filter(|(pos, _)| in_frame(*pos)) {
-        paint.balcony(at(pos), mark, true, false);
+        paint.balcony(at(pos), mark, true, false, 255);
     }
     for (pos, mark) in view.shown_balcony().filter(|(pos, _)| in_frame(*pos)) {
-        paint.balcony(at(pos), mark, false, false);
+        paint.balcony(at(pos), mark, false, false, 255);
     }
+    paint.stairs(active, at, |pos| {
+        in_frame(pos) && active.fog().is_revealed(active.grid(), pos)
+    });
     for (cell, label) in table.session.table_stair_positions() {
         if in_frame(cell) {
             paint.position(at(cell) + Vec2::Y * side * 0.45, &label);
@@ -269,8 +302,13 @@ pub(in crate::table) fn redraw_annotations(
         layer: 0,
         side,
     };
+    let gm_projection = TavernView::new(scene, scene.active_floor());
+    for (pos, mark, factor) in gm_projection.lower_rails(View::Gm) {
+        paint.balcony(at(pos), mark, false, false, factor);
+    }
+    paint.stairs(scene, at, |_| true);
     for (&pos, &mark) in scene.balcony() {
-        paint.balcony(at(pos), mark, false, true);
+        paint.balcony(at(pos), mark, false, true, 255);
     }
     for position in scene.floor_positions() {
         paint.position(at(position.pos), &position.label);

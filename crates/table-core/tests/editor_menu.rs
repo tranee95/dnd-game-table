@@ -4,41 +4,29 @@ use table_core::toolbar::MENU_TITLES;
 fn the_top_menu_keeps_only_the_requested_sections() {
     assert_eq!(
         MENU_TITLES.as_slice(),
-        [
-            "Файл",
-            "Карта",
-            "Сцена",
-            "Заклинания",
-            "Заметки",
-            "Вид",
-            "Этажи"
-        ]
+        ["Файл", "Карта", "Сцена", "Заклинания", "Заметки", "Вид"]
     );
 }
 
 #[test]
-fn floor_menu_keeps_full_management_and_quick_commands_together() {
-    use table_core::menu::{Command, MenuInfo};
-    use table_core::screens::FloorAction;
-    let mut scene = table_core::demo::demo_tavern();
-    assert!(scene.add_floor_above("Gallery").is_some());
+fn floor_properties_and_view_helpers_use_the_existing_menus() {
+    use table_core::{
+        menu::{Command, MenuInfo},
+        screens::FloorAction,
+    };
+    let scene = table_core::demo::demo_tavern();
     let menus = table_core::toolbar::menu_bar(&scene, &MenuInfo::default());
-    let floor_commands: Vec<_> = menus
-        .iter()
-        .filter(|m| m.title == "Этажи")
-        .flat_map(|m| m.entries.iter().filter_map(|e| e.command))
-        .collect();
-    for command in [Command::Floors, Command::CycleFloor, Command::ShowFloor] {
-        assert!(floor_commands.contains(&command));
-    }
-    for action in [
-        FloorAction::Add,
-        FloorAction::Rename,
-        FloorAction::Elevation,
-        FloorAction::Ceiling,
-        FloorAction::ToggleContour,
-        FloorAction::Preview,
+    for (title, action) in [
+        ("Сцена", FloorAction::Rename),
+        ("Вид", FloorAction::Preview),
+        ("Вид", FloorAction::ToggleContour),
     ] {
-        assert!(floor_commands.contains(&Command::FloorAction(action)));
+        assert!(
+            menus
+                .iter()
+                .filter(|menu| menu.title == title)
+                .flat_map(|menu| &menu.entries)
+                .any(|entry| entry.command == Some(Command::FloorAction(action)))
+        );
     }
 }

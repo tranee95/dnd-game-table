@@ -7,16 +7,19 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use table_core::grid::CellPos;
 
+use table_core::scene::RoofMaterial;
+
 const SIDE: i32 = 64;
 const FACE: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
 #[derive(Default)]
-pub(super) struct Tiles(HashMap<[u8; 4], Handle<Image>>);
+pub(super) struct Tiles(HashMap<(RoofMaterial, [u8; 4]), Handle<Image>>);
 
 impl Tiles {
     pub(super) fn sprite(
         &mut self,
         images: &mut Assets<Image>,
+        material: RoofMaterial,
         roof: &BTreeSet<CellPos>,
         pos: CellPos,
         cell: f32,
@@ -42,8 +45,8 @@ impl Tiles {
         Sprite {
             image: self
                 .0
-                .entry(key)
-                .or_insert_with(|| images.add(tile_image(key)))
+                .entry((material, key))
+                .or_insert_with(|| images.add(tile_image(material, key)))
                 .clone(),
             custom_size: Some(Vec2::splat(cell)),
             ..default()
@@ -51,7 +54,7 @@ impl Tiles {
     }
 }
 
-fn tile_image(slopes: [u8; 4]) -> Image {
+fn tile_image(material: RoofMaterial, slopes: [u8; 4]) -> Image {
     let mut pixels = Vec::with_capacity((SIDE * SIDE * 4) as usize);
     for y in 0..SIDE {
         for x in 0..SIDE {
@@ -86,12 +89,39 @@ fn tile_image(slopes: [u8; 4]) -> Image {
                 curve + lip + grain + [8, -8, -3, 4][face]
             };
             let channel = |value: i32| u8::try_from(value.clamp(0, 255)).unwrap_or_default();
-            pixels.extend_from_slice(&[
-                channel(151 + tone),
-                channel(65 + tone * 3 / 4),
-                channel(32 + tone / 3),
-                255,
-            ]);
+            let rgba = match material {
+                RoofMaterial::Slate | RoofMaterial::Shingle => {
+                    let slate = material == RoofMaterial::Slate;
+                    let width = if slate { 20 } else { 12 };
+                    let joint = (across + row * 7) % width;
+                    let surface = if v == 0 || joint == 0 {
+                        -32
+                    } else if slate {
+                        (grain - 5) / 2
+                    } else {
+                        (across * 11 + down / 7) % 12
+                    };
+                    let relief = if distance < 4 { 22 } else { surface } + [9, -11, -5, 5][face];
+                    let base = if slate {
+                        [87, 100, 112]
+                    } else {
+                        [141, 105, 66]
+                    };
+                    [
+                        channel(base[0] + relief),
+                        channel(base[1] + relief),
+                        channel(base[2] + relief),
+                        255,
+                    ]
+                }
+                RoofMaterial::Clay => [
+                    channel(151 + tone),
+                    channel(65 + tone * 3 / 4),
+                    channel(32 + tone / 3),
+                    255,
+                ],
+            };
+            pixels.extend_from_slice(&rgba);
         }
     }
     let mut image = Image::new(

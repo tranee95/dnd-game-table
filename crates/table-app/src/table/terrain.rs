@@ -223,7 +223,7 @@ impl TerrainTransitions {
         if !revealed(pos) {
             return None;
         }
-        let center = scene.cell(pos)?;
+        let center = scene.terrain_cell(pos)?;
         let (sample, turned) = table_core::walls::wall_sample(scene, pos, center.kind);
         let key = EdgeKey {
             pos,
@@ -234,7 +234,7 @@ impl TerrainTransitions {
                     pos.x.checked_add_signed(i32::from(dx))?,
                     pos.y.checked_add_signed(i32::from(dy))?,
                 );
-                let neighbor = scene.cell(cell)?;
+                let neighbor = scene.terrain_cell(cell)?;
                 (revealed(cell)
                     && (center.kind == CellKind::Wall) == (neighbor.kind == CellKind::Wall))
                     .then_some(neighbor)

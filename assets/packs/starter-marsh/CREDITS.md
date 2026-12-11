@@ -11,3 +11,5 @@ Prompt summary: straight-down, evenly lit fantasy map swatches without props or 
 Original prop sprites (cattails) created for DnD Table contributors using OpenAI image generation, under the same CC0 terms. Art direction: orthographic medieval tabletop objects, painted natural materials, transparent silhouettes.
 
 `objects/wide_timber_bridge.png` — original wide timber bridge sprite from the same CC0 project artwork, rendered from above on transparency.
+
+All themes share the original procedural clay roofing, slate and wood shingles for enclosed buildings, and wood, iron and stone railing patterns for gallery and atrium edges. DnD Table generates the artwork in `table/roof.rs` and `table/floors.rs`.

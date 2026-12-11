@@ -8,7 +8,7 @@ use bevy::window::PrimaryWindow;
 use table_core::cell_menu::{Here, balcony_menu, context_menu, thing_menu};
 use table_core::edit::Tool;
 use table_core::grid::CellPos;
-use table_core::menu::{Command, MENU_WIDTH, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT};
+use table_core::menu::{Command, MenuEntry, MenuInfo, MenuLayout, ROW_HEIGHT};
 use table_core::scene::{Rotation, ThemeId};
 use table_core::spells::SPELLS;
 
@@ -34,6 +34,7 @@ pub(super) struct GmMenu {
     swallow: bool,
     /// The drawing is out of date.
     dirty: bool,
+    pub(super) floor_popup: bool,
 }
 
 struct OpenMenu {
@@ -43,6 +44,17 @@ struct OpenMenu {
 }
 
 impl GmMenu {
+    #[cfg(test)]
+    pub(super) fn command_point(&self, command: Command) -> Option<Vec2> {
+        let menu = self.open.as_ref()?;
+        let row = menu
+            .entries
+            .iter()
+            .position(|entry| entry.command == Some(command))?;
+        let (x, y) = menu.layout.row_corner(row);
+        Some(Vec2::new(x + 12.0, y + ROW_HEIGHT / 2.0))
+    }
+
     pub(super) fn is_open(&self) -> bool {
         self.open.is_some()
     }
@@ -54,6 +66,7 @@ impl GmMenu {
 
     /// Opens a list of entries with its top-left corner here, as a menu-bar title does.
     pub(super) fn open_at(&mut self, entries: Vec<MenuEntry>, x: f32, y: f32, window: &Window) {
+        self.floor_popup = false;
         let layout = MenuLayout::place(x, y, entries.len(), window.width(), window.height());
         self.open = Some(OpenMenu {
             hover: None,
@@ -61,6 +74,54 @@ impl GmMenu {
             entries,
         });
         self.dirty = true;
+    }
+
+    pub(super) fn open_floor_popup(
+        &mut self,
+        scene: &table_core::scene::Scene,
+        manage: bool,
+        window: &Window,
+    ) {
+        let entries = table_core::toolbar::floor_popup(scene, manage);
+        let (_, button) = table_core::layout::floor_buttons(window.height())[0];
+        #[allow(clippy::cast_precision_loss)]
+        let y = button.y - entries.len() as f32 * ROW_HEIGHT;
+        let width = if manage { 266.0 } else { 208.0 };
+        let layout = MenuLayout::place_with_width(
+            button.x,
+            y,
+            entries.len(),
+            window.width(),
+            window.height(),
+            width,
+        );
+        self.open = Some(OpenMenu {
+            entries,
+            layout,
+            hover: None,
+        });
+        self.dirty = true;
+        self.floor_popup = true;
+    }
+
+    pub(super) fn select_floor_entry(&mut self, table: &mut Table, window: &Window, cursor: Vec2) {
+        let selection = self.open.as_ref().and_then(|o| {
+            let row = o.layout.row_at(cursor.x, cursor.y)?;
+            let entry = o.entries.get(row)?;
+            Some((entry.command, row == 0 || row + 1 == o.entries.len()))
+        });
+        if matches!(selection, Some((None, _))) {
+            self.swallow_click();
+            return;
+        }
+        self.close();
+        if let Some((Some(command), arrow)) = selection {
+            table.session.apply(None, command);
+            if arrow && matches!(command, Command::SelectFloor(_)) {
+                self.open_floor_popup(&table.session.scene, false, window);
+            }
+        }
+        self.swallow_click();
     }
 
     /// The left button did something already: fog painting and drawing wait until it is let go.
@@ -73,6 +134,7 @@ impl GmMenu {
     }
 
     pub(super) fn close(&mut self) {
+        self.floor_popup = false;
         if self.open.take().is_some() {
             self.dirty = true;
         }
@@ -179,6 +241,41 @@ fn shift(keys: &ButtonInput<KeyCode>) -> bool {
     keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
 }
 
+fn open_cell_menu(
+    menu: &mut GmMenu,
+    table: &Table,
+    pack: Option<&Pack>,
+    window: &Window,
+    gm_view: &GmView,
+    cursor: Vec2,
+) {
+    let grid = table.session.scene.grid();
+    let cell = gm_map_view(window, gm_view).cell_at(cursor.x, cursor.y, grid);
+    let here = cell.map(|c| here_at(table, pack, c)).unwrap_or_default();
+    let mut entries = context_menu(&table.session.scene, cell, &here);
+    if let Some(confirm) = table_core::cell_menu::confirm_stair_exit(&table.session, cell) {
+        entries.insert(0, confirm);
+    }
+    if entries.is_empty() {
+        menu.close();
+        return;
+    }
+    let layout = MenuLayout::place(
+        cursor.x,
+        cursor.y,
+        entries.len(),
+        window.width(),
+        window.height(),
+    );
+    menu.floor_popup = false;
+    menu.open = Some(OpenMenu {
+        hover: layout.row_at(cursor.x, cursor.y),
+        layout,
+        entries,
+    });
+    menu.dirty = true;
+}
+
 /// Right click opens the menu, a left click on a line does it, anything else closes it.
 pub(super) fn handle_menu(
     gm_view: Res<GmView>,
@@ -208,6 +305,12 @@ pub(super) fn handle_menu(
         return;
     };
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
+        if table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y)
+            == Some(Command::CycleFloor)
+        {
+            menu.open_floor_popup(&table.session.scene, true, window);
+            return;
+        }
         // The right button first ends a line of points being drawn.
         if table.session.editing
             && table.session.tool == Tool::Line
@@ -228,32 +331,21 @@ pub(super) fn handle_menu(
             table.session.carrying = None;
             return;
         }
-        let grid = table.session.scene.grid();
-        let cell = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid);
-        let here = cell
-            .map(|c| here_at(&table, pack.as_deref(), c))
-            .unwrap_or_default();
-        let mut entries = context_menu(&table.session.scene, cell, &here);
-        if let Some(confirm) = table_core::cell_menu::confirm_stair_exit(&table.session, cell) {
-            entries.insert(0, confirm);
-        }
-        if entries.is_empty() {
+        open_cell_menu(&mut menu, &table, pack.as_deref(), window, &gm_view, cursor);
+        return;
+    }
+    if menu.floor_popup && mouse.just_pressed(MouseButton::Left) {
+        if let Some(command) =
+            table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y)
+        {
             menu.close();
-            return;
+            if command != Command::CycleFloor {
+                table.session.apply(None, command);
+            }
+            menu.swallow_click();
+        } else {
+            menu.select_floor_entry(&mut table, window, cursor);
         }
-        let layout = MenuLayout::place(
-            cursor.x,
-            cursor.y,
-            entries.len(),
-            window.width(),
-            window.height(),
-        );
-        menu.open = Some(OpenMenu {
-            hover: layout.row_at(cursor.x, cursor.y),
-            layout,
-            entries,
-        });
-        menu.dirty = true;
         return;
     }
     let Some(open) = menu.open.as_mut() else {
@@ -280,6 +372,12 @@ pub(super) fn handle_menu(
             }
             return;
         }
+        if let Some(Command::SelectFloor(floor)) = command {
+            table.session.select_floor(floor);
+            menu.open_floor_popup(&table.session.scene, false, window);
+            menu.swallow_click();
+            return;
+        }
         if let Some(command) = command {
             apply(&mut table, pack.as_deref(), command);
         }
@@ -298,6 +396,8 @@ pub(super) fn redraw_menu(
     mut commands: Commands,
     mut menu: ResMut<GmMenu>,
     old: Query<Entity, With<MenuPart>>,
+    mut roof_tiles: Local<super::roof::Tiles>,
+    mut images: Option<ResMut<Assets<Image>>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     if !menu.dirty {
@@ -328,11 +428,14 @@ pub(super) fn redraw_menu(
     for (row, entry) in open.entries.iter().enumerate() {
         let (row_left, top) = layout.row_corner(row);
         let middle = top + ROW_HEIGHT / 2.0;
-        if open.hover == Some(row) {
-            let at = to_world(row_left + MENU_WIDTH / 2.0, middle);
+        if open.hover == Some(row)
+            || matches!(entry.command, Some(Command::SelectFloor(_)))
+                && entry.label.starts_with('•')
+        {
+            let at = to_world(row_left + layout.column_width / 2.0, middle);
             commands.spawn((
                 MenuPart,
-                Sprite::from_color(HOVER, Vec2::new(MENU_WIDTH, ROW_HEIGHT)),
+                Sprite::from_color(HOVER, Vec2::new(layout.column_width, ROW_HEIGHT)),
                 Transform::from_xyz(at.x, at.y, Z_MENU + 0.2),
             ));
         }
@@ -355,8 +458,22 @@ pub(super) fn redraw_menu(
             Anchor::CENTER_LEFT,
             Transform::from_xyz(at.x, at.y, Z_MENU + 0.3),
         ));
+        if let Some(Command::EditRoof(_, _, table_core::scene::RoofEdit::Finish(material))) =
+            entry.command
+            && let Some(images) = images.as_deref_mut()
+        {
+            let pos = CellPos::new(0, 0);
+            let sample = std::collections::BTreeSet::from([pos]);
+            let sprite = roof_tiles.sprite(images, material, &sample, pos, ROW_HEIGHT - 4.0);
+            let at = to_world(row_left + layout.column_width - ROW_HEIGHT, middle);
+            commands.spawn((
+                MenuPart,
+                sprite,
+                Transform::from_xyz(at.x, at.y, Z_MENU + 0.4),
+            ));
+        }
         if !entry.key.is_empty() {
-            let at = to_world(row_left + MENU_WIDTH - PAD, middle);
+            let at = to_world(row_left + layout.column_width - PAD, middle);
             commands.spawn((
                 MenuPart,
                 Text2d::new(entry.key),

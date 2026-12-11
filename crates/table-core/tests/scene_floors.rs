@@ -87,9 +87,9 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
     );
 
     let hall_scene = campaign.scene_mut(hall_id).unwrap();
-    assert!(hall_scene.configure_floor("Hall", 0, Ceiling::Feet(20)));
+    assert!(hall_scene.rename_floor("Hall"));
     assert!(hall_scene.add_floor_above("Gallery").is_some());
-    assert!(hall_scene.configure_floor("Gallery", 10, Ceiling::OpenSky));
+    assert!(hall_scene.rename_floor("Gallery"));
     assert!(hall_scene.select_floor(0));
 
     let recording = audio_path(root.path(), file, track);
@@ -98,7 +98,7 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
     std::fs::write(&recording, recording_bytes).unwrap();
     save_campaign(root.path(), file, &campaign).unwrap();
     let text = std::fs::read_to_string(manifest).unwrap();
-    assert!(text.contains("format: 14"));
+    assert!(text.contains("format: 16"));
     let (loaded, errors) = load_campaigns(root.path());
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(loaded[0].1, campaign);
@@ -109,15 +109,15 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
 #[test]
 fn gallery_edits_and_growth_keep_floors_independent_and_aligned() {
     let mut scene = scene_from_ron(include_str!("fixtures/scene_v5.ron")).unwrap();
-    assert!(scene.configure_floor("Hall", 0, Ceiling::Feet(20)));
+    assert!(scene.rename_floor("Hall"));
     let gallery = scene.add_floor_above("Gallery").unwrap();
     assert_eq!(scene.active_floor(), gallery);
-    assert_eq!(scene.floor().elevation_ft, 20);
-    assert!(scene.configure_floor("Gallery", 10, Ceiling::OpenSky));
+    assert_eq!(scene.floor().elevation_ft, 30);
+    assert!(scene.rename_floor("Gallery"));
     let origin = CellPos::new(0, 0);
     assert_eq!(scene.cell(origin).unwrap().kind, CellKind::Void);
     assert!(scene.notes().is_empty() && scene.objects().is_empty());
-    assert!(!scene.configure_floor("Gallery", 0, Ceiling::OpenSky));
+    assert!(!scene.rename_floor("   "));
     scene
         .set_cell(
             origin,
@@ -144,18 +144,18 @@ fn gallery_edits_and_growth_keep_floors_independent_and_aligned() {
         scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap()
     );
     assert_eq!(copy.active_floor(), 0);
-    assert_eq!(copy.floor().ceiling, Ceiling::Feet(20));
+    assert_eq!(copy.floor().ceiling, Ceiling::default());
     assert_eq!(copy.notes()[0].pos, shifted);
     assert!(copy.select_floor(gallery));
-    assert_eq!(copy.floor().elevation_ft, 10);
-    assert_eq!(copy.floor().ceiling, Ceiling::OpenSky);
+    assert_eq!(copy.floor().elevation_ft, 30);
+    assert_eq!(copy.floor().ceiling, Ceiling::default());
     assert_eq!(copy.cell(shifted).unwrap().kind, CellKind::Floor);
 }
 
 #[test]
 fn lower_floor_outline_is_only_invalidated_for_the_gm() {
     use table_core::calibration::Calibration;
-    use table_core::render::{RedrawChanges, RedrawState, lower_floor_edges};
+    use table_core::render::{RedrawChanges, RedrawState, adjacent_wall_edges};
     use table_core::session::Session;
     use table_core::viewport::{ScreenSize, Viewport};
 
@@ -188,20 +188,10 @@ fn lower_floor_outline_is_only_invalidated_for_the_gm() {
             ..RedrawChanges::default()
         }
     );
-    let edges: Vec<_> = lower_floor_edges(&session.scene, 0..2, 0..1).collect();
-    assert_eq!(edges.len(), 7);
+    let edges: Vec<_> = adjacent_wall_edges(&session.scene, false, 0..2, 0..1).collect();
+    assert_eq!(edges.len(), 4);
     assert!(edges.contains(&(CellPos::new(1, 0), CellPos::new(1, 1))));
     assert_eq!(session.viewport, viewport);
-}
-
-#[test]
-fn ceiling_input_defaults_to_ten_and_can_select_open_sky() {
-    use table_core::screens::ceiling_height;
-    assert_eq!(ceiling_height("", false), Some(Ceiling::Feet(10)));
-    assert_eq!(ceiling_height(" 20 ", false), Some(Ceiling::Feet(20)));
-    assert_eq!(ceiling_height("0", false), None);
-    assert_eq!(ceiling_height("-5", false), None);
-    assert_eq!(ceiling_height("20", true), Some(Ceiling::OpenSky));
 }
 
 #[test]
@@ -223,7 +213,7 @@ fn quick_floor_cycle_uses_creation_order_and_preserves_the_table() {
     for name in ["Gallery", "Landing"] {
         gm.try_add_floor_above(name, |_| Ok::<_, ()>(())).unwrap();
     }
-    assert!(gm.scene.configure_floor("Landing", 5, Ceiling::Feet(10)));
+    assert!(gm.scene.rename_floor("Landing"));
     for expected in [0, 1, 2] {
         gm.apply(None, table_core::menu::Command::CycleFloor);
         assert_eq!(gm.scene.active_floor(), expected);
@@ -460,4 +450,283 @@ fn roof_edits_survive_reopening_scene_and_embedded_campaign() {
     assert!(saved.same_content(loaded.scene(id).unwrap()));
     let legacy = scene_from_ron(include_str!("fixtures/scene_v10.ron")).unwrap();
     assert!(legacy.same_content(&scene_from_ron(&scene_to_ron(&legacy).unwrap()).unwrap()));
+}
+
+#[test]
+fn legacy_stair_position_moves_to_the_new_landing() {
+    let scene = scene_from_ron(include_str!("fixtures/scene_v11_floor_stack.ron")).unwrap();
+    let stair = &scene.stairs()[0];
+    assert_eq!(scene.at_floor(1).floor().elevation_ft, 30);
+    assert_eq!(stair.feet(&scene), 30);
+    assert_eq!(stair.positions[0].name, "Guard");
+    assert_eq!(stair.positions[0].feet, 30);
+    scene.validate().unwrap();
+    let reopened = scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap();
+    assert_eq!(reopened, scene);
+}
+
+#[test]
+fn embedded_stair_position_migrates_like_the_standalone_copy() {
+    let campaign =
+        campaign_from_ron(include_str!("fixtures/campaign_v14_floor_stack.ron")).unwrap();
+    let scene = &campaign.scenes()[0].scene;
+    assert_eq!(scene.stairs()[0].positions[0].feet, 30);
+    assert_eq!(
+        campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap(),
+        campaign
+    );
+}
+
+#[test]
+fn adjacent_insert_preserves_floor_indices_and_uniform_height() {
+    let mut scene = scene_from_ron(include_str!("fixtures/scene_v11_floor_stack.ron")).unwrap();
+    let upper = scene.add_floor_above("Middle").unwrap();
+    assert_eq!(scene.floor().elevation_ft, 30);
+    assert_eq!(scene.at_floor(1).floor().elevation_ft, 60);
+    assert_eq!(scene.adjacent_floor(true), Some(1));
+    assert_eq!(scene.stairs()[0].ends[1].floor, 1);
+    assert_eq!(scene.active_floor(), upper);
+}
+
+#[test]
+fn laying_the_same_floor_closes_a_cutout() {
+    use table_core::edit::{Paint, paint_look};
+    use table_core::scene::BalconyMark;
+    let mut scene = scene_from_ron(include_str!("fixtures/scene_v11_floor_stack.ron")).unwrap();
+    scene.select_floor(1);
+    let pos = CellPos::new(0, 0);
+    scene.set_balcony_mark(pos, BalconyMark::FloorOpening, true);
+    assert_eq!(paint_look(&mut scene, &[pos], Paint::Floor, 0), 1);
+    assert!(scene.balcony().get(&pos).is_none_or(|mark| !mark.opening));
+}
+
+#[test]
+fn previous_material_formats_load_and_edited_roofs_and_edges_round_trip() {
+    use table_core::files::{campaign_from_ron, campaign_to_ron, scene_from_ron, scene_to_ron};
+    use table_core::scene::{BalconyMark, GateSide, RoofEdit, RoofMaterial};
+    let mut scene = scene_from_ron(include_str!("fixtures/scene_v12_materials.ron")).unwrap();
+    let campaign = campaign_from_ron(include_str!("fixtures/campaign_v15_materials.ron")).unwrap();
+    assert_eq!(
+        campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap(),
+        campaign
+    );
+    let pos = table_core::grid::CellPos::new(0, 0);
+    assert_eq!(scene.roof_material(pos), RoofMaterial::Clay);
+    scene.edit_roof(0, pos, RoofEdit::AddCell);
+    scene.edit_roof(0, pos, RoofEdit::Finish(RoofMaterial::Slate));
+    scene.select_floor(1);
+    scene
+        .set_cell(
+            pos,
+            table_core::scene::Cell {
+                kind: table_core::scene::CellKind::Floor,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    scene.set_balcony_mark(pos, BalconyMark::FloorOpening, false);
+    assert!(scene.set_balcony_mark(pos, BalconyMark::IronRailing(GateSide::West), true));
+    scene.select_floor(0);
+    assert_eq!(
+        scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap(),
+        scene
+    );
+    scene.select_floor(0);
+    assert_eq!(scene.roof_material(pos), RoofMaterial::Slate);
+}
+
+#[test]
+fn current_formats_reject_an_irregular_floor_interval() {
+    let scene = include_str!("fixtures/scene_v12_materials.ron")
+        .replace("elevation_ft: 30", "elevation_ft: 35");
+    let campaign = include_str!("fixtures/campaign_v15_materials.ron")
+        .replace("elevation_ft: 30", "elevation_ft: 35");
+    assert!(scene_from_ron(&scene).is_err());
+    assert!(campaign_from_ron(&campaign).is_err());
+}
+
+#[test]
+fn cut_floor_brush_opens_the_visible_roof_from_an_empty_storey() {
+    use table_core::edit::CutStroke;
+    use table_core::grid::GridSize;
+    use table_core::render::TavernView;
+    use table_core::scene::{RoofEdit, Scene, ThemeId};
+    let mut scene = Scene::new("Hall", GridSize::new(5, 5).unwrap(), ThemeId(0));
+    for y in 0..5 {
+        for x in 0..5 {
+            let border = x == 0 || y == 0 || x == 4 || y == 4;
+            scene
+                .set_cell(
+                    CellPos::new(x, y),
+                    Cell {
+                        kind: if border {
+                            CellKind::Wall
+                        } else {
+                            CellKind::Floor
+                        },
+                        ..Cell::default()
+                    },
+                )
+                .unwrap();
+        }
+    }
+    let middle = CellPos::new(2, 2);
+    let neighbor = CellPos::new(1, 2);
+    let explicit = CellPos::new(3, 2);
+    scene.edit_roof(0, explicit, RoofEdit::AddCell);
+    let top = scene.add_floor_above("Attic").unwrap();
+    assert!(TavernView::new(&scene, top).roof_at(middle));
+    assert!(CutStroke::default().apply(&mut scene, &[middle, explicit]));
+    assert!(!CutStroke::default().apply(&mut scene, &[middle, explicit]));
+    let loaded = scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap();
+    let view = TavernView::new(&loaded, top);
+    assert!(!view.roof_at(middle) && !view.roof_at(explicit));
+    assert!(view.roof_at(neighbor));
+    assert_eq!(view.source_floor(middle), 0);
+    assert_eq!(
+        loaded.at_floor(0).cell(middle).unwrap().kind,
+        CellKind::Floor
+    );
+    assert_eq!(scene.active_floor(), top);
+}
+
+#[test]
+fn a_held_cut_brush_takes_only_one_surface_per_cell() {
+    use table_core::{
+        edit::CutStroke,
+        grid::GridSize,
+        render::TavernView,
+        scene::{RoofEdit, Scene, ThemeId},
+    };
+    let mut scene = Scene::new("Hall", GridSize::new(2, 1).unwrap(), ThemeId(0));
+    let cell = CellPos::new(0, 0);
+    scene.edit_roof(0, cell, RoofEdit::AddCell);
+    let top = scene.add_floor_above("Gallery").unwrap();
+    scene
+        .set_cell(
+            cell,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    let mut stroke = CutStroke::default();
+    assert!(stroke.apply(&mut scene, &[cell]));
+    assert!(!stroke.apply(&mut scene, &[cell, CellPos::new(1, 0)]));
+    assert!(TavernView::new(&scene, top).roof_at(cell));
+    assert!(CutStroke::default().apply(&mut scene, &[cell]));
+    assert!(!TavernView::new(&scene, top).roof_at(cell));
+}
+
+#[test]
+fn empty_basements_have_no_default_terrain_texture() {
+    use table_core::{
+        grid::GridSize,
+        scene::{Scene, ThemeId},
+    };
+    let mut scene = Scene::new("Hall", GridSize::new(3, 3).unwrap(), ThemeId(0));
+    let pos = CellPos::new(1, 1);
+    assert!(scene.terrain_cell(pos).is_some());
+    for name in ["Cellar", "Vault"] {
+        scene.insert_floor(name, false).unwrap();
+        assert!(scene.terrain_cell(pos).is_none());
+        let floor = Cell {
+            kind: CellKind::Floor,
+            ..Cell::default()
+        };
+        scene.set_cell(pos, floor).unwrap();
+        assert_eq!(scene.terrain_cell(pos), Some(floor));
+    }
+}
+
+#[test]
+fn rails_interrupt_inferred_roofs_and_keep_their_material_from_above() {
+    use table_core::{
+        grid::GridSize,
+        render::{TavernView, View},
+        scene::{BalconyMark, GateSide, Scene, ThemeId},
+    };
+    let mut scene = Scene::new("Hall", GridSize::new(5, 5).unwrap(), ThemeId(0));
+    scene.insert_floor("Cellar", false).unwrap();
+    scene.select_floor(0);
+    for y in 0..5 {
+        for x in 0..5 {
+            let kind = if x == 0 || x == 4 || y == 0 || y == 4 {
+                CellKind::Wall
+            } else {
+                CellKind::Floor
+            };
+            scene
+                .set_cell(
+                    CellPos::new(x, y),
+                    Cell {
+                        kind,
+                        ..Cell::default()
+                    },
+                )
+                .unwrap();
+        }
+    }
+    let pos = CellPos::new(2, 2);
+    scene.set_balcony_mark(CellPos::new(3, 2), BalconyMark::FloorOpening, true);
+    assert!(scene.roof_cells().contains(&pos));
+    scene.set_balcony_mark(pos, BalconyMark::IronRailing(GateSide::East), true);
+    let original = scene.balcony()[&pos];
+    let top = scene.add_floor_above("Attic").unwrap();
+    let view = TavernView::new(&scene, top);
+    assert!(!view.roof_at(pos));
+    assert!(view.roof_at(CellPos::new(1, 2)));
+    assert!(
+        view.lower_rails(View::Gm)
+            .any(|(p, m, _)| p == pos && m.edges == original.edges)
+    );
+    scene
+        .set_cell(
+            pos,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    assert!(
+        !TavernView::new(&scene, top)
+            .lower_rails(View::Gm)
+            .any(|(p, _, _)| p == pos)
+    );
+}
+
+#[test]
+fn outdoor_ground_stops_projection_at_zero_when_a_basement_exists() {
+    use table_core::{
+        grid::GridSize,
+        render::TavernView,
+        scene::{BalconyMark, Scene, ThemeId},
+    };
+    let mut scene = Scene::new("Ground", GridSize::new(3, 3).unwrap(), ThemeId(0));
+    let ground = scene.active_floor();
+    let cellar = scene.insert_floor("Cellar", false).unwrap();
+    let outside = CellPos::new(0, 0);
+    let opening = CellPos::new(1, 1);
+    let floor = Cell {
+        kind: CellKind::Floor,
+        ..Cell::default()
+    };
+    scene.set_cell(opening, floor).unwrap();
+    assert!(scene.terrain_cell(outside).is_none());
+    scene.select_floor(ground);
+    scene.set_cell(opening, floor).unwrap();
+    scene.set_balcony_mark(opening, BalconyMark::FloorOpening, true);
+    let view = TavernView::new(&scene, ground);
+    assert!(view.active_surface(outside));
+    assert_eq!(view.source_floor(outside), ground);
+    assert_eq!(view.source_floor(opening), cellar);
+    let top = scene.add_floor_above("Gallery").unwrap();
+    let view = TavernView::new(&scene, top);
+    assert!(!view.active_surface(outside));
+    assert_eq!(view.source_floor(outside), ground);
+    assert_eq!(view.source_floor(opening), cellar);
+    scene.set_cell(opening, floor).unwrap();
+    assert_eq!(TavernView::new(&scene, top).source_floor(opening), top);
 }

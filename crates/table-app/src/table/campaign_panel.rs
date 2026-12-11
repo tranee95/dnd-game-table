@@ -173,6 +173,7 @@ pub(super) fn input(
     mut table: Option<ResMut<Table>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut audio_preview: NonSendMut<super::audio::Preview>,
+    mut menu: Option<ResMut<super::gm_menu::GmMenu>>,
     mut keys: MessageReader<KeyboardInput>,
     mut wheel: MessageReader<MouseWheel>,
     windows: Query<(Entity, &Window), With<PrimaryWindow>>,
@@ -205,26 +206,50 @@ pub(super) fn input(
         library.scene_panel.selection.selected().is_some(),
     );
     let cursor = window.cursor_position();
+    if live
+        && opened
+        && !screen.is_changed()
+        && window.focused
+        && let (Some(at), Some(table), Some(menu)) =
+            (cursor, table.as_deref_mut(), menu.as_deref_mut())
+        && !table.session.showing_image
+        && library.dialog.is_none()
+    {
+        let left = mouse.just_pressed(MouseButton::Left);
+        let right = mouse.just_pressed(MouseButton::Right);
+        let button = table_core::layout::floor_command_at(window.height(), at.x, at.y);
+        if (left || right) && (button.is_some() || menu.floor_popup) {
+            if button == Some(table_core::menu::Command::CycleFloor) {
+                if menu.floor_popup && left {
+                    menu.close();
+                } else {
+                    menu.open_floor_popup(&table.session.scene, right, window);
+                }
+            } else if let Some(command) = button {
+                menu.close();
+                if left {
+                    table.session.apply(None, command);
+                }
+            } else if left {
+                menu.select_floor_entry(table, window, at);
+            }
+            mouse.reset(if left {
+                MouseButton::Left
+            } else {
+                MouseButton::Right
+            });
+            library.bypass_change_detection().scene_panel.input = FrameInput::Panel;
+            keys.clear();
+            wheel.clear();
+            return;
+        }
+    }
     if !screen.is_changed()
         && window.focused
         && mouse.just_pressed(MouseButton::Left)
         && let Some(at) = cursor
     {
         let navigation = layout.navigation(live, opened.then_some(tab), at.x, at.y);
-        if live
-            && opened
-            && navigation.is_none()
-            && let Some(command) = table_core::layout::floor_command_at(window.height(), at.x, at.y)
-            && let Some(table) = table.as_deref_mut()
-            && !table.session.showing_image
-        {
-            table.session.apply(None, command);
-            mouse.reset(MouseButton::Left);
-            library.bypass_change_detection().scene_panel.input = FrameInput::Panel;
-            keys.clear();
-            wheel.clear();
-            return;
-        }
         let editor_click = navigation.is_none()
             && live
             && opened

@@ -8,22 +8,14 @@ use crate::scene::Scene;
 use crate::spells::{SPELLS, describe};
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 7] = [
-    "Файл",
-    "Карта",
-    "Сцена",
-    "Заклинания",
-    "Заметки",
-    "Вид",
-    "Этажи",
-];
+pub const MENU_TITLES: [&str; 6] = ["Файл", "Карта", "Сцена", "Заклинания", "Заметки", "Вид"];
 
 #[must_use]
-pub fn menu_titles() -> [&'static str; 7] {
+pub fn menu_titles() -> [&'static str; 6] {
     match crate::preferences::language() {
         crate::preferences::Language::Russian => MENU_TITLES,
         crate::preferences::Language::English => {
-            ["File", "Map", "Scene", "Spells", "Notes", "View", "Floors"]
+            ["File", "Map", "Scene", "Spells", "Notes", "View"]
         }
     }
 }
@@ -75,7 +67,6 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
         spells_title,
         notes_title,
         view_title,
-        floors_title,
     ] = menu_titles();
     let back = if info.in_campaign {
         crate::tr!(
@@ -109,6 +100,10 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     });
     let mut scene_menu = Menu(Vec::new());
     scene_menu.scene_section(scene, None, info.in_campaign);
+    scene_menu.0.push(entry(
+        crate::screens::FloorAction::Rename.title().to_owned(),
+        Command::FloorAction(crate::screens::FloorAction::Rename),
+    ));
     menus.push(BarMenu {
         title: scene_title.to_owned(),
         entries: scene_menu.0.into_iter().skip(1).collect(),
@@ -203,51 +198,75 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
             Command::ToggleLayer(layer),
         )
     }));
+    for action in [
+        crate::screens::FloorAction::Preview,
+        crate::screens::FloorAction::ToggleContour,
+    ] {
+        view.push(entry(
+            action.title().to_owned(),
+            Command::FloorAction(action),
+        ));
+    }
     menus.push(BarMenu {
         title: view_title.to_owned(),
         entries: view,
     });
-    menus.push(BarMenu {
-        title: floors_title.to_owned(),
-        entries: floor_menu(scene),
-    });
     menus
 }
 
-fn floor_menu(scene: &Scene) -> Vec<MenuEntry> {
+#[must_use]
+pub fn floor_popup(scene: &Scene, manage: bool) -> Vec<MenuEntry> {
     use crate::screens::FloorAction;
-    let mut entries = vec![entry(
-        crate::tr!("Управление этажами…", "Manage floors…").to_owned(),
-        Command::Floors,
-    )];
-    for action in [
-        FloorAction::Add,
-        FloorAction::Rename,
-        FloorAction::Elevation,
-        FloorAction::Ceiling,
-        FloorAction::ToggleContour,
-        FloorAction::Preview,
-    ] {
-        let available = match action {
-            FloorAction::ToggleContour => scene.adjacent_floor(false).is_some(),
-            FloorAction::Preview => scene.floors().len() > 1,
-            _ => true,
+    if manage {
+        return [FloorAction::Add, FloorAction::AddBelow, FloorAction::Delete]
+            .into_iter()
+            .map(|action| MenuEntry {
+                label: action.title().to_owned(),
+                key: "",
+                command: (action != FloorAction::Delete || scene.floors().len() > 1)
+                    .then_some(Command::FloorAction(action)),
+            })
+            .collect();
+    }
+    let arrow = |above, label: &str| MenuEntry {
+        label: label.to_owned(),
+        key: "",
+        command: scene.adjacent_floor(above).map(Command::SelectFloor),
+    };
+    let mut items = vec![arrow(true, "↑")];
+    let mut floors: Vec<_> = scene.floors().enumerate().collect();
+    floors.sort_by_key(|(_, f)| std::cmp::Reverse(f.elevation_ft));
+    let mut zero = false;
+    let ground = crate::tr!("Нулевой уровень", "Ground level");
+    for (index, f) in floors {
+        if f.elevation_ft < 0 && !zero {
+            items.push(MenuEntry {
+                label: ground.to_owned(),
+                key: "",
+                command: None,
+            });
+            zero = true;
+        }
+        let name = if f.elevation_ft == 0 {
+            zero = true;
+            format!("{} · {ground}", f.name)
+        } else {
+            f.name.clone()
         };
-        entries.push(MenuEntry {
-            label: action.title().to_owned(),
+        items.push(entry(
+            mark(index == scene.active_floor(), &name),
+            Command::SelectFloor(index),
+        ));
+    }
+    if !zero {
+        items.push(MenuEntry {
+            label: ground.to_owned(),
             key: "",
-            command: available.then_some(Command::FloorAction(action)),
+            command: None,
         });
     }
-    entries.push(entry(
-        crate::tr!("Следующий этаж мастера", "Next GM floor").to_owned(),
-        Command::CycleFloor,
-    ));
-    entries.push(entry(
-        FloorAction::ShowOnTable.title().to_owned(),
-        Command::ShowFloor,
-    ));
-    entries
+    items.push(arrow(false, "↓"));
+    items
 }
 
 /// What the menu bar shows at its right end: the scene and its size.

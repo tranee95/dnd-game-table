@@ -122,3 +122,70 @@ fn hidden_deck_annotations_belong_to_the_private_minimap_on_both_floors() {
         );
     }
 }
+
+#[test]
+fn two_storeys_below_is_darker_than_one() {
+    let mut scene = Scene::new("Depth", GridSize::new(1, 1).unwrap(), ThemeId(0));
+    let tile = vec![[255; 4]; (MINI * MINI) as usize];
+    scene.add_floor_above("Gallery").unwrap();
+    scene.add_floor_above("Bridge").unwrap();
+    let frame = minimap_frame(&scene, |_, _| Some(&tile), |_| None);
+    assert_eq!(frame.pixels[0], 111);
+}
+
+#[test]
+fn intentional_opening_looks_past_inferred_roofs_but_an_authored_roof_stops_it() {
+    use table_core::render::TavernView;
+    use table_core::scene::{BalconyMark, RoofEdit};
+    let mut scene = Scene::new("Hall", GridSize::new(3, 3).unwrap(), ThemeId(0));
+    let p = CellPos::new(1, 1);
+    for y in 0..3 {
+        for x in 0..3 {
+            let cell = CellPos::new(x, y);
+            scene
+                .set_cell(
+                    cell,
+                    Cell {
+                        kind: if cell == p {
+                            CellKind::Floor
+                        } else {
+                            CellKind::Wall
+                        },
+                        ..Cell::default()
+                    },
+                )
+                .unwrap();
+        }
+    }
+    assert!(scene.roof_cells().contains(&p));
+    let mid = scene.add_floor_above("Gallery").unwrap();
+    scene
+        .set_cell(
+            p,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    scene.set_balcony_mark(p, BalconyMark::FloorOpening, true);
+    let top = scene.add_floor_above("Balcony").unwrap();
+    scene
+        .set_cell(
+            p,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    scene.set_balcony_mark(p, BalconyMark::FloorOpening, true);
+    let view = TavernView::new(&scene, top);
+    assert_eq!(view.source_floor(p), 0);
+    assert!(!view.roof_at(p));
+    assert!(!view.roof_footprint(0).contains(&p));
+    scene.edit_roof(mid, p, RoofEdit::AddCell);
+    let view = TavernView::new(&scene, top);
+    assert_eq!(view.source_floor(p), mid);
+    assert!(view.roof_at(p));
+}

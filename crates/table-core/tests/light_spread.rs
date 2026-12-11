@@ -53,8 +53,8 @@ fn torch_spends_its_radius_reaching_the_gallery() {
     assert_eq!(light_with_casts(&scene, &[]).get(opening), LightLevel::Dark);
     scene.set_balcony_mark(opening, BalconyMark::FloorOpening, true);
     let map = light_with_casts(&scene, &[]);
-    assert_eq!(map.get(opening), LightLevel::Bright);
-    assert_eq!(map.get(CellPos::new(6, 0)), LightLevel::Dim);
+    assert_eq!(map.get(opening), LightLevel::Dim);
+    assert_eq!(map.get(CellPos::new(3, 0)), LightLevel::Dark);
     assert_eq!(map.get(CellPos::new(7, 0)), LightLevel::Dark);
 }
 
@@ -63,7 +63,7 @@ fn hidden_gallery_lamp_lights_the_hall_via_the_railing() {
     use table_core::effects::EffectKind;
     use table_core::menu::Command;
     use table_core::render::{FloorProjection, RedrawState, TavernView};
-    use table_core::scene::{BalconyMark, Ceiling, GateSide};
+    use table_core::scene::{BalconyMark, GateSide};
     use table_core::session::Session;
     use table_core::spells::light_with_casts;
     use table_core::viewport::{ScreenSize, Viewport};
@@ -91,7 +91,6 @@ fn hidden_gallery_lamp_lights_the_hall_via_the_railing() {
         ),
     );
     let gallery = gm.scene.add_floor_above("Gallery").unwrap();
-    gm.scene.configure_floor("Gallery", 15, Ceiling::OpenSky);
     gm.scene.ambient = LightLevel::Bright;
     for x in 0..3 {
         gm.scene.set_cell(pos(x), floor).unwrap();
@@ -110,8 +109,8 @@ fn hidden_gallery_lamp_lights_the_hall_via_the_railing() {
     );
     assert!(redraw.update(&gm).table_light);
     let lit = light(&gm);
-    assert_eq!(lit.get(pos(3)), LightLevel::Dim);
-    assert_eq!(lit.get(pos(2)), LightLevel::Dim);
+    assert_eq!(lit.get(pos(3)), LightLevel::Dark);
+    assert_eq!(lit.get(pos(2)), LightLevel::Dark);
     assert_eq!(lit.get(pos(0)), LightLevel::Dark);
     assert_eq!(gm.scene.shown_effects().count(), 0);
     assert_eq!(
@@ -144,7 +143,7 @@ fn hidden_gallery_lamp_lights_the_hall_via_the_railing() {
 fn open_stairs_and_successive_openings_share_one_radius() {
     use table_core::files::scene_from_ron;
     use table_core::menu::Command;
-    use table_core::scene::{BalconyMark, Ceiling};
+    use table_core::scene::BalconyMark;
     use table_core::session::Session;
     use table_core::spells::light_with_casts;
     use table_core::viewport::{ScreenSize, Viewport};
@@ -167,11 +166,9 @@ fn open_stairs_and_successive_openings_share_one_radius() {
     gm.scene.ambient = LightLevel::Dark;
     gm.scene.add_floor_above("Roof").unwrap();
     gm.scene.ambient = LightLevel::Dark;
-    gm.scene.configure_floor("Roof", 40, Ceiling::OpenSky);
     gm.scene
         .set_balcony_mark(pos, BalconyMark::FloorOpening, true);
-    assert_eq!(light_with_casts(&gm.scene, &[]).get(pos), LightLevel::Dim);
-    gm.scene.configure_floor("Roof", 41, Ceiling::OpenSky);
+
     assert_eq!(light_with_casts(&gm.scene, &[]).get(pos), LightLevel::Dark);
     gm.select_floor(1);
     gm.apply(None, Command::ToggleStair(pos));

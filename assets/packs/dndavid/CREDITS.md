@@ -101,3 +101,5 @@ Pictures under the fires (cut out by `tools/cut_effects.py`; flames, glow and sm
 | effects/fire_pit.png | Orc Camp (DnDavid).jpg |
 | effects/hearth.png | Cabin With A Secret (DnDavid).jpg |
 | effects/lantern.png | Baku Inn (DnDavid).jpg |
+
+All themes share the original procedural clay roofing, slate and wood shingles for enclosed buildings, and wood, iron and stone railing patterns for gallery and atrium edges. DnD Table generates the artwork in `table/roof.rs` and `table/floors.rs`.

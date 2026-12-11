@@ -30,6 +30,62 @@ impl Stair {
         ends.sort_by_key(|end| scene.floors[end.floor].details.elevation_ft);
         ends
     }
+    /// Art supplied by the linked landing, or a standard flight for a bare link.
+    /// A local stair prop is already drawn by the ordinary object renderer.
+    #[must_use]
+    pub fn projected_picture(&self, scene: &Scene, end: Landing) -> Option<super::MapObject> {
+        use super::{Blocks, MapObject, ObjectId, Rotation};
+        let other = self.other(end)?;
+        let art = |landing: Landing| {
+            scene.floors[landing.floor]
+                .objects
+                .iter()
+                .rev()
+                .find(|object| {
+                    object.covers(landing.cell)
+                        && matches!(
+                            object.prop.as_str(),
+                            "timber_stairs" | "grand_steps" | "ladder_shaft" | "loading_ramp"
+                        )
+                })
+        };
+        if art(end).is_some() {
+            return None;
+        }
+        let grid = scene.grid();
+        if let Some(source) = art(other) {
+            let mut picture = source.clone();
+            let (w, h) = picture.footprint();
+            picture.pos = CellPos::new(
+                end.cell
+                    .x
+                    .saturating_sub(other.cell.x - source.pos.x)
+                    .min(grid.cols() - w),
+                end.cell
+                    .y
+                    .saturating_sub(other.cell.y - source.pos.y)
+                    .min(grid.rows() - h),
+            );
+            return Some(picture);
+        }
+        let height = grid.rows().min(3);
+        Some(MapObject {
+            id: ObjectId(0),
+            prop: "timber_stairs".into(),
+            pos: CellPos::new(
+                end.cell.x,
+                end.cell
+                    .y
+                    .saturating_sub(height / 2)
+                    .min(grid.rows() - height),
+            ),
+            width: 1,
+            height,
+            rotation: Rotation::R0,
+            blocks: Blocks::NONE,
+        })
+    }
+
     pub const MAX_MANUAL_FT: u64 = 5 * u32::MAX as u64;
     #[must_use]
     pub fn other(&self, end: Landing) -> Option<Landing> {
@@ -72,8 +128,57 @@ impl Scene {
     pub fn stairs(&self) -> &[Stair] {
         &self.stairs
     }
+    pub fn projected_stair_pictures(&self) -> impl Iterator<Item = super::MapObject> + '_ {
+        self.stairs().iter().filter_map(|stair| {
+            let end = stair
+                .ends
+                .iter()
+                .find(|end| end.floor == self.active_floor())?;
+            stair.projected_picture(self, *end)
+        })
+    }
+
     #[must_use]
     pub fn stair_at(&self, end: Landing) -> Option<&Stair> {
         self.stairs.iter().find(|s| s.ends.contains(&end))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        grid::GridSize,
+        scene::{Blocks, NewObject, Rotation, ThemeId},
+    };
+
+    #[test]
+    fn linked_flight_shows_the_whole_rotated_stair_at_the_other_landing() {
+        let mut scene = Scene::new("Hall", GridSize::new(9, 9).unwrap(), ThemeId(0));
+        scene
+            .add_object(NewObject {
+                prop: "timber_stairs".into(),
+                pos: CellPos::new(1, 2),
+                width: 1,
+                height: 3,
+                rotation: Rotation::R90,
+                blocks: Blocks::NONE,
+            })
+            .unwrap();
+        let bottom = scene.landing(CellPos::new(2, 2));
+        scene.add_floor_above("Attic").unwrap();
+        let top = scene.landing(CellPos::new(5, 6));
+        let stair = Stair {
+            ends: [bottom, top],
+            open: true,
+            positions: Vec::new(),
+            manual_ft: None,
+        };
+        let picture = stair.projected_picture(&scene, top).unwrap();
+        assert_eq!(picture.pos, CellPos::new(4, 6));
+        assert_eq!(picture.rotation, Rotation::R90);
+        assert_eq!(picture.footprint(), (3, 1));
+        assert!(stair.projected_picture(&scene, bottom).is_none());
+        assert_eq!(scene.objects(), []);
     }
 }

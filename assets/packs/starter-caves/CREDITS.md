@@ -17,3 +17,5 @@ Original prop sprites (loaded ore cart, russet mushrooms) created for DnD Table 
 `objects/rune_mosaic.png` — Rune mosaic, original project artwork created with OpenAI image generation and released under the CC0 terms above.
 
 `objects/star_chart.png` — Constellation chart, original project artwork created with OpenAI image generation and released under the CC0 terms above.
+
+All themes share the original procedural clay roofing, slate and wood shingles for enclosed buildings, and wood, iron and stone railing patterns for gallery and atrium edges. DnD Table generates the artwork in `table/roof.rs` and `table/floors.rs`.

@@ -185,7 +185,9 @@ pub(super) fn redraw_gm_props(
     let Some(pack) = pack.filter(|_| gm_view.layers.shows(table_core::layers::Layer::Props)) else {
         return;
     };
-    for (i, object) in table.session.scene.objects().iter().enumerate() {
+    let scene = &table.session.scene;
+    let stairs: Vec<_> = scene.projected_stair_pictures().collect();
+    for (i, object) in scene.objects().iter().chain(&stairs).enumerate() {
         let Some(tile) = pack.props.get(&object.prop) else {
             continue;
         };
@@ -537,6 +539,15 @@ fn spawn_roofs(
     let grid = scene.grid();
     let shown = table.session.viewport.shown(grid);
     let (left, top, cell) = map_corner(table);
+    let footprints: std::collections::HashMap<_, _> = view
+        .lower_levels()
+        .map(|level| {
+            (
+                level.active_floor(),
+                view.roof_footprint(level.active_floor()),
+            )
+        })
+        .collect();
     for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
         for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
             let pos = CellPos::new(x, y);
@@ -551,7 +562,13 @@ fn spawn_roofs(
             };
             commands.spawn((
                 TileSprite,
-                roofs.sprite(images, source.roof_cells(), pos, cell),
+                roofs.sprite(
+                    images,
+                    source.roof_material(pos),
+                    &footprints[&source.active_floor()],
+                    pos,
+                    cell,
+                ),
                 Transform::from_xyz(
                     left + (x as f32 + 0.5) * cell,
                     -(top + (y as f32 + 0.5) * cell),
@@ -583,7 +600,7 @@ fn draw_floor_tiles(
     for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
         for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
             let pos = CellPos::new(x, y);
-            let Some(c) = scene.cell(pos).filter(|_| draw_cell(pos)) else {
+            let Some(c) = scene.terrain_cell(pos).filter(|_| draw_cell(pos)) else {
                 continue;
             };
             let material = pack.def.material_for(c);
@@ -636,8 +653,12 @@ fn draw_floor_tiles(
         }
     }
     spawn_wall_line(commands, scene, left, top, cell, depth, draw_cell);
-    for (i, object) in scene.objects().iter().enumerate() {
-        if !draw_object(object) {
+    let stairs: Vec<_> = scene.projected_stair_pictures().collect();
+    let stair_visible =
+        |pos| scene.fog().is_revealed(grid, pos) && clip.is_none_or(|visible| visible(pos));
+    for (i, object) in scene.objects().iter().chain(&stairs).enumerate() {
+        let projected = i >= scene.objects().len();
+        if !projected && !draw_object(object) {
             continue;
         }
         let Some(tile) = pack.props.get(&object.prop) else {
@@ -665,7 +686,11 @@ fn draw_floor_tiles(
                 z: z + depth,
                 portal,
             };
-            if let Some(visible) = clip {
+            if let Some(visible) = if projected {
+                Some(&stair_visible as &dyn Fn(CellPos) -> bool)
+            } else {
+                clip
+            } {
                 layer.spawn_clipped(commands, Vec2::new(left, -top), cell, scene.grid(), visible);
             } else {
                 let mut entity = layer.spawn(commands, None, size, layer.at);

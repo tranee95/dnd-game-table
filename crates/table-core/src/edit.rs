@@ -4,6 +4,54 @@
 use crate::grid::{CellPos, GridSize};
 use crate::scene::{Cell, CellKind, GateSide, Scene};
 
+/// Cells already touched while the cut brush is held.
+#[derive(Debug, Default)]
+pub struct CutStroke {
+    visited: std::collections::HashSet<CellPos>,
+}
+
+impl CutStroke {
+    pub fn reset(&mut self) {
+        self.visited.clear();
+    }
+
+    /// Cut the first visible surface once per cell in this stroke.
+    pub fn apply(&mut self, scene: &mut Scene, cells: &[CellPos]) -> bool {
+        use crate::render::TavernView;
+        use crate::scene::{BalconyMark, RoofEdit};
+        let mut fresh = cells
+            .iter()
+            .copied()
+            .filter(|pos| self.visited.insert(*pos))
+            .peekable();
+        if fresh.peek().is_none() || scene.adjacent_floor(false).is_none() {
+            return false;
+        }
+        let view = TavernView::new(scene, scene.active_floor());
+        let mut edits = Vec::new();
+        for pos in fresh {
+            if view.roof_at(pos) {
+                edits.push((pos, Some(view.source_floor(pos))));
+            } else if scene
+                .cell(pos)
+                .is_some_and(|cell| cell.kind == CellKind::Floor)
+                && !scene.balcony().get(&pos).is_some_and(|mark| mark.opening)
+            {
+                edits.push((pos, None));
+            }
+        }
+        let changed = !edits.is_empty();
+        for (pos, roof) in edits {
+            if let Some(owner) = roof {
+                scene.edit_roof(owner, pos, RoofEdit::RemoveCell);
+            } else {
+                scene.set_balcony_mark(pos, BalconyMark::FloorOpening, true);
+            }
+        }
+        changed
+    }
+}
+
 /// What a tool paints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Paint {
@@ -241,7 +289,9 @@ pub fn paint_material(
                 theme: theme.unwrap_or(old.theme),
                 look,
             };
-            if old != cell {
+            let sealed = what == Paint::Floor
+                && scene.set_balcony_mark(pos, crate::scene::BalconyMark::FloorOpening, false);
+            if old != cell || sealed {
                 let _ = scene.set_cell(pos, cell);
                 changed += 1;
             }

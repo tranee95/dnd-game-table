@@ -219,6 +219,20 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
             vec![cell],
             mode.name().to_owned(),
         ),
+        ModePreview::CutSurface => {
+            let roof = crate::render::TavernView::new(scene, scene.active_floor()).roof_at(cell);
+            look(
+                Pointer::Crosshair,
+                Mark::Paint(Paint::Floor),
+                brush_cells(grid, cell, info.brush),
+                if roof {
+                    crate::tr!("Убрать крышу", "Cut roof")
+                } else {
+                    mode.name()
+                }
+                .to_owned(),
+            )
+        }
         ModePreview::LightBrush => look(
             Pointer::Crosshair,
             Mark::Place,
@@ -653,6 +667,19 @@ mod tests {
         let mut i = info();
         i.tools.set_mode(mode);
         i
+    }
+
+    #[test]
+    fn cut_floor_uses_the_floor_brush_tint() {
+        let preview = cursor_look(
+            &open_scene(),
+            &in_mode(Mode::CutFloor),
+            at(1, 1),
+            false,
+            None,
+            None,
+        );
+        assert_eq!(preview.mark, Mark::Paint(Paint::Floor));
     }
 
     #[test]

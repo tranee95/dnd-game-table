@@ -18,8 +18,6 @@
 //!
 //! Spells are not saved with the scene: they dissipate when the GM leaves it.
 
-pub mod floors;
-
 use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
@@ -231,28 +229,6 @@ pub fn snap_origin(shape: Shape, at: Point) -> Point {
     } else {
         Point::new(at.x.floor() + 0.5, at.y.floor() + 0.5)
     }
-}
-
-/// Signed rise and direct range to a selected floor, both in feet.
-#[must_use]
-#[allow(clippy::cast_precision_loss)]
-pub fn aim_measurements(
-    scene: &Scene,
-    caster: crate::scene::Landing,
-    target: usize,
-    at: Point,
-) -> (i64, f32) {
-    let elevation = |floor| {
-        scene
-            .floors()
-            .nth(floor)
-            .map_or(0, |f| i64::from(f.elevation_ft))
-    };
-    let rise = elevation(target) - elevation(caster.floor);
-    (
-        rise,
-        (5.0 * Point::center(caster.cell).distance(at)).hypot(rise as f32),
-    )
 }
 
 /// The direction from one point to another, for aiming.
@@ -716,31 +692,24 @@ pub fn light_on_floor<'a>(scene: &Scene, floor_casts: impl Fn(usize) -> Vec<Cast
     let casts = floor_casts(target);
     for index in 0..scene.floors().len() {
         let level = scene.at_floor(index);
-        let other;
-        let spells = if index == target {
-            &casts
+        sources.push(level.light_sources());
+        floors.push(if index == target {
+            with_casts(&level, &casts)
         } else {
-            other = floor_casts(index);
-            &other
-        };
-        let mut lights = level.light_sources();
-        for spell in spells {
-            lights.extend(
-                spell
-                    .cells
-                    .iter()
-                    .filter_map(|&cell| spell.lasting.light(cell)),
-            );
-        }
-        sources.push(lights);
-        floors.push(with_casts(&level, spells));
+            with_casts(&level, &floor_casts(index))
+        });
     }
-    let mut light = compute_scene_lightmap_with_barriers(
-        scene,
-        &floors[target],
-        scene.ambient,
-        &sources[target],
-    );
+    let mut local_sources = sources[target].clone();
+    for spell in &casts {
+        local_sources.extend(
+            spell
+                .cells
+                .iter()
+                .filter_map(|&cell| spell.lasting.light(cell)),
+        );
+    }
+    let mut light =
+        compute_scene_lightmap_with_barriers(scene, &floors[target], scene.ambient, &local_sources);
     if floors.len() > 1 {
         crate::light::floors::illuminate(&mut light, target, &floors, &sources);
     }
@@ -1326,234 +1295,6 @@ mod tests {
     }
 
     #[test]
-    fn vertical_cone_has_five_foot_radius_ten_feet_below() {
-        let mut scene = open(14);
-        let pos = CellPos::new(6, 6);
-        let tile = scene.cell(pos).unwrap();
-        scene.add_floor_above("Gallery").unwrap();
-        scene.set_cell(pos, tile).unwrap();
-        let maps = [scene.at_floor(0).into_owned(), scene.clone()];
-        let area = Area {
-            shape: Shape::Cone { length_ft: 30 },
-            reach: Reach::Through,
-            origin: Point::center(pos),
-            angle: 0.0,
-        };
-        let cells = floors::preview(&maps, scene.landing(pos), 0, area).unwrap();
-        assert!(floors::preview(&maps, scene.landing(pos), 1, area).is_err());
-        assert_eq!(cells[0].len(), 5);
-        assert!(cells[0].contains(&CellPos::new(6, 7)));
-        assert!(!cells[0].contains(&CellPos::new(7, 7)));
-    }
-
-    #[test]
-    fn slanted_line_uses_template_length_and_square_section() {
-        let mut scene = open(18);
-        let pos = CellPos::new(6, 6);
-        let tile = scene.cell(pos).unwrap();
-        scene.add_floor_above("Gallery").unwrap();
-        scene.configure_floor("Gallery", 15, crate::scene::Ceiling::Feet(10));
-        scene.set_cell(pos, tile).unwrap();
-        let caster = scene.landing(pos);
-        let point = CellPos::new(10, 6);
-        let maps = [scene.at_floor(0).into_owned(), scene.clone()];
-        let area = Area {
-            shape: Shape::Line {
-                length_ft: 25,
-                width_ft: 5,
-            },
-            reach: Reach::Through,
-            origin: Point::center(point),
-            angle: 0.0,
-        };
-        let (rise, slant) = aim_measurements(&scene, caster, 0, area.origin);
-        assert_eq!(rise, -15);
-        assert!((slant - 25.0).abs() < EPS);
-        let cells = floors::preview(&maps, caster, 0, area).unwrap();
-        assert_eq!(cells[0], vec![point]);
-        let longer = Area {
-            shape: Shape::Line {
-                length_ft: 50,
-                width_ft: 10,
-            },
-            ..area
-        };
-        let cells = floors::preview(&maps, caster, 0, longer).unwrap();
-        assert!(cells[0].contains(&CellPos::new(11, 7)));
-        assert!(!cells[0].contains(&CellPos::new(11, 5)));
-        assert!(!cells[0].contains(&CellPos::new(12, 6)));
-    }
-
-    #[test]
-    fn cylinder_columns_and_cube_stop_at_their_own_height() {
-        use crate::scene::BalconyMark;
-        let mut scene = open(10);
-        let deck = CellPos::new(5, 5);
-        let opening = CellPos::new(4, 5);
-        let tile = scene.cell(deck).unwrap();
-        scene.add_floor_above("Gallery").unwrap();
-        for y in 3..8 {
-            for x in 3..8 {
-                scene.set_cell(CellPos::new(x, y), tile).unwrap();
-            }
-        }
-        scene.set_balcony_mark(deck, BalconyMark::Deck, true);
-        scene.set_balcony_mark(opening, BalconyMark::FloorOpening, true);
-        scene.add_floor_above("Roof").unwrap();
-        scene.set_cell(deck, tile).unwrap();
-        let maps: Vec<_> = (0..3).map(|i| scene.at_floor(i).into_owned()).collect();
-        let shape = |h| Shape::Cylinder {
-            radius_ft: 10,
-            height_ft: h,
-        };
-        let area = Area {
-            shape: shape(-10),
-            reach: Reach::Sight,
-            origin: Point::new(5.0, 5.0),
-            angle: 0.0,
-        };
-        let cast = |base: usize, area| {
-            floors::preview(&maps, maps[base].landing(deck), base, area).unwrap()
-        };
-        let down = cast(1, area);
-        assert!(down[0].contains(&opening));
-        assert!(!down[0].contains(&deck));
-        for h in [10, 15] {
-            let cells = cast(
-                0,
-                Area {
-                    shape: shape(h),
-                    reach: Reach::Through,
-                    ..area
-                },
-            );
-            assert!(cells[0].contains(&deck) && cells[1].contains(&deck));
-            assert_eq!(cells[2].as_slice(), []);
-        }
-        let cube = cast(
-            0,
-            Area {
-                shape: Shape::Cube { side_ft: 15 },
-                origin: Point::center(deck),
-                reach: Reach::Through,
-                ..area
-            },
-        );
-        assert_eq!(cube[0].len(), 9);
-        assert_eq!(cube[1].len(), 8);
-        assert_eq!(cube[2].as_slice(), []);
-    }
-
-    #[test]
-    fn gallery_fireball_checks_throw_separately_from_spread() {
-        use crate::scene::BalconyMark;
-        let mut scene = open(14);
-        let upper = scene.add_floor_above("Gallery").unwrap();
-        let caster = CellPos::new(6, 6);
-        let tile = scene.at_floor(0).cell(caster).unwrap();
-        for y in 0..14 {
-            for x in 0..14 {
-                scene.set_cell(CellPos::new(x, y), tile).unwrap();
-            }
-        }
-        let area = sphere(20, 6.0, 6.0, Reach::Spread);
-        let floors = || vec![scene.at_floor(0).into_owned(), scene.clone()];
-        assert!(floors::preview(&floors(), scene.landing(caster), 0, area).is_err());
-        scene.set_balcony_mark(
-            caster,
-            BalconyMark::OpenEdge(crate::scene::GateSide::West),
-            true,
-        );
-        let target = CellPos::new(8, 6);
-        scene.set_balcony_mark(
-            target,
-            BalconyMark::OpenEdge(crate::scene::GateSide::West),
-            true,
-        );
-        // Both offsets have the same open west-facing edge. Their horizontal
-        // distances are ~14.6 and ~17.7 ft on the plane 10 ft above the origin.
-        let inside = CellPos::new(8, 7);
-        let outside = CellPos::new(9, 6);
-        for pos in [inside, outside] {
-            scene.set_balcony_mark(
-                pos,
-                BalconyMark::OpenEdge(crate::scene::GateSide::West),
-                true,
-            );
-        }
-        let maps = [scene.at_floor(0).into_owned(), scene.clone()];
-        let cells = floors::preview(&maps, scene.landing(caster), 0, area).unwrap();
-        assert!(cells[upper].contains(&target));
-        assert!(cells[upper].contains(&inside));
-        assert!(!cells[upper].contains(&CellPos::new(9, 6)));
-        assert!(cells[0].contains(&CellPos::new(9, 6)));
-        // Direct rays cannot reach sealed decking, but the wave can turn at the edge.
-        let behind = CellPos::new(7, 6);
-        let sight = floors::preview(
-            &maps,
-            scene.landing(caster),
-            0,
-            Area {
-                reach: Reach::Sight,
-                ..area
-            },
-        )
-        .unwrap();
-        assert!(!sight[upper].contains(&behind));
-        assert!(cells[upper].contains(&behind));
-        assert!(!cells[upper].contains(&CellPos::new(6, 2)));
-
-        let mut session = crate::session::Session::new(
-            scene,
-            crate::viewport::Viewport::new(
-                crate::viewport::ScreenSize {
-                    width_px: 1920,
-                    height_px: 1080,
-                },
-                crate::calibration::Calibration::default(),
-            ),
-        );
-        session.armed_spell = Armed::new(0);
-        session.spell_caster = Some(session.scene.landing(caster));
-        session.select_floor(0);
-        session.spell_target = Some((0, area));
-        session.select_floor(upper);
-        assert_eq!(session.spell_target, Some((0, area)));
-        assert!(session.apply_spell_target(12.0));
-        assert!(!session.apply_spell_target(12.1));
-        for floor in [0, upper] {
-            session.select_floor(floor);
-            session.show_selected_floor();
-            assert_eq!(session.spells.len(), 1);
-            assert!((session.spells[0].cast_at - 12.0).abs() < f64::EPSILON);
-        }
-        session.begin_edit();
-        session.apply(None, crate::menu::Command::RemoveSpellAt(caster));
-        assert!(session.spells_on_floor(0).is_empty() && session.spells_on_floor(upper).is_empty());
-        session.apply(None, crate::menu::Command::Undo);
-        assert_eq!(session.spells_on_floor(0).len(), 1);
-        assert_eq!(session.spells_on_floor(upper).len(), 1);
-        session.expire_spells(15.0);
-        assert!(session.spells_on_floor(0).is_empty() && session.spells_on_floor(upper).is_empty());
-    }
-    #[test]
-    fn low_ceiling_blocks_the_throw_before_it_reaches_an_open_gallery_edge() {
-        use crate::scene::{BalconyMark, Ceiling, GateSide};
-        let mut scene = open(12);
-        let caster = CellPos::new(8, 6);
-        let tile = scene.cell(caster).unwrap();
-        scene.add_floor_above("Gallery").unwrap();
-        scene.set_cell(caster, tile).unwrap();
-        scene.set_balcony_mark(caster, BalconyMark::OpenEdge(GateSide::West), true);
-        let start = scene.landing(caster);
-        let area = sphere(20, 2.0, 6.0, Reach::Spread);
-        scene.select_floor(0);
-        scene.configure_floor("Hall", 0, Ceiling::Feet(5));
-        let maps = [scene.clone(), scene.at_floor(1).into_owned()];
-        assert_eq!(floors::preview(&maps, start, 0, area).unwrap_err().floor, 0);
-    }
-
-    #[test]
     fn gallery_flash_uses_the_fog_of_the_projected_spell_slice() {
         use crate::render::TavernView;
         use crate::scene::BalconyMark;
@@ -1578,63 +1319,6 @@ mod tests {
         assert!(!view.shows_spell_cell(1, opening));
         assert!(!view.shows_spell_cell(0, deck));
         assert!(!view.shows_spell_cell(1, deck));
-    }
-
-    #[test]
-    fn a_throw_must_exit_through_the_marked_side() {
-        use crate::scene::{BalconyMark, GateSide};
-        let mut scene = open(10);
-        let pos = CellPos::new(4, 4);
-        let tile = scene.cell(pos).unwrap();
-        scene.add_floor_above("Edge").unwrap();
-        scene.set_cell(pos, tile).unwrap();
-        scene.set_balcony_mark(pos, BalconyMark::OpenEdge(GateSide::East), true);
-        let maps = [scene.at_floor(0).into_owned(), scene.clone()];
-        for (x, y) in [(4.8, 4.5), (5.0, 1.0)] {
-            assert!(
-                floors::preview(
-                    &maps,
-                    scene.landing(pos),
-                    0,
-                    sphere(20, x, y, Reach::Spread)
-                )
-                .is_err()
-            );
-        }
-    }
-
-    #[test]
-    fn an_upstairs_landing_does_not_pierce_the_floor_below() {
-        use crate::scene::{Ceiling, Stair};
-        let mut scene = open(8);
-        let pos = CellPos::new(4, 4);
-        let tile = scene.cell(pos).unwrap();
-        let low = scene.landing(pos);
-        scene.add_floor_above("Middle").unwrap();
-        scene.set_cell(pos, tile).unwrap();
-        let middle = scene.landing(pos);
-        scene.add_floor_above("Top").unwrap();
-        scene.set_cell(pos, tile).unwrap();
-        let top = scene.landing(pos);
-        scene.stairs.push(Stair {
-            ends: [middle, top],
-            open: true,
-            positions: vec![],
-            manual_ft: None,
-        });
-        let maps = || {
-            (0..3)
-                .map(|i| scene.at_floor(i).into_owned())
-                .collect::<Vec<_>>()
-        };
-        let area = sphere(20, 4.0, 4.0, Reach::Spread);
-        assert!(floors::preview(&maps(), low, 1, area).is_err());
-        assert!(floors::preview(&maps(), middle, 2, area).is_ok());
-        scene.configure_floor("Distant", 3_000_000, Ceiling::OpenSky);
-        let maps = (0..3)
-            .map(|i| scene.at_floor(i).into_owned())
-            .collect::<Vec<_>>();
-        assert_eq!(floors::preview(&maps, middle, 1, area).unwrap()[2], []);
     }
 
     fn cells(list: &[(u32, u32)]) -> Vec<CellPos> {
