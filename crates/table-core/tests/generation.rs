@@ -302,3 +302,45 @@ fn castle_approaches_pass_through_editable_gates() {
     }
     assert!(plan.reaches_goals(&scene, &pack));
 }
+
+#[test]
+fn reroll_skips_duplicate_furnishings_in_a_small_dungeon() {
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    let options = Options {
+        grid: GridSize::new(9, 9).unwrap(),
+        rooms: 1,
+        seed: 19,
+    };
+    let plan = Dungeon::new(options, theme, &pack).unwrap();
+    let current = plan.furnish(Density::Sparse, 0, theme, &pack);
+    let (variant, next) = plan
+        .next_furnishing(Density::Sparse, 0, &current, theme, &pack)
+        .unwrap();
+    assert_ne!(current.objects(), next.objects());
+    assert_eq!(next, plan.furnish(Density::Sparse, variant, theme, &pack));
+}
+
+#[test]
+fn constrained_room_reports_when_no_new_furnishing_fits() {
+    let mut pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    let options = Options {
+        grid: GridSize::new(9, 9).unwrap(),
+        rooms: 1,
+        seed: 19,
+    };
+    for prop in &mut pack.props {
+        prop.width = 8;
+        prop.height = 8;
+    }
+    let plan = Dungeon::new(options, theme, &pack).unwrap();
+    let current = plan.furnish(Density::Sparse, 3, theme, &pack);
+    assert!(current.objects().is_empty());
+    assert!(
+        plan.next_furnishing(Density::Sparse, 3, &current, theme, &pack)
+            .is_none()
+    );
+}

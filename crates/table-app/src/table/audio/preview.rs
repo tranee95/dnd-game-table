@@ -139,3 +139,24 @@ impl Preview {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn disconnected_preview_device_reports_failure_once_and_can_restart() {
+        use rodio::cpal::StreamError;
+        let (send, receive) = std::sync::mpsc::channel();
+        let mut preview = Preview {
+            errors: Some(receive),
+            ..Default::default()
+        };
+        send.send(StreamError::DeviceNotAvailable).unwrap();
+        assert_eq!(preview.maintain(), Some(StreamError::DeviceNotAvailable));
+        assert!(preview.errors.is_none());
+        assert_eq!(preview.maintain(), None);
+    }
+}
