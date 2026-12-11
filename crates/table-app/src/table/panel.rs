@@ -22,6 +22,7 @@ use table_core::palette::{
 use table_core::scene::Scene;
 use table_core::screens::edit_text;
 use table_core::toolbar::{Rect, label_width};
+use table_core::viewport::TableFrameDrag;
 
 use super::gm_menu::{GmMenu, menu_info};
 use super::library::Library;
@@ -66,10 +67,10 @@ const DIGITS: [KeyCode; HOTKEYS] = [
 ];
 
 /// Which frame a drag on the minimap moves.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 enum MinimapDrag {
     /// The left button: what the table shows.
-    Table,
+    Table(TableFrameDrag),
     /// The right button: what the GM window shows.
     Gm,
 }
@@ -233,7 +234,7 @@ pub(super) fn handle_panel(
         wheel.clear();
         return;
     };
-    if dock_open && !window.focused {
+    if !window.focused {
         wheel.clear();
         panel.drag = None;
         return;
@@ -264,34 +265,31 @@ pub(super) fn handle_panel(
         }
     }
     let grid = table.session.scene.grid();
+    let projection @ (cell_px, left, top) = minimap_fit(layout.minimap, grid.cols(), grid.rows());
     // A drag on the minimap goes on while its button is held, wherever the mouse is.
-    if let (Some(drag), Some(cursor)) = (panel.drag, window.cursor_position()) {
+    if let Some(drag) = panel.drag {
         let held = match drag {
-            MinimapDrag::Table => MouseButton::Left,
+            MinimapDrag::Table(_) => MouseButton::Left,
             MinimapDrag::Gm => MouseButton::Right,
         };
-        if mouse.pressed(held) {
-            let (fx, fy) =
-                minimap_point(layout.minimap, grid.cols(), grid.rows(), cursor.x, cursor.y);
+        if !mouse.pressed(held) || mouse.just_pressed(held) || menu.is_open() {
+            panel.drag = None;
+        } else if let Some(cursor) = window.cursor_position() {
             match drag {
-                MinimapDrag::Table => {
-                    #[allow(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        clippy::cast_precision_loss
-                    )]
-                    let cell = CellPos::new(
-                        ((fx * grid.cols() as f32) as u32).min(grid.cols() - 1),
-                        ((fy * grid.rows() as f32) as u32).min(grid.rows() - 1),
+                MinimapDrag::Table(drag) => {
+                    let viewport = table.session.viewport;
+                    let after = drag.moved(
+                        viewport,
+                        grid,
+                        ((cursor.x - left) / cell_px, (cursor.y - top) / cell_px),
                     );
-                    let before = table.session.viewport.shown(grid);
-                    let mut after = table.session.viewport;
-                    after.center_on(cell, grid);
-                    if after.shown(grid) != before {
-                        apply(&mut table, pack, Command::CenterOn(cell));
+                    if after != viewport {
+                        table.session.viewport = after;
                     }
                 }
                 MinimapDrag::Gm => {
+                    let (fx, fy) =
+                        minimap_point(layout.minimap, grid.cols(), grid.rows(), cursor.x, cursor.y);
                     let view = gm_map_view(window, &gm_view);
                     let zoom = gm_view.zoom.centered(view, grid, fx, fy);
                     if zoom != gm_view.zoom {
@@ -300,8 +298,6 @@ pub(super) fn handle_panel(
                 }
             }
             menu.swallow_click();
-        } else {
-            panel.drag = None;
         }
     }
     let Some(cursor) = window.cursor_position() else {
@@ -376,7 +372,30 @@ pub(super) fn handle_panel(
                 apply(&mut table, pack, command);
             }
         }
-        Some(PanelHit::Minimap) => panel.drag = Some(MinimapDrag::Table),
+        Some(PanelHit::Minimap) => {
+            let mut viewport = table.session.viewport;
+            let frame = viewport.shown(grid).projected(projection);
+            let point = ((cursor.x - left) / cell_px, (cursor.y - top) / cell_px);
+            if !gm_view.table_frame || !frame.contains(cursor.x, cursor.y) {
+                let (fx, fy) =
+                    minimap_point(layout.minimap, grid.cols(), grid.rows(), cursor.x, cursor.y);
+                #[allow(
+                    clippy::cast_possible_truncation,
+                    clippy::cast_sign_loss,
+                    clippy::cast_precision_loss
+                )]
+                let cell = CellPos::new(
+                    ((fx * grid.cols() as f32) as u32).min(grid.cols() - 1),
+                    ((fy * grid.rows() as f32) as u32).min(grid.rows() - 1),
+                );
+                viewport.center_on(cell, grid);
+                if viewport != table.session.viewport {
+                    table.session.viewport = viewport;
+                }
+            }
+            panel.drag = Some(MinimapDrag::Table(TableFrameDrag::new(viewport, point)));
+            menu.swallow_click();
+        }
         Some(PanelHit::Tab(tab)) => open_tab(&mut panel, tab),
         Some(PanelHit::Chip(i)) => {
             if let Some((_, filter)) = chip_list.get(i) {
@@ -586,8 +605,8 @@ fn tooltip(
         PanelHit::Recent(i) => Some((panel.recent.get(i)?.name.clone(), layout.recent(i)?)),
         PanelHit::Minimap => Some((
             crate::tr!(
-                "ЛКМ — двигать стол\nПКМ — двигать ноутбук",
-                "Left drag to move the table view\nRight drag to move the GM view"
+                "ЛКМ — перейти или потянуть рамку стола\nПКМ — двигать вид ведущего",
+                "Left click to jump or drag the table frame\nRight drag to move the GM view"
             )
             .to_owned(),
             Rect {
@@ -750,13 +769,7 @@ pub(super) fn redraw_panel(
         rect(&mut commands, r, GM_FRAME, Z_PANEL + 0.16);
     }
     if gm_view.table_frame {
-        #[allow(clippy::cast_precision_loss)]
-        let t = Rect {
-            x: left + shown_cells.first.x as f32 * cell,
-            y: top + shown_cells.first.y as f32 * cell,
-            w: shown_cells.cols as f32 * cell,
-            h: shown_cells.rows as f32 * cell,
-        };
+        let t = shown_cells.projected((cell, left, top));
         for r in dashed(t, 2.0, 6.0, 4.0) {
             rect(&mut commands, r, TABLE_FRAME, Z_PANEL + 0.17);
         }

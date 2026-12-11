@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
-use table_core::grid::CellPos;
+use table_core::grid::{CellPos, GridSize};
 use table_core::keys::brush_wheel_command;
 use table_core::layers::{Layer, Layers};
 use table_core::menu::{Command, Placing};
@@ -22,7 +22,7 @@ use table_core::render::{Palette, TavernView, View, cell_colors, gm_overview, gm
 use table_core::scene::{CellKind, Scene};
 use table_core::toolbar::Rect as UiRect;
 use table_core::tools::Mode;
-use table_core::viewport::{GmMapView, GmZoom};
+use table_core::viewport::{GmMapView, GmZoom, TableFrameDrag, Viewport};
 
 use super::draw::{MapRedraw, opening_sprite, rubble_sprite, wall_turn};
 use super::gm_menu::GmMenu;
@@ -62,9 +62,41 @@ pub(super) struct GmMapState {
     overview_layers: Option<Layers>,
     /// Where the mouse was last frame while dragging the map.
     drag_from: Option<Vec2>,
+    table_drag: Option<TableFrameDrag>,
     brush_wheel_rest: f32,
     ghost_for: Option<String>,
     refusals_for: Option<String>,
+}
+
+impl GmMapState {
+    pub(super) fn dragging_table(&self) -> bool {
+        self.table_drag.is_some()
+    }
+}
+
+fn table_handle(frame: UiRect) -> UiRect {
+    UiRect {
+        x: frame.x + 6.0,
+        y: frame.y + 4.0,
+        w: 46.0,
+        h: 16.0,
+    }
+}
+
+pub(super) fn over_table_handle(
+    view: GmMapView,
+    grid: GridSize,
+    viewport: Viewport,
+    cursor: Vec2,
+) -> bool {
+    let bounds = UiRect {
+        x: view.left,
+        y: view.top,
+        w: view.width,
+        h: view.height,
+    };
+    bounds.contains(cursor.x, cursor.y)
+        && table_handle(viewport.shown(grid).projected(view.fit(grid))).contains(cursor.x, cursor.y)
 }
 
 /// A red mark on the GM map: a cell that refused a wall, or the frame of a misplaced prop.
@@ -132,8 +164,10 @@ pub(super) fn apply_view_wants(
 }
 
 /// The wheel over the map zooms or turns a prop. With Alt it resizes the active brush.
-/// Alt with the left button, or the middle button, drags the map.
+/// Alt with the left button, or the middle button, drags the map. The table label
+/// takes priority over map tools and drags the player viewport.
 #[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_lines)]
 pub(super) fn zoom_and_drag(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -155,6 +189,14 @@ pub(super) fn zoom_and_drag(
     let Ok(window) = gm_windows.single() else {
         return;
     };
+    if !mouse.pressed(MouseButton::Left)
+        || mouse.just_pressed(MouseButton::Left)
+        || !window.focused
+        || !gm_view.table_frame
+        || menu.is_open()
+    {
+        state.table_drag = None;
+    }
     let Some(cursor) = window.cursor_position() else {
         state.drag_from = None;
         state.brush_wheel_rest = 0.0;
@@ -162,6 +204,33 @@ pub(super) fn zoom_and_drag(
     };
     let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
+    let viewport = table.session.viewport;
+    if window.focused
+        && gm_view.table_frame
+        && mouse.just_pressed(MouseButton::Left)
+        && !menu.blocks_mouse()
+        && over_table_handle(view, grid, viewport, cursor)
+    {
+        let (cell, left, top) = view.fit(grid);
+        state.table_drag = Some(TableFrameDrag::new(
+            viewport,
+            ((cursor.x - left) / cell, (cursor.y - top) / cell),
+        ));
+        state.drag_from = None;
+    }
+    if let Some(drag) = state.table_drag {
+        let (cell, left, top) = view.fit(grid);
+        let after = drag.moved(
+            viewport,
+            grid,
+            ((cursor.x - left) / cell, (cursor.y - top) / cell),
+        );
+        if after != viewport {
+            table.session.viewport = after;
+        }
+        menu.swallow_click();
+        return;
+    }
     let over_map = cursor.x >= view.left
         && cursor.y >= view.top
         && cursor.x < view.left + view.width
@@ -188,7 +257,7 @@ pub(super) fn zoom_and_drag(
             state.drag_from = None;
         }
     } else if over_map
-        && !menu.is_open()
+        && !menu.blocks_mouse()
         && (mouse.just_pressed(MouseButton::Middle)
             || pan_with_left && mouse.just_pressed(MouseButton::Left))
     {
@@ -651,14 +720,11 @@ pub(super) fn redraw_gm_map(
     }
     // What the table shows: a gold dashed frame, named in its corner.
     if gm_view.table_frame {
-        let shown = table.session.viewport.shown(grid);
-        #[allow(clippy::cast_precision_loss)]
-        let frame = UiRect {
-            x: left + shown.first.x as f32 * cell,
-            y: top + shown.first.y as f32 * cell,
-            w: shown.cols as f32 * cell,
-            h: shown.rows as f32 * cell,
-        };
+        let frame = table
+            .session
+            .viewport
+            .shown(grid)
+            .projected((cell, left, top));
         for r in dashed(frame, 2.0, 10.0, 6.0) {
             let at = to_world(r.x + r.w / 2.0, r.y + r.h / 2.0);
             commands.spawn((
@@ -667,14 +733,18 @@ pub(super) fn redraw_gm_map(
                 Transform::from_xyz(at.x, at.y, Z_FRAME),
             ));
         }
-        let at = to_world(frame.x + 6.0, frame.y + 4.0);
+        let handle = table_handle(frame);
+        let at = to_world(handle.x, handle.y);
         commands.spawn((
             GmTile,
-            Sprite::from_color(Color::srgba(0.05, 0.045, 0.04, 0.85), Vec2::new(46.0, 16.0)),
+            Sprite::from_color(
+                Color::srgba(0.05, 0.045, 0.04, 0.85),
+                Vec2::new(handle.w, handle.h),
+            ),
             Anchor::TOP_LEFT,
             Transform::from_xyz(at.x, at.y, Z_FRAME + 0.01),
         ));
-        let at = to_world(frame.x + 11.0, frame.y + 12.0);
+        let at = to_world(handle.x + 5.0, handle.y + handle.h / 2.0);
         commands.spawn((
             GmTile,
             Text2d::new(crate::tr!("▣ стол", "▣ table")),

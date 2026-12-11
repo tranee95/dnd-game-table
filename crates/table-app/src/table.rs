@@ -207,14 +207,12 @@ impl Plugin for TablePlugin {
                                 .and_then(editor_tools_free)
                                 .or_else(palette_with_dock),
                         ),
-                        input::pick_on_double_click
-                            .run_if(in_edit)
-                            .run_if(campaign_controls_free),
                     )
                         .chain(),
                     map_view::apply_view_wants,
                     (
                         map_view::zoom_and_drag,
+                        input::pick_on_double_click,
                         grow_map,
                         place_on_click,
                         spells::aim_spell,
