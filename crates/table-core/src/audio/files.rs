@@ -8,7 +8,8 @@ use std::time::Duration;
 use rodio::source::UniformSourceIterator;
 use tempfile::Builder;
 
-use super::{AudioTrack, TrackId, open_audio};
+use super::decode::open_import;
+use super::{AudioTrack, TrackId};
 use crate::campaign::Campaign;
 use crate::store::{StoreError, save_campaign};
 
@@ -202,7 +203,7 @@ fn stage_one(folder: &Path, source: &Path) -> io::Result<PendingAudio> {
 }
 
 fn measure(path: &Path) -> io::Result<u64> {
-    let source = open_audio(path)?;
+    let source = open_import(path)?;
     let declared = source.total_duration();
     let channels = source.channels();
     let rate = source.sample_rate();
