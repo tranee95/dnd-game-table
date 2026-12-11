@@ -536,6 +536,35 @@ mod tests {
     use proptest::prelude::*;
 
     #[test]
+    fn dragging_table_frame_keeps_its_offset_and_clamps_to_the_map() {
+        let grid = GridSize::new(30, 20).unwrap();
+        let mut viewport = Viewport::new(
+            ScreenSize {
+                width_px: 640,
+                height_px: 320,
+            },
+            Calibration::default(),
+        );
+        viewport.turn_clockwise(grid);
+        viewport.pan_by(4, 3, grid);
+        let start = (8.25, 4.75);
+        let drag = TableFrameDrag::new(viewport, start);
+        assert_eq!(drag.moved(viewport, grid, start), viewport);
+        assert_eq!(
+            drag.moved(viewport, grid, (8.49, 4.51)).pan(),
+            CellPos::new(4, 3)
+        );
+        let at_edge = drag.moved(viewport, grid, (100.0, -50.0));
+        assert_eq!(at_edge.pan(), CellPos::new(25, 0));
+        assert_eq!(
+            drag.moved(at_edge, grid, (10.25, 5.75)).pan(),
+            CellPos::new(6, 4)
+        );
+        assert_eq!(at_edge.turn(), viewport.turn());
+        assert_eq!(at_edge.calibration(), viewport.calibration());
+    }
+
+    #[test]
     fn a_point_past_the_gm_map_edge_takes_the_nearest_cell() {
         let view = GmMapView {
             left: 0.0,
