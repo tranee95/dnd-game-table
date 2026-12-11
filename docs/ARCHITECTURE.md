@@ -300,7 +300,8 @@ in a campaign scene opens the editor for its groups and transitions. The overlay
 input and draws on the GM screen layer. Preview is explicit and uses the system default
 device for shared audio. The GM can select a separate device for private preview for the
 current app run. If that device is unavailable or has become the shared output, preview
-reports an error. On a campaign map, **Audio** next to **Scenes** shows the current
+reports an error. A stream failure stops playback and reports the device error in the panel.
+On a campaign map, **Audio** next to **Scenes** shows the current
 voices and opens live controls in the GM window. The panel lets the GM switch music
 and ambience, adjust their levels independently, trigger one-shot sounds, and play
 recordings directly from the campaign library. **Silence** mutes all shared playback,
@@ -343,6 +344,7 @@ The GM cell menu **Stair** creates an upward or downward flight on aligned walka
 length in 5 ft steps, sets enclosure, inspects the opposite end or routes via this flight.
 `route` searches (floor, cell, diagonal parity), retaining parity across weighted flights.
 `Session` keeps cumulative feet for each waypoint and a separate hover preview.
+Changing the effective length of a stair flight clears both measurements.
 `table/aids.rs` draws the selected floor's portion, destination labels and the 30 ft
 movement boundary on the GM map. The status line breaks down walking and stair distances.
 Scene format 11 and campaign format 14 save sparse roof additions and removals per floor. Earlier maps infer their initial roofs from the wall layout. Grid growth translates manual roof edits alongside the terrain.
@@ -455,7 +457,9 @@ The stone dungeon supports one to 64 rooms, with a minimum eight-cell room slot.
 When a request cannot fit, the dialog can apply the proposed size and room count.
 
 **Another layout** advances the seed. **Change furnishings** advances the object
-variant and reuses the same geometry, materials and wall lights. Closing the draft
+variant and reuses the same geometry, materials and wall lights. It tries up to sixteen
+variants to find a different arrangement. If none differs, it keeps the current
+arrangement and reports the result. Closing the draft
 discards it. **Create scene** saves through the registry's common scene creation
 path and opens the ordinary editor with the table curtain closed. The new fog mask
 reveals only the approach to the entrance. Seeds, variants

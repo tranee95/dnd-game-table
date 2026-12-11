@@ -1347,11 +1347,11 @@ impl Session {
                                 }
                             });
                             let candidate = crate::scene::Stair { manual_ft, ..stair };
-                            if candidate
-                                .positions
-                                .iter()
-                                .all(|p| p.feet < candidate.feet(&self.scene))
-                            {
+                            let new_length = candidate.feet(&self.scene);
+                            if candidate.positions.iter().all(|p| p.feet < new_length) {
+                                if new_length != self.scene.stairs[i].feet(&self.scene) {
+                                    self.apply(pack, Command::ClearRoute);
+                                }
                                 self.scene.stairs[i] = candidate;
                             }
                         }
