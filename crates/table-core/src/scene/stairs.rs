@@ -77,3 +77,42 @@ impl Scene {
         self.stairs.iter().find(|s| s.ends.contains(&end))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        grid::GridSize,
+        scene::{Blocks, NewObject, Rotation, ThemeId},
+    };
+
+    #[test]
+    fn linked_flight_shows_the_whole_rotated_stair_at_the_other_landing() {
+        let mut scene = Scene::new("Hall", GridSize::new(9, 9).unwrap(), ThemeId(0));
+        scene
+            .add_object(NewObject {
+                prop: "timber_stairs".into(),
+                pos: CellPos::new(1, 2),
+                width: 1,
+                height: 3,
+                rotation: Rotation::R90,
+                blocks: Blocks::NONE,
+            })
+            .unwrap();
+        let bottom = scene.landing(CellPos::new(2, 2));
+        scene.add_floor_above("Attic").unwrap();
+        let top = scene.landing(CellPos::new(5, 6));
+        let stair = Stair {
+            ends: [bottom, top],
+            open: true,
+            positions: Vec::new(),
+            manual_ft: None,
+        };
+        let picture = stair.projected_picture(&scene, top).unwrap();
+        assert_eq!(picture.pos, CellPos::new(4, 6));
+        assert_eq!(picture.rotation, Rotation::R90);
+        assert_eq!(picture.footprint(), (3, 1));
+        assert!(stair.projected_picture(&scene, bottom).is_none());
+        assert!(scene.objects().is_empty());
+    }
+}
