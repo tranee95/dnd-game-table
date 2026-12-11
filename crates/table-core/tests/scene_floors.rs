@@ -544,3 +544,48 @@ fn current_formats_reject_an_irregular_floor_interval() {
     assert!(scene_from_ron(&scene).is_err());
     assert!(campaign_from_ron(&campaign).is_err());
 }
+
+#[test]
+fn cut_floor_brush_opens_the_visible_roof_from_an_empty_storey() {
+    use table_core::edit::cut_floor;
+    use table_core::grid::GridSize;
+    use table_core::render::TavernView;
+    use table_core::scene::{RoofEdit, Scene, ThemeId};
+    let mut scene = Scene::new("Hall", GridSize::new(5, 5).unwrap(), ThemeId(0));
+    for y in 0..5 {
+        for x in 0..5 {
+            let border = x == 0 || y == 0 || x == 4 || y == 4;
+            scene
+                .set_cell(
+                    CellPos::new(x, y),
+                    Cell {
+                        kind: if border {
+                            CellKind::Wall
+                        } else {
+                            CellKind::Floor
+                        },
+                        ..Cell::default()
+                    },
+                )
+                .unwrap();
+        }
+    }
+    let middle = CellPos::new(2, 2);
+    let neighbor = CellPos::new(1, 2);
+    let explicit = CellPos::new(3, 2);
+    scene.edit_roof(0, explicit, RoofEdit::AddCell);
+    let top = scene.add_floor_above("Attic").unwrap();
+    assert!(TavernView::new(&scene, top).roof_at(middle));
+    assert!(cut_floor(&mut scene, &[middle, explicit]));
+    assert!(!cut_floor(&mut scene, &[middle, explicit]));
+    let loaded = scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap();
+    let view = TavernView::new(&loaded, top);
+    assert!(!view.roof_at(middle) && !view.roof_at(explicit));
+    assert!(view.roof_at(neighbor));
+    assert_eq!(view.source_floor(middle), 0);
+    assert_eq!(
+        loaded.at_floor(0).cell(middle).unwrap().kind,
+        CellKind::Floor
+    );
+    assert_eq!(scene.active_floor(), top);
+}
