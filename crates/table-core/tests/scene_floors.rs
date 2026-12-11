@@ -639,3 +639,60 @@ fn empty_basements_have_no_default_terrain_texture() {
         assert_eq!(scene.terrain_cell(pos), Some(floor));
     }
 }
+
+#[test]
+fn rails_interrupt_inferred_roofs_and_keep_their_material_from_above() {
+    use table_core::{
+        grid::GridSize,
+        render::{TavernView, View},
+        scene::{BalconyMark, GateSide, Scene, ThemeId},
+    };
+    let mut scene = Scene::new("Hall", GridSize::new(5, 5).unwrap(), ThemeId(0));
+    scene.insert_floor("Cellar", false).unwrap();
+    scene.select_floor(0);
+    for y in 0..5 {
+        for x in 0..5 {
+            let kind = if x == 0 || x == 4 || y == 0 || y == 4 {
+                CellKind::Wall
+            } else {
+                CellKind::Floor
+            };
+            scene
+                .set_cell(
+                    CellPos::new(x, y),
+                    Cell {
+                        kind,
+                        ..Cell::default()
+                    },
+                )
+                .unwrap();
+        }
+    }
+    let pos = CellPos::new(2, 2);
+    scene.set_balcony_mark(CellPos::new(3, 2), BalconyMark::FloorOpening, true);
+    assert!(scene.roof_cells().contains(&pos));
+    scene.set_balcony_mark(pos, BalconyMark::IronRailing(GateSide::East), true);
+    let original = scene.balcony()[&pos];
+    let top = scene.add_floor_above("Attic").unwrap();
+    let view = TavernView::new(&scene, top);
+    assert!(!view.roof_at(pos));
+    assert!(view.roof_at(CellPos::new(1, 2)));
+    assert!(
+        view.lower_rails(View::Gm)
+            .any(|(p, m, _)| p == pos && m.edges == original.edges)
+    );
+    scene
+        .set_cell(
+            pos,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    assert!(
+        !TavernView::new(&scene, top)
+            .lower_rails(View::Gm)
+            .any(|(p, _, _)| p == pos)
+    );
+}
