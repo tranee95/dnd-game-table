@@ -8,6 +8,8 @@ pub enum BalconyMark {
     FloorOpening,
     OpenEdge(GateSide),
     Railing(GateSide),
+    IronRailing(GateSide),
+    StoneRailing(GateSide),
     Opening(GateSide),
 }
 
@@ -15,6 +17,8 @@ pub enum BalconyMark {
 pub enum BalconyEdge {
     Open,
     Railing,
+    IronRailing,
+    StoneRailing,
     Opening,
 }
 
@@ -44,6 +48,8 @@ impl BalconyCell {
                 return;
             }
             BalconyMark::OpenEdge(side) => (side, BalconyEdge::Open),
+            BalconyMark::IronRailing(side) => (side, BalconyEdge::IronRailing),
+            BalconyMark::StoneRailing(side) => (side, BalconyEdge::StoneRailing),
             BalconyMark::Railing(side) => (side, BalconyEdge::Railing),
             BalconyMark::Opening(side) => (side, BalconyEdge::Opening),
         };
@@ -101,6 +107,14 @@ impl Scene {
         if !self.grid().contains(pos) {
             return false;
         }
+        if enabled
+            && let BalconyMark::Railing(side)
+            | BalconyMark::IronRailing(side)
+            | BalconyMark::StoneRailing(side) = mark
+            && !self.supports_railing(pos, side)
+        {
+            return false;
+        }
         let current = self.balcony.get(&pos).copied().unwrap_or_default();
         let mut next = current;
         next.apply(mark, enabled);
@@ -112,7 +126,55 @@ impl Scene {
         } else {
             self.balcony.insert(pos, next);
         }
+        if mark == BalconyMark::FloorOpening {
+            self.trim_railings(pos);
+        }
         true
+    }
+
+    #[must_use]
+    pub fn supports_railing(&self, pos: CellPos, side: GateSide) -> bool {
+        let solid = |p| {
+            self.cell(p)
+                .is_some_and(|c| c.kind == super::CellKind::Floor)
+                && !self.balcony().get(&p).is_some_and(|m| m.opening)
+        };
+        self.adjacent_floor(false).is_some()
+            && solid(pos)
+            && side.neighbor(pos).is_none_or(|p| {
+                self.cell(p).is_none_or(|c| {
+                    c.kind == super::CellKind::Void
+                        || self.balcony().get(&p).is_some_and(|m| m.opening)
+                })
+            })
+    }
+
+    pub(crate) fn trim_railings(&mut self, pos: CellPos) {
+        for side in BalconyCell::SIDES {
+            self.trim_railing(pos, side);
+            if let Some(other) = side.neighbor(pos) {
+                self.trim_railing(other, side.opposite());
+            }
+        }
+    }
+
+    fn trim_railing(&mut self, pos: CellPos, side: GateSide) {
+        let Some(mark) = self.balcony().get(&pos) else {
+            return;
+        };
+        let index = BalconyCell::SIDES
+            .iter()
+            .position(|&s| s == side)
+            .unwrap_or_default();
+        let edge = match mark.edges[index] {
+            Some(BalconyEdge::Railing) => BalconyMark::Railing(side),
+            Some(BalconyEdge::IronRailing) => BalconyMark::IronRailing(side),
+            Some(BalconyEdge::StoneRailing) => BalconyMark::StoneRailing(side),
+            _ => return,
+        };
+        if !self.supports_railing(pos, side) {
+            self.set_balcony_mark(pos, edge, false);
+        }
     }
 
     #[must_use]

@@ -241,7 +241,9 @@ pub fn paint_material(
                 theme: theme.unwrap_or(old.theme),
                 look,
             };
-            if old != cell {
+            let sealed = what == Paint::Floor
+                && scene.set_balcony_mark(pos, crate::scene::BalconyMark::FloorOpening, false);
+            if old != cell || sealed {
                 let _ = scene.set_cell(pos, cell);
                 changed += 1;
             }

@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 use crate::grid::CellPos;
-use crate::render::{BalconyStroke, LOWER_FACTOR, Rgba, TavernView, balcony_strokes, roof_color};
+use crate::render::{BalconyStroke, Rgba, TavernView, balcony_strokes};
 use crate::scene::{Cell, Scene};
 use crate::viewport::Viewport;
 
@@ -102,12 +102,20 @@ fn project_pixels(
             let pixel = &mut active.pixels[index..index + 3];
             if let Some((floor, lower)) = lower.get(&view.source_floor(pos)) {
                 if view.roof_at(pos) && (private || floor.fog().is_revealed(grid, pos)) {
-                    pixel.copy_from_slice(&roof_color(pos)[..3]);
+                    pixel.copy_from_slice(&view.roof_color_at(pos)[..3]);
                     continue;
                 }
                 for (target, source) in pixel.iter_mut().zip(&lower.pixels[index..index + 3]) {
-                    *target = u8::try_from(u16::from(*source) * u16::from(LOWER_FACTOR) / 255)
-                        .unwrap_or_default();
+                    *target = u8::try_from(
+                        u16::from(*source)
+                            * u16::from(if private || floor.fog().is_revealed(grid, pos) {
+                                view.brightness(floor.active_floor())
+                            } else {
+                                255
+                            })
+                            / 255,
+                    )
+                    .unwrap_or_default();
                 }
             }
             if let Some(strokes) = marks.get(&pos) {

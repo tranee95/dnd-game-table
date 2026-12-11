@@ -102,7 +102,7 @@ fn atlas_lighting_keeps_daylight_outside_and_landmarks_visible_at_night() {
 #[test]
 fn woodland_track_carries_spell_areas_and_allows_a_caster() {
     use table_core::grid::CellPos;
-    use table_core::spells::{Area, Point, Reach, Shape, covered, floors};
+    use table_core::spells::{Area, Point, Reach, Shape, covered};
 
     let scene =
         files::scene_from_ron(include_str!("../../../assets/scene-atlas/forest-fork.ron")).unwrap();
@@ -117,10 +117,5 @@ fn woodland_track_carries_spell_areas_and_allows_a_caster() {
         let cells = covered(&scene, &area);
         assert!(cells.contains(&road), "{reach:?}");
         assert!(cells.contains(&CellPos::new(13, 31)), "{reach:?}");
-        assert!(floors::can_cast_from(&scene, road));
-        let slices =
-            floors::preview(std::slice::from_ref(&scene), scene.landing(road), 0, area).unwrap();
-        assert_eq!(cells.len(), slices[0].len());
-        assert!(cells.iter().all(|p| slices[0].contains(p)));
     }
 }

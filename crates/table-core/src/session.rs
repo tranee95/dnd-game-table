@@ -73,12 +73,9 @@ struct UndoStep {
 pub struct Session {
     pub scene: Scene,
     pub show_lower_floor: bool,
-    pub spell_caster: Option<crate::scene::Landing>,
-    pub spell_target: Option<(usize, crate::spells::Area)>,
     table_floor: usize,
     inactive_floor_spells: FloorSpells,
     before_inactive: Option<FloorSpells>,
-    next_cast: u64,
     history: std::collections::VecDeque<UndoStep>,
     before_edit: Option<(Scene, Vec<PlacedSpell>)>,
     edit_growth: Growth,
@@ -155,11 +152,8 @@ impl Session {
             table_floor: scene.active_floor(),
             scene,
             show_lower_floor: false,
-            spell_caster: None,
-            spell_target: None,
             inactive_floor_spells: FloorSpells::default(),
             before_inactive: None,
-            next_cast: 0,
             history: std::collections::VecDeque::new(),
             before_edit: None,
             edit_growth: Growth::default(),
@@ -237,8 +231,6 @@ impl Session {
         self.save_note = None;
         self.spells.clear();
         self.armed_spell = None;
-        self.spell_caster = None;
-        self.spell_target = None;
     }
 
     #[must_use]
@@ -286,82 +278,31 @@ impl Session {
         }
     }
 
-    fn spell_barriers(&self, floor: usize) -> Scene {
-        use crate::spells::{Cast, SPELLS, with_casts};
+    /// Place the armed spell using only the terrain and effects on the selected floor.
+    pub fn cast_spell(&mut self, area: crate::spells::Area, now: f64) -> bool {
+        use crate::spells::{Cast, SPELLS, covered, with_casts};
+        let Some(armed) = self.armed_spell else {
+            return false;
+        };
         let casts: Vec<_> = self
-            .spells_on_floor(floor)
+            .spells
             .iter()
-            .filter_map(|spell| {
-                SPELLS.get(spell.spell).map(|definition| Cast {
-                    lasting: definition.lasting,
-                    cells: &spell.cells,
+            .filter_map(|s| {
+                Some(Cast {
+                    lasting: SPELLS.get(s.spell)?.lasting,
+                    cells: &s.cells,
                 })
             })
             .collect();
-        with_casts(&self.scene.at_floor(floor), &casts)
-    }
-
-    /// Selects an origin on the active floor, including barriers from existing spells.
-    pub fn choose_spell_caster(&mut self, pos: CellPos) {
-        let map = self.spell_barriers(self.scene.active_floor());
-        if crate::spells::floors::can_cast_from(&map, pos) {
-            self.spell_caster = Some(map.landing(pos));
-        }
-    }
-
-    #[must_use]
-    pub fn spell_preview(
-        &self,
-        floor: usize,
-        area: crate::spells::Area,
-    ) -> Option<Result<Vec<Vec<CellPos>>, crate::scene::Landing>> {
-        let caster = self.spell_caster?;
-        let maps: Vec<_> = (0..self.scene.floors().len())
-            .map(|i| self.spell_barriers(i))
-            .collect();
-        Some(crate::spells::floors::preview(&maps, caster, floor, area))
-    }
-
-    /// Consumes one confirmed aim and places its simultaneous slices.
-    pub fn apply_spell_target(&mut self, now: f64) -> bool {
-        let (Some((floor, area)), Some(armed)) = (self.spell_target, self.armed_spell) else {
-            return false;
-        };
-        let Some(Ok(slices)) = self.spell_preview(floor, area) else {
-            return false;
-        };
-        let (from, angle) = if area.shape.aimed() {
-            let Some(caster) = self.spell_caster else {
-                return false;
-            };
-            let from = crate::spells::Point::center(caster.cell);
-            (from, crate::spells::angle_to(from, area.origin))
-        } else {
-            (area.origin, area.angle)
-        };
-        self.remember_inactive_spells();
-        self.next_cast += 1;
-        for (index, cells) in slices
-            .into_iter()
-            .enumerate()
-            .filter(|(_, cells)| !cells.is_empty())
-        {
-            let spells = if index == self.scene.active_floor() {
-                &mut self.spells
-            } else {
-                self.inactive_floor_spells.entry(index).or_default()
-            };
-            spells.push(PlacedSpell {
-                cast_id: Some(self.next_cast),
-                spell: armed.spell,
-                cells,
-                from,
-                angle,
-                cast_at: now,
-            });
-        }
-        self.spell_caster = None;
-        self.spell_target = None;
+        let cells = covered(&with_casts(&self.scene, &casts), &area);
+        self.spells.push(PlacedSpell {
+            cast_id: None,
+            spell: armed.spell,
+            cells,
+            from: area.origin,
+            angle: area.angle,
+            cast_at: now,
+        });
         true
     }
 
@@ -444,13 +385,15 @@ impl Session {
             .filter(|(index, _)| *index != removed)
             .map(|(index, spells)| (index - usize::from(index > removed), spells))
             .collect();
-        self.spells = self.inactive_floor_spells.remove(&self.scene.active_floor()).unwrap_or_default();
+        self.spells = self
+            .inactive_floor_spells
+            .remove(&self.scene.active_floor())
+            .unwrap_or_default();
         self.clear_floor_edit_state();
         self.resumed_stair = None;
         self.pending_stair = None;
-        self.spell_caster = None;
-        self.spell_target = None;
         self.route.clear();
+        self.route_preview = None;
         self.measures.clear();
         true
     }
@@ -585,8 +528,6 @@ impl Session {
             self.look = look;
         }
         if placing != self.placing {
-            self.spell_caster = None;
-            self.spell_target = None;
             self.armed_spell = match placing {
                 Some(Placing::Spell(i)) => Armed::new(i),
                 _ => None,
@@ -1283,14 +1224,33 @@ impl Session {
                 self.extend_route(pack, cell);
             }
             Command::LinkStair(cell, above) => {
-                let Some(floor) = self.scene.adjacent_floor(above) else { return };
-                let ends = [self.scene.landing(cell), crate::scene::Landing { floor, cell }];
-                if ends.iter().all(|&end| self.scene.stair_at(end).is_none() && crate::route::accessible(&self.scene, pack, end)) {
+                let Some(floor) = self.scene.adjacent_floor(above) else {
+                    return;
+                };
+                let ends = [
+                    self.scene.landing(cell),
+                    crate::scene::Landing { floor, cell },
+                ];
+                if ends.iter().all(|&end| {
+                    self.scene.stair_at(end).is_none()
+                        && crate::route::accessible(&self.scene, pack, end)
+                }) {
                     self.begin_edit();
-                    self.scene.stairs.push(crate::scene::Stair { ends, open: true, manual_ft: None, positions: Vec::new() });
+                    self.scene.stairs.push(crate::scene::Stair {
+                        ends,
+                        open: true,
+                        manual_ft: None,
+                        positions: Vec::new(),
+                    });
                     self.finish_edit();
                 } else {
-                    self.save_note = Some(crate::tr!("Площадка лестницы занята или непроходима", "The landing is occupied or blocked").to_owned());
+                    self.save_note = Some(
+                        crate::tr!(
+                            "Площадка лестницы занята или непроходима",
+                            "The landing is occupied or blocked"
+                        )
+                        .to_owned(),
+                    );
                     self.refused.0 = vec![cell];
                 }
             }
@@ -1574,7 +1534,6 @@ impl Session {
             }
             // Saving, leaving and the note dialog need the registry: the autosave does them.
             Command::SaveScene
-            | Command::Floors
             | Command::FloorAction(_)
             | Command::SceneAudio
             | Command::CampaignHandouts

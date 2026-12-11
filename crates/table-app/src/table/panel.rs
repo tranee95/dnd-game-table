@@ -220,7 +220,9 @@ pub(super) fn handle_panel(
     if dock_open {
         panel.typing = false;
         typed.clear();
-        menu.close();
+        if !menu.floor_popup {
+            menu.close();
+        }
         if !mouse.pressed(MouseButton::Left) {
             menu.release_click();
         }

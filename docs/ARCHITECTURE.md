@@ -183,12 +183,10 @@ cells relies on the fog layer covering everything**, except where core filters f
 (`Scene::shown_effects`, `spells::shown_cells`). Anything new drawn on the table must be
 filtered by the fog in core, not only covered by z order.
 The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
-The GM can enable a faint outline of the nearest lower floor through **Floors → Manage floors**.
-Core supplies the edges of that floor’s terrain and the GM map draws them in one texture.
-The GM and the table select their floors independently. The GM footer names both, including in single-floor scenes. Its stack button cycles the GM floor in creation order and the adjacent eye shows it on the table. Both shortcuts keep the active campaign tab open. The top-level Floors menu follows View. It offers add, rename, elevation, ceiling, contour and preview actions and opens the full management panel. In a live campaign the Audio and Scenes buttons share the lower status line.
+The GM footer stack opens a vertical list sorted by elevation, with arrows and a ground marker. Left-clicking a named floor selects it privately. Right-clicking the stack creates a named floor immediately above or below the selection or requests confirmation to delete it. The eye publishes the selection. Scene contains Rename and View contains the private lower-floor outline and preview. The two windows retain independent floor selections across campaign tabs.
 **Show floor on table** changes the displayed floor while preserving the shared viewport,
 calibration, floor fog and curtain state. **Preview** uses the selected floor and live frame
-privately. Above the ground floor, `render::TavernView` looks through void and marked floor openings by elevation until it finds a surface. Lower terrain and props retain about 65% brightness and the source floor supplies player fog. The GM editor projects the same coordinates. Roofs inferred by `scene/roofs.rs` cover enclosed floor cells at full brightness. A flood fill from map edges crosses floor, void and breaches to identify the exterior. An enclosed void courtyard or marked opening leaves a hole in the surrounding roof. The GM can uncover a fully paved courtyard manually. Both textured views use the shared clay slopes and ridge caps in `table/roof.rs`. The context menu lets the GM add or cut one roof cell and remove a connected roof. These actions target the floor that owns the roof. Ordinary painting and object selection target the selected floor. From below it provides only the overhead deck
+privately. Above the ground floor, `render::TavernView` looks through void and marked floor openings by elevation until it finds a surface. Lower terrain and props retain (168/255) to the power of the number of floors below the viewer in brightness and the source floor supplies player fog. The GM editor projects the same coordinates. Roofs inferred by `scene/roofs.rs` cover enclosed rooms and their surrounding walls, corners and doors at full brightness. A flood fill from map edges crosses floor, void and breaches to identify the exterior. An enclosed void courtyard or marked opening leaves a hole in the surrounding roof. The GM can uncover a fully paved courtyard manually. Both textured views use the shared clay, slate or shingle slopes and ridge caps in `table/roof.rs`. The context menu lets the GM add or cut one roof cell and remove a connected roof. These actions target the floor that owns the roof. Ordinary painting and object selection target the selected floor. From below it provides only the overhead deck
 and its marked edges, with a translucent footprint that leaves the hall grid readable.
 `table/draw.rs` draws both textures and props at their respective depths, and
 `table/floors.rs` paints the annotations. `preview::floor_frame` shares the projection and
@@ -237,24 +235,8 @@ gameplay audio transitions.
 2. `Session::apply` (core) changes the session (scene edits, tool changes, view commands),
    called through `input::apply`. Saving, leaving and editor dialogs are passed to
    `library::autosave` through `session.wants`. Keys: `table_core::keys::command_for_key`.
-   The new-scene dialog sets the initial floor's ceiling. The **Floors → Manage floors** panel edits
-   names, elevations and ceilings, creates empty upper floors and selects adjacent floors
-   by elevation. The new floor is selected after checking that its scene or campaign still
-   fits the file limit. Switching floors preserves the measurement and clears selection and undo history.
-   Active spells stay assigned to their floors in the open session.
-   For spherical spells in multilevel scenes, `spells/floors.rs` checks the straight
-   caster-to-target segment against floor elevations, ceilings, openings and area blockers.
-   A second calculation from the target tests cell centers in the 3D sphere. Spread
-   spends remaining radius around obstacles. The GM clicks the caster, switches floors
-   with PgUp/PgDn, then clicks to lock the snapped center. The GM can inspect each named
-   slice and count, retarget with Backspace, or apply with Enter. Each slice uses the same
-   cast timestamp. Table tints and particles use the projected surface's fog.
-   For cones and square-section lines the second click supplies the 3D direction.
-   Template length controls the endpoint. The GM sees signed rise and slant distance.
-   Cubes extend up by their side. Ice Storm has a 20 ft radius and a 40 ft height.
-   F7/F8 change the cylinder's signed height independently of the radius.
-   Straight cylinder rays start at each column's base, so decking shadows only its column.
-   Single-floor scenes retain their original spell controls.
+   Every adjacent storey is separated by 30 feet. Creation checks the scene or campaign size limit before installation. Removing a floor remaps surviving landings, effects and table selection. If the table showed the removed floor its curtain closes. A staircase placed with Up or Down connects the same cell on the adjacent floor. Existing offset landings remain supported.
+   All spell shapes use ordinary planar aiming, preview and placement on the selected floor. Active spells stay assigned to their floor in the session. Only ordinary light sources propagate vertically. The terrain cut-floor tool exposes the next visible surface through one or more openings. Repainting a floor seals it. Railing materials in Walls snap to the selected boundary edge. Roof finishes apply to a connected roof.
    The right-click **Balcony** menu on an upper floor marks decking, a hole through the
    floor, and any side as open edge, railing, or passage. **Mark position on floor** from
    the same cell menu adds a label, changes it, or clears it with an empty label. The label
@@ -353,7 +335,7 @@ another stop moves it, and confirming exit at the final route cell removes it.
 The table groups names at its displayed landing only when revealed and the curtain is open.
 The GM floor, table floor and outline toggle live in memory.
 
-The GM cell menu **Stair** starts and finishes a flight on walkable landings, adjusts
+The GM cell menu **Stair** creates an upward or downward flight on aligned walkable landings, adjusts
 length in 5 ft steps, sets enclosure, inspects the opposite end or routes via this flight.
 `route` searches (floor, cell, diagonal parity), retaining parity across weighted flights.
 `Session` keeps cumulative feet for each waypoint and a separate hover preview.
@@ -587,4 +569,4 @@ folder) and being worked off:
 - the table and GM rebuild their visible tiles as a batch when tile data changes;
   the GM map also rebuilds its tiles when updating the shade overlay;
 - Campaigns store all their scene copies in one file.
-Scene format 12 and campaign format 15 normalize legacy floor spacing to 30 ft. Both active and trashed campaign copies retain stable landing indices. Named stair positions beyond a shortened flight move to its final landing.
+Scene format 12 and campaign format 15 normalize legacy floor spacing to 30 ft. Both active and trashed campaign copies retain stable landing indices. Named stair positions beyond a shortened flight move to its final landing. Scene format 13 and campaign format 16 add roof materials and iron and stone balcony edges. Earlier roofs default to clay and earlier rails to wood.

@@ -27,3 +27,5 @@ Produce and pottery market stalls are original CC0 sprites created by DnD Table 
 `objects/stone_rosette.png` — Stone rosette, original project artwork created with OpenAI image generation and released under the CC0 terms above.
 
 `objects/dragon_inlay.png` — Dragon crest, original project artwork created with OpenAI image generation and released under the CC0 terms above.
+
+All themes share the original procedural clay roofing, slate and wood shingles for enclosed buildings, and wood, iron and stone railing patterns for gallery and atrium edges. DnD Table generates the artwork in `table/roof.rs` and `table/floors.rs`.

@@ -551,7 +551,13 @@ fn spawn_roofs(
             };
             commands.spawn((
                 TileSprite,
-                roofs.sprite(images, source.roof_cells(), pos, cell),
+                roofs.sprite(
+                    images,
+                    source.roof_material(pos),
+                    source.roof_cells(),
+                    pos,
+                    cell,
+                ),
                 Transform::from_xyz(
                     left + (x as f32 + 0.5) * cell,
                     -(top + (y as f32 + 0.5) * cell),

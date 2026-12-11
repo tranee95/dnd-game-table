@@ -176,6 +176,28 @@ pub(super) fn draw_scene(
     {
         info!(mode = ?table.session.tools.mode(), ?cell, "Map stroke started");
     }
+    let mode = table.session.tools.mode();
+    if mode.rail(table_core::scene::GateSide::North).is_some() {
+        if held
+            && let Some(point) = cursor.and_then(|p| view.point_at(p.x, p.y, grid))
+            && let Some(pos) = cell
+        {
+            let side = table_core::scene::GateSide::nearest_edge(point.0.fract(), point.1.fract());
+            if let Some(mark) = mode.rail(side)
+                && table.session.scene.supports_railing(pos, side)
+            {
+                let changed = table
+                    .bypass_change_detection()
+                    .session
+                    .scene
+                    .set_balcony_mark(pos, mark, true);
+                if changed {
+                    table.set_changed();
+                }
+            }
+        }
+        return;
+    }
     // Walls never go through props that stand on the floor: a stroke is checked against
     // the scene as it was, and the cells it could not take flash red.
     let checks_wall = matches!(
@@ -242,7 +264,28 @@ fn draw_with_tool(
                 // recomputed on every frame while the button is held.
                 let quiet = table.bypass_change_detection();
                 quiet.session.brush_last = Some(cell);
-                if paint_material(&mut quiet.session.scene, &cells, what, theme, look) > 0 {
+                if quiet.session.tools.mode() == table_core::tools::Mode::CutFloor {
+                    if quiet.session.scene.adjacent_floor(false).is_some() {
+                        let mut changed = false;
+                        for &p in &cells {
+                            if quiet
+                                .session
+                                .scene
+                                .cell(p)
+                                .is_some_and(|cell| cell.kind == table_core::scene::CellKind::Floor)
+                            {
+                                changed |= quiet.session.scene.set_balcony_mark(
+                                    p,
+                                    table_core::scene::BalconyMark::FloorOpening,
+                                    true,
+                                );
+                            }
+                        }
+                        if changed {
+                            table.set_changed();
+                        }
+                    }
+                } else if paint_material(&mut quiet.session.scene, &cells, what, theme, look) > 0 {
                     table.set_changed();
                 }
             }

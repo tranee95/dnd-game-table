@@ -87,9 +87,9 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
     );
 
     let hall_scene = campaign.scene_mut(hall_id).unwrap();
-    assert!(hall_scene.configure_floor("Hall", 0, Ceiling::Feet(20)));
+    assert!(hall_scene.rename_floor("Hall"));
     assert!(hall_scene.add_floor_above("Gallery").is_some());
-    assert!(hall_scene.configure_floor("Gallery", 10, Ceiling::OpenSky));
+    assert!(hall_scene.rename_floor("Gallery"));
     assert!(hall_scene.select_floor(0));
 
     let recording = audio_path(root.path(), file, track);
@@ -98,7 +98,7 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
     std::fs::write(&recording, recording_bytes).unwrap();
     save_campaign(root.path(), file, &campaign).unwrap();
     let text = std::fs::read_to_string(manifest).unwrap();
-    assert!(text.contains("format: 15"));
+    assert!(text.contains("format: 16"));
     let (loaded, errors) = load_campaigns(root.path());
     assert!(errors.is_empty(), "{errors:?}");
     assert_eq!(loaded[0].1, campaign);
@@ -109,15 +109,15 @@ fn audio_campaign_format_seven_migrates_without_losing_settings() {
 #[test]
 fn gallery_edits_and_growth_keep_floors_independent_and_aligned() {
     let mut scene = scene_from_ron(include_str!("fixtures/scene_v5.ron")).unwrap();
-    assert!(scene.configure_floor("Hall", 0, Ceiling::Feet(20)));
+    assert!(scene.rename_floor("Hall"));
     let gallery = scene.add_floor_above("Gallery").unwrap();
     assert_eq!(scene.active_floor(), gallery);
     assert_eq!(scene.floor().elevation_ft, 30);
-    assert!(scene.configure_floor("Gallery", 10, Ceiling::OpenSky));
+    assert!(scene.rename_floor("Gallery"));
     let origin = CellPos::new(0, 0);
     assert_eq!(scene.cell(origin).unwrap().kind, CellKind::Void);
     assert!(scene.notes().is_empty() && scene.objects().is_empty());
-    assert!(!scene.configure_floor("Gallery", 0, Ceiling::OpenSky));
+    assert!(!scene.rename_floor("   "));
     scene
         .set_cell(
             origin,
@@ -144,11 +144,11 @@ fn gallery_edits_and_growth_keep_floors_independent_and_aligned() {
         scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap()
     );
     assert_eq!(copy.active_floor(), 0);
-    assert_eq!(copy.floor().ceiling, Ceiling::Feet(20));
+    assert_eq!(copy.floor().ceiling, Ceiling::default());
     assert_eq!(copy.notes()[0].pos, shifted);
     assert!(copy.select_floor(gallery));
-    assert_eq!(copy.floor().elevation_ft, 10);
-    assert_eq!(copy.floor().ceiling, Ceiling::OpenSky);
+    assert_eq!(copy.floor().elevation_ft, 30);
+    assert_eq!(copy.floor().ceiling, Ceiling::default());
     assert_eq!(copy.cell(shifted).unwrap().kind, CellKind::Floor);
 }
 
@@ -195,16 +195,6 @@ fn lower_floor_outline_is_only_invalidated_for_the_gm() {
 }
 
 #[test]
-fn ceiling_input_defaults_to_ten_and_can_select_open_sky() {
-    use table_core::screens::ceiling_height;
-    assert_eq!(ceiling_height("", false), Some(Ceiling::Feet(10)));
-    assert_eq!(ceiling_height(" 20 ", false), Some(Ceiling::Feet(20)));
-    assert_eq!(ceiling_height("0", false), None);
-    assert_eq!(ceiling_height("-5", false), None);
-    assert_eq!(ceiling_height("20", true), Some(Ceiling::OpenSky));
-}
-
-#[test]
 fn quick_floor_cycle_uses_creation_order_and_preserves_the_table() {
     use table_core::calibration::Calibration;
     use table_core::session::Session;
@@ -223,7 +213,7 @@ fn quick_floor_cycle_uses_creation_order_and_preserves_the_table() {
     for name in ["Gallery", "Landing"] {
         gm.try_add_floor_above(name, |_| Ok::<_, ()>(())).unwrap();
     }
-    assert!(gm.scene.configure_floor("Landing", 5, Ceiling::Feet(10)));
+    assert!(gm.scene.rename_floor("Landing"));
     for expected in [0, 1, 2] {
         gm.apply(None, table_core::menu::Command::CycleFloor);
         assert_eq!(gm.scene.active_floor(), expected);
@@ -508,4 +498,39 @@ fn laying_the_same_floor_closes_a_cutout() {
     scene.set_balcony_mark(pos, BalconyMark::FloorOpening, true);
     assert_eq!(paint_look(&mut scene, &[pos], Paint::Floor, 0), 1);
     assert!(scene.balcony().get(&pos).is_none_or(|mark| !mark.opening));
+}
+
+#[test]
+fn previous_material_formats_load_and_edited_roofs_and_edges_round_trip() {
+    use table_core::files::{campaign_from_ron, campaign_to_ron, scene_from_ron, scene_to_ron};
+    use table_core::scene::{BalconyMark, GateSide, RoofEdit, RoofMaterial};
+    let mut scene = scene_from_ron(include_str!("fixtures/scene_v12_materials.ron")).unwrap();
+    let campaign = campaign_from_ron(include_str!("fixtures/campaign_v15_materials.ron")).unwrap();
+    assert_eq!(
+        campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap(),
+        campaign
+    );
+    let pos = table_core::grid::CellPos::new(0, 0);
+    assert_eq!(scene.roof_material(pos), RoofMaterial::Clay);
+    scene.edit_roof(0, pos, RoofEdit::AddCell);
+    scene.edit_roof(0, pos, RoofEdit::Finish(RoofMaterial::Slate));
+    scene.select_floor(1);
+    scene
+        .set_cell(
+            pos,
+            table_core::scene::Cell {
+                kind: table_core::scene::CellKind::Floor,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    scene.set_balcony_mark(pos, BalconyMark::FloorOpening, false);
+    assert!(scene.set_balcony_mark(pos, BalconyMark::IronRailing(GateSide::West), true));
+    scene.select_floor(0);
+    assert_eq!(
+        scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap(),
+        scene
+    );
+    scene.select_floor(0);
+    assert_eq!(scene.roof_material(pos), RoofMaterial::Slate);
 }

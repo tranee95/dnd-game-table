@@ -136,6 +136,7 @@ pub const fn effect_look(kind: EffectKind) -> Look {
 #[must_use]
 pub fn group_name(group: &str) -> String {
     match group {
+        "railing" => crate::tr!("Перила", "Railings"),
         "floor" => crate::tr!("Пол", "Floor"),
         "outside" => crate::tr!("Снаружи", "Outdoors"),
         "wall" => crate::tr!("Стены", "Walls"),
@@ -229,7 +230,25 @@ pub fn palette(
             items.extend(materials(CellKind::Void, Paint::Void, "outside"));
             items
         }
-        Tab::Walls => materials(CellKind::Wall, Paint::Wall, "wall"),
+        Tab::Walls => {
+            let mut items = materials(CellKind::Wall, Paint::Wall, "wall");
+            for (rail, id) in [
+                (Mode::WoodRail, "rail-wood"),
+                (Mode::IronRail, "rail-iron"),
+                (Mode::StoneRail, "rail-stone"),
+            ] {
+                items.push(PaletteItem {
+                    key: id.to_owned(),
+                    name: rail.name().to_owned(),
+                    group: "railing".to_owned(),
+                    picture: Picture::Material(id.to_owned()),
+                    cells: None,
+                    commands: vec![Command::SetMode(rail)],
+                    active: mode == rail,
+                });
+            }
+            items
+        }
         Tab::Doors => {
             let mut items = Vec::new();
             for (door, key, name) in [
@@ -781,7 +800,13 @@ mod tests {
     #[test]
     fn wall_palette_offers_three_railing_finishes() {
         let walls = items(Tab::Walls, &info());
-        assert_eq!(walls.iter().filter(|choice| choice.group == "railing").count(), 3);
+        assert_eq!(
+            walls
+                .iter()
+                .filter(|choice| choice.group == "railing")
+                .count(),
+            3
+        );
     }
 
     #[test]

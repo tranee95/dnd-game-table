@@ -27,7 +27,8 @@ use crate::scene::Scene;
 /// Format 10 stores named positions measured from the lower landing.
 /// Format 11 stores manual roof coverage edits per floor.
 /// Format 12 uses uniform floor spacing and permits a named position on the final landing.
-pub const SCENE_FORMAT: u32 = 12;
+/// Format 13 adds per-cell roof finishes and material-specific railing edges.
+pub const SCENE_FORMAT: u32 = 13;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
 /// Format 6 stores the session plan and the previous location.
 /// Format 7 stores the audio library and scene assignments.
@@ -39,7 +40,8 @@ pub const SCENE_FORMAT: u32 = 12;
 /// Format 13 stores recoverable campaign scene copies. Older campaigns start with empty trash.
 /// Format 14 keeps roof edits in embedded scenes.
 /// Format 15 applies the floor migration to live and trashed scene copies.
-pub const CAMPAIGN_FORMAT: u32 = 15;
+/// Format 16 preserves roof and railing finishes in embedded scenes.
+pub const CAMPAIGN_FORMAT: u32 = 16;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -347,7 +349,7 @@ mod tests {
     fn scene_round_trips() {
         let scene = sample_scene();
         let text = scene_to_ron(&scene).unwrap();
-        assert!(text.contains("format: 12"), "{text}");
+        assert!(text.contains("format: 13"), "{text}");
         assert_eq!(scene_from_ron(&text).unwrap(), scene);
     }
 
@@ -388,11 +390,11 @@ mod tests {
     fn refuses_newer_format() {
         let text = scene_to_ron(&sample_scene())
             .unwrap()
-            .replace("format: 12", "format: 13");
+            .replace("format: 13", "format: 14");
         assert_eq!(
             scene_from_ron(&text),
             Err(FileError::Newer {
-                found: 13,
+                found: 14,
                 supported: SCENE_FORMAT
             })
         );
@@ -485,8 +487,8 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 15", "format: 16")),
-            Err(FileError::Newer { found: 16, .. })
+            campaign_from_ron(&text.replace("format: 16", "format: 17")),
+            Err(FileError::Newer { found: 17, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
@@ -522,9 +524,9 @@ mod tests {
     fn campaigns_are_written_as_format_13_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 15"), "{text}");
+        assert!(text.contains("format: 16"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 15", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 16", "format: 1")).unwrap(),
             c
         );
     }

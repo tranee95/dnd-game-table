@@ -18,9 +18,7 @@ use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
 use table_core::pack::tile_offset;
 use table_core::palette::effect_look;
 use table_core::placement;
-use table_core::render::{
-    LOWER_FACTOR, Palette, TavernView, View, cell_colors, gm_overview, gm_shade, roof_color,
-};
+use table_core::render::{Palette, TavernView, View, cell_colors, gm_overview, gm_shade};
 use table_core::scene::{CellKind, Scene};
 use table_core::toolbar::Rect as UiRect;
 use table_core::tools::Mode;
@@ -312,12 +310,15 @@ pub(super) fn redraw_gm_map(
                     &map_colors(level),
                     |pos, mut rgba| {
                         if projection.roof_at(pos) {
-                            return roof_color(pos);
+                            return projection.roof_color_at(pos);
                         }
                         for channel in &mut rgba[..3] {
-                            *channel =
-                                u8::try_from(u16::from(*channel) * u16::from(LOWER_FACTOR) / 255)
-                                    .unwrap_or_default();
+                            *channel = u8::try_from(
+                                u16::from(*channel)
+                                    * u16::from(projection.brightness(level.active_floor()))
+                                    / 255,
+                            )
+                            .unwrap_or_default();
                         }
                         rgba
                     },
@@ -364,6 +365,7 @@ pub(super) fn redraw_gm_map(
         && let Some(pack) = pack.as_deref()
     {
         for level in projection.lower_levels() {
+            let factor = projection.brightness(level.active_floor());
             let visible = |pos: CellPos| {
                 pos.x >= cx0
                     && pos.x < cx1
@@ -386,7 +388,7 @@ pub(super) fn redraw_gm_map(
                             .def
                             .prop(&object.prop)
                             .is_some_and(|p| p.category == "portal"),
-                        gm_tint: Some(Color::srgb_u8(LOWER_FACTOR, LOWER_FACTOR, LOWER_FACTOR)),
+                        gm_tint: Some(Color::srgb_u8(factor, factor, factor)),
                     };
                     layer.spawn_clipped(&mut commands, to_world(left, top), cell, grid, &visible);
                 }
@@ -434,7 +436,10 @@ pub(super) fn redraw_gm_map(
             let tint = if depth == 0 {
                 Color::WHITE
             } else {
-                Color::srgb_u8(LOWER_FACTOR, LOWER_FACTOR, LOWER_FACTOR)
+                {
+                    let factor = projection.brightness(scene.active_floor());
+                    Color::srgb_u8(factor, factor, factor)
+                }
             };
             for y in (cy0..cy1).filter(|_| rebuild_geometry) {
                 for x in cx0..cx1 {
@@ -452,9 +457,13 @@ pub(super) fn redraw_gm_map(
                     if projection.roof_at(pos) {
                         commands.spawn((
                             GmTile,
-                            state
-                                .roof
-                                .sprite(&mut images, scene.roof_cells(), pos, cell),
+                            state.roof.sprite(
+                                &mut images,
+                                scene.roof_material(pos),
+                                scene.roof_cells(),
+                                pos,
+                                cell,
+                            ),
                             Transform::from_xyz(at.x, at.y, Z_DOORS + z + 0.08),
                         ));
                         continue;

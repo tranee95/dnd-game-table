@@ -12,6 +12,7 @@ use table_core::layout::cell_name;
 use table_core::menu::Placing;
 use table_core::pack::Prop;
 use table_core::placement::{self, Placement};
+use table_core::scene::GateSide;
 
 use super::gm_menu::{GmMenu, menu_info};
 use super::{GmView, Table, gm_map_view, ui_font};
@@ -37,6 +38,7 @@ pub(super) struct GmPointer {
     /// What the tinted cells and the tag on screen show.
     marks_for: Option<MarksKey>,
     tag_for: Option<String>,
+    railing: Option<(CellPos, GateSide, bool)>,
 }
 
 /// A tinted cell under the pointer.
@@ -192,12 +194,54 @@ pub(super) fn show_pointer(
         size,
         look.blocked.clone(),
     ));
-    if state.marks_for != marks_for || gm_view.is_changed() {
+    let railing = cell.zip(cursor).and_then(|(pos, c)| {
+        if !table.session.editing || table.session.placing.is_some() {
+            return None;
+        }
+        let (x, y) = view.point_at(c.x, c.y, grid)?;
+        let side = GateSide::nearest_edge(x.fract(), y.fract());
+        table.session.tools.mode().rail(side)?;
+        Some((pos, side, table.session.scene.supports_railing(pos, side)))
+    });
+    if state.marks_for != marks_for || gm_view.is_changed() || state.railing != railing {
+        state.railing = railing;
         state.marks_for = marks_for;
         for entity in &marks {
             commands.entity(entity).despawn();
         }
-        draw_marks(&mut commands, &look, window, view.fit(grid));
+        if let Some((pos, side, allowed)) = railing {
+            let (px, left, top) = view.fit(grid);
+            let (dx, dy, vertical) = match side {
+                GateSide::North => (0.5, 0.0, false),
+                GateSide::South => (0.5, 1.0, false),
+                GateSide::West => (0.0, 0.5, true),
+                GateSide::East => (1.0, 0.5, true),
+            };
+            let size = if vertical {
+                Vec2::new(3.0, px)
+            } else {
+                Vec2::new(px, 3.0)
+            };
+            #[allow(clippy::cast_precision_loss)]
+            let at = Vec2::new(
+                left + (pos.x as f32 + dx) * px - window.width() / 2.0,
+                window.height() / 2.0 - top - (pos.y as f32 + dy) * px,
+            );
+            commands.spawn((
+                PointerMark,
+                Sprite::from_color(
+                    if allowed {
+                        Color::srgb(1.0, 0.8, 0.2)
+                    } else {
+                        Color::srgb(0.8, 0.2, 0.2)
+                    },
+                    size,
+                ),
+                Transform::from_xyz(at.x, at.y, Z_MARK),
+            ));
+        } else {
+            draw_marks(&mut commands, &look, window, view.fit(grid));
+        }
     }
     if state.tag_for.as_deref() != Some(look.tag.as_str()) {
         for (entity, _, _) in &tags {

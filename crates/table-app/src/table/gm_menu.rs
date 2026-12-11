@@ -34,6 +34,7 @@ pub(super) struct GmMenu {
     swallow: bool,
     /// The drawing is out of date.
     dirty: bool,
+    pub(super) floor_popup: bool,
 }
 
 struct OpenMenu {
@@ -43,6 +44,17 @@ struct OpenMenu {
 }
 
 impl GmMenu {
+    #[cfg(test)]
+    pub(super) fn command_point(&self, command: Command) -> Option<Vec2> {
+        let menu = self.open.as_ref()?;
+        let row = menu
+            .entries
+            .iter()
+            .position(|entry| entry.command == Some(command))?;
+        let (x, y) = menu.layout.row_corner(row);
+        Some(Vec2::new(x + 12.0, y + ROW_HEIGHT / 2.0))
+    }
+
     pub(super) fn is_open(&self) -> bool {
         self.open.is_some()
     }
@@ -54,6 +66,7 @@ impl GmMenu {
 
     /// Opens a list of entries with its top-left corner here, as a menu-bar title does.
     pub(super) fn open_at(&mut self, entries: Vec<MenuEntry>, x: f32, y: f32, window: &Window) {
+        self.floor_popup = false;
         let layout = MenuLayout::place(x, y, entries.len(), window.width(), window.height());
         self.open = Some(OpenMenu {
             hover: None,
@@ -74,6 +87,23 @@ impl GmMenu {
         #[allow(clippy::cast_precision_loss)]
         let y = button.y - entries.len() as f32 * ROW_HEIGHT;
         self.open_at(entries, button.x, y, window);
+        self.floor_popup = true;
+    }
+
+    pub(super) fn select_floor_entry(&mut self, table: &mut Table, window: &Window, cursor: Vec2) {
+        let selection = self.open.as_ref().and_then(|o| {
+            let row = o.layout.row_at(cursor.x, cursor.y)?;
+            let entry = o.entries.get(row)?;
+            Some((entry.command?, row == 0 || row + 1 == o.entries.len()))
+        });
+        self.close();
+        if let Some((command, arrow)) = selection {
+            table.session.apply(None, command);
+            if arrow && matches!(command, Command::SelectFloor(_)) {
+                self.open_floor_popup(&table.session.scene, false, window);
+            }
+        }
+        self.swallow_click();
     }
 
     /// The left button did something already: fog painting and drawing wait until it is let go.
@@ -86,6 +116,7 @@ impl GmMenu {
     }
 
     pub(super) fn close(&mut self) {
+        self.floor_popup = false;
         if self.open.take().is_some() {
             self.dirty = true;
         }
@@ -275,6 +306,20 @@ pub(super) fn handle_menu(
         menu.dirty = true;
         return;
     }
+    if menu.floor_popup && mouse.just_pressed(MouseButton::Left) {
+        if let Some(command) =
+            table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y)
+        {
+            menu.close();
+            if command != Command::CycleFloor {
+                table.session.apply(None, command);
+            }
+            menu.swallow_click();
+        } else {
+            menu.select_floor_entry(&mut table, window, cursor);
+        }
+        return;
+    }
     let Some(open) = menu.open.as_mut() else {
         return;
     };
@@ -323,6 +368,8 @@ pub(super) fn redraw_menu(
     mut commands: Commands,
     mut menu: ResMut<GmMenu>,
     old: Query<Entity, With<MenuPart>>,
+    mut roof_tiles: Local<super::roof::Tiles>,
+    mut images: Option<ResMut<Assets<Image>>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
 ) {
     if !menu.dirty {
@@ -353,7 +400,10 @@ pub(super) fn redraw_menu(
     for (row, entry) in open.entries.iter().enumerate() {
         let (row_left, top) = layout.row_corner(row);
         let middle = top + ROW_HEIGHT / 2.0;
-        if open.hover == Some(row) {
+        if open.hover == Some(row)
+            || matches!(entry.command, Some(Command::SelectFloor(_)))
+                && entry.label.starts_with('•')
+        {
             let at = to_world(row_left + MENU_WIDTH / 2.0, middle);
             commands.spawn((
                 MenuPart,
@@ -380,6 +430,20 @@ pub(super) fn redraw_menu(
             Anchor::CENTER_LEFT,
             Transform::from_xyz(at.x, at.y, Z_MENU + 0.3),
         ));
+        if let Some(Command::EditRoof(_, _, table_core::scene::RoofEdit::Finish(material))) =
+            entry.command
+            && let Some(images) = images.as_deref_mut()
+        {
+            let pos = CellPos::new(0, 0);
+            let sample = std::collections::BTreeSet::from([pos]);
+            let sprite = roof_tiles.sprite(images, material, &sample, pos, ROW_HEIGHT - 4.0);
+            let at = to_world(row_left + MENU_WIDTH - ROW_HEIGHT, middle);
+            commands.spawn((
+                MenuPart,
+                sprite,
+                Transform::from_xyz(at.x, at.y, Z_MENU + 0.4),
+            ));
+        }
         if !entry.key.is_empty() {
             let at = to_world(row_left + MENU_WIDTH - PAD, middle);
             commands.spawn((

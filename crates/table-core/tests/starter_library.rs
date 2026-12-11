@@ -330,7 +330,7 @@ fn procedural_themes_generate_repeatable_editable_scenes_from_the_merged_catalog
 fn a_fireball_crosses_a_generated_shoreline_in_both_directions() {
     use table_core::generation::{Density, Dungeon, Options};
     use table_core::grid::GridSize;
-    use table_core::spells::{Area, Point, SPELLS, covered, floors::can_cast_from};
+    use table_core::spells::{Area, Point, SPELLS, covered};
 
     let (_, pack) = catalog();
     let source =
@@ -381,7 +381,7 @@ fn a_fireball_crosses_a_generated_shoreline_in_both_directions() {
             reach: fireball.reach,
         };
         assert!(
-            can_cast_from(&scene, origin),
+            !scene.blocks_at(origin).areas,
             "caster on {}",
             material(origin)
         );

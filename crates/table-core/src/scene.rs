@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 mod balcony;
 mod roofs;
-pub use roofs::RoofEdit;
+pub use roofs::{RoofEdit, RoofMaterial};
 mod stairs;
 pub use balcony::{BalconyCell, BalconyEdge, BalconyMark, FloorPosition};
 pub use stairs::{Landing, Stair, StairPosition};
@@ -68,6 +68,19 @@ pub enum GateSide {
 }
 
 impl GateSide {
+    #[must_use]
+    pub fn nearest_edge(x: f32, y: f32) -> Self {
+        [
+            (x, Self::West),
+            (1.0 - x, Self::East),
+            (y, Self::North),
+            (1.0 - y, Self::South),
+        ]
+        .into_iter()
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map_or(Self::North, |entry| entry.1)
+    }
+
     #[must_use]
     pub const fn opposite(self) -> Self {
         match self {
@@ -405,6 +418,8 @@ pub struct FloorMap {
     balcony: std::collections::BTreeMap<CellPos, BalconyCell>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     roof_edits: std::collections::BTreeMap<CellPos, bool>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    roof_materials: std::collections::BTreeMap<CellPos, RoofMaterial>,
     #[serde(skip)]
     roof_cache: roofs::RoofCache,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -426,6 +441,7 @@ impl FloorMap {
             effects: Vec::new(),
             balcony: std::collections::BTreeMap::new(),
             roof_edits: std::collections::BTreeMap::new(),
+            roof_materials: std::collections::BTreeMap::new(),
             roof_cache: roofs::RoofCache::default(),
             floor_positions: Vec::new(),
         }
@@ -525,6 +541,7 @@ impl TryFrom<SceneIn> for Scene {
                 effects: data.effects,
                 balcony: std::collections::BTreeMap::new(),
                 roof_edits: std::collections::BTreeMap::new(),
+                roof_materials: std::collections::BTreeMap::new(),
                 roof_cache: roofs::RoofCache::default(),
                 floor_positions: Vec::new(),
             })],
@@ -678,6 +695,7 @@ impl Scene {
                         && a.objects == b.objects
                         && a.balcony == b.balcony
                         && a.roof_edits == b.roof_edits
+                        && a.roof_materials == b.roof_materials
                         && a.light_zones == b.light_zones)
             })
     }
@@ -699,50 +717,17 @@ impl Scene {
         true
     }
 
-    pub fn configure_floor(&mut self, name: &str, elevation_ft: i32, ceiling: Ceiling) -> bool {
+    pub fn rename_floor(&mut self, name: &str) -> bool {
         let name = name.trim();
-        if name.is_empty()
-            || !ceiling.valid()
-            || self.floors().enumerate().any(|(index, floor)| {
-                index != self.active_floor && floor.elevation_ft == elevation_ft
-            })
-        {
+        if name.is_empty() {
             return false;
         }
-        if self.details.elevation_ft != elevation_ft {
-            let previous = self.details.elevation_ft;
-            self.details.elevation_ft = elevation_ft;
-            let invalid = self.stairs.iter().any(|stair| {
-                let Some(index) = stair.ends.iter().position(|e| e.floor == self.active_floor)
-                else {
-                    return false;
-                };
-                let other = stair.ends[1 - index];
-                let other_height = self.floors[other.floor].details.elevation_ft;
-                !stair.positions.is_empty()
-                    && ((previous < other_height) != (elevation_ft < other_height)
-                        || stair.positions.iter().any(|p| p.feet >= stair.feet(self)))
-            });
-            if invalid {
-                self.details.elevation_ft = previous;
-                return false;
-            }
-        }
-        if self.details.name != name
-            || self.details.elevation_ft != elevation_ft
-            || self.details.ceiling != ceiling
-        {
-            self.details = FloorDetails {
-                name: name.to_owned(),
-                elevation_ft,
-                ceiling,
-            };
+        if self.floor().name != name {
+            name.clone_into(&mut self.details.name);
         }
         true
     }
 
-    /// Keeps storage indices stable while making floor spacing uniform. When the
-    /// ground storey is missing, its divider sits between two storeys.
     pub(crate) fn normalize_floor_stack(&mut self) {
         let mut order: Vec<_> = self
             .floors()
@@ -763,7 +748,9 @@ impl Scene {
                 - i32::try_from(below).unwrap_or_default())
                 * 30
                 + offset;
-            Arc::make_mut(&mut self.floors[index]).details.elevation_ft = height;
+            if self.floors[index].details.elevation_ft != height {
+                Arc::make_mut(&mut self.floors[index]).details.elevation_ft = height;
+            }
         }
         for i in 0..self.stairs.len() {
             let feet = self.stairs[i].feet(self);
@@ -784,7 +771,6 @@ impl Scene {
         if name.is_empty() {
             return None;
         }
-        self.normalize_floor_stack();
         let elevation_ft = self
             .floor()
             .elevation_ft
@@ -885,7 +871,11 @@ impl Scene {
         {
             Arc::make_mut(&mut self.cells)[partner].kind = CellKind::Gate { open };
         }
+        let changed_kind = self.cells[i].kind != cell.kind;
         Arc::make_mut(&mut self.cells)[i] = cell;
+        if changed_kind && !self.balcony().is_empty() {
+            self.trim_railings(pos);
+        }
         Ok(())
     }
 
@@ -1409,6 +1399,10 @@ impl FloorMap {
         self.floor_positions
             .iter_mut()
             .for_each(|p| shift(&mut p.pos));
+        self.roof_materials = std::mem::take(&mut self.roof_materials)
+            .into_iter()
+            .map(|(p, material)| (growth.translate(p), material))
+            .collect();
         self.roof_edits = std::mem::take(&mut self.roof_edits)
             .into_iter()
             .map(|(p, v)| (growth.translate(p), v))
@@ -1444,7 +1438,12 @@ impl FloorMap {
         if !self.light_zones.iter().all(|z| grid.contains(z.pos)) {
             return corrupt("a light zone lies outside the scene");
         }
-        if self.roof_edits.keys().any(|&pos| !grid.contains(pos)) {
+        if self
+            .roof_edits
+            .keys()
+            .chain(self.roof_materials.keys())
+            .any(|&pos| !grid.contains(pos))
+        {
             return corrupt("roof outside scene");
         }
         if !self.balcony.keys().all(|&pos| grid.contains(pos)) {

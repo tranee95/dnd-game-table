@@ -7,9 +7,7 @@ use bevy::window::PrimaryWindow;
 use table_core::grid::CellPos;
 use table_core::light::LightMap;
 use table_core::render::balcony_strokes;
-use table_core::render::{
-    LOWER_FACTOR, Palette, TavernView, View, cell_colors, fog_cover, light_shade, roof_color,
-};
+use table_core::render::{Palette, TavernView, View, cell_colors, fog_cover, light_shade};
 use table_core::scene::{BalconyCell, Scene};
 use table_core::spells::light_on_floor;
 
@@ -115,7 +113,7 @@ pub(super) fn spawn_lower_shade(
             .collect(),
     ));
     let mut fog = cell_image(scene);
-    let dim_alpha = 1.0 - (f32::from(LOWER_FACTOR) / 255.0).powf(2.2);
+    let dim_alpha = 1.0 - (f32::from(view.brightness(scene.active_floor())) / 255.0).powf(2.2);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let dim = (dim_alpha * 255.0).round() as u8;
     fog.data = Some(pixels(
@@ -129,7 +127,7 @@ pub(super) fn spawn_lower_shade(
                 } else if rgba[3] != 0 {
                     rgba
                 } else if view.roof_at(pos) {
-                    roof_color(pos)
+                    view.roof_color_at(pos)
                 } else {
                     [0, 0, 0, dim]
                 }
@@ -185,20 +183,40 @@ impl Marks<'_, '_, '_> {
         }
     }
 
-    fn stairs(&mut self, scene: &Scene, at: impl Fn(CellPos) -> Vec2, visible: impl Fn(CellPos) -> bool) {
+    fn stairs(
+        &mut self,
+        scene: &Scene,
+        at: impl Fn(CellPos) -> Vec2,
+        visible: impl Fn(CellPos) -> bool,
+    ) {
         for stair in scene.stairs() {
             let [bottom, top] = stair.ascending(scene);
             let up = bottom.floor == scene.active_floor();
             let end = if up { bottom } else { top };
-            if end.floor != scene.active_floor() || !visible(end.cell) { continue; }
+            if end.floor != scene.active_floor() || !visible(end.cell) {
+                continue;
+            }
             let center = at(end.cell);
-            self.rect(center, Vec2::new(0.76, 0.86) * self.side, -0.25, Color::srgb(0.16, 0.13, 0.10));
+            self.rect(
+                center,
+                Vec2::new(0.76, 0.86) * self.side,
+                -0.25,
+                Color::srgb(0.16, 0.13, 0.10),
+            );
             for i in 0_u8..5 {
                 let row = f32::from(i) / 4.0;
-                let shade = if up { 0.55 + 0.35 * row } else { 0.63 - 0.46 * row };
+                let shade = if up {
+                    0.55 + 0.35 * row
+                } else {
+                    0.63 - 0.46 * row
+                };
                 let width = if up { 0.66 } else { 0.66 - row * 0.20 };
-                self.rect(center + Vec2::Y * ((row - 0.5) * 0.68 * self.side),
-                    Vec2::new(width, 0.11) * self.side, -0.24, Color::srgb(shade, shade * 0.86, shade * 0.70));
+                self.rect(
+                    center + Vec2::Y * ((row - 0.5) * 0.68 * self.side),
+                    Vec2::new(width, 0.11) * self.side,
+                    -0.24,
+                    Color::srgb(shade, shade * 0.86, shade * 0.70),
+                );
             }
         }
     }
@@ -266,7 +284,9 @@ pub(in crate::table) fn redraw_annotations(
     for (pos, mark) in view.shown_balcony().filter(|(pos, _)| in_frame(*pos)) {
         paint.balcony(at(pos), mark, false, false);
     }
-    paint.stairs(active, at, |pos| in_frame(pos) && active.fog().is_revealed(active.grid(), pos));
+    paint.stairs(active, at, |pos| {
+        in_frame(pos) && active.fog().is_revealed(active.grid(), pos)
+    });
     for (cell, label) in table.session.table_stair_positions() {
         if in_frame(cell) {
             paint.position(at(cell) + Vec2::Y * side * 0.45, &label);

@@ -23,6 +23,7 @@ pub enum FloorProjection {
 pub struct TavernView<'a> {
     active: Cow<'a, Scene>,
     lower: Vec<Cow<'a, Scene>>,
+    brightness: Vec<u8>,
     upper: Option<Cow<'a, Scene>>,
 }
 
@@ -31,10 +32,14 @@ impl<'a> TavernView<'a> {
     pub fn new(scene: &'a Scene, floor: usize) -> Self {
         let active = scene.at_floor(floor);
         let mut lower = Vec::new();
+        let mut brightness = vec![255; scene.floors().len()];
+        let mut factor = 255_u32;
         let mut next = active.adjacent_floor(false);
         while let Some(index) = next {
             let map = scene.at_floor(index);
             next = map.adjacent_floor(false);
+            factor = (factor * u32::from(LOWER_FACTOR) + 127) / 255;
+            brightness[index] = u8::try_from(factor).unwrap_or_default();
             lower.push(map);
         }
         let upper = active
@@ -43,6 +48,7 @@ impl<'a> TavernView<'a> {
         Self {
             active,
             lower,
+            brightness,
             upper,
         }
     }
@@ -74,8 +80,22 @@ impl<'a> TavernView<'a> {
         self.active.active_floor()
     }
 
+    #[must_use]
+    pub fn brightness(&self, floor: usize) -> u8 {
+        self.brightness.get(floor).copied().unwrap_or(255)
+    }
+
     fn roof_on(&self, i: usize, pos: CellPos) -> bool {
-        self.lower[i].roof_cells().contains(&pos)
+        let level = &self.lower[i];
+        let above = if i == 0 {
+            &self.active
+        } else {
+            &self.lower[i - 1]
+        };
+        if above.balcony().get(&pos).is_some_and(|mark| mark.opening) {
+            return level.explicit_roof(pos);
+        }
+        level.roof_cells().contains(&pos)
     }
 
     #[must_use]
@@ -89,6 +109,20 @@ impl<'a> TavernView<'a> {
             .position(|level| level.active_floor() == source)
             .is_some_and(|i| self.roof_on(i, pos))
     }
+    #[must_use]
+    pub fn roof_color_at(&self, pos: CellPos) -> Rgba {
+        let floor = self.source_floor(pos);
+        match self
+            .lower_levels()
+            .find(|level| level.active_floor() == floor)
+            .map(|level| level.roof_material(pos))
+        {
+            Some(crate::scene::RoofMaterial::Slate) => [90, 103, 115, 255],
+            Some(crate::scene::RoofMaterial::Shingle) => [144, 108, 69, 255],
+            _ => roof_color(pos),
+        }
+    }
+
     #[must_use]
     pub fn active_surface(&self, pos: CellPos) -> bool {
         self.active.active_surface_at(pos, !self.lower.is_empty())
@@ -215,9 +249,9 @@ impl<'a> TavernView<'a> {
                 *target = if !level.fog().is_revealed(level.grid(), pos) {
                     fog
                 } else if self.roof_at(pos) {
-                    roof_color(pos)
+                    self.roof_color_at(pos)
                 } else {
-                    dim_lower(source)
+                    dim_lower(source, self.brightness(level.active_floor()))
                 };
             }
         }
@@ -262,7 +296,7 @@ pub fn balcony_strokes(mark: BalconyCell, overhead: bool, editing: bool) -> Vec<
             color: [196, 135, 71, if overhead { 61 } else { 102 }],
         });
     }
-    if mark.opening {
+    if mark.opening && editing {
         for y in [-0.28, 0.28] {
             strokes.push(BalconyStroke {
                 center: [0.0, y],
@@ -296,7 +330,17 @@ pub fn balcony_strokes(mark: BalconyCell, overhead: bool, editing: bool) -> Vec<
             });
         };
         match edge {
-            BalconyEdge::Railing => stroke(0.0, 0.9, 0.08, rail),
+            BalconyEdge::Railing | BalconyEdge::IronRailing | BalconyEdge::StoneRailing => {
+                let (base, cap, width) = match edge {
+                    BalconyEdge::IronRailing => ([52, 59, 64, 255], [147, 154, 151, 255], 0.045),
+                    BalconyEdge::StoneRailing => ([106, 101, 96, 255], [205, 196, 174, 255], 0.12),
+                    _ => ([118, 73, 44, 255], rail, 0.085),
+                };
+                stroke(0.0, 1.0, width, base);
+                for offset in [-0.44, 0.0, 0.44] {
+                    stroke(offset, width * 1.35, width * 1.65, cap);
+                }
+            }
             BalconyEdge::Open => {
                 for offset in [-0.3, 0.0, 0.3] {
                     stroke(offset, 0.16, 0.035, rail);
@@ -328,10 +372,9 @@ pub fn roof_color(pos: CellPos) -> Rgba {
 }
 
 #[must_use]
-pub fn dim_lower(mut color: Rgba) -> Rgba {
+pub fn dim_lower(mut color: Rgba, factor: u8) -> Rgba {
     for channel in &mut color[..3] {
-        *channel =
-            u8::try_from(u16::from(*channel) * u16::from(LOWER_FACTOR) / 255).unwrap_or_default();
+        *channel = u8::try_from(u16::from(*channel) * u16::from(factor) / 255).unwrap_or_default();
     }
     color
 }

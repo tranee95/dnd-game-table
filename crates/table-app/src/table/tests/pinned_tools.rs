@@ -53,6 +53,11 @@ fn floor_shortcuts_work_once_and_keep_each_live_campaign_tab_open() {
         click_rect(&mut app, gm, rect);
         let selected = (tab + 1) % 3;
         click_rect(&mut app, gm, stack);
+        assert!(
+            app.world().resource::<gm_menu::GmMenu>().floor_popup,
+            "stack failed to open on tab {tab}"
+        );
+        click_floor_row(&mut app, gm, Command::SelectFloor(selected), false);
         let session = &app.world().resource::<Table>().session;
         assert_eq!(session.scene.active_floor(), selected);
         assert_eq!(session.table_floor(), tab);

@@ -31,29 +31,6 @@ pub fn new_scene_size(text: &str) -> Option<crate::grid::GridSize> {
     crate::grid::GridSize::new(cols, rows).ok()
 }
 
-/// Parses the ceiling field of the scene or floor dialog.
-#[must_use]
-pub fn ceiling_height(text: &str, open_sky: bool) -> Option<crate::scene::Ceiling> {
-    use crate::scene::Ceiling;
-    if open_sky {
-        return Some(Ceiling::OpenSky);
-    }
-    let text = text.trim();
-    let ceiling = if text.is_empty() {
-        Ceiling::default()
-    } else {
-        Ceiling::Feet(text.parse().ok()?)
-    };
-    ceiling.valid().then_some(ceiling)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SceneField {
-    Size,
-    Ceiling,
-    OpenSky,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FloorAction {
     Below,
@@ -62,8 +39,6 @@ pub enum FloorAction {
     AddBelow,
     Delete,
     Rename,
-    Elevation,
-    Ceiling,
     ToggleContour,
     ShowOnTable,
     Preview,
@@ -79,8 +54,6 @@ impl FloorAction {
             Self::AddBelow => crate::tr!("Создать этаж ниже…", "Create floor below…"),
             Self::Delete => crate::tr!("Удалить выбранный этаж…", "Delete selected floor…"),
             Self::Rename => crate::tr!("Имя этажа", "Floor name"),
-            Self::Elevation => crate::tr!("Отметка пола, футы", "Floor elevation, feet"),
-            Self::Ceiling => crate::tr!("Высота потолка, футы", "Ceiling height, feet"),
             Self::Preview => crate::tr!("Предпросмотр", "Preview"),
             Self::ShowOnTable => crate::tr!("Показать этаж на столе", "Show floor on table"),
             Self::ToggleContour => crate::tr!("Контур нижнего этажа", "Lower floor outline"),
@@ -89,97 +62,13 @@ impl FloorAction {
 }
 
 #[must_use]
-pub fn new_scene_fields(r: TileRect) -> [(SceneField, TileRect); 3] {
-    let field = TileRect {
+pub fn new_scene_size_rect(r: TileRect) -> TileRect {
+    TileRect {
         x: r.x + MARGIN,
         y: r.y + 63.0,
         w: r.w - 2.0 * MARGIN,
         h: 32.0,
-    };
-    let ceiling = TileRect {
-        y: r.y + 127.0,
-        w: field.w * 0.37,
-        ..field
-    };
-    let toggle = TileRect {
-        x: ceiling.x + ceiling.w + 12.0,
-        w: field.w - ceiling.w - 12.0,
-        ..ceiling
-    };
-    [
-        (SceneField::Size, field),
-        (SceneField::Ceiling, ceiling),
-        (SceneField::OpenSky, toggle),
-    ]
-}
-
-#[must_use]
-pub fn floor_panel_buttons(r: TileRect) -> [(FloorAction, TileRect); 9] {
-    use FloorAction::{Above, Add, Below, Ceiling, Elevation, Rename, ToggleContour};
-    let half = TileRect {
-        x: r.x + MARGIN,
-        y: r.y + 122.0,
-        w: (r.w - 2.0 * MARGIN - 10.0) / 2.0,
-        h: 32.0,
-    };
-    let right = TileRect {
-        x: half.x + half.w + 10.0,
-        ..half
-    };
-    [
-        (Below, half),
-        (Above, right),
-        (
-            Rename,
-            TileRect {
-                y: half.y + 38.0,
-                ..half
-            },
-        ),
-        (
-            Elevation,
-            TileRect {
-                y: half.y + 38.0,
-                ..right
-            },
-        ),
-        (
-            Ceiling,
-            TileRect {
-                y: half.y + 76.0,
-                ..half
-            },
-        ),
-        (
-            Add,
-            TileRect {
-                y: half.y + 76.0,
-                ..right
-            },
-        ),
-        (
-            FloorAction::ShowOnTable,
-            TileRect {
-                y: half.y + 152.0,
-                ..half
-            },
-        ),
-        (
-            FloorAction::Preview,
-            TileRect {
-                y: half.y + 152.0,
-                ..right
-            },
-        ),
-        (
-            ToggleContour,
-            TileRect {
-                y: half.y + 114.0,
-                w: r.w - 2.0 * MARGIN,
-                ..half
-            },
-        ),
-    ]
+    }
 }
 
 const START_BUTTON: (f32, f32) = (380.0, 70.0);
