@@ -15,7 +15,7 @@ pub const STATUS_LINE_HEIGHT: f32 = 32.0;
 
 /// Floor shortcuts occupy the upper row of the footer, outside the map.
 #[must_use]
-pub fn floor_buttons(height: f32) -> [(crate::menu::Command, Rect); 2] {
+pub fn floor_buttons(height: f32) -> [(crate::menu::Command, Rect); 3] {
     let button = |x| Rect {
         x,
         y: height - STATUS_HEIGHT + 3.0,
@@ -24,7 +24,8 @@ pub fn floor_buttons(height: f32) -> [(crate::menu::Command, Rect); 2] {
     };
     [
         (crate::menu::Command::CycleFloor, button(8.0)),
-        (crate::menu::Command::ShowFloor, button(50.0)),
+        (crate::menu::Command::CycleFloorContours, button(50.0)),
+        (crate::menu::Command::ShowFloor, button(92.0)),
     ]
 }
 

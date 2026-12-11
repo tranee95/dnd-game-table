@@ -312,13 +312,22 @@ pub(super) fn redraw_bar(
         "У мастера: {gm_floor}   ·   На столе: {shown_floor}",
         "GM: {gm_floor}   ·   On table: {shown_floor}"
     );
+    let contour_hint = match (
+        table.session.show_lower_floor,
+        table.session.show_upper_floor,
+    ) {
+        (false, false) => crate::tr!("Контуры стен: выключены", "Wall outlines: off"),
+        (true, false) => crate::tr!("Контуры стен: этаж ниже", "Wall outlines: floor below"),
+        (false, true) => crate::tr!("Контуры стен: этаж выше", "Wall outlines: floor above"),
+        (true, true) => crate::tr!("Контуры стен: оба этажа", "Wall outlines: both floors"),
+    };
     // Everything drawn goes into the key: the buttons, the swatches' textures, the hover.
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let key = (
         window.width() as u32,
         window.height() as u32,
         format!(
-            "{buttons:?}{:?}{}{:?}{line}{floor_line}",
+            "{buttons:?}{:?}{}{:?}{line}{floor_line}{contour_hint}",
             bar.hover, table.session.look, table.session.paint
         ),
     );
@@ -449,21 +458,25 @@ pub(super) fn redraw_bar(
         }
     };
     for (command, r) in table_core::layout::floor_buttons(window.height()) {
-        let color = if bar.hover == Some(Hover::Floor(command)) {
+        let color = if command == Command::CycleFloorContours
+            && (table.session.show_lower_floor || table.session.show_upper_floor)
+        {
+            BUTTON_ON
+        } else if bar.hover == Some(Hover::Floor(command)) {
             BUTTON_HOVER
         } else {
             BUTTON
         };
         rect(&mut commands, r, color, Z_BAR + 0.1);
         let at = to_world(r.x + r.w / 2.0, r.y + r.h / 2.0);
-        let picture = if command == Command::CycleFloor {
-            Icon::Stack
-        } else {
-            Icon::Eye
+        let picture = match command {
+            Command::CycleFloor => Icon::Stack,
+            Command::CycleFloorContours => Icon::Room,
+            _ => Icon::Eye,
         };
         icon(&mut commands, picture, at.x, at.y, EYE_ICON_PX, ICON_INK);
     }
-    let (_, eye) = table_core::layout::floor_buttons(window.height())[1];
+    let (_, eye) = table_core::layout::floor_buttons(window.height())[2];
     text(
         &mut commands,
         &floor_line,
@@ -609,6 +622,8 @@ pub(super) fn redraw_bar(
                             "Выбор этажа · ПКМ: управление",
                             "Floor selection · right click: manage"
                         )
+                    } else if command == Command::CycleFloorContours {
+                        contour_hint
                     } else {
                         crate::tr!("Показать этаж на столе", "Show floor on table")
                     },

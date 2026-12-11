@@ -45,7 +45,7 @@ pub struct RedrawState {
     scene: Option<Scene>,
     spells: Vec<PlacedSpell>,
     viewport: Option<Viewport>,
-    lower_contour: bool,
+    contours: [bool; 2],
     table_floor: usize,
     table_spells: Vec<Vec<PlacedSpell>>,
 }
@@ -124,16 +124,23 @@ impl RedrawState {
             .scene
             .as_ref()
             .is_none_or(|old| old.active_floor() != scene.active_floor());
-        let contour_changed = self.lower_contour != session.show_lower_floor
-            || session.show_lower_floor
-                && self.scene.as_ref().is_none_or(|old| {
-                    match (old.lower_floor_cells(), scene.lower_floor_cells()) {
-                        (Some(old), Some(new)) => !std::ptr::eq(old, new) && old != new,
-                        (None, None) => false,
-                        _ => true,
-                    }
-                });
-        self.lower_contour = session.show_lower_floor;
+        let contours = [session.show_lower_floor, session.show_upper_floor];
+        let contour_changed = self.contours != contours
+            || contours.iter().enumerate().any(|(i, enabled)| {
+                let above = i == 1;
+                *enabled
+                    && self.scene.as_ref().is_none_or(|old| {
+                        match (
+                            old.adjacent_floor_cells(above),
+                            scene.adjacent_floor_cells(above),
+                        ) {
+                            (Some(old), Some(new)) => !std::ptr::eq(old, new) && old != new,
+                            (None, None) => false,
+                            _ => true,
+                        }
+                    })
+            });
+        self.contours = contours;
         let cells = floor_changed
             || self
                 .scene
@@ -222,27 +229,24 @@ impl RedrawState {
     }
 }
 
-/// Boundary segments of the nearest lower floor, in common grid coordinates.
-pub fn lower_floor_edges(
+/// Wall boundaries on the immediately adjacent floor in common grid coordinates.
+pub fn adjacent_wall_edges(
     scene: &Scene,
+    above: bool,
     cols: std::ops::Range<u32>,
     rows: std::ops::Range<u32>,
 ) -> impl Iterator<Item = (CellPos, CellPos)> + '_ {
     let grid = scene.grid();
-    let lower = scene.lower_floor_cells();
+    let neighbor = scene.adjacent_floor_cells(above);
     let kind = move |x, y| {
         let pos = CellPos::new(x, y);
-        let cell = lower
+        let cell = neighbor
             .filter(|_| grid.contains(pos))
             .and_then(|cells| cells.get((y * grid.cols() + x) as usize));
-        cell.map_or(0, |cell| match cell.kind {
-            CellKind::Void => 0,
-            CellKind::Floor | CellKind::Breach => 1,
-            _ => 2,
-        })
+        cell.is_some_and(|cell| cell.kind.is_partition() && cell.kind != CellKind::Breach)
     };
     rows.flat_map(move |y| cols.clone().map(move |x| (x, y)))
-        .filter(move |_| lower.is_some())
+        .filter(move |_| neighbor.is_some())
         .flat_map(move |(x, y)| {
             let at = kind(x, y);
             let nw = CellPos::new(x, y);
@@ -250,8 +254,8 @@ pub fn lower_floor_edges(
             let sw = CellPos::new(x, y + 1);
             let se = CellPos::new(x + 1, y + 1);
             [
-                (x == 0 && at != 0).then_some((nw, sw)),
-                (y == 0 && at != 0).then_some((nw, ne)),
+                (x == 0 && at).then_some((nw, sw)),
+                (y == 0 && at).then_some((nw, ne)),
                 (at != kind(x + 1, y)).then_some((ne, se)),
                 (at != kind(x, y + 1)).then_some((sw, se)),
             ]

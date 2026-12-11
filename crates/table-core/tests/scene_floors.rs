@@ -155,7 +155,7 @@ fn gallery_edits_and_growth_keep_floors_independent_and_aligned() {
 #[test]
 fn lower_floor_outline_is_only_invalidated_for_the_gm() {
     use table_core::calibration::Calibration;
-    use table_core::render::{RedrawChanges, RedrawState, lower_floor_edges};
+    use table_core::render::{RedrawChanges, RedrawState, adjacent_wall_edges};
     use table_core::session::Session;
     use table_core::viewport::{ScreenSize, Viewport};
 
@@ -188,8 +188,8 @@ fn lower_floor_outline_is_only_invalidated_for_the_gm() {
             ..RedrawChanges::default()
         }
     );
-    let edges: Vec<_> = lower_floor_edges(&session.scene, 0..2, 0..1).collect();
-    assert_eq!(edges.len(), 7);
+    let edges: Vec<_> = adjacent_wall_edges(&session.scene, false, 0..2, 0..1).collect();
+    assert_eq!(edges.len(), 4);
     assert!(edges.contains(&(CellPos::new(1, 0), CellPos::new(1, 1))));
     assert_eq!(session.viewport, viewport);
 }

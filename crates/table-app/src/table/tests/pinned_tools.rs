@@ -46,7 +46,7 @@ fn floor_shortcuts_work_once_and_keep_each_live_campaign_tab_open() {
         );
     app.update();
     let dock = super::super::campaign_panel::layout(1280.0, 720.0, true, false);
-    let [stack, eye] = table_core::layout::floor_buttons(720.0)
+    let [stack, _, eye] = table_core::layout::floor_buttons(720.0)
         .map(|(_, Rect { x, y, w, h })| TileRect { x, y, w, h });
     click_rect(&mut app, gm, dock.tab);
     for (tab, rect) in dock.tabs.into_iter().enumerate() {

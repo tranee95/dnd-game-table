@@ -134,7 +134,7 @@ fn quick_floor_buttons_switch_gm_then_show_the_floor_behind_the_curtain() {
     session.select_floor(0);
     session.curtain.close();
     let viewport = session.viewport;
-    let [(_, stack), (_, eye)] = table_core::layout::floor_buttons(720.0);
+    let [(_, stack), _, (_, eye)] = table_core::layout::floor_buttons(720.0);
     let click = |app: &mut App, r: table_core::toolbar::Rect| {
         app.world_mut()
             .get_mut::<Window>(window)
@@ -963,7 +963,7 @@ fn click_rect(app: &mut App, window: Entity, r: table_core::registry::TileRect) 
 fn floor_button(app: &mut App, window: Entity, action: table_core::screens::FloorAction) {
     use table_core::screens::FloorAction;
     app.update();
-    let [(_, stack), (_, eye)] = table_core::layout::floor_buttons(720.0);
+    let [(_, stack), _, (_, eye)] = table_core::layout::floor_buttons(720.0);
     let command = Command::FloorAction(action);
     match action {
         FloorAction::ShowOnTable => {

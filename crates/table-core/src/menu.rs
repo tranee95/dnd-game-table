@@ -114,6 +114,7 @@ pub enum Command {
     ToRegistry,
     FloorAction(crate::screens::FloorAction),
     CycleFloor,
+    CycleFloorContours,
     SelectFloor(usize),
     ShowFloor,
     FloorPosition(CellPos),

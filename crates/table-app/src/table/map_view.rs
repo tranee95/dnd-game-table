@@ -357,8 +357,15 @@ pub(super) fn redraw_gm_map(
         (x1.ceil() as u32).min(grid.cols()),
         (y1.ceil() as u32).min(grid.rows()),
     );
-    if rebuild_geometry && table.session.show_lower_floor {
-        draw_lower_floor_outline(&mut commands, &mut images, scene, &view, window);
+    if rebuild_geometry {
+        for (above, enabled) in [
+            (false, table.session.show_lower_floor),
+            (true, table.session.show_upper_floor),
+        ] {
+            if enabled {
+                draw_floor_outline(&mut commands, &mut images, scene, &view, window, above);
+            }
+        }
     }
     if rebuild_geometry
         && gm_view.layers.shows(Layer::Props)
@@ -708,14 +715,15 @@ fn project_gm_pixels(
 }
 
 /// Draws one GM-only texture regardless of the number of lower-floor edges.
-fn draw_lower_floor_outline(
+fn draw_floor_outline(
     commands: &mut Commands,
     images: &mut Assets<Image>,
     scene: &Scene,
     view: &GmMapView,
     window: &Window,
+    above: bool,
 ) {
-    if scene.adjacent_floor(false).is_none() {
+    if scene.adjacent_floor(above).is_none() {
         return;
     }
     let grid = scene.grid();
@@ -739,8 +747,9 @@ fn draw_lower_floor_outline(
         index.min(pixels - 1) as usize
     };
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let edges = table_core::render::lower_floor_edges(
+    let edges = table_core::render::adjacent_wall_edges(
         scene,
+        above,
         (x0 as u32).saturating_sub(1)..x1.ceil() as u32,
         (y0 as u32).saturating_sub(1)..y1.ceil() as u32,
     );
@@ -753,8 +762,16 @@ fn draw_lower_floor_outline(
         let first = axis(y0, y1, height, y) * pitch + axis(x0, x1, width, x);
         let last = axis(y0, y1, height, bottom) * pitch + axis(x0, x1, width, right);
         let stride = if start.x == end.x { pitch } else { 1 };
-        for index in (first..=last).step_by(stride) {
-            pixels[index * 4..index * 4 + 4].copy_from_slice(&[196, 217, 240, 115]);
+        for (offset, index) in (first..=last).step_by(stride).enumerate() {
+            if above && offset % 8 >= 4 {
+                continue;
+            }
+            let color = if above {
+                [255, 177, 80, 225]
+            } else {
+                [158, 212, 255, 200]
+            };
+            pixels[index * 4..index * 4 + 4].copy_from_slice(&color);
         }
     }
     let mut image = Image::new(
@@ -773,7 +790,11 @@ fn draw_lower_floor_outline(
     sprite.custom_size = Some(size);
     let x = left + x0 * cell + (size.x - window.width()) / 2.0;
     let y = (window.height() - size.y) / 2.0 - top - y0 * cell;
-    commands.spawn((GmTile, sprite, Transform::from_xyz(x, y, Z_GRID + 0.01)));
+    commands.spawn((
+        GmTile,
+        sprite,
+        Transform::from_xyz(x, y, Z_GRID + if above { 0.02 } else { 0.01 }),
+    ));
 }
 
 /// A see-through picture of the prop or effect the left button puts down, on the cell under

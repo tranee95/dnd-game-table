@@ -73,6 +73,7 @@ struct UndoStep {
 pub struct Session {
     pub scene: Scene,
     pub show_lower_floor: bool,
+    pub show_upper_floor: bool,
     table_floor: usize,
     inactive_floor_spells: FloorSpells,
     before_inactive: Option<FloorSpells>,
@@ -152,6 +153,7 @@ impl Session {
             table_floor: scene.active_floor(),
             scene,
             show_lower_floor: false,
+            show_upper_floor: false,
             inactive_floor_spells: FloorSpells::default(),
             before_inactive: None,
             history: std::collections::VecDeque::new(),
@@ -218,6 +220,7 @@ impl Session {
         self.table_floor = scene.active_floor();
         self.scene = scene;
         self.show_lower_floor = false;
+        self.show_upper_floor = false;
         self.pending_stair = None;
         self.inactive_floor_spells.clear();
         self.showing_image = false;
@@ -1546,6 +1549,19 @@ impl Session {
             | Command::FloorPosition(_) => self.wants = Some(command),
             Command::SelectFloor(floor) => {
                 self.select_floor(floor);
+            }
+            Command::CycleFloorContours => {
+                let below = self.scene.adjacent_floor(false).is_some();
+                let above = self.scene.adjacent_floor(true).is_some();
+                let modes = [(false, false), (true, false), (false, true), (true, true)];
+                let current = usize::from(below && self.show_lower_floor)
+                    + 2 * usize::from(above && self.show_upper_floor);
+                if let Some(next) = (1..=4)
+                    .map(|step| modes[(current + step) % 4])
+                    .find(|&(low, high)| (!low || below) && (!high || above))
+                {
+                    (self.show_lower_floor, self.show_upper_floor) = next;
+                }
             }
             Command::CycleFloor => {
                 self.cycle_floor();

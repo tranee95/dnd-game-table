@@ -838,7 +838,11 @@ impl Scene {
     }
 
     pub(crate) fn lower_floor_cells(&self) -> Option<&[Cell]> {
-        Some(&self.floors[self.adjacent_floor(false)?].cells)
+        self.adjacent_floor_cells(false)
+    }
+
+    pub(crate) fn adjacent_floor_cells(&self, above: bool) -> Option<&[Cell]> {
+        Some(&self.floors[self.adjacent_floor(above)?].cells)
     }
 
     #[must_use]
