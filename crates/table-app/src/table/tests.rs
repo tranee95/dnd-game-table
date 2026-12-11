@@ -750,6 +750,93 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
 }
 
 #[test]
+fn registry_creates_named_scenes_and_renames_the_saved_entry() {
+    use table_core::screens::{
+        RegistryButton, RegistryMode, TileAction, header_buttons, menu_rects, tile_actions,
+        tiles_layout,
+    };
+    use table_core::store::{load_registry, read_scene, scene_path};
+
+    let (mut app, window) = editor();
+    let root = tempfile::tempdir().unwrap();
+    let lib = library::Library::new(root.path());
+    let dir = lib.dir.clone();
+    std::fs::create_dir_all(&dir).unwrap();
+    app.insert_resource(lib).insert_resource(Screen::Registry);
+    app.update();
+
+    let (_, _, create) = header_buttons(1280.0, RegistryMode::Browse, 0)
+        .into_iter()
+        .find(|(button, _, _)| *button == RegistryButton::NewScene)
+        .unwrap();
+    click_rect(&mut app, window, create);
+    assert!(matches!(
+        app.world().resource::<library::Library>().dialog,
+        Some(library::Dialog::NewScene(_))
+    ));
+    press(&mut app, window, KeyCode::Enter, "");
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Registry);
+    assert!(load_registry(&dir).0.is_empty());
+    press(&mut app, window, KeyCode::Escape, "");
+    assert!(app.world().resource::<library::Library>().dialog.is_none());
+    assert!(load_registry(&dir).0.is_empty());
+
+    click_rect(&mut app, window, create);
+    let title = "Мост: север";
+    press(&mut app, window, KeyCode::KeyM, title);
+    press(&mut app, window, KeyCode::Enter, "");
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Edit);
+    assert_eq!(app.world().resource::<Table>().session.scene.name, title);
+
+    let (loaded, errors) = load_registry(&dir);
+    assert!(errors.is_empty());
+    let [(entry, original)] = loaded.as_slice() else {
+        panic!("expected one saved scene");
+    };
+    assert_eq!(original.name, title);
+    assert_eq!(entry.file, "Мост_ север");
+    let path = scene_path(&dir, &entry.file);
+
+    app.insert_resource(Screen::Registry);
+    app.update();
+    let tile = tiles_layout(1280.0, 720.0, 1, 0.0).rect(0);
+    let cursor = Vec2::new(tile.x + tile.w / 2.0, tile.y + tile.h / 2.0);
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(cursor));
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset(MouseButton::Right);
+    let actions = tile_actions(false);
+    let rename = actions
+        .iter()
+        .position(|&action| action == TileAction::Rename)
+        .unwrap();
+    click_rect(
+        &mut app,
+        window,
+        menu_rects(cursor.x, cursor.y, actions.len(), 1280.0, 720.0)[rename],
+    );
+    for _ in title.chars() {
+        press(&mut app, window, KeyCode::Backspace, "");
+    }
+    press(&mut app, window, KeyCode::KeyM, "Мост: юг");
+    press(&mut app, window, KeyCode::Enter, "");
+
+    let saved = read_scene(&path).unwrap();
+    let mut expected = original.clone();
+    expected.name = "Мост: юг".to_owned();
+    assert_eq!(saved.name, expected.name);
+    assert!(saved.same_content(&expected));
+    assert_eq!(load_registry(&dir).0.len(), 1);
+}
+
+#[test]
 #[allow(clippy::too_many_lines)]
 fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     use table_core::campaign::Campaign;
