@@ -252,7 +252,7 @@ fn fireball_from_gallery_is_previewed_before_applying_once() {
     let session = &app.world().resource::<Table>().session;
     assert_eq!(session.spells.len(), 1);
     assert!(session.spells[0].cells.contains(&caster));
-    assert!(session.spells_on_floor(0).is_empty());
+    assert_eq!(session.spells_on_floor(0), []);
 }
 
 fn click_map(app: &mut App) {
