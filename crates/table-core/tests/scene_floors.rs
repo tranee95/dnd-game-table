@@ -486,3 +486,14 @@ fn embedded_stair_position_migrates_like_the_standalone_copy() {
         campaign
     );
 }
+
+#[test]
+fn adjacent_insert_preserves_floor_indices_and_uniform_height() {
+    let mut scene = scene_from_ron(include_str!("fixtures/scene_v11_floor_stack.ron")).unwrap();
+    let upper = scene.add_floor_above("Middle").unwrap();
+    assert_eq!(scene.floor().elevation_ft, 30);
+    assert_eq!(scene.at_floor(1).floor().elevation_ft, 60);
+    assert_eq!(scene.adjacent_floor(true), Some(1));
+    assert_eq!(scene.stairs()[0].ends[1].floor, 1);
+    assert_eq!(scene.active_floor(), upper);
+}
