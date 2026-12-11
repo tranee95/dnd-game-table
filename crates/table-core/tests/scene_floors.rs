@@ -112,7 +112,7 @@ fn gallery_edits_and_growth_keep_floors_independent_and_aligned() {
     assert!(scene.configure_floor("Hall", 0, Ceiling::Feet(20)));
     let gallery = scene.add_floor_above("Gallery").unwrap();
     assert_eq!(scene.active_floor(), gallery);
-    assert_eq!(scene.floor().elevation_ft, 20);
+    assert_eq!(scene.floor().elevation_ft, 30);
     assert!(scene.configure_floor("Gallery", 10, Ceiling::OpenSky));
     let origin = CellPos::new(0, 0);
     assert_eq!(scene.cell(origin).unwrap().kind, CellKind::Void);

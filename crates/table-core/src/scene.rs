@@ -775,21 +775,20 @@ impl Scene {
 
     /// Creates an empty floor with the same grid and selects it.
     pub fn add_floor_above(&mut self, name: &str) -> Option<usize> {
+        self.insert_floor(name, true)
+    }
+
+    /// Appends storage while inserting immediately next to the selected storey.
+    pub fn insert_floor(&mut self, name: &str, above: bool) -> Option<usize> {
         let name = name.trim();
         if name.is_empty() {
             return None;
         }
-        let height = match self.details.ceiling {
-            Ceiling::Feet(feet) => i64::from(feet),
-            Ceiling::OpenSky => i64::from(DEFAULT_CEILING_FT),
-        };
-        let mut elevation_ft = i32::try_from(i64::from(self.details.elevation_ft) + height).ok()?;
-        while self
-            .floors()
-            .any(|floor| floor.elevation_ft == elevation_ft)
-        {
-            elevation_ft = elevation_ft.checked_add(1)?;
-        }
+        self.normalize_floor_stack();
+        let elevation_ft = self
+            .floor()
+            .elevation_ft
+            .checked_add(if above { 1 } else { -1 })?;
         let mut floor = FloorMap::empty(self.grid);
         name.clone_into(&mut floor.details.name);
         floor.details.elevation_ft = elevation_ft;
@@ -797,6 +796,7 @@ impl Scene {
         Arc::make_mut(&mut floor.fog).set_all(self.grid, true);
         self.active_floor = self.floors.len();
         self.floors.push(Arc::new(floor));
+        self.normalize_floor_stack();
         Some(self.active_floor)
     }
 
