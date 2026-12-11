@@ -551,6 +551,7 @@ pub const MENU_WIDTH: f32 = 460.0;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MenuLayout {
     pub left: f32,
+    pub column_width: f32,
     pub top: f32,
     pub rows: usize,
     /// Lines in one column: a menu taller than the window wraps into more columns.
@@ -561,6 +562,18 @@ impl MenuLayout {
     /// Opens the menu with its corner at the click, moved so it stays inside the window.
     #[must_use]
     pub fn place(x: f32, y: f32, rows: usize, window_width: f32, window_height: f32) -> Self {
+        Self::place_with_width(x, y, rows, window_width, window_height, MENU_WIDTH)
+    }
+
+    #[must_use]
+    pub fn place_with_width(
+        x: f32,
+        y: f32,
+        rows: usize,
+        window_width: f32,
+        window_height: f32,
+        column_width: f32,
+    ) -> Self {
         // A window too small for even one line still gets a one-line column.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let fit = (window_height / ROW_HEIGHT).max(1.0) as usize;
@@ -568,6 +581,7 @@ impl MenuLayout {
             left: 0.0,
             top: 0.0,
             rows,
+            column_width,
             per_column: rows.min(fit).max(1),
         };
         layout.left = x.min(window_width - layout.width()).max(0.0);
@@ -583,7 +597,7 @@ impl MenuLayout {
     #[must_use]
     pub fn width(&self) -> f32 {
         #[allow(clippy::cast_precision_loss)]
-        let width = self.columns() as f32 * MENU_WIDTH;
+        let width = self.columns() as f32 * self.column_width;
         width
     }
 
@@ -592,7 +606,7 @@ impl MenuLayout {
     pub fn row_corner(&self, row: usize) -> (f32, f32) {
         #[allow(clippy::cast_precision_loss)]
         let corner = (
-            self.left + (row / self.per_column) as f32 * MENU_WIDTH,
+            self.left + (row / self.per_column) as f32 * self.column_width,
             self.top + (row % self.per_column) as f32 * ROW_HEIGHT,
         );
         corner
@@ -616,7 +630,7 @@ impl MenuLayout {
         // Checked to be on the menu, so both are small and not negative.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let (column, line) = (
-            ((x - self.left) / MENU_WIDTH) as usize,
+            ((x - self.left) / self.column_width) as usize,
             ((y - self.top) / ROW_HEIGHT) as usize,
         );
         let row = column * self.per_column + line.min(self.per_column - 1);

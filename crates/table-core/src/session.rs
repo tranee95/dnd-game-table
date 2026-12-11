@@ -350,6 +350,8 @@ impl Session {
         self.try_insert_floor(name, true, check)
     }
 
+    /// # Errors
+    /// Returns the candidate save check error before changing the scene.
     pub fn try_insert_floor<E>(
         &mut self,
         name: &str,

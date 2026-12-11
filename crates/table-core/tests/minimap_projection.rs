@@ -183,6 +183,7 @@ fn intentional_opening_looks_past_inferred_roofs_but_an_authored_roof_stops_it()
     let view = TavernView::new(&scene, top);
     assert_eq!(view.source_floor(p), 0);
     assert!(!view.roof_at(p));
+    assert!(!view.roof_footprint(0).contains(&p));
     scene.edit_roof(mid, p, RoofEdit::AddCell);
     let view = TavernView::new(&scene, top);
     assert_eq!(view.source_floor(p), mid);

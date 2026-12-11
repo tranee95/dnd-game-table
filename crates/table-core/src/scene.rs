@@ -728,6 +728,20 @@ impl Scene {
         true
     }
 
+    pub(crate) fn verify_floor_spacing(&self) -> Result<(), crate::files::FileError> {
+        let mut heights: Vec<_> = self.floors().map(|f| f.elevation_ft).collect();
+        heights.sort_unstable();
+        if heights
+            .windows(2)
+            .any(|pair| pair[1].abs_diff(pair[0]) != 30)
+        {
+            return Err(crate::files::FileError::Invalid(
+                "adjacent floors must be 30 feet apart".into(),
+            ));
+        }
+        Ok(())
+    }
+
     pub(crate) fn normalize_floor_stack(&mut self) {
         let mut order: Vec<_> = self
             .floors()
@@ -737,10 +751,9 @@ impl Scene {
         order.sort_unstable();
         let below = order.partition_point(|(height, _)| *height < 0);
         let offset = match order.get(below) {
-            Some((0, _)) => 0,
+            Some((0, _)) | None => 0,
             Some(_) if below == 0 => 30,
             Some(_) => 15,
-            None => 0,
         };
         for (rank, (_, index)) in order.into_iter().enumerate() {
             // The serialized file limit bounds the number of floors below i32::MAX / 30.

@@ -935,6 +935,7 @@ fn click_rect(app: &mut App, window: Entity, r: table_core::registry::TileRect) 
 
 fn floor_button(app: &mut App, window: Entity, action: table_core::screens::FloorAction) {
     use table_core::screens::FloorAction;
+    app.update();
     let [(_, stack), (_, eye)] = table_core::layout::floor_buttons(720.0);
     let command = Command::FloorAction(action);
     match action {

@@ -534,3 +534,13 @@ fn previous_material_formats_load_and_edited_roofs_and_edges_round_trip() {
     scene.select_floor(0);
     assert_eq!(scene.roof_material(pos), RoofMaterial::Slate);
 }
+
+#[test]
+fn current_formats_reject_an_irregular_floor_interval() {
+    let scene = include_str!("fixtures/scene_v12_materials.ron")
+        .replace("elevation_ft: 30", "elevation_ft: 35");
+    let campaign = include_str!("fixtures/campaign_v15_materials.ron")
+        .replace("elevation_ft: 30", "elevation_ft: 35");
+    assert!(scene_from_ron(&scene).is_err());
+    assert!(campaign_from_ron(&campaign).is_err());
+}

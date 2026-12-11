@@ -85,6 +85,31 @@ impl<'a> TavernView<'a> {
         self.brightness.get(floor).copied().unwrap_or(255)
     }
 
+    /// Roof footprint used for slope distances after intentional cutouts in the floor above.
+    #[must_use]
+    pub fn roof_footprint(&self, floor: usize) -> Cow<'_, std::collections::BTreeSet<CellPos>> {
+        let Some(i) = self
+            .lower
+            .iter()
+            .position(|level| level.active_floor() == floor)
+        else {
+            return Cow::Owned(std::collections::BTreeSet::new());
+        };
+        let level = &self.lower[i];
+        let above = if i == 0 {
+            &self.active
+        } else {
+            &self.lower[i - 1]
+        };
+        let mut footprint = Cow::Borrowed(level.roof_cells());
+        for (&pos, mark) in above.balcony() {
+            if mark.opening && footprint.contains(&pos) && !level.explicit_roof(pos) {
+                footprint.to_mut().remove(&pos);
+            }
+        }
+        footprint
+    }
+
     fn roof_on(&self, i: usize, pos: CellPos) -> bool {
         let level = &self.lower[i];
         let above = if i == 0 {

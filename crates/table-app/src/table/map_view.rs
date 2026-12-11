@@ -441,6 +441,8 @@ pub(super) fn redraw_gm_map(
                     Color::srgb_u8(factor, factor, factor)
                 }
             };
+            let roof = (depth > 0 && rebuild_geometry)
+                .then(|| projection.roof_footprint(scene.active_floor()));
             for y in (cy0..cy1).filter(|_| rebuild_geometry) {
                 for x in cx0..cx1 {
                     let pos = CellPos::new(x, y);
@@ -454,13 +456,15 @@ pub(super) fn redraw_gm_map(
                         left + (x as f32 + 0.5) * cell,
                         top + (y as f32 + 0.5) * cell,
                     );
-                    if projection.roof_at(pos) {
+                    if let Some(roof) = roof.as_ref()
+                        && projection.roof_at(pos)
+                    {
                         commands.spawn((
                             GmTile,
                             state.roof.sprite(
                                 &mut images,
                                 scene.roof_material(pos),
-                                scene.roof_cells(),
+                                roof,
                                 pos,
                                 cell,
                             ),

@@ -199,9 +199,9 @@ pub(super) fn show_pointer(
             return None;
         }
         let (x, y) = view.point_at(c.x, c.y, grid)?;
-        let side = GateSide::nearest_edge(x.fract(), y.fract());
-        table.session.tools.mode().rail(side)?;
-        Some((pos, side, table.session.scene.supports_railing(pos, side)))
+        let edge = GateSide::nearest_edge(x.fract(), y.fract());
+        table.session.tools.mode().rail(edge)?;
+        Some((pos, edge, table.session.scene.supports_railing(pos, edge)))
     });
     if state.marks_for != marks_for || gm_view.is_changed() || state.railing != railing {
         state.railing = railing;

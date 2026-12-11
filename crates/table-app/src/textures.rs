@@ -304,6 +304,56 @@ const MANIFESTS: [&str; 9] = [
     manifest!("starter-volcanic"),
 ];
 
+fn add_railing_samples(pack: &mut Pack, images: &mut Assets<Image>) {
+    // Edge materials are procedural and shared by every generation theme.
+    for (id, edge) in [
+        ("rail-wood", table_core::scene::BalconyEdge::Railing),
+        ("rail-iron", table_core::scene::BalconyEdge::IronRailing),
+        ("rail-stone", table_core::scene::BalconyEdge::StoneRailing),
+    ] {
+        let side = pack.def.cell_px;
+        let mut mark = table_core::scene::BalconyCell::default();
+        mark.edges[0] = Some(edge);
+        let strokes = table_core::render::balcony_strokes(mark, false, false);
+        let mut data = Vec::new();
+        #[allow(clippy::cast_precision_loss)]
+        for y in 0..side {
+            for x in 0..side {
+                let u = (x as f32 + 0.5) / side as f32 - 0.5;
+                let v = ((y as f32 + 0.5) / side as f32 - 0.5) * 0.35 - 0.45;
+                let rgba = strokes
+                    .iter()
+                    .rev()
+                    .find(|s| {
+                        (u - s.center[0]).abs() <= s.size[0] * 0.5
+                            && (v - s.center[1]).abs() <= s.size[1] * 0.5
+                    })
+                    .map_or([0; 4], |s| s.color);
+                data.extend_from_slice(&rgba);
+            }
+        }
+        let image = Image::new(
+            Extent3d {
+                width: side,
+                height: side,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            data,
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::default(),
+        );
+        pack.tiles.insert(
+            id.to_owned(),
+            Tile {
+                width: side,
+                height: side,
+                image: images.add(image),
+            },
+        );
+    }
+}
+
 fn load_catalog(base: &Path, images: &mut Assets<Image>) -> (Option<Pack>, Vec<String>) {
     let mut errors = Vec::new();
     let mut result: Option<Pack> = None;
@@ -375,53 +425,7 @@ fn load_catalog(base: &Path, images: &mut Assets<Image>) -> (Option<Pack>, Vec<S
         }
     }
     if let Some(pack) = &mut result {
-        // Edge materials are procedural and shared by every generation theme.
-        for (id, edge) in [
-            ("rail-wood", table_core::scene::BalconyEdge::Railing),
-            ("rail-iron", table_core::scene::BalconyEdge::IronRailing),
-            ("rail-stone", table_core::scene::BalconyEdge::StoneRailing),
-        ] {
-            let side = pack.def.cell_px;
-            let mut mark = table_core::scene::BalconyCell::default();
-            mark.edges[0] = Some(edge);
-            let strokes = table_core::render::balcony_strokes(mark, false, false);
-            let mut data = Vec::new();
-            #[allow(clippy::cast_precision_loss)]
-            for y in 0..side {
-                for x in 0..side {
-                    let u = (x as f32 + 0.5) / side as f32 - 0.5;
-                    let v = ((y as f32 + 0.5) / side as f32 - 0.5) * 0.35 - 0.45;
-                    let rgba = strokes
-                        .iter()
-                        .rev()
-                        .find(|s| {
-                            (u - s.center[0]).abs() <= s.size[0] * 0.5
-                                && (v - s.center[1]).abs() <= s.size[1] * 0.5
-                        })
-                        .map_or([0; 4], |s| s.color);
-                    data.extend_from_slice(&rgba);
-                }
-            }
-            let image = Image::new(
-                Extent3d {
-                    width: side,
-                    height: side,
-                    depth_or_array_layers: 1,
-                },
-                TextureDimension::D2,
-                data,
-                TextureFormat::Rgba8UnormSrgb,
-                RenderAssetUsages::default(),
-            );
-            pack.tiles.insert(
-                id.to_owned(),
-                Tile {
-                    width: side,
-                    height: side,
-                    image: images.add(image),
-                },
-            );
-        }
+        add_railing_samples(pack, images);
         for (dir, def) in manifests {
             let path = dir.join("scene_themes.ron");
             let checked = fs::read_to_string(&path)

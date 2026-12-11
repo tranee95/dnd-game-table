@@ -537,6 +537,15 @@ fn spawn_roofs(
     let grid = scene.grid();
     let shown = table.session.viewport.shown(grid);
     let (left, top, cell) = map_corner(table);
+    let footprints: std::collections::HashMap<_, _> = view
+        .lower_levels()
+        .map(|level| {
+            (
+                level.active_floor(),
+                view.roof_footprint(level.active_floor()),
+            )
+        })
+        .collect();
     for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
         for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
             let pos = CellPos::new(x, y);
@@ -554,7 +563,7 @@ fn spawn_roofs(
                 roofs.sprite(
                     images,
                     source.roof_material(pos),
-                    source.roof_cells(),
+                    &footprints[&source.active_floor()],
                     pos,
                     cell,
                 ),

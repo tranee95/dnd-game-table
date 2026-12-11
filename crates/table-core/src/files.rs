@@ -182,6 +182,8 @@ pub fn scene_from_ron(text: &str) -> Result<Scene, FileError> {
     }
     if format < 12 {
         scene.normalize_floor_stack();
+    } else {
+        scene.verify_floor_spacing()?;
     }
     Ok(scene)
 }
@@ -267,6 +269,10 @@ pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
     }
     if format < 15 {
         campaign.normalize_floor_stacks();
+    } else {
+        for copy in campaign.scenes().iter().chain(campaign.trash()) {
+            copy.scene.verify_floor_spacing()?;
+        }
     }
     Ok(campaign)
 }
