@@ -799,8 +799,8 @@ fn registry_creates_named_scenes_and_renames_the_saved_entry() {
 
     app.insert_resource(Screen::Registry);
     app.update();
-    let tile = tiles_layout(1280.0, 720.0, 1, 0.0).rect(0);
-    let cursor = Vec2::new(tile.x + tile.w / 2.0, tile.y + tile.h / 2.0);
+    let card = tiles_layout(1280.0, 720.0, 1, 0.0).rect(0);
+    let cursor = Vec2::new(card.x + card.w / 2.0, card.y + card.h / 2.0);
     app.world_mut()
         .get_mut::<Window>(window)
         .unwrap()
@@ -873,6 +873,8 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
         .find(|(button, _, _)| *button == RegistryButton::NewScene)
         .unwrap();
     click_rect(&mut app, window, button);
+    press(&mut app, window, KeyCode::KeyH, "Hall");
+    press(&mut app, window, KeyCode::Tab, "");
     press(&mut app, window, KeyCode::KeyX, "12x10");
     press(&mut app, window, KeyCode::Enter, "");
 

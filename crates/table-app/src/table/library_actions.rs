@@ -13,7 +13,7 @@ use table_core::light::LightLevel;
 use table_core::registry::parse_tags;
 use table_core::scene::{Scene, ThemeId};
 use table_core::screens::{
-    CampaignButton, FloorAction, RegistryButton, TileAction, new_scene_size,
+    CampaignButton, FloorAction, RegistryButton, SceneField, TileAction, new_scene_size,
 };
 use table_core::store::{
     add_registry_campaign_entry, create_campaign, create_scene, free_file_name, read_scene,
@@ -270,9 +270,15 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
     let screen = &mut *ctx.screen;
     match dialog {
         Dialog::NewScene(mut draft) => {
-            if let Some(grid) = new_scene_size(&draft.size) {
-                new_scene(ctx, grid);
+            let name = draft.name.trim();
+            if let Some(grid) = new_scene_size(&draft.size)
+                && !name.is_empty()
+            {
+                new_scene(ctx, name, grid);
             } else {
+                if name.is_empty() {
+                    draft.focus = SceneField::Name;
+                }
                 draft.invalid = true;
                 library.dialog = Some(Dialog::NewScene(draft));
             }
@@ -514,19 +520,18 @@ pub(super) fn show_campaign_scene(ctx: &mut Ctx, now: f64) -> bool {
 }
 
 /// Makes an empty scene under a free name, saves it and opens it.
-fn new_scene(ctx: &mut Ctx, grid: GridSize) {
-    let mut scene = Scene::new(crate::tr!("Новая сцена", "New scene"), grid, ThemeId(0));
+fn new_scene(ctx: &mut Ctx, name: &str, grid: GridSize) {
+    let mut scene = Scene::new(name, grid, ThemeId(0));
     // A new scene is built in the open; the GM hides parts of it for the players later.
     scene.fog_mut().set_all(grid, true);
     scene.ambient = LightLevel::Bright;
-    save_new_scene(ctx, scene);
+    let file = free_file_name(&ctx.library.dir, name);
+    save_new_scene(ctx, scene, &file);
 }
 
 /// Saves a newly prepared scene and opens it in the editor with the curtain closed.
-pub(super) fn save_new_scene(ctx: &mut Ctx, mut scene: Scene) -> bool {
-    let file = free_file_name(&ctx.library.dir, &scene.name);
-    scene.name.clone_from(&file);
-    let opened = match save_registry_entry(ctx.library, &file, &scene) {
+pub(super) fn save_new_scene(ctx: &mut Ctx, scene: Scene, file: &str) -> bool {
+    let opened = match save_registry_entry(ctx.library, file, &scene) {
         Ok(opened) => opened,
         Err(e) => {
             ctx.library.notice = Some(crate::tr_format!(

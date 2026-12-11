@@ -31,6 +31,13 @@ pub fn new_scene_size(text: &str) -> Option<crate::grid::GridSize> {
     crate::grid::GridSize::new(cols, rows).ok()
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SceneField {
+    #[default]
+    Name,
+    Size,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FloorAction {
     Below,
@@ -62,13 +69,18 @@ impl FloorAction {
 }
 
 #[must_use]
-pub fn new_scene_size_rect(r: TileRect) -> TileRect {
-    TileRect {
+pub fn new_scene_fields(r: TileRect) -> [(SceneField, TileRect); 2] {
+    let name = TileRect {
         x: r.x + MARGIN,
         y: r.y + 63.0,
         w: r.w - 2.0 * MARGIN,
         h: 32.0,
-    }
+    };
+    let size = TileRect {
+        y: name.y + 64.0,
+        ..name
+    };
+    [(SceneField::Name, name), (SceneField::Size, size)]
 }
 
 const START_BUTTON: (f32, f32) = (380.0, 70.0);

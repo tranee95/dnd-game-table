@@ -213,9 +213,12 @@ fn campaign_creation_edits_only_the_campaign_copy() {
             control(&mut app, window, Action::Preview);
             control(&mut app, window, Action::Create);
         } else {
-            let yes = app
-                .world()
-                .resource::<Library>()
+            let mut library = app.world_mut().resource_mut::<Library>();
+            let Some(super::Dialog::NewScene(draft)) = &mut library.dialog else {
+                panic!("expected the new scene dialog");
+            };
+            draft.name = "New location".to_owned();
+            let yes = library
                 .dialog
                 .as_ref()
                 .unwrap()

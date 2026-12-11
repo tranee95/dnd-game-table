@@ -17,11 +17,11 @@ use table_core::preview::preview;
 use table_core::registry::TileRect;
 use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::Scene;
-use table_core::screens::new_scene_size_rect;
 use table_core::screens::{
     HEADER_HEIGHT, MARGIN, campaign_caption_centers, menu_rects, search_rect, start_buttons,
     tiles_below_header, title_left,
 };
+use table_core::screens::{SceneField, new_scene_fields};
 
 use super::library::{
     Dialog, Hover, Library, NewScene, Page, SCREEN_LAYER, Screen, page, theme_names,
@@ -987,7 +987,7 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
     pen.text(&title, x, r.y + 32.0, 19.0, TEXT, Anchor::CENTER_LEFT);
     pen.text(body, x, r.y + 70.0, 14.0, DIM, Anchor::CENTER_LEFT);
     if let Dialog::NewScene(draft) = dialog {
-        draw_new_scene_fields(pen, r, draft, library.hover);
+        draw_new_scene_fields(pen, r, draft);
     } else if let Some(text) = dialog.text() {
         let f = TileRect {
             x,
@@ -1037,8 +1037,17 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
     }
 }
 
-fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene, _hover: Option<Hover>) {
-    let size = new_scene_size_rect(r);
+fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene) {
+    let [(_, name), (_, size)] = new_scene_fields(r);
+    pen.text(
+        crate::tr!("Название сцены", "Scene name"),
+        name.x,
+        name.y - 9.0,
+        13.0,
+        DIM,
+        Anchor::CENTER_LEFT,
+    );
+    draw_field(pen, name, &draft.name, "", draft.focus == SceneField::Name);
     let (cols, rows) = table_core::screens::DEFAULT_SCENE_SIZE;
     pen.text(
         crate::tr!("Ширина × высота в клетках", "Width × height in cells"),
@@ -1048,14 +1057,24 @@ fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene, _hover: O
         DIM,
         Anchor::CENTER_LEFT,
     );
-    draw_field(pen, size, &draft.size, &format!("{cols} × {rows}"), true);
+    draw_field(
+        pen,
+        size,
+        &draft.size,
+        &format!("{cols} × {rows}"),
+        draft.focus == SceneField::Size,
+    );
     if draft.invalid {
         let max = table_core::grid::MAX_SIDE;
-        let hint = crate::tr_format!(
-            "Стороны от 1 до {max} клеток",
-            "Sides must be 1–{max} cells"
-        );
-        pen.text(&hint, size.x, r.y + 173.0, 12.0, DIM, Anchor::CENTER_LEFT);
+        let hint = if draft.name.trim().is_empty() {
+            crate::tr!("Введите название сцены", "Enter a scene name").to_owned()
+        } else {
+            crate::tr_format!(
+                "Стороны от 1 до {max} клеток",
+                "Sides must be 1–{max} cells"
+            )
+        };
+        pen.text(&hint, size.x, size.y + 46.0, 12.0, DIM, Anchor::CENTER_LEFT);
     }
 }
 
