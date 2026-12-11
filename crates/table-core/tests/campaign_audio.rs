@@ -372,3 +372,43 @@ fn an_explicit_choice_reapplies_settings_for_the_same_recording() {
     assert_eq!(playing.volume, 80);
     assert!(playing.repeat);
 }
+
+#[test]
+fn truncated_mp3_is_rejected_alongside_a_valid_tagged_recording() {
+    let directory = tempfile::tempdir().unwrap();
+    let complete = directory.path().join("Complete.mp3");
+    let truncated = directory.path().join("Truncated.mp3");
+    let mut frame = vec![0; 417];
+    frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x64]);
+    let mut bytes = frame.repeat(8);
+    fs::write(&truncated, &bytes[..3101]).unwrap();
+    let mut tag = [0; 128];
+    tag[..3].copy_from_slice(b"TAG");
+    bytes.extend(tag);
+    fs::write(&complete, bytes).unwrap();
+    let mut campaign = Campaign::new("Campaign");
+    let report = import_audio(
+        directory.path(),
+        "campaign",
+        &mut campaign,
+        &[truncated.clone(), complete],
+    )
+    .unwrap();
+    assert_eq!(report.added.len(), 1);
+    assert_eq!(report.failed.len(), 1);
+    assert_eq!(report.failed[0].path, truncated);
+}
+
+#[test]
+fn previously_imported_mp3_can_play_with_trailing_metadata() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("previous.audio");
+    let mut frame = vec![0; 417];
+    frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x64]);
+    let mut bytes = frame.repeat(8);
+    bytes.extend_from_slice(b"LYRICSBEGINSome lyrics000023LYRICS200");
+    fs::write(&path, bytes).unwrap();
+
+    let mut source = table_core::audio::open_audio(&path).unwrap();
+    assert!(source.next().is_some());
+}

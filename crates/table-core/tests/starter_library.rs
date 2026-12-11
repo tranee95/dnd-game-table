@@ -393,3 +393,21 @@ fn a_fireball_crosses_a_generated_shoreline_in_both_directions() {
         );
     }
 }
+
+#[test]
+fn starter_material_images_are_unique() {
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs");
+    let mut seen = std::collections::HashMap::new();
+    for folder in std::iter::once("dndavid").chain(PACKS) {
+        let root = packs.join(folder);
+        let manifest = fs::read_to_string(root.join("pack.ron")).unwrap_or_default();
+        let pack = pack_from_ron(&manifest).unwrap_or_else(|e| panic!("{e:?}"));
+        for material in pack.materials {
+            let path = root.join("textures").join(material.file);
+            let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+            if let Some(previous) = seen.insert(bytes, path.clone()) {
+                assert_eq!(path, previous, "duplicate material source image");
+            }
+        }
+    }
+}

@@ -264,6 +264,28 @@ impl Dungeon {
         }
     }
 
+    /// Advances the object seed, skipping repeated placements in constrained rooms.
+    #[must_use]
+    pub fn next_furnishing(
+        &self,
+        density: Density,
+        mut variant: u64,
+        current: &Scene,
+        theme: &SceneTheme,
+        pack: &TexturePack,
+    ) -> Option<(u64, Scene)> {
+        let current_layout = furnishing_layout(current);
+        // A room with no suitable props may have only one possible furnishing.
+        for _ in 0..16 {
+            variant = variant.wrapping_add(1);
+            let next = self.furnish(density, variant, theme, pack);
+            if furnishing_layout(&next) != current_layout {
+                return Some((variant, next));
+            }
+        }
+        None
+    }
+
     fn place_prop(
         &self,
         scene: &mut Scene,
@@ -325,6 +347,31 @@ impl Dungeon {
     pub fn reaches_goals(&self, scene: &Scene, pack: &TexturePack) -> bool {
         geometry::reachable(scene, pack, &self.geometry.goals, self.outdoor)
     }
+}
+
+type PlacementKey<'a> = (CellPos, &'a str, (u32, u32), u8, [bool; 3]);
+
+fn furnishing_layout(scene: &Scene) -> Vec<PlacementKey<'_>> {
+    // The variant controls placement order, which assigns fresh object IDs.
+    let mut placements: Vec<_> = scene
+        .objects()
+        .iter()
+        .map(|object| {
+            (
+                object.pos,
+                object.prop.as_str(),
+                (object.width, object.height),
+                object.rotation.quarter_turns(),
+                [
+                    object.blocks.movement,
+                    object.blocks.light,
+                    object.blocks.areas,
+                ],
+            )
+        })
+        .collect();
+    placements.sort_unstable();
+    placements
 }
 
 fn zone<'a>(theme: &'a SceneTheme, id: &str) -> Option<&'a SceneZone> {

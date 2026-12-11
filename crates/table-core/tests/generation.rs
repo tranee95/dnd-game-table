@@ -302,3 +302,85 @@ fn castle_approaches_pass_through_editable_gates() {
     }
     assert!(plan.reaches_goals(&scene, &pack));
 }
+
+#[test]
+fn reroll_skips_duplicate_furnishings_in_a_small_dungeon() {
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    let options = Options {
+        grid: GridSize::new(9, 9).unwrap(),
+        rooms: 1,
+        seed: 19,
+    };
+    let plan = Dungeon::new(options, theme, &pack).unwrap();
+    let current = plan.furnish(Density::Sparse, 0, theme, &pack);
+    let (variant, next) = plan
+        .next_furnishing(Density::Sparse, 0, &current, theme, &pack)
+        .unwrap();
+    assert_ne!(current.objects(), next.objects());
+    assert_eq!(next, plan.furnish(Density::Sparse, variant, theme, &pack));
+}
+
+#[test]
+fn constrained_room_reports_when_no_new_furnishing_fits() {
+    let mut pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    let options = Options {
+        grid: GridSize::new(9, 9).unwrap(),
+        rooms: 1,
+        seed: 19,
+    };
+    for prop in &mut pack.props {
+        prop.width = 8;
+        prop.height = 8;
+    }
+    let plan = Dungeon::new(options, theme, &pack).unwrap();
+    let current = plan.furnish(Density::Sparse, 3, theme, &pack);
+    assert_eq!(current.objects(), []);
+    assert!(
+        plan.next_furnishing(Density::Sparse, 3, &current, theme, &pack)
+            .is_none()
+    );
+}
+
+#[test]
+fn reroll_skips_arrangements_that_differ_only_in_object_order() {
+    use table_core::scene::NewObject;
+
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    let plan = Dungeon::new(
+        Options {
+            grid: GridSize::new(24, 16).unwrap(),
+            rooms: 4,
+            seed: 100,
+        },
+        theme,
+        &pack,
+    )
+    .unwrap();
+    let next = plan.furnish(Density::Dense, 1, theme, &pack);
+    let mut reordered = next.clone();
+    assert!(next.objects().len() >= 2);
+    for object in next.objects() {
+        reordered.remove_object(object.id).unwrap();
+    }
+    for object in next.objects().iter().rev() {
+        reordered
+            .add_object(NewObject {
+                prop: object.prop.clone(),
+                pos: object.pos,
+                width: object.width,
+                height: object.height,
+                rotation: object.rotation,
+                blocks: object.blocks,
+            })
+            .unwrap();
+    }
+
+    let alternative = plan.next_furnishing(Density::Dense, 0, &reordered, theme, &pack);
+    assert!(alternative.is_none_or(|(variant, _)| variant > 1));
+}

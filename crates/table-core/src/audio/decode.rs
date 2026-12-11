@@ -25,6 +25,14 @@ pub fn open_audio(path: &Path) -> io::Result<Box<dyn Source + Send>> {
 /// # Errors
 /// The file could not be opened, had no recognizable audio, or exceeded the MP3 size limit.
 pub fn open_playback(path: &Path, repeat: bool) -> io::Result<Box<dyn Source + Send>> {
+    open(path, repeat, false)
+}
+
+pub(super) fn open_import(path: &Path) -> io::Result<Box<dyn Source + Send>> {
+    open(path, false, true)
+}
+
+fn open(path: &Path, repeat: bool, validate_mp3: bool) -> io::Result<Box<dyn Source + Send>> {
     let file = File::open(path)?;
     let len = file.metadata()?.len();
     let decoder = Decoder::builder()
@@ -45,13 +53,80 @@ pub fn open_playback(path: &Path, repeat: bool) -> io::Result<Box<dyn Source + S
                 && (&header == b"ID3" || header[0] == 0xff && header[1] & 0xe0 == 0xe0)
             {
                 file.rewind()?;
-                return Ok(Box::new(Mp3::open(file, repeat)?));
+                return Ok(Box::new(Mp3::open(file, repeat, validate_mp3)?));
             }
             Err(io::Error::new(io::ErrorKind::InvalidData, error))
         }
     }
 }
 
+// Pass only complete audio frames to rmp3. Metadata is legal before or after
+// the bitstream, and the decoder silently skips a short final frame.
+fn mp3_frame_range(bytes: &[u8]) -> io::Result<std::ops::Range<usize>> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "invalid MPEG audio frame");
+    let incomplete = || io::Error::new(io::ErrorKind::UnexpectedEof, "incomplete MPEG audio frame");
+    let mut start = 0;
+    while bytes[start..].starts_with(b"ID3") {
+        let header = bytes.get(start..start + 10).ok_or_else(incomplete)?;
+        let mut length = 0;
+        for &digit in &header[6..10] {
+            if digit >= 128 {
+                return Err(invalid());
+            }
+            length = (length << 7) | usize::from(digit);
+        }
+        let footer = usize::from(header[3] == 4 && header[5] & 0x10 != 0) * 10;
+        start += 10 + length + footer;
+        if start > bytes.len() {
+            return Err(incomplete());
+        }
+    }
+    let mut offset = start;
+    while offset < bytes.len() {
+        let tail = &bytes[offset..];
+        if tail[0] != 0xff || tail.get(1).is_some_and(|byte| byte & 0xe6 != 0xe2) {
+            // The remaining bytes may contain tags with arbitrary contents.
+            break;
+        }
+        let header = tail.get(..4).ok_or_else(incomplete)?;
+        let version = (header[1] >> 3) & 3;
+        let bitrate = usize::from(header[2] >> 4);
+        let sample_rate = usize::from((header[2] >> 2) & 3);
+        if version == 1 || bitrate == 15 || sample_rate == 3 {
+            return Err(invalid());
+        }
+        if bitrate == 0 {
+            // The decoder infers frame boundaries for free-format streams.
+            return Ok(start..bytes.len());
+        }
+        let padding = usize::from((header[2] >> 1) & 1);
+        let rate = [44_100, 48_000, 32_000][sample_rate];
+        let (kbps, coefficient, divisor) = if version == 3 {
+            (
+                [
+                    0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320,
+                ][bitrate],
+                144_000,
+                1,
+            )
+        } else {
+            (
+                [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160][bitrate],
+                72_000,
+                if version == 0 { 4 } else { 2 },
+            )
+        };
+        let length = coefficient * kbps / (rate / divisor) + padding;
+        offset += length;
+        if offset > bytes.len() {
+            return Err(incomplete());
+        }
+    }
+    if offset == start {
+        return Err(invalid());
+    }
+    Ok(start..offset)
+}
 struct Mp3 {
     input: DecoderOwned<Vec<u8>>,
     samples: [Sample; MAX_SAMPLES_PER_FRAME],
@@ -63,7 +138,7 @@ struct Mp3 {
 }
 
 impl Mp3 {
-    fn open(file: File, repeat: bool) -> io::Result<Self> {
+    fn open(file: File, repeat: bool, validate: bool) -> io::Result<Self> {
         if file.metadata()?.len() > MAX_MP3_BYTES {
             return Err(io::Error::other("MP3 exceeds the 128 MiB limit"));
         }
@@ -71,6 +146,15 @@ impl Mp3 {
         file.take(MAX_MP3_BYTES + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_MP3_BYTES {
             return Err(io::Error::other("MP3 exceeds the 128 MiB limit"));
+        }
+        match mp3_frame_range(&bytes) {
+            Ok(audio) => {
+                bytes.truncate(audio.end);
+                bytes.drain(..audio.start);
+            }
+            Err(error) if validate => return Err(error),
+            // Playback retains the legacy decoder path for already imported recordings.
+            Err(_) => {}
         }
         let mut source = Self {
             input: DecoderOwned::new(bytes),

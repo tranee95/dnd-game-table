@@ -48,6 +48,7 @@ pub(super) enum Problem {
     Input,
     Size(SizeError),
     Layout,
+    NoAlternative,
     Save,
 }
 
@@ -290,13 +291,27 @@ impl Generator {
     }
 
     fn refurnish(&mut self, theme: &SceneTheme, pack: &Pack, advance: bool) {
-        if let Some(draft) = &mut self.draft {
-            draft.variant = draft.variant.wrapping_add(u64::from(advance));
-            draft.scene = draft
-                .plan
-                .furnish(self.density, draft.variant, theme, &pack.def);
-        }
         self.problem = None;
+        if let Some(draft) = &mut self.draft {
+            if advance {
+                if let Some((variant, scene)) = draft.plan.next_furnishing(
+                    self.density,
+                    draft.variant,
+                    &draft.scene,
+                    theme,
+                    &pack.def,
+                ) {
+                    draft.variant = variant;
+                    draft.scene = scene;
+                } else {
+                    self.problem = Some(Problem::NoAlternative);
+                }
+            } else {
+                draft.scene = draft
+                    .plan
+                    .furnish(self.density, draft.variant, theme, &pack.def);
+            }
+        }
     }
 }
 

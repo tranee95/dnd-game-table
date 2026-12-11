@@ -162,7 +162,14 @@ impl Panel {
         mouse: &ButtonInput<MouseButton>,
         keys: Vec<KeyboardInput>,
     ) -> bool {
-        preview.maintain();
+        if let Some(error) = preview.maintain()
+            && let Some(panel) = &mut library.audio_panel
+        {
+            panel.notice = Some(crate::tr_format!(
+                "Прослушивание остановлено. Проверьте выход и запустите снова. {error}",
+                "Preview stopped. Check the output and try again. {error}"
+            ));
+        }
         if !keys.is_empty() || mouse.just_pressed(MouseButton::Left) {
             Self::input(library, preview, window, mouse, keys.into_iter());
         }

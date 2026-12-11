@@ -1,9 +1,10 @@
 //! Preparation playback on the default output or an explicitly selected separate device.
 
 use std::path::Path;
+use std::sync::mpsc;
 
-use rodio::cpal::DeviceId;
 use rodio::cpal::traits::{DeviceTrait, HostTrait};
+use rodio::cpal::{DeviceId, StreamError};
 use rodio::{DeviceSinkBuilder, MixerDeviceSink, Player};
 use table_core::audio::open_audio;
 
@@ -40,6 +41,7 @@ impl Output {
 #[derive(Default)]
 pub(in crate::table) struct Preview {
     active: Option<PreviewVoice>,
+    errors: Option<mpsc::Receiver<StreamError>>,
 }
 
 struct PreviewVoice {
@@ -52,6 +54,7 @@ struct PreviewVoice {
 impl Preview {
     pub(in crate::table) fn stop(&mut self) {
         self.active = None;
+        self.errors = None;
     }
 
     pub(super) fn play(
@@ -88,8 +91,15 @@ impl Preview {
             default
         };
         let decoder = open_audio(path).map_err(|error| error.to_string())?;
+        let (report_error, errors) = mpsc::channel();
         let sink = DeviceSinkBuilder::from_device(device)
-            .and_then(DeviceSinkBuilder::open_stream)
+            .map_err(|error| error.to_string())?
+            .with_error_callback(move |error| {
+                if error != StreamError::BufferUnderrun {
+                    let _ = report_error.send(error);
+                }
+            })
+            .open_stream()
             .map_err(|error| error.to_string())?;
         let player = Player::connect_new(sink.mixer());
         let gain = f32::from(volume) / 100.0;
@@ -99,6 +109,7 @@ impl Preview {
             gain
         });
         player.append(decoder);
+        self.errors = Some(errors);
         self.active = Some(PreviewVoice {
             player,
             _sink: sink,
@@ -129,7 +140,15 @@ impl Preview {
         }
     }
 
-    pub(in crate::table) fn maintain(&mut self) {
+    pub(in crate::table) fn maintain(&mut self) -> Option<StreamError> {
+        if let Some(error) = self
+            .errors
+            .as_ref()
+            .and_then(|errors| errors.try_recv().ok())
+        {
+            self.stop();
+            return Some(error);
+        }
         if self
             .active
             .as_ref()
@@ -137,5 +156,27 @@ impl Preview {
         {
             self.stop();
         }
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    #[test]
+    fn disconnected_preview_device_reports_failure_once_and_can_restart() {
+        use rodio::cpal::StreamError;
+        let (send, receive) = std::sync::mpsc::channel();
+        let mut preview = Preview {
+            errors: Some(receive),
+            ..Default::default()
+        };
+        send.send(StreamError::DeviceNotAvailable).unwrap();
+        assert_eq!(preview.maintain(), Some(StreamError::DeviceNotAvailable));
+        assert!(preview.errors.is_none());
+        assert_eq!(preview.maintain(), None);
     }
 }
