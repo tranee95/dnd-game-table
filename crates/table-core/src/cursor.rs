@@ -670,6 +670,19 @@ mod tests {
     }
 
     #[test]
+    fn cut_floor_uses_the_floor_brush_tint() {
+        let preview = cursor_look(
+            &open_scene(),
+            &in_mode(Mode::CutFloor),
+            at(1, 1),
+            false,
+            None,
+            None,
+        );
+        assert_eq!(preview.mark, Mark::Paint(Paint::Floor));
+    }
+
+    #[test]
     fn new_tools_show_their_own_preview_instead_of_fog() {
         let mut scene = open_scene();
         let pos = CellPos::new(1, 1);
