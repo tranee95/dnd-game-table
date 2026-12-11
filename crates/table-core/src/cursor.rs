@@ -223,7 +223,7 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
             let roof = crate::render::TavernView::new(scene, scene.active_floor()).roof_at(cell);
             look(
                 Pointer::Crosshair,
-                Mark::Paint(Paint::Void),
+                Mark::Paint(Paint::Floor),
                 brush_cells(grid, cell, info.brush),
                 if roof {
                     crate::tr!("Убрать крышу", "Cut roof")
