@@ -52,7 +52,7 @@ fn an_outdoor_cast_matches_a_single_floor_scene_for_each_template() {
             gm.spells[0].cells,
             table_core::spells::covered(&single, &area)
         );
-        assert!(gm.spells_on_floor(upper).is_empty());
+        assert_eq!(gm.spells_on_floor(upper), []);
         gm.spells.clear();
     }
 }

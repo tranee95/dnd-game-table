@@ -179,6 +179,6 @@ mod tests {
         assert_eq!(picture.rotation, Rotation::R90);
         assert_eq!(picture.footprint(), (3, 1));
         assert!(stair.projected_picture(&scene, bottom).is_none());
-        assert!(scene.objects().is_empty());
+        assert_eq!(scene.objects(), []);
     }
 }
