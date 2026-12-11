@@ -106,11 +106,15 @@ impl Scene {
 
     /// Outside material is drawn on ordinary maps. Balcony cutaways expose the lower floor.
     pub(crate) fn active_surface_at(&self, pos: CellPos, projects_lower: bool) -> bool {
-        self.cell(pos).is_some_and(|c| {
+        self.cell(pos).is_some_and(|cell| {
             !projects_lower
-                || (c.kind != super::CellKind::Void
-                    && !(c.kind == super::CellKind::Floor
-                        && self.balcony().get(&pos).is_some_and(|m| m.opening)))
+                || match cell.kind {
+                    super::CellKind::Void => self.floor().elevation_ft == 0,
+                    super::CellKind::Floor => {
+                        !self.balcony().get(&pos).is_some_and(|mark| mark.opening)
+                    }
+                    _ => true,
+                }
         })
     }
 
