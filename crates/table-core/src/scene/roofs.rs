@@ -86,6 +86,24 @@ impl Scene {
                 roofs.insert(p);
             }
         }
+        // Extend the enclosed footprint only onto structural boundary cells.
+        // A corner meets the interior diagonally between two structural sides.
+        let wall = |pos| self.cell(pos).is_some_and(|cell| matches!(cell.kind,
+            CellKind::Wall | CellKind::Door { .. } | CellKind::Window | CellKind::Gate { .. } | CellKind::GateLeaf { .. }));
+        let mut eaves = BTreeSet::new();
+        for &inside in &roofs {
+            eaves.extend(neighbors(inside).filter(|&pos| wall(pos)));
+            for dx in [-1, 1] {
+                for dy in [-1, 1] {
+                    let (Some(x), Some(y)) = (inside.x.checked_add_signed(dx), inside.y.checked_add_signed(dy)) else { continue };
+                    let corner = CellPos::new(x, y);
+                    if wall(corner) && wall(CellPos::new(x, inside.y)) && wall(CellPos::new(inside.x,y)) {
+                        eaves.insert(corner);
+                    }
+                }
+            }
+        }
+        roofs.extend(eaves);
         for (&p, &v) in &self.roof_edits {
             if v {
                 roofs.insert(p);

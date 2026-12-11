@@ -185,6 +185,24 @@ impl Marks<'_, '_, '_> {
         }
     }
 
+    fn stairs(&mut self, scene: &Scene, at: impl Fn(CellPos) -> Vec2, visible: impl Fn(CellPos) -> bool) {
+        for stair in scene.stairs() {
+            let [bottom, top] = stair.ascending(scene);
+            let up = bottom.floor == scene.active_floor();
+            let end = if up { bottom } else { top };
+            if end.floor != scene.active_floor() || !visible(end.cell) { continue; }
+            let center = at(end.cell);
+            self.rect(center, Vec2::new(0.76, 0.86) * self.side, -0.25, Color::srgb(0.16, 0.13, 0.10));
+            for i in 0_u8..5 {
+                let row = f32::from(i) / 4.0;
+                let shade = if up { 0.55 + 0.35 * row } else { 0.63 - 0.46 * row };
+                let width = if up { 0.66 } else { 0.66 - row * 0.20 };
+                self.rect(center + Vec2::Y * ((row - 0.5) * 0.68 * self.side),
+                    Vec2::new(width, 0.11) * self.side, -0.24, Color::srgb(shade, shade * 0.86, shade * 0.70));
+            }
+        }
+    }
+
     fn position(&mut self, at: Vec2, label: &str) {
         let side = self.side;
         self.rect(
@@ -248,6 +266,7 @@ pub(in crate::table) fn redraw_annotations(
     for (pos, mark) in view.shown_balcony().filter(|(pos, _)| in_frame(*pos)) {
         paint.balcony(at(pos), mark, false, false);
     }
+    paint.stairs(active, at, |pos| in_frame(pos) && active.fog().is_revealed(active.grid(), pos));
     for (cell, label) in table.session.table_stair_positions() {
         if in_frame(cell) {
             paint.position(at(cell) + Vec2::Y * side * 0.45, &label);
@@ -269,6 +288,7 @@ pub(in crate::table) fn redraw_annotations(
         layer: 0,
         side,
     };
+    paint.stairs(scene, at, |_| true);
     for (&pos, &mark) in scene.balcony() {
         paint.balcony(at(pos), mark, false, true);
     }

@@ -96,6 +96,7 @@ pub enum Command {
     PointAt(CellPos),
     RoutePoint(CellPos),
     StairMenu(CellPos),
+    LinkStair(CellPos, bool),
     StartStair(CellPos),
     FinishStair(CellPos),
     InspectStair(CellPos),

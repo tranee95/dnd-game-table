@@ -188,19 +188,12 @@ pub fn stair_menu(
             "Площадка недоступна",
             "Landing is blocked"
         ))]
-    } else if session
-        .pending_stair
-        .is_some_and(|start| start.floor != end.floor)
-    {
-        vec![item(
-            crate::tr!("Соединить площадки", "Connect landings"),
-            Command::FinishStair(cell),
-        )]
     } else {
-        vec![item(
-            crate::tr!("Начать лестницу здесь", "Start stair here"),
-            Command::StartStair(cell),
-        )]
+        [true, false].into_iter().map(|above| MenuEntry {
+            label: if above { crate::tr!("Лестница наверх", "Stairs up") } else { crate::tr!("Лестница вниз", "Stairs down") }.to_owned(),
+            key: "",
+            command: session.scene.adjacent_floor(above).map(|_| Command::LinkStair(cell, above)),
+        }).collect()
     }
 }
 

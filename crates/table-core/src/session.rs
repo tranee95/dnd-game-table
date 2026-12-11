@@ -1282,6 +1282,18 @@ impl Session {
             Command::RoutePoint(cell) => {
                 self.extend_route(pack, cell);
             }
+            Command::LinkStair(cell, above) => {
+                let Some(floor) = self.scene.adjacent_floor(above) else { return };
+                let ends = [self.scene.landing(cell), crate::scene::Landing { floor, cell }];
+                if ends.iter().all(|&end| self.scene.stair_at(end).is_none() && crate::route::accessible(&self.scene, pack, end)) {
+                    self.begin_edit();
+                    self.scene.stairs.push(crate::scene::Stair { ends, open: true, manual_ft: None, positions: Vec::new() });
+                    self.finish_edit();
+                } else {
+                    self.save_note = Some(crate::tr!("Площадка лестницы занята или непроходима", "The landing is occupied or blocked").to_owned());
+                    self.refused.0 = vec![cell];
+                }
+            }
             Command::StartStair(cell) => {
                 let end = self.scene.landing(cell);
                 if crate::route::accessible(&self.scene, pack, end)
