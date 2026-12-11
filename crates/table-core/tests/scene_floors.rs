@@ -461,3 +461,16 @@ fn roof_edits_survive_reopening_scene_and_embedded_campaign() {
     let legacy = scene_from_ron(include_str!("fixtures/scene_v10.ron")).unwrap();
     assert!(legacy.same_content(&scene_from_ron(&scene_to_ron(&legacy).unwrap()).unwrap()));
 }
+
+#[test]
+fn legacy_stair_position_moves_to_the_new_landing() {
+    let scene = scene_from_ron(include_str!("fixtures/scene_v11_floor_stack.ron")).unwrap();
+    let stair = &scene.stairs()[0];
+    assert_eq!(scene.at_floor(1).floor().elevation_ft, 30);
+    assert_eq!(stair.feet(&scene), 30);
+    assert_eq!(stair.positions[0].name, "Guard");
+    assert_eq!(stair.positions[0].feet, 30);
+    scene.validate().unwrap();
+    let reopened = scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap();
+    assert_eq!(reopened, scene);
+}
