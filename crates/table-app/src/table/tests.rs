@@ -776,10 +776,10 @@ fn registry_creates_named_scenes_and_renames_the_saved_entry() {
     ));
     press(&mut app, window, KeyCode::Enter, "");
     assert_eq!(*app.world().resource::<Screen>(), Screen::Registry);
-    assert!(load_registry(&dir).0.is_empty());
+    assert_eq!(load_registry(&dir).0.as_slice(), []);
     press(&mut app, window, KeyCode::Escape, "");
     assert!(app.world().resource::<library::Library>().dialog.is_none());
-    assert!(load_registry(&dir).0.is_empty());
+    assert_eq!(load_registry(&dir).0.as_slice(), []);
 
     click_rect(&mut app, window, create);
     let title = "Мост: север";
