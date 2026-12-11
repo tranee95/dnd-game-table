@@ -497,3 +497,15 @@ fn adjacent_insert_preserves_floor_indices_and_uniform_height() {
     assert_eq!(scene.stairs()[0].ends[1].floor, 1);
     assert_eq!(scene.active_floor(), upper);
 }
+
+#[test]
+fn laying_the_same_floor_closes_a_cutout() {
+    use table_core::edit::{Paint, paint_look};
+    use table_core::scene::BalconyMark;
+    let mut scene = scene_from_ron(include_str!("fixtures/scene_v11_floor_stack.ron")).unwrap();
+    scene.select_floor(1);
+    let pos = CellPos::new(0, 0);
+    scene.set_balcony_mark(pos, BalconyMark::FloorOpening, true);
+    assert_eq!(paint_look(&mut scene, &[pos], Paint::Floor, 0), 1);
+    assert!(scene.balcony().get(&pos).is_none_or(|mark| !mark.opening));
+}

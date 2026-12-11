@@ -122,3 +122,13 @@ fn hidden_deck_annotations_belong_to_the_private_minimap_on_both_floors() {
         );
     }
 }
+
+#[test]
+fn two_storeys_below_is_darker_than_one() {
+    let mut scene = Scene::new("Depth", GridSize::new(1,1).unwrap(), ThemeId(0));
+    let tile = vec![[255;4]; (MINI * MINI) as usize];
+    scene.add_floor_above("Gallery").unwrap();
+    scene.add_floor_above("Bridge").unwrap();
+    let frame = minimap_frame(&scene, |_,_| Some(&tile), |_| None);
+    assert_eq!(frame.pixels[0], 111);
+}

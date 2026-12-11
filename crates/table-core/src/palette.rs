@@ -779,6 +779,12 @@ mod tests {
     }
 
     #[test]
+    fn wall_palette_offers_three_railing_finishes() {
+        let walls = items(Tab::Walls, &info());
+        assert_eq!(walls.iter().filter(|choice| choice.group == "railing").count(), 3);
+    }
+
+    #[test]
     fn terrain_holds_all_floors_then_all_grounds() {
         let p = pack();
         let items = items(Tab::Terrain, &info());
