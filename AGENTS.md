@@ -1,6 +1,7 @@
 # Agent instructions
 
 - At intake, clarify open decisions that affect acceptance. When the task is clear, go straight to a short plan. Follow [the task workflow](docs/TASK_WORKFLOW.md) as each stage begins.
+- Use the `computer-use` skill and tools only when the user explicitly requests them.
 - For app code, start with the relevant section of [the architecture map](docs/ARCHITECTURE.md), then the affected code and tests. Update the map in the same PR when architecture or saved data changes.
 - Keep logic and tests in Bevy-free `table-core`. `table-app` renders core results. The table window uses calibration only, in 16 px increments.
 - Use Vulkan as the sole graphics backend for development, tests that render, visual checks, diagnostics and release builds on every desktop platform. Configure it explicitly in `table-app`. Keep all launch paths free of alternative backends and fallbacks. Verify renderer changes in both the GM and player windows on Vulkan.
