@@ -181,6 +181,10 @@ impl RedrawState {
                 .scene
                 .as_ref()
                 .is_some_and(|old| old.floors().len() > 1);
+        let links_changed = self
+            .scene
+            .as_ref()
+            .is_some_and(|old| old.stairs() != scene.stairs());
         let shared_light =
             multilevel && (self.floor_lighting_changed(scene) || spells || casts_changed);
         let table_floors =
@@ -207,7 +211,12 @@ impl RedrawState {
             table_floors,
             table_light,
             gm_map: cells || pixels || table_floors,
-            gm_props: grid || objects || notes || floor_changed,
+            gm_props: grid
+                || objects
+                || notes
+                || floor_changed
+                || table_floors && !scene.stairs().is_empty()
+                || links_changed,
             grid: viewport,
         }
     }

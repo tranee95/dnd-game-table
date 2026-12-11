@@ -196,28 +196,16 @@ impl Marks<'_, '_, '_> {
             if end.floor != scene.active_floor() || !visible(end.cell) {
                 continue;
             }
-            let center = at(end.cell);
-            self.rect(
-                center,
-                Vec2::new(0.76, 0.86) * self.side,
-                -0.25,
-                Color::srgb(0.16, 0.13, 0.10),
-            );
-            for i in 0_u8..5 {
-                let row = f32::from(i) / 4.0;
-                let shade = if up {
-                    0.55 + 0.35 * row
-                } else {
-                    0.63 - 0.46 * row
-                };
-                let width = if up { 0.66 } else { 0.66 - row * 0.20 };
-                self.rect(
-                    center + Vec2::Y * ((row - 0.5) * 0.68 * self.side),
-                    Vec2::new(width, 0.11) * self.side,
-                    -0.24,
-                    Color::srgb(shade, shade * 0.86, shade * 0.70),
-                );
-            }
+            self.commands.spawn((
+                FloorAnnotation,
+                Text2d::new(if up { "↑" } else { "↓" }),
+                ui_font((self.side * 0.28).clamp(8.0, 20.0)),
+                TextColor(Color::WHITE),
+                Transform::from_translation(
+                    (at(end.cell) + Vec2::new(0.32, -0.30) * self.side).extend(-0.24),
+                ),
+                RenderLayers::layer(self.layer),
+            ));
         }
     }
 

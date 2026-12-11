@@ -144,7 +144,9 @@ pub(super) fn handle_keys(
     let ctrl = ctrl_active(&keys);
     let page_up = keys.just_pressed(KeyCode::PageUp);
     let page_down = keys.just_pressed(KeyCode::PageDown);
-    if !ctrl && !menu.is_open() && page_up != page_down
+    if !ctrl
+        && !menu.is_open()
+        && page_up != page_down
         && let Some(floor) = table.session.scene.adjacent_floor(page_up)
     {
         commands.push(Command::SelectFloor(floor));

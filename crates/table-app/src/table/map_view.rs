@@ -374,7 +374,8 @@ pub(super) fn redraw_gm_map(
                     && projection.source_floor(pos) == level.active_floor()
                     && !projection.roof_at(pos)
             };
-            for (index, object) in level.objects().iter().enumerate() {
+            let stairs: Vec<_> = level.projected_stair_pictures().collect();
+            for (index, object) in level.objects().iter().chain(&stairs).enumerate() {
                 if let Some(tile) = pack.props.get(&object.prop) {
                     let (size, turn, center) = super::draw::prop_sprite(object, tile, cell);
                     let at = to_world(left + center.x, top + center.y);
