@@ -398,3 +398,17 @@ fn truncated_mp3_is_rejected_alongside_a_valid_tagged_recording() {
     assert_eq!(report.failed.len(), 1);
     assert_eq!(report.failed[0].path, truncated);
 }
+
+#[test]
+fn previously_imported_mp3_can_play_with_trailing_metadata() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("previous.audio");
+    let mut frame = vec![0; 417];
+    frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0x64]);
+    let mut bytes = frame.repeat(8);
+    bytes.extend_from_slice(b"LYRICSBEGINSome lyrics000023LYRICS200");
+    fs::write(&path, bytes).unwrap();
+
+    let mut source = table_core::audio::open_audio(&path).unwrap();
+    assert!(source.next().is_some());
+}

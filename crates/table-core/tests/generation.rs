@@ -344,3 +344,43 @@ fn constrained_room_reports_when_no_new_furnishing_fits() {
             .is_none()
     );
 }
+
+#[test]
+fn reroll_skips_arrangements_that_differ_only_in_object_order() {
+    use table_core::scene::NewObject;
+
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    let plan = Dungeon::new(
+        Options {
+            grid: GridSize::new(24, 16).unwrap(),
+            rooms: 4,
+            seed: 100,
+        },
+        theme,
+        &pack,
+    )
+    .unwrap();
+    let next = plan.furnish(Density::Dense, 1, theme, &pack);
+    let mut reordered = next.clone();
+    assert!(next.objects().len() >= 2);
+    for object in next.objects() {
+        reordered.remove_object(object.id).unwrap();
+    }
+    for object in next.objects().iter().rev() {
+        reordered
+            .add_object(NewObject {
+                prop: object.prop.clone(),
+                pos: object.pos,
+                width: object.width,
+                height: object.height,
+                rotation: object.rotation,
+                blocks: object.blocks,
+            })
+            .unwrap();
+    }
+
+    let alternative = plan.next_furnishing(Density::Dense, 0, &reordered, theme, &pack);
+    assert!(alternative.is_none_or(|(variant, _)| variant > 1));
+}
