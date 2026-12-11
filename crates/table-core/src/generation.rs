@@ -349,7 +349,9 @@ impl Dungeon {
     }
 }
 
-fn furnishing_layout(scene: &Scene) -> Vec<(CellPos, &str, (u32, u32), u8, [bool; 3])> {
+type PlacementKey<'a> = (CellPos, &'a str, (u32, u32), u8, [bool; 3]);
+
+fn furnishing_layout(scene: &Scene) -> Vec<PlacementKey<'_>> {
     // The variant controls placement order, which assigns fresh object IDs.
     let mut placements: Vec<_> = scene
         .objects()
