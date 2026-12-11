@@ -338,7 +338,7 @@ fn constrained_room_reports_when_no_new_furnishing_fits() {
     }
     let plan = Dungeon::new(options, theme, &pack).unwrap();
     let current = plan.furnish(Density::Sparse, 3, theme, &pack);
-    assert!(current.objects().is_empty());
+    assert_eq!(current.objects(), []);
     assert!(
         plan.next_furnishing(Density::Sparse, 3, &current, theme, &pack)
             .is_none()
