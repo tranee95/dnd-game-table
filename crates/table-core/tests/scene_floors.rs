@@ -696,3 +696,37 @@ fn rails_interrupt_inferred_roofs_and_keep_their_material_from_above() {
             .any(|(p, _, _)| p == pos)
     );
 }
+
+#[test]
+fn outdoor_ground_stops_projection_at_zero_when_a_basement_exists() {
+    use table_core::{
+        grid::GridSize,
+        render::TavernView,
+        scene::{BalconyMark, Scene, ThemeId},
+    };
+    let mut scene = Scene::new("Ground", GridSize::new(3, 3).unwrap(), ThemeId(0));
+    let ground = scene.active_floor();
+    let cellar = scene.insert_floor("Cellar", false).unwrap();
+    let outside = CellPos::new(0, 0);
+    let opening = CellPos::new(1, 1);
+    let floor = Cell {
+        kind: CellKind::Floor,
+        ..Cell::default()
+    };
+    scene.set_cell(opening, floor).unwrap();
+    assert!(scene.terrain_cell(outside).is_none());
+    scene.select_floor(ground);
+    scene.set_cell(opening, floor).unwrap();
+    scene.set_balcony_mark(opening, BalconyMark::FloorOpening, true);
+    let view = TavernView::new(&scene, ground);
+    assert!(view.active_surface(outside));
+    assert_eq!(view.source_floor(outside), ground);
+    assert_eq!(view.source_floor(opening), cellar);
+    let top = scene.add_floor_above("Gallery").unwrap();
+    let view = TavernView::new(&scene, top);
+    assert!(!view.active_surface(outside));
+    assert_eq!(view.source_floor(outside), ground);
+    assert_eq!(view.source_floor(opening), cellar);
+    scene.set_cell(opening, floor).unwrap();
+    assert_eq!(TavernView::new(&scene, top).source_floor(opening), top);
+}
