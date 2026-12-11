@@ -91,6 +91,8 @@ fn project_pixels(
         u32::try_from((2 * u64::from(n) + 1) * u64::from(extent) / (2 * u64::from(size)))
             .unwrap_or_default()
     };
+    let mut previous = None;
+    let mut surface = None;
     for y in 0..active.height {
         let py = sample(y, screen.height_px.max(1), active.height);
         for x in 0..active.width {
@@ -100,22 +102,27 @@ fn project_pixels(
             };
             let index = ((y * active.width + x) * 4) as usize;
             let pixel = &mut active.pixels[index..index + 3];
-            if let Some((floor, lower)) = lower.get(&view.source_floor(pos)) {
-                if view.roof_at(pos) && (private || floor.fog().is_revealed(grid, pos)) {
-                    pixel.copy_from_slice(&view.roof_color_at(pos)[..3]);
+            // Adjacent pixels often sample the same map cell.
+            if previous != Some(pos) {
+                previous = Some(pos);
+                surface = lower.get(&view.source_floor(pos)).map(|(floor, picture)| {
+                    let visible = private || floor.fog().is_revealed(grid, pos);
+                    let roof = (visible && view.roof_at(pos)).then(|| view.roof_color_at(pos));
+                    let factor = if visible {
+                        view.brightness(floor.active_floor())
+                    } else {
+                        255
+                    };
+                    (picture, roof, u16::from(factor))
+                });
+            }
+            if let Some((picture, roof, factor)) = surface {
+                if let Some(color) = roof {
+                    pixel.copy_from_slice(&color[..3]);
                     continue;
                 }
-                for (target, source) in pixel.iter_mut().zip(&lower.pixels[index..index + 3]) {
-                    *target = u8::try_from(
-                        u16::from(*source)
-                            * u16::from(if private || floor.fog().is_revealed(grid, pos) {
-                                view.brightness(floor.active_floor())
-                            } else {
-                                255
-                            })
-                            / 255,
-                    )
-                    .unwrap_or_default();
+                for (target, source) in pixel.iter_mut().zip(&picture.pixels[index..index + 3]) {
+                    *target = u8::try_from(u16::from(*source) * factor / 255).unwrap_or_default();
                 }
             }
             if let Some(strokes) = marks.get(&pos) {
