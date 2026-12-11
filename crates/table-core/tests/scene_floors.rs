@@ -547,7 +547,7 @@ fn current_formats_reject_an_irregular_floor_interval() {
 
 #[test]
 fn cut_floor_brush_opens_the_visible_roof_from_an_empty_storey() {
-    use table_core::edit::cut_floor;
+    use table_core::edit::CutStroke;
     use table_core::grid::GridSize;
     use table_core::render::TavernView;
     use table_core::scene::{RoofEdit, Scene, ThemeId};
@@ -576,8 +576,8 @@ fn cut_floor_brush_opens_the_visible_roof_from_an_empty_storey() {
     scene.edit_roof(0, explicit, RoofEdit::AddCell);
     let top = scene.add_floor_above("Attic").unwrap();
     assert!(TavernView::new(&scene, top).roof_at(middle));
-    assert!(cut_floor(&mut scene, &[middle, explicit]));
-    assert!(!cut_floor(&mut scene, &[middle, explicit]));
+    assert!(CutStroke::default().apply(&mut scene, &[middle, explicit]));
+    assert!(!CutStroke::default().apply(&mut scene, &[middle, explicit]));
     let loaded = scene_from_ron(&scene_to_ron(&scene).unwrap()).unwrap();
     let view = TavernView::new(&loaded, top);
     assert!(!view.roof_at(middle) && !view.roof_at(explicit));
@@ -592,16 +592,29 @@ fn cut_floor_brush_opens_the_visible_roof_from_an_empty_storey() {
 
 #[test]
 fn a_held_cut_brush_takes_only_one_surface_per_cell() {
-    use table_core::{edit::CutStroke,grid::GridSize,render::TavernView,scene::{RoofEdit,Scene,ThemeId}};
-    let mut scene=Scene::new("Hall",GridSize::new(2,1).unwrap(),ThemeId(0));
-    let cell=CellPos::new(0,0);
-    scene.edit_roof(0,cell,RoofEdit::AddCell);
-    let top=scene.add_floor_above("Gallery").unwrap();
-    scene.set_cell(cell,Cell{kind:CellKind::Floor,..Cell::default()}).unwrap();
-    let mut stroke=CutStroke::default();
-    assert!(stroke.apply(&mut scene,&[cell]));
-    assert!(!stroke.apply(&mut scene,&[cell,CellPos::new(1,0)]));
-    assert!(TavernView::new(&scene,top).roof_at(cell));
-    assert!(CutStroke::default().apply(&mut scene,&[cell]));
-    assert!(!TavernView::new(&scene,top).roof_at(cell));
+    use table_core::{
+        edit::CutStroke,
+        grid::GridSize,
+        render::TavernView,
+        scene::{RoofEdit, Scene, ThemeId},
+    };
+    let mut scene = Scene::new("Hall", GridSize::new(2, 1).unwrap(), ThemeId(0));
+    let cell = CellPos::new(0, 0);
+    scene.edit_roof(0, cell, RoofEdit::AddCell);
+    let top = scene.add_floor_above("Gallery").unwrap();
+    scene
+        .set_cell(
+            cell,
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    let mut stroke = CutStroke::default();
+    assert!(stroke.apply(&mut scene, &[cell]));
+    assert!(!stroke.apply(&mut scene, &[cell, CellPos::new(1, 0)]));
+    assert!(TavernView::new(&scene, top).roof_at(cell));
+    assert!(CutStroke::default().apply(&mut scene, &[cell]));
+    assert!(!TavernView::new(&scene, top).roof_at(cell));
 }

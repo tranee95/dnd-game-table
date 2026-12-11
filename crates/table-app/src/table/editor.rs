@@ -136,6 +136,7 @@ pub(super) fn grow_map(
 }
 
 /// Draws with the chosen tool and material while the editor is on.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_scene(
     gm_view: Res<GmView>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -143,6 +144,7 @@ pub(super) fn draw_scene(
     menu: Res<GmMenu>,
     pack: Option<Res<Pack>>,
     time: Res<Time>,
+    mut cut_stroke: Local<table_core::edit::CutStroke>,
     mut table: ResMut<Table>,
 ) {
     let Ok(window) = gm_windows.single() else {
@@ -155,6 +157,9 @@ pub(super) fn draw_scene(
         .edit_cell
         .or_else(|| cursor.and_then(|c| view.cell_at(c.x, c.y, grid)));
     let held = mouse.pressed(MouseButton::Left);
+    if !held || mouse.just_pressed(MouseButton::Left) {
+        cut_stroke.reset();
+    }
     // A brush stroke that leaves the map starts afresh when it comes back, so no stray line
     // joins where it left and where it came in.
     if (!held || cell.is_none()) && table.session.brush_last.is_some() {
@@ -218,7 +223,7 @@ pub(super) fn draw_scene(
         ) {
             break 'draw;
         }
-        draw_with_tool(&mut table, &mouse, cell, cursor, &view);
+        draw_with_tool(&mut table, &mouse, cell, cursor, &view, &mut cut_stroke);
     }
     if let (Some(before), Some(pack)) = (before, pack.as_deref()) {
         let refused = refuse_walls(
@@ -248,6 +253,7 @@ fn draw_with_tool(
     cell: Option<CellPos>,
     cursor: Option<Vec2>,
     view: &table_core::viewport::GmMapView,
+    cut_stroke: &mut table_core::edit::CutStroke,
 ) {
     let grid = table.session.scene.grid();
     let held = mouse.pressed(MouseButton::Left);
@@ -265,7 +271,7 @@ fn draw_with_tool(
                 let quiet = table.bypass_change_detection();
                 quiet.session.brush_last = Some(cell);
                 let changed = if quiet.session.tools.mode() == table_core::tools::Mode::CutFloor {
-                    table_core::edit::cut_floor(&mut quiet.session.scene, &cells)
+                    cut_stroke.apply(&mut quiet.session.scene, &cells)
                 } else {
                     paint_material(&mut quiet.session.scene, &cells, what, theme, look) > 0
                 };
