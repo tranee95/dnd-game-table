@@ -169,11 +169,11 @@ impl Marks<'_, '_, '_> {
         ));
     }
 
-    fn balcony(&mut self, at: Vec2, mark: BalconyCell, overhead: bool, editing: bool) {
+    fn balcony(&mut self, at: Vec2, mark: BalconyCell, overhead: bool, editing: bool, factor: u8) {
         let z = if editing { -0.29 } else { -0.32 };
         for stroke in balcony_strokes(mark, overhead, editing) {
             let [dx, dy] = stroke.center;
-            let [red, green, blue, alpha] = stroke.color;
+            let [red, green, blue, alpha] = table_core::render::dim_lower(stroke.color, factor);
             self.rect(
                 at + Vec2::new(dx, -dy) * self.side,
                 Vec2::from_array(stroke.size) * self.side,
@@ -266,11 +266,17 @@ pub(in crate::table) fn redraw_annotations(
         layer: TABLE_LAYER,
         side,
     };
+    for (pos, mark, factor) in view
+        .lower_rails(View::Table)
+        .filter(|(pos, _, _)| in_frame(*pos))
+    {
+        paint.balcony(at(pos), mark, false, false, factor);
+    }
     for (pos, mark) in view.overhead().filter(|(pos, _)| in_frame(*pos)) {
-        paint.balcony(at(pos), mark, true, false);
+        paint.balcony(at(pos), mark, true, false, 255);
     }
     for (pos, mark) in view.shown_balcony().filter(|(pos, _)| in_frame(*pos)) {
-        paint.balcony(at(pos), mark, false, false);
+        paint.balcony(at(pos), mark, false, false, 255);
     }
     paint.stairs(active, at, |pos| {
         in_frame(pos) && active.fog().is_revealed(active.grid(), pos)
@@ -296,9 +302,13 @@ pub(in crate::table) fn redraw_annotations(
         layer: 0,
         side,
     };
+    let gm_projection = TavernView::new(scene, scene.active_floor());
+    for (pos, mark, factor) in gm_projection.lower_rails(View::Gm) {
+        paint.balcony(at(pos), mark, false, false, factor);
+    }
     paint.stairs(scene, at, |_| true);
     for (&pos, &mark) in scene.balcony() {
-        paint.balcony(at(pos), mark, false, true);
+        paint.balcony(at(pos), mark, false, true, 255);
     }
     for position in scene.floor_positions() {
         paint.position(at(position.pos), &position.label);

@@ -37,6 +37,22 @@ impl BalconyCell {
         GateSide::West,
     ];
 
+    /// Only the visible railing edges, without deck or editing annotations.
+    pub(crate) fn rails(self) -> Option<Self> {
+        let edges = self.edges.map(|edge| {
+            edge.filter(|e| {
+                matches!(
+                    e,
+                    BalconyEdge::Railing | BalconyEdge::IronRailing | BalconyEdge::StoneRailing
+                )
+            })
+        });
+        edges.iter().any(Option::is_some).then_some(Self {
+            edges,
+            ..Self::default()
+        })
+    }
+
     fn apply(&mut self, mark: BalconyMark, enabled: bool) {
         let (side, edge) = match mark {
             BalconyMark::Deck => {

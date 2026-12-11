@@ -6,7 +6,8 @@
 
 mod tavern;
 pub use tavern::{
-    BalconyStroke, FloorProjection, LOWER_FACTOR, TavernView, balcony_strokes, roof_color,
+    BalconyStroke, FloorProjection, LOWER_FACTOR, TavernView, balcony_strokes, dim_lower,
+    roof_color,
 };
 
 use crate::grid::CellPos;
@@ -113,17 +114,8 @@ impl RedrawState {
                 })
         })
     }
-    /// Compare a changed session with the previous render inputs.
-    pub fn update(&mut self, session: &Session) -> RedrawChanges {
+    fn update_contours(&mut self, session: &Session) -> bool {
         let scene = &session.scene;
-        let grid = self
-            .scene
-            .as_ref()
-            .is_none_or(|old| old.grid() != scene.grid());
-        let floor_changed = self
-            .scene
-            .as_ref()
-            .is_none_or(|old| old.active_floor() != scene.active_floor());
         let contours = [session.show_lower_floor, session.show_upper_floor];
         let contour_changed = self.contours != contours
             || contours.iter().enumerate().any(|(i, enabled)| {
@@ -141,6 +133,21 @@ impl RedrawState {
                     })
             });
         self.contours = contours;
+        contour_changed
+    }
+
+    /// Compare a changed session with the previous render inputs.
+    pub fn update(&mut self, session: &Session) -> RedrawChanges {
+        let scene = &session.scene;
+        let grid = self
+            .scene
+            .as_ref()
+            .is_none_or(|old| old.grid() != scene.grid());
+        let floor_changed = self
+            .scene
+            .as_ref()
+            .is_none_or(|old| old.active_floor() != scene.active_floor());
+        let contour_changed = self.update_contours(session);
         let cells = floor_changed
             || self
                 .scene

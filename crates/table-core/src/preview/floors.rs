@@ -45,8 +45,18 @@ pub(super) fn projected_frame<'a>(
     } else {
         crate::render::View::Table
     };
+    for (pos, mark, factor) in view.lower_rails(viewer) {
+        let mut strokes = balcony_strokes(mark, false, false);
+        for stroke in &mut strokes {
+            stroke.color = crate::render::dim_lower(stroke.color, factor);
+        }
+        marks.insert(pos, strokes);
+    }
     for (pos, mark) in view.overhead_for(viewer) {
-        marks.insert(pos, balcony_strokes(mark, true, false));
+        marks
+            .entry(pos)
+            .or_default()
+            .extend(balcony_strokes(mark, true, false));
     }
     for (pos, mark) in view.balcony_for(viewer) {
         marks
@@ -58,10 +68,12 @@ pub(super) fn projected_frame<'a>(
         project_pixels(scene, viewport, &view, &mut active, &lower, &marks, private);
     }
     if view.lower().is_some() {
+        let stairs: Vec<_> = scene.projected_stair_pictures().collect();
         let props = scene
             .objects()
             .iter()
             .filter(|object| private || view.show_active_object(object))
+            .chain(&stairs)
             .filter_map(|object| Some((object, prop(&object.prop)?)));
         let light = if private {
             crate::light::compute_lightmap(scene, crate::light::LightLevel::Bright, &[])

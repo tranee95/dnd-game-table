@@ -198,6 +198,22 @@ impl<'a> TavernView<'a> {
             .filter(|position| self.is_active_revealed(position.pos))
     }
 
+    /// Exposed railings on the visible lower surface, including their depth tint.
+    pub fn lower_rails(
+        &self,
+        viewer: View,
+    ) -> impl Iterator<Item = (CellPos, BalconyCell, u8)> + '_ {
+        self.lower_levels().flat_map(move |floor| {
+            floor.balcony().iter().filter_map(move |(&pos, mark)| {
+                let rail = mark.rails()?;
+                (self.source_floor(pos) == floor.active_floor()
+                    && !self.roof_at(pos)
+                    && (viewer == View::Gm || floor.fog().is_revealed(floor.grid(), pos)))
+                .then(|| (pos, rail, self.brightness(floor.active_floor())))
+            })
+        })
+    }
+
     pub fn shown_balcony(&self) -> impl Iterator<Item = (CellPos, BalconyCell)> {
         self.balcony_for(View::Table)
     }

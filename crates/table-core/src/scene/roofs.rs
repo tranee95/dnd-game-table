@@ -97,7 +97,7 @@ impl Scene {
             if !self
                 .balcony()
                 .get(&p)
-                .is_some_and(|mark| mark.opening || mark.deck)
+                .is_some_and(|mark| mark.opening || mark.deck || mark.rails().is_some())
             {
                 roofs.insert(p);
             }
