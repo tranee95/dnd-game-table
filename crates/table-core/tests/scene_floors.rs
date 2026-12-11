@@ -589,3 +589,19 @@ fn cut_floor_brush_opens_the_visible_roof_from_an_empty_storey() {
     );
     assert_eq!(scene.active_floor(), top);
 }
+
+#[test]
+fn a_held_cut_brush_takes_only_one_surface_per_cell() {
+    use table_core::{edit::CutStroke,grid::GridSize,render::TavernView,scene::{RoofEdit,Scene,ThemeId}};
+    let mut scene=Scene::new("Hall",GridSize::new(2,1).unwrap(),ThemeId(0));
+    let cell=CellPos::new(0,0);
+    scene.edit_roof(0,cell,RoofEdit::AddCell);
+    let top=scene.add_floor_above("Gallery").unwrap();
+    scene.set_cell(cell,Cell{kind:CellKind::Floor,..Cell::default()}).unwrap();
+    let mut stroke=CutStroke::default();
+    assert!(stroke.apply(&mut scene,&[cell]));
+    assert!(!stroke.apply(&mut scene,&[cell,CellPos::new(1,0)]));
+    assert!(TavernView::new(&scene,top).roof_at(cell));
+    assert!(CutStroke::default().apply(&mut scene,&[cell]));
+    assert!(!TavernView::new(&scene,top).roof_at(cell));
+}
