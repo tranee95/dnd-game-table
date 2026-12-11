@@ -163,11 +163,60 @@ pub(super) fn apply_view_wants(
     }
 }
 
+/// Captures the table label before clicks reach the map tools.
+pub(super) fn drag_table_frame(
+    mouse: Res<ButtonInput<MouseButton>>,
+    gm_windows: Query<&Window, With<PrimaryWindow>>,
+    mut table: ResMut<Table>,
+    gm_view: Res<GmView>,
+    mut menu: ResMut<GmMenu>,
+    mut state: ResMut<GmMapState>,
+) {
+    let held = mouse.pressed(MouseButton::Left);
+    let pressed = mouse.just_pressed(MouseButton::Left);
+    let released = mouse.just_released(MouseButton::Left);
+    let Ok(window) = gm_windows.single() else {
+        state.table_drag = None;
+        return;
+    };
+    if !window.focused || !gm_view.table_frame || menu.is_open() || (!held && !pressed && !released)
+    {
+        state.table_drag = None;
+        return;
+    }
+    if pressed {
+        state.table_drag = None;
+    }
+    let Some(cursor) = window.cursor_position() else {
+        if !held {
+            state.table_drag = None;
+        }
+        return;
+    };
+    let grid = table.session.scene.grid();
+    let view = gm_map_view(window, &gm_view);
+    let (cell, left, top) = view.fit(grid);
+    let point = ((cursor.x - left) / cell, (cursor.y - top) / cell);
+    let viewport = table.session.viewport;
+    if pressed && !menu.blocks_mouse() && over_table_handle(view, grid, viewport, cursor) {
+        state.table_drag = Some(TableFrameDrag::new(viewport, point));
+        state.drag_from = None;
+    }
+    if let Some(drag) = state.table_drag {
+        let after = drag.moved(viewport, grid, point);
+        if after != viewport {
+            table.session.viewport = after;
+        }
+        menu.swallow_click();
+        if !held {
+            state.table_drag = None;
+        }
+    }
+}
+
 /// The wheel over the map zooms or turns a prop. With Alt it resizes the active brush.
-/// Alt with the left button, or the middle button, drags the map. The table label
-/// takes priority over map tools and drags the player viewport.
+/// Alt with the left button, or the middle button, drags the map.
 #[allow(clippy::too_many_arguments)]
-#[allow(clippy::too_many_lines)]
 pub(super) fn zoom_and_drag(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -179,6 +228,10 @@ pub(super) fn zoom_and_drag(
     mut menu: ResMut<GmMenu>,
     mut state: ResMut<GmMapState>,
 ) {
+    if state.dragging_table() {
+        wheel.clear();
+        return;
+    }
     let notches: f32 = wheel
         .read()
         .map(|m| match m.unit {
@@ -189,14 +242,6 @@ pub(super) fn zoom_and_drag(
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    if !mouse.pressed(MouseButton::Left)
-        || mouse.just_pressed(MouseButton::Left)
-        || !window.focused
-        || !gm_view.table_frame
-        || menu.is_open()
-    {
-        state.table_drag = None;
-    }
     let Some(cursor) = window.cursor_position() else {
         state.drag_from = None;
         state.brush_wheel_rest = 0.0;
@@ -204,33 +249,6 @@ pub(super) fn zoom_and_drag(
     };
     let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
-    let viewport = table.session.viewport;
-    if window.focused
-        && gm_view.table_frame
-        && mouse.just_pressed(MouseButton::Left)
-        && !menu.blocks_mouse()
-        && over_table_handle(view, grid, viewport, cursor)
-    {
-        let (cell, left, top) = view.fit(grid);
-        state.table_drag = Some(TableFrameDrag::new(
-            viewport,
-            ((cursor.x - left) / cell, (cursor.y - top) / cell),
-        ));
-        state.drag_from = None;
-    }
-    if let Some(drag) = state.table_drag {
-        let (cell, left, top) = view.fit(grid);
-        let after = drag.moved(
-            viewport,
-            grid,
-            ((cursor.x - left) / cell, (cursor.y - top) / cell),
-        );
-        if after != viewport {
-            table.session.viewport = after;
-        }
-        menu.swallow_click();
-        return;
-    }
     let over_map = cursor.x >= view.left
         && cursor.y >= view.top
         && cursor.x < view.left + view.width

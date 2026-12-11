@@ -272,7 +272,9 @@ pub(super) fn handle_panel(
             MinimapDrag::Table(_) => MouseButton::Left,
             MinimapDrag::Gm => MouseButton::Right,
         };
-        if !mouse.pressed(held) || mouse.just_pressed(held) || menu.is_open() {
+        let down = mouse.pressed(held);
+        let table_released = held == MouseButton::Left && mouse.just_released(held);
+        if (!down && !table_released) || mouse.just_pressed(held) || menu.is_open() {
             panel.drag = None;
         } else if let Some(cursor) = window.cursor_position() {
             match drag {
@@ -298,6 +300,9 @@ pub(super) fn handle_panel(
                 }
             }
             menu.swallow_click();
+        }
+        if !down {
+            panel.drag = None;
         }
     }
     let Some(cursor) = window.cursor_position() else {

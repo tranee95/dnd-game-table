@@ -79,8 +79,9 @@ fn editor() -> (App, Entity) {
                 input::handle_keys.run_if(in_edit),
                 gm_menu::handle_menu.run_if(in_edit),
                 panel::handle_panel.run_if(in_edit),
-                map_view::zoom_and_drag.run_if(in_edit),
+                map_view::drag_table_frame.run_if(in_edit),
                 input::pick_on_double_click.run_if(in_edit),
+                map_view::zoom_and_drag.run_if(in_edit),
                 input::place_on_click.run_if(in_edit),
             )
                 .chain(),
@@ -501,10 +502,10 @@ fn the_table_label_and_minimap_move_the_same_player_viewport() {
             CellPos::new(3, 2),
         ),
         (
-            Vec2::new(mini_left + mini_cell * 3.25, mini_top + mini_cell * 2.25),
+            Vec2::new(mini_left + mini_cell * 4.25, mini_top + mini_cell * 2.25),
             mini_cell,
-            CellPos::new(3, 2),
-            CellPos::new(6, 4),
+            CellPos::new(4, 2),
+            CellPos::new(7, 4),
         ),
     ] {
         set_cursor(&mut app, start);
@@ -523,9 +524,13 @@ fn the_table_label_and_minimap_move_the_same_player_viewport() {
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .release(MouseButton::Left);
+        set_cursor(&mut app, start + Vec2::new(4.0, 2.0) * step);
+        app.update();
+        let released = CellPos::new(after.x + 1, after.y);
+        assert_eq!(pan(&app), released);
         set_cursor(&mut app, start);
         app.update();
-        assert_eq!(pan(&app), after);
+        assert_eq!(pan(&app), released);
     }
     set_cursor(
         &mut app,
