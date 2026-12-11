@@ -472,7 +472,7 @@ pub(super) fn redraw_gm_map(
                         ));
                         continue;
                     }
-                    if (wall && walls) || (!wall && floor) {
+                    if scene.terrain_cell(pos).is_some() && ((wall && walls) || (!wall && floor)) {
                         let material = pack.def.material_for(c);
                         if let Some(tile) = pack.tiles.get(&material.id) {
                             let (sample, turned) =

@@ -598,7 +598,7 @@ fn draw_floor_tiles(
     for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
         for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
             let pos = CellPos::new(x, y);
-            let Some(c) = scene.cell(pos).filter(|_| draw_cell(pos)) else {
+            let Some(c) = scene.terrain_cell(pos).filter(|_| draw_cell(pos)) else {
                 continue;
             };
             let material = pack.def.material_for(c);

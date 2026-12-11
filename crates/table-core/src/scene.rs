@@ -1034,6 +1034,12 @@ impl Scene {
         Ok(())
     }
 
+    /// Terrain to texture. Untouched underground cells have no outdoor ground cover.
+    #[must_use]
+    pub fn terrain_cell(&self, pos: CellPos) -> Option<Cell> {
+        self.cell(pos).filter(|cell| self.floor().elevation_ft >= 0 || *cell != Cell::default())
+    }
+
     /// The object drawn on top in this cell: the last one placed that covers it.
     #[must_use]
     pub fn object_at(&self, pos: CellPos) -> Option<&MapObject> {
