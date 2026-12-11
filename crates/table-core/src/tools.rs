@@ -221,6 +221,7 @@ pub(crate) enum ModePreview {
     FogRoom,
     HideCell,
     HideBrush,
+    CutSurface,
     LightBrush,
     Door,
 }
@@ -324,8 +325,9 @@ impl Mode {
             Self::CutFloor => ModeSpec {
                 name: "Убрать пол",
                 english_name: "Cut floor",
-                hint: "Открывает вид на нижний этаж.",
-                english_hint: "Cut an opening in this floor.",
+                hint: "Вырезает проём в полу или видимой крыше.",
+                english_hint: "Cut an opening in the floor or visible roof.",
+                preview: ModePreview::CutSurface,
                 ..Self::TerrainErase.spec()
             },
             Self::TerrainErase => ModeSpec {

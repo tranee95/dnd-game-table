@@ -4,6 +4,37 @@
 use crate::grid::{CellPos, GridSize};
 use crate::scene::{Cell, CellKind, GateSide, Scene};
 
+/// Cut the active floor or the visible roof under each cell of a stroke.
+pub fn cut_floor(scene: &mut Scene, cells: &[CellPos]) -> bool {
+    use crate::render::TavernView;
+    use crate::scene::{BalconyMark, RoofEdit};
+    if scene.adjacent_floor(false).is_none() {
+        return false;
+    }
+    let view = TavernView::new(scene, scene.active_floor());
+    let mut edits = Vec::new();
+    for &pos in cells {
+        if view.roof_at(pos) {
+            edits.push((pos, Some(view.source_floor(pos))));
+        } else if scene
+            .cell(pos)
+            .is_some_and(|cell| cell.kind == CellKind::Floor)
+            && !scene.balcony().get(&pos).is_some_and(|mark| mark.opening)
+        {
+            edits.push((pos, None));
+        }
+    }
+    let changed = !edits.is_empty();
+    for (pos, roof) in edits {
+        if let Some(owner) = roof {
+            scene.edit_roof(owner, pos, RoofEdit::RemoveCell);
+        } else {
+            scene.set_balcony_mark(pos, BalconyMark::FloorOpening, true);
+        }
+    }
+    changed
+}
+
 /// What a tool paints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Paint {

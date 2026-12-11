@@ -264,28 +264,12 @@ fn draw_with_tool(
                 // recomputed on every frame while the button is held.
                 let quiet = table.bypass_change_detection();
                 quiet.session.brush_last = Some(cell);
-                if quiet.session.tools.mode() == table_core::tools::Mode::CutFloor {
-                    if quiet.session.scene.adjacent_floor(false).is_some() {
-                        let mut changed = false;
-                        for &p in &cells {
-                            if quiet
-                                .session
-                                .scene
-                                .cell(p)
-                                .is_some_and(|cell| cell.kind == table_core::scene::CellKind::Floor)
-                            {
-                                changed |= quiet.session.scene.set_balcony_mark(
-                                    p,
-                                    table_core::scene::BalconyMark::FloorOpening,
-                                    true,
-                                );
-                            }
-                        }
-                        if changed {
-                            table.set_changed();
-                        }
-                    }
-                } else if paint_material(&mut quiet.session.scene, &cells, what, theme, look) > 0 {
+                let changed = if quiet.session.tools.mode() == table_core::tools::Mode::CutFloor {
+                    table_core::edit::cut_floor(&mut quiet.session.scene, &cells)
+                } else {
+                    paint_material(&mut quiet.session.scene, &cells, what, theme, look) > 0
+                };
+                if changed {
                     table.set_changed();
                 }
             }
