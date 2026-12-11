@@ -63,6 +63,19 @@ impl GmMenu {
         self.dirty = true;
     }
 
+    pub(super) fn open_floor_popup(
+        &mut self,
+        scene: &table_core::scene::Scene,
+        manage: bool,
+        window: &Window,
+    ) {
+        let entries = table_core::toolbar::floor_popup(scene, manage);
+        let (_, button) = table_core::layout::floor_buttons(window.height())[0];
+        #[allow(clippy::cast_precision_loss)]
+        let y = button.y - entries.len() as f32 * ROW_HEIGHT;
+        self.open_at(entries, button.x, y, window);
+    }
+
     /// The left button did something already: fog painting and drawing wait until it is let go.
     pub(super) fn swallow_click(&mut self) {
         self.swallow = true;
@@ -208,6 +221,12 @@ pub(super) fn handle_menu(
         return;
     };
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
+        if table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y)
+            == Some(Command::CycleFloor)
+        {
+            menu.open_floor_popup(&table.session.scene, true, window);
+            return;
+        }
         // The right button first ends a line of points being drawn.
         if table.session.editing
             && table.session.tool == Tool::Line
@@ -278,6 +297,12 @@ pub(super) fn handle_menu(
                 menu.open_at(entries, x, y, window);
                 menu.swallow = true;
             }
+            return;
+        }
+        if let Some(Command::SelectFloor(floor)) = command {
+            table.session.select_floor(floor);
+            menu.open_floor_popup(&table.session.scene, false, window);
+            menu.swallow_click();
             return;
         }
         if let Some(command) = command {

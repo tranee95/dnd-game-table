@@ -406,15 +406,53 @@ impl Session {
         name: &str,
         check: impl FnOnce(&Scene) -> Result<(), E>,
     ) -> Result<bool, E> {
+        self.try_insert_floor(name, true, check)
+    }
+
+    pub fn try_insert_floor<E>(
+        &mut self,
+        name: &str,
+        above: bool,
+        check: impl FnOnce(&Scene) -> Result<(), E>,
+    ) -> Result<bool, E> {
         let previous = self.scene.active_floor();
         let mut candidate = self.scene.clone();
-        if candidate.add_floor_above(name).is_none() {
+        if candidate.insert_floor(name, above).is_none() {
             return Ok(false);
         }
         check(&candidate)?;
         self.scene = candidate;
         self.reset_for_floor(previous);
         Ok(true)
+    }
+
+    pub fn delete_selected_floor(&mut self) -> bool {
+        let removed = self.scene.active_floor();
+        if !self.scene.remove_selected_floor() {
+            return false;
+        }
+        if self.table_floor == removed {
+            self.curtain.close();
+            self.table_floor = self.scene.active_floor();
+        } else if self.table_floor > removed {
+            self.table_floor -= 1;
+        }
+        self.spells.clear();
+        self.inactive_floor_spells = self
+            .inactive_floor_spells
+            .drain()
+            .filter(|(index, _)| *index != removed)
+            .map(|(index, spells)| (index - usize::from(index > removed), spells))
+            .collect();
+        self.spells = self.inactive_floor_spells.remove(&self.scene.active_floor()).unwrap_or_default();
+        self.clear_floor_edit_state();
+        self.resumed_stair = None;
+        self.pending_stair = None;
+        self.spell_caster = None;
+        self.spell_target = None;
+        self.route.clear();
+        self.measures.clear();
+        true
     }
 
     fn reset_for_floor(&mut self, previous: usize) {
@@ -425,6 +463,10 @@ impl Session {
             .unwrap_or_default();
         self.inactive_floor_spells
             .insert(previous, std::mem::replace(&mut self.spells, spells));
+        self.clear_floor_edit_state();
+    }
+
+    fn clear_floor_edit_state(&mut self) {
         self.history.clear();
         self.before_edit = None;
         self.before_inactive = None;
@@ -1529,6 +1571,9 @@ impl Session {
             | Command::AddNoteAt(_)
             | Command::EditNoteAt(_)
             | Command::FloorPosition(_) => self.wants = Some(command),
+            Command::SelectFloor(floor) => {
+                self.select_floor(floor);
+            }
             Command::CycleFloor => {
                 self.cycle_floor();
             }

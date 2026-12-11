@@ -234,6 +234,10 @@ pub(super) fn handle_bar(
         return;
     }
     match hover {
+        Some(Hover::Floor(Command::CycleFloor)) => {
+            menu.open_floor_popup(&table.session.scene, false, window);
+            menu.swallow_click();
+        }
         Some(Hover::Floor(command)) => {
             apply(&mut table, pack.as_deref(), command);
             menu.swallow_click();
@@ -601,7 +605,10 @@ pub(super) fn redraw_bar(
             .map(|(_, r)| {
                 (
                     if command == Command::CycleFloor {
-                        crate::tr!("Следующий этаж мастера", "Next GM floor")
+                        crate::tr!(
+                            "Выбор этажа · ПКМ: управление",
+                            "Floor selection · right click: manage"
+                        )
                     } else {
                         crate::tr!("Показать этаж на столе", "Show floor on table")
                     },

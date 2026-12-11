@@ -114,6 +114,7 @@ pub enum Command {
     Floors,
     FloorAction(crate::screens::FloorAction),
     CycleFloor,
+    SelectFloor(usize),
     ShowFloor,
     FloorPosition(CellPos),
     BalconyMenu(CellPos),

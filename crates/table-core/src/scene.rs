@@ -800,6 +800,29 @@ impl Scene {
         Some(self.active_floor)
     }
 
+    pub(crate) fn remove_selected_floor(&mut self) -> bool {
+        let removed = self.active_floor;
+        let Some(next) = self
+            .adjacent_floor(false)
+            .or_else(|| self.adjacent_floor(true))
+        else {
+            return false;
+        };
+        self.stairs
+            .retain(|stair| stair.ends.iter().all(|end| end.floor != removed));
+        for stair in &mut self.stairs {
+            for end in &mut stair.ends {
+                if end.floor > removed {
+                    end.floor -= 1;
+                }
+            }
+        }
+        self.floors.remove(removed);
+        self.active_floor = next - usize::from(next > removed);
+        self.normalize_floor_stack();
+        true
+    }
+
     /// Finds the adjacent floor by elevation. The index remains stable when renamed.
     #[must_use]
     pub fn adjacent_floor(&self, above: bool) -> Option<usize> {

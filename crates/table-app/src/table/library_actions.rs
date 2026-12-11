@@ -153,7 +153,16 @@ pub(super) fn floor_action(ctx: &mut Ctx, action: FloorAction) {
             ctx.library.dialog = None;
             return;
         }
-        FloorAction::Add => (String::new(), false),
+        FloorAction::Delete => {
+            if session.scene.floors().len() > 1 {
+                ctx.library.dialog = Some(Dialog::DeleteFloor {
+                    index: session.scene.active_floor(),
+                    name: floor.name.clone(),
+                });
+            }
+            return;
+        }
+        FloorAction::Add | FloorAction::AddBelow => (String::new(), false),
         FloorAction::Rename => (floor.name.clone(), false),
         FloorAction::Elevation => (floor.elevation_ft.to_string(), false),
         FloorAction::Ceiling => match floor.ceiling {
@@ -175,8 +184,10 @@ fn apply_floor_value(ctx: &mut Ctx, action: FloorAction, text: String, open_sky:
     };
     let session = &mut table.session;
     session.finish_edit();
-    let result = if action == FloorAction::Add {
-        session.try_add_floor_above(&text, |scene| check_floor_save(ctx.library, scene))
+    let result = if matches!(action, FloorAction::Add | FloorAction::AddBelow) {
+        session.try_insert_floor(&text, action == FloorAction::Add, |scene| {
+            check_floor_save(ctx.library, scene)
+        })
     } else {
         let mut floor = session.scene.floor().clone();
         let parsed = match action {
@@ -204,7 +215,7 @@ fn apply_floor_value(ctx: &mut Ctx, action: FloorAction, text: String, open_sky:
     };
     let error = match result {
         Ok(true) => {
-            ctx.library.dialog = Some(Dialog::floor_panel(session));
+            ctx.library.dialog = None;
             return;
         }
         Ok(false) => floor_input_error(action).to_owned(),
@@ -297,11 +308,6 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
         return;
     };
     if !yes {
-        if matches!(dialog, Dialog::FloorValue { .. } | Dialog::FloorPreview)
-            && let Some(table) = &ctx.table
-        {
-            ctx.library.dialog = Some(Dialog::floor_panel(&table.session));
-        }
         return;
     }
     let library = &mut *ctx.library;
@@ -318,11 +324,13 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
                 library.dialog = Some(Dialog::NewScene(draft));
             }
         }
-        Dialog::FloorPreview => {
-            library.dialog = ctx
-                .table
-                .as_deref()
-                .map(|table| Dialog::floor_panel(&table.session));
+        Dialog::FloorPreview => {}
+        Dialog::DeleteFloor { index, .. } => {
+            if let Some(table) = ctx.table.as_deref_mut()
+                && table.session.scene.active_floor() == index
+            {
+                table.session.delete_selected_floor();
+            }
         }
         Dialog::Floors(_) => {}
         Dialog::FloorValue {

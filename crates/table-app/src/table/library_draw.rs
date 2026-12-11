@@ -891,6 +891,11 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
         Dialog::FloorValue { action, .. } => {
             (action.title().to_owned(), "", crate::tr!("Готово", "Done"))
         }
+        Dialog::DeleteFloor { name, .. } => (
+            crate::tr_format!("Удалить этаж «{}»?", "Delete floor “{}”?", name),
+            "",
+            crate::tr!("Удалить", "Delete"),
+        ),
         Dialog::DeleteScene { name, .. } => (
             crate::tr_format!("Удалить «{}»?", "Delete “{}”?", clip(name, 28)),
             crate::tr!(
@@ -1051,8 +1056,8 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
     }
 }
 
-fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene, hover: Option<Hover>) {
-    let [(_, size), (_, ceiling), (_, sky)] = new_scene_fields(r);
+fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene, _hover: Option<Hover>) {
+    let [(_, size), _, _] = new_scene_fields(r);
     let (cols, rows) = table_core::screens::DEFAULT_SCENE_SIZE;
     pen.text(
         crate::tr!("Ширина × высота в клетках", "Width × height in cells"),
@@ -1069,32 +1074,11 @@ fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene, hover: Op
         &format!("{cols} × {rows}"),
         draft.focus == SceneField::Size,
     );
-    pen.text(
-        crate::tr!("Высота потолка, футы", "Ceiling height, feet"),
-        ceiling.x,
-        ceiling.y - 9.0,
-        13.0,
-        DIM,
-        Anchor::CENTER_LEFT,
-    );
-    draw_ceiling_field(
-        pen,
-        ceiling,
-        &draft.ceiling,
-        draft.open_sky,
-        draft.focus == SceneField::Ceiling,
-    );
-    draw_toggle(
-        pen,
-        sky,
-        draft.open_sky,
-        hover == Some(Hover::SceneField(SceneField::OpenSky)),
-    );
     if draft.invalid {
         let max = table_core::grid::MAX_SIDE;
         let hint = crate::tr_format!(
-            "Стороны от 1 до {max} клеток, потолок выше 0 футов",
-            "Sides must be 1–{max} cells and ceiling higher than 0 feet"
+            "Стороны от 1 до {max} клеток",
+            "Sides must be 1–{max} cells"
         );
         pen.text(&hint, size.x, r.y + 173.0, 12.0, DIM, Anchor::CENTER_LEFT);
     }

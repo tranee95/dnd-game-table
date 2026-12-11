@@ -103,10 +103,7 @@ fn language_switch_reaches_the_library_and_editor() {
 
     assert_picker_layout();
 
-    assert_eq!(
-        titles,
-        ["File", "Map", "Scene", "Spells", "Notes", "View", "Floors"]
-    );
+    assert_eq!(titles, ["File", "Map", "Scene", "Spells", "Notes", "View"]);
     let view = menus.iter().find(|menu| menu.title == "View").unwrap();
     assert!(
         view.entries

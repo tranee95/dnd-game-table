@@ -114,6 +114,10 @@ pub(super) enum Dialog {
         open_sky: bool,
         error: Option<String>,
     },
+    DeleteFloor {
+        index: usize,
+        name: String,
+    },
     DeleteScene {
         file: String,
         name: String,
@@ -292,6 +296,7 @@ impl Dialog {
             Self::NewScene(_)
             | Self::Floors(_)
             | Self::FloorPreview
+            | Self::DeleteFloor { .. }
             | Self::DeleteScene { .. }
             | Self::DeleteCampaign { .. }
             | Self::RemoveCopy { .. } => None,
@@ -328,6 +333,7 @@ impl Dialog {
             | Self::FloorPosition { text, .. } => Some(text),
             Self::Floors(_)
             | Self::FloorPreview
+            | Self::DeleteFloor { .. }
             | Self::DeleteScene { .. }
             | Self::DeleteCampaign { .. }
             | Self::RemoveCopy { .. } => None,
@@ -1136,17 +1142,6 @@ fn type_keys(
             KeyCode::Enter | KeyCode::NumpadEnter if library.dialog.is_some() => {
                 answer = Some(true);
             }
-            KeyCode::Tab if matches!(library.dialog, Some(Dialog::NewScene(_))) => {
-                if let Some(Dialog::NewScene(scene)) = &mut library.dialog
-                    && !scene.open_sky
-                {
-                    scene.focus = if scene.focus == SceneField::Size {
-                        SceneField::Ceiling
-                    } else {
-                        SceneField::Size
-                    };
-                }
-            }
             KeyCode::Escape => escape(library, screen, &mut answer),
             KeyCode::KeyZ if ctrl => {
                 let library = &mut **library;
@@ -1227,7 +1222,9 @@ fn hover_at(
         let (r, answers) = dialog.rects(w, h);
         let at = (cursor.x, cursor.y);
         return match dialog {
-            Dialog::NewScene(_) => hit(&new_scene_fields(r), at.0, at.1).map(Hover::SceneField),
+            Dialog::NewScene(_) => {
+                hit(&new_scene_fields(r)[..1], at.0, at.1).map(Hover::SceneField)
+            }
             Dialog::Floors(panel) => hit(&floor_panel_buttons(r), at.0, at.1)
                 .filter(|action| panel.enabled(*action))
                 .map(Hover::Floor),
