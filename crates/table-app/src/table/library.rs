@@ -25,10 +25,10 @@ use table_core::registry::{SceneEntry, TileRect, filtered};
 use table_core::scene::Scene;
 use table_core::screens::{
     Autosave, CampaignButton, EscapeStep, HEADER_HEIGHT, MARGIN, RegistryButton, RegistryMode,
-    StartFocus, StartItem, TileAction, campaign_buttons, campaign_list_buttons,
+    SceneField, StartFocus, StartItem, TileAction, campaign_buttons, campaign_list_buttons,
     campaign_tile_actions, data_campaigns_dir, data_scenes_dir, dialog_rects_with_height,
-    edit_text, escape_step, header_buttons, hit, menu_rects, start_buttons, tile_actions,
-    tiles_below_header,
+    edit_text, escape_step, header_buttons, hit, menu_rects, new_scene_fields, start_buttons,
+    tile_actions, tiles_below_header,
 };
 use table_core::store::{TRASH, load_registry};
 
@@ -166,7 +166,9 @@ pub(super) enum Dialog {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(super) struct NewScene {
+    pub name: String,
     pub size: String,
+    pub focus: SceneField,
     pub invalid: bool,
 }
 
@@ -206,7 +208,10 @@ impl Dialog {
         match self {
             Self::NewScene(scene) => {
                 scene.invalid = false;
-                Some(&mut scene.size)
+                Some(match scene.focus {
+                    SceneField::Name => &mut scene.name,
+                    SceneField::Size => &mut scene.size,
+                })
             }
             Self::FloorValue { text, error, .. } => {
                 *error = None;
@@ -245,6 +250,7 @@ pub(super) enum Hover {
     Tile(usize),
     MenuItem(usize),
     Answer(bool),
+    SceneField(SceneField),
 }
 
 /// The scene open on the map, and where it is saved.
@@ -1029,6 +1035,14 @@ fn type_keys(
             KeyCode::Enter | KeyCode::NumpadEnter if library.dialog.is_some() => {
                 answer = Some(true);
             }
+            KeyCode::Tab if matches!(library.dialog, Some(Dialog::NewScene(_))) => {
+                if let Some(Dialog::NewScene(scene)) = &mut library.dialog {
+                    scene.focus = match scene.focus {
+                        SceneField::Name => SceneField::Size,
+                        SceneField::Size => SceneField::Name,
+                    };
+                }
+            }
             KeyCode::Escape => escape(library, screen, &mut answer),
             KeyCode::KeyZ if ctrl => {
                 let library = &mut **library;
@@ -1106,7 +1120,12 @@ fn hover_at(
 ) -> Option<Hover> {
     let (w, h) = (window.width(), window.height());
     if let Some(dialog) = &library.dialog {
-        let (_, answers) = dialog.rects(w, h);
+        let (r, answers) = dialog.rects(w, h);
+        if matches!(dialog, Dialog::NewScene(_))
+            && let Some(field) = hit(&new_scene_fields(r), cursor.x, cursor.y)
+        {
+            return Some(Hover::SceneField(field));
+        }
         return hit(&answers, cursor.x, cursor.y)
             .filter(|yes| *yes || !matches!(dialog, Dialog::FloorPreview))
             .map(Hover::Answer);
@@ -1436,7 +1455,7 @@ fn generator_action(ctx: &mut Ctx, action: super::generator::Action, pack: Optio
     match action {
         Action::Cancel => ctx.library.generator = None,
         Action::Create => {
-            let Some(scene) = ctx
+            let Some(mut scene) = ctx
                 .library
                 .generator
                 .as_ref()
@@ -1445,7 +1464,9 @@ fn generator_action(ctx: &mut Ctx, action: super::generator::Action, pack: Optio
             else {
                 return;
             };
-            if super::library_actions::save_new_scene(ctx, scene) {
+            let file = table_core::store::free_file_name(&ctx.library.dir, &scene.name);
+            scene.name.clone_from(&file);
+            if super::library_actions::save_new_scene(ctx, scene, &file) {
                 ctx.library.generator = None;
             } else if let Some(generator) = &mut ctx.library.generator {
                 generator.problem = Some(Problem::Save);
@@ -1469,6 +1490,11 @@ fn click(
 ) {
     match hover {
         Some(Hover::Answer(yes)) => answer_dialog(ctx, yes),
+        Some(Hover::SceneField(field)) => {
+            if let Some(Dialog::NewScene(draft)) = &mut ctx.library.dialog {
+                draft.focus = field;
+            }
+        }
         Some(Hover::MenuItem(i)) => {
             if let (Some(action), Some((key, _))) = (actions.get(i), ctx.library.menu.clone()) {
                 ctx.library.menu = None;

@@ -256,6 +256,10 @@ gameplay audio transitions.
 
 Screens: `Screen` decides which systems run. `Start` and library screens draw with
 `library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
+The registry's **New scene** dialog focuses the required title before the dimensions field.
+Creation saves the entered title and chooses a free filename. The saved tile's
+**Rename…** action updates the title in that file, preserving the registry key used by campaigns.
+
 Opening a scene: `library_actions::show_on_map` sets `Library.open`, calls `open_scene`,
 closes the curtain, switches to `Screen::Edit`.
 On the campaign screen and the live map, the Scenes panel draws and hit-tests the same
