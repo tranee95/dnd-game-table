@@ -349,3 +349,20 @@ fn a_character_can_only_transfer_to_a_flight_reached_by_the_route() {
     assert_eq!(gm.scene.stairs()[0].positions, []);
     assert_eq!(gm.scene.stairs()[1].positions[0].name, "Lyra");
 }
+
+#[test]
+fn choosing_stair_up_creates_both_landings_immediately() {
+    let mut gm = session();
+    let cell = CellPos::new(1, 1);
+    let upper = gm.scene.add_floor_above("Gallery").unwrap();
+    gm.scene.set_cell(cell, Cell { kind: CellKind::Floor, ..Cell::default() }).unwrap();
+    gm.select_floor(0);
+    let command = table_core::cell_menu::stair_menu(&gm, cell, None).into_iter()
+        .find(|entry| entry.label == "Лестница наверх").and_then(|entry| entry.command).unwrap();
+    gm.apply(None, command);
+    assert_eq!(gm.scene.stairs().len(), 1);
+    let stair = &gm.scene.stairs()[0];
+    assert_eq!(stair.ascending(&gm.scene)[1].floor, upper);
+    assert!(stair.ends.iter().all(|landing| landing.cell == cell));
+    assert_eq!(gm.table_floor(), 0);
+}
