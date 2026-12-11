@@ -79,6 +79,7 @@ fn editor() -> (App, Entity) {
                 input::handle_keys.run_if(in_edit),
                 gm_menu::handle_menu.run_if(in_edit),
                 panel::handle_panel.run_if(in_edit),
+                map_view::drag_table_frame.run_if(in_edit),
                 input::pick_on_double_click.run_if(in_edit),
                 map_view::zoom_and_drag.run_if(in_edit),
                 input::place_on_click.run_if(in_edit),
@@ -458,6 +459,89 @@ fn the_hand_drags_only_the_gm_camera() {
     assert_ne!(app.world().resource::<GmView>().zoom, zoom);
     assert_eq!(app.world().resource::<Table>().session.viewport, viewport);
     assert_eq!(app.world().resource::<Table>().session.scene, scene);
+}
+
+#[test]
+fn the_table_label_and_minimap_move_the_same_player_viewport() {
+    use table_core::palette::{PaletteLayout, minimap_fit};
+
+    let (mut app, window) = editor();
+    let grid = GridSize::new(30, 20).unwrap();
+    let scene = Scene::new("Hall", grid, ThemeId(0));
+    let world = app.world_mut();
+    let session = &mut world.resource_mut::<Table>().session;
+    let mut viewport = session.viewport;
+    viewport.set_screen(
+        ScreenSize {
+            width_px: 512,
+            height_px: 320,
+        },
+        grid,
+    );
+    session.open_scene(scene.clone(), viewport);
+    let gm = world.resource::<GmView>();
+    let zoom = gm.zoom;
+    let window_ref = world.get::<Window>(window).unwrap();
+    let (cell, left, top) = super::gm_map_view(window_ref, gm).fit(grid);
+    let side = super::editor_layout(window_ref).side.unwrap();
+    let mini = PaletteLayout::place(side, &[], 0, 0).minimap;
+    let (mini_cell, mini_left, mini_top) = minimap_fit(mini, grid.cols(), grid.rows());
+
+    let set_cursor = |app: &mut App, cursor| {
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(cursor));
+    };
+    let pan = |app: &App| app.world().resource::<Table>().session.viewport.pan();
+    for (start, step, before, after) in [
+        (
+            Vec2::new(left + 10.0, top + 10.0),
+            cell,
+            CellPos::new(0, 0),
+            CellPos::new(3, 2),
+        ),
+        (
+            Vec2::new(mini_left + mini_cell * 4.25, mini_top + mini_cell * 2.25),
+            mini_cell,
+            CellPos::new(4, 2),
+            CellPos::new(7, 4),
+        ),
+    ] {
+        set_cursor(&mut app, start);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        assert_eq!(pan(&app), before);
+        assert!(app.world().resource::<gm_menu::GmMenu>().blocks_mouse());
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear_just_pressed(MouseButton::Left);
+        set_cursor(&mut app, start + Vec2::new(3.0, 2.0) * step);
+        app.update();
+        assert_eq!(pan(&app), after);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        set_cursor(&mut app, start + Vec2::new(4.0, 2.0) * step);
+        app.update();
+        let released = CellPos::new(after.x + 1, after.y);
+        assert_eq!(pan(&app), released);
+        set_cursor(&mut app, start);
+        app.update();
+        assert_eq!(pan(&app), released);
+    }
+    set_cursor(
+        &mut app,
+        Vec2::new(mini_left + mini_cell * 20.5, mini_top + mini_cell * 12.5),
+    );
+    click_map(&mut app);
+    assert_eq!(pan(&app), CellPos::new(16, 10));
+    let session = &app.world().resource::<Table>().session;
+    assert_eq!(session.scene, scene);
+    assert_eq!(session.viewport.calibration(), viewport.calibration());
+    assert_eq!(app.world().resource::<GmView>().zoom, zoom);
 }
 
 #[test]

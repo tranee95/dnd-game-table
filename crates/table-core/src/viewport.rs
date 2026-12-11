@@ -6,6 +6,7 @@
 
 use crate::calibration::Calibration;
 use crate::grid::{CellPos, GridSize};
+use crate::toolbar::Rect;
 
 /// Size of the table screen in physical pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,6 +21,54 @@ pub struct CellRect {
     pub first: CellPos,
     pub cols: u32,
     pub rows: u32,
+}
+
+impl CellRect {
+    /// Projects the visible cells onto a map with the given cell size and origin.
+    #[must_use]
+    #[allow(clippy::cast_precision_loss)]
+    pub fn projected(self, (cell, left, top): (f32, f32, f32)) -> Rect {
+        Rect {
+            x: left + self.first.x as f32 * cell,
+            y: top + self.first.y as f32 * cell,
+            w: self.cols as f32 * cell,
+            h: self.rows as f32 * cell,
+        }
+    }
+}
+
+/// A drag of the player's frame in scene coordinates, retaining the original grab point.
+#[derive(Debug, Clone, Copy)]
+pub struct TableFrameDrag {
+    first: CellPos,
+    cursor: (f32, f32),
+}
+
+impl TableFrameDrag {
+    #[must_use]
+    pub const fn new(viewport: Viewport, cursor: (f32, f32)) -> Self {
+        Self {
+            first: viewport.pan(),
+            cursor,
+        }
+    }
+
+    /// Moves in whole cells along the scene axes, regardless of the player screen's turn.
+    #[must_use]
+    pub fn moved(self, mut viewport: Viewport, grid: GridSize, cursor: (f32, f32)) -> Viewport {
+        #[allow(clippy::cast_possible_truncation)]
+        let offset = |point: f32, start: f32| (point - start).round() as i32;
+        viewport.pan = CellPos::new(
+            self.first
+                .x
+                .saturating_add_signed(offset(cursor.0, self.cursor.0)),
+            self.first
+                .y
+                .saturating_add_signed(offset(cursor.1, self.cursor.1)),
+        );
+        viewport.clamp_pan(grid);
+        viewport
+    }
 }
 
 /// Pixel columns and rows of the grid lines, plus the drawn area.
@@ -534,6 +583,35 @@ impl GmMapView {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
+    #[test]
+    fn dragging_table_frame_keeps_its_offset_and_clamps_to_the_map() {
+        let grid = GridSize::new(30, 20).unwrap();
+        let mut viewport = Viewport::new(
+            ScreenSize {
+                width_px: 640,
+                height_px: 320,
+            },
+            Calibration::default(),
+        );
+        viewport.turn_clockwise(grid);
+        viewport.pan_by(4, 3, grid);
+        let start = (8.25, 4.75);
+        let drag = TableFrameDrag::new(viewport, start);
+        assert_eq!(drag.moved(viewport, grid, start), viewport);
+        assert_eq!(
+            drag.moved(viewport, grid, (8.49, 4.51)).pan(),
+            CellPos::new(4, 3)
+        );
+        let at_edge = drag.moved(viewport, grid, (100.0, -50.0));
+        assert_eq!(at_edge.pan(), CellPos::new(25, 0));
+        assert_eq!(
+            drag.moved(at_edge, grid, (10.25, 5.75)).pan(),
+            CellPos::new(6, 4)
+        );
+        assert_eq!(at_edge.turn(), viewport.turn());
+        assert_eq!(at_edge.calibration(), viewport.calibration());
+    }
 
     #[test]
     fn a_point_past_the_gm_map_edge_takes_the_nearest_cell() {

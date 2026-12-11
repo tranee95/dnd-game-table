@@ -207,7 +207,8 @@ impl Plugin for TablePlugin {
                                 .and_then(editor_tools_free)
                                 .or_else(palette_with_dock),
                         ),
-                        input::pick_on_double_click
+                        (map_view::drag_table_frame, input::pick_on_double_click)
+                            .chain()
                             .run_if(in_edit)
                             .run_if(campaign_controls_free),
                     )

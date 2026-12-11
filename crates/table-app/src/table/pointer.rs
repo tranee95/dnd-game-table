@@ -15,6 +15,7 @@ use table_core::placement::{self, Placement};
 use table_core::scene::GateSide;
 
 use super::gm_menu::{GmMenu, menu_info};
+use super::map_view::{GmMapState, over_table_handle};
 use super::{GmView, Table, gm_map_view, ui_font};
 use crate::textures::Pack;
 
@@ -100,6 +101,7 @@ pub(super) fn show_pointer(
     table: Res<Table>,
     pack: Option<Res<Pack>>,
     menu: Res<GmMenu>,
+    map_state: Res<GmMapState>,
     mut state: ResMut<GmPointer>,
     gm_windows: Query<(Entity, &Window, Option<&CursorIcon>), With<PrimaryWindow>>,
     marks: Query<Entity, With<PointerMark>>,
@@ -111,9 +113,12 @@ pub(super) fn show_pointer(
     let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let cursor = window.cursor_position();
+    let over_handle = gm_view.table_frame
+        && !menu.blocks_mouse()
+        && cursor.is_some_and(|c| over_table_handle(view, grid, table.session.viewport, c));
     // Over the bars or an open menu the pointer is a plain arrow.
     let cell = cursor
-        .filter(|_| !menu.blocks_mouse())
+        .filter(|_| !menu.blocks_mouse() && !over_handle)
         .and_then(|c| gm_view.edit_cell.or_else(|| view.cell_at(c.x, c.y, grid)));
     let shift = keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -170,8 +175,12 @@ pub(super) fn show_pointer(
     };
 
     let wanted = CursorIcon::System(
-        if look.pointer == Pointer::Hand && mouse.pressed(MouseButton::Left) {
+        if map_state.dragging_table()
+            || look.pointer == Pointer::Hand && mouse.pressed(MouseButton::Left)
+        {
             SystemCursorIcon::Grabbing
+        } else if over_handle {
+            SystemCursorIcon::Grab
         } else {
             icon(look.pointer)
         },
