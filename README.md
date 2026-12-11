@@ -66,6 +66,7 @@ Download and run the Windows x64 setup EXE, connect the TV in **Extend** mode, t
 | `Tab` | Переключить **Правка** и **Игра** | Switch between editing and play |
 | `Space` | Открыть или закрыть шторку | Toggle the player curtain |
 | Стрелки / Arrow keys | Сдвинуть вид на столе | Pan the player table view |
+| `Page Up` / `Page Down` | Выбрать соседний этаж в окне мастера | Select the adjacent floor in the GM window |
 | `,` / `.` | Повернуть стол на 90° против / по часовой стрелке | Rotate the table 90° counterclockwise / clockwise |
 | `+` / `−` | Увеличить / уменьшить клетку на столе. Работают также клавиша `=` и цифровой блок | Increase / decrease table grid size. The `=` and numpad keys also work |
 | `Home` | Уместить карту мастера или изображение для игроков | Fit the GM map or player image |
@@ -92,6 +93,7 @@ Download and run the Windows x64 setup EXE, connect the TV in **Extend** mode, t
 | Колесо / Wheel | Масштаб карты мастера, прокрутка палитры или поворот объекта при переносе / Zoom the GM map, scroll the palette or rotate a carried object |
 | Средняя кнопка или `Alt` + левая / Middle drag or `Alt` + left drag | Перетащить карту мастера. В режиме **Рука** достаточно левой кнопки / Pan the GM map. Hand mode uses left drag |
 | Левая / правая на мини-карте / Minimap left / right drag | Передвинуть вид стола / вид мастера / Move the table view / GM view |
+| Левая на подписи рамки / Left-drag the frame label | Передвинуть вид стола с карты мастера / Move the table view from the GM map |
 
 Пошаговое описание инструментов, режимов мыши, кампаний, форматов и сохранений. [Полное руководство / Complete user guide](docs/USER_GUIDE.md)
 

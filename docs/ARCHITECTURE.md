@@ -3,7 +3,6 @@
 Start with the section relevant to the task. Update it in the same pull request whenever you
 change modules, plugins, resources, screens, data flows, saved formats or where something
 is added. Module docs (`//!` at the top of each file) describe individual files.
-Last checked against `main` on 2026-11-29.
 
 ## What the program is
 
@@ -139,8 +138,7 @@ details reported by the backend.
 
 `table.rs` holds the `TablePlugin` (systems in three ordered sets, `TableSet::Screens`,
 `Input`, `Redraw`: put a new system in the set that says what it does), the `Table` resource, the draw-order
-constants and a few shared helpers. Submodules in `table/` (the last four were cut from
-`table.rs` and share its imports):
+constants and a few shared helpers. Submodules in `table/`:
 
 | File | Role |
 |---|---|
@@ -183,7 +181,7 @@ cells relies on the fog layer covering everything**, except where core filters f
 (`Scene::shown_effects`, `spells::shown_cells`). Anything new drawn on the table must be
 filtered by the fog in core, not only covered by z order.
 The table has no zoom: cell size comes from `calibration`, a whole multiple of 16 px.
-The GM footer stack opens a vertical list sorted by elevation, with arrows and a ground marker. Left-clicking a named floor selects it privately. Right-clicking the stack creates a named floor immediately above or below the selection or requests confirmation to delete it. The eye publishes the selection. Scene contains Rename and View contains the private lower-floor outline and preview. The two windows retain independent floor selections across campaign tabs.
+The GM footer stack opens a vertical list sorted by elevation, with arrows and a ground marker. Left-clicking a named floor selects it privately. Page Up and Page Down select the adjacent GM floor. Right-clicking the stack offers creation of a named floor immediately above or below the selection and deletion with confirmation. The eye publishes the selection. The adjacent button cycles wall outlines through off, below, above and both, skipping unavailable floors. The Scene menu offers Rename. The View menu offers a lower-floor outline toggle and a private preview. The two windows retain independent floor selections across campaign tabs.
 **Show floor on table** changes the displayed floor while preserving the shared viewport,
 calibration, floor fog and curtain state. **Preview** uses the selected floor and live frame
 privately. Above the ground floor, `render::TavernView` looks through void and marked floor openings by elevation until it finds a surface. Lower terrain and props retain (168/255) to the power of the number of floors below the viewer in brightness and the source floor supplies player fog. The GM editor projects the same coordinates. Roofs inferred by `scene/roofs.rs` cover enclosed rooms and their surrounding walls, corners and doors at full brightness. A flood fill from map edges crosses floor, void and breaches to identify the exterior. An enclosed void courtyard or marked opening leaves a hole in the surrounding roof. The GM can uncover a fully paved courtyard manually. Both textured views use the shared clay, slate or shingle slopes and ridge caps in `table/roof.rs`. The context menu lets the GM add or cut one roof cell and remove a connected roof. These actions target the floor that owns the roof. Ordinary painting and object selection target the selected floor. From below it provides only the overhead deck
@@ -319,7 +317,7 @@ Playback state starts empty on launch and is outside the scene and campaign form
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 10, `CAMPAIGN_FORMAT` 13). A scene stores a shared grid and independent
+(`SCENE_FORMAT` 13, `CAMPAIGN_FORMAT` 16). A scene stores a shared grid and independent
 floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
 Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
 Standalone format 6 belongs to the experimental large-map build and is refused.
@@ -351,6 +349,12 @@ Changing the effective length of a stair flight clears both measurements.
 `table/aids.rs` draws the selected floor's portion, destination labels and the 30 ft
 movement boundary on the GM map. The status line breaks down walking and stair distances.
 Scene format 11 and campaign format 14 save sparse roof additions and removals per floor. Earlier maps infer their initial roofs from the wall layout. Grid growth translates manual roof edits alongside the terrain.
+
+Scene format 12 and campaign format 15 normalize legacy floor spacing to 30 ft.
+Active and trashed campaign copies retain stable landing indices. Named stair positions
+beyond a shortened flight move to its final landing. Scene format 13 and campaign
+format 16 add roof materials and iron and stone balcony edges. Earlier roofs default
+to clay and earlier rails to wood.
 
 Campaign format 13 persists trashed campaign copies under their existing scene IDs.
 Earlier campaigns start with empty trash. Restoring a copy keeps its sound and handout
@@ -543,41 +547,9 @@ the Windows executable when code, app assets or build and CI configuration chang
 Documentation and contributor rules alone skip these checks. See
 [`ci.yml`](../.github/workflows/ci.yml) for the push filters and
 [`ci-changes.ps1`](../tools/ci-changes.ps1) for pull requests.
-Dependencies are updated by Renovate. A failing regression test is committed first.
 
-## Backlog: map props
+## Historical design and review
 
-- Crossing: short wooden bridge, modular decking, flat stepping stones.
-- Ruins: intact and broken columns, rubble, stairs down.
-- Camp: tent, bedroll, fallen log, fire pit.
-- Prototype a ruined crossing using the bridge, stones and both columns. Check that
-  players can identify both routes from opposite sides of the calibrated table.
-
-## Backlog: map props
-
-- Crossing: modular decking and flat stepping stones. Wooden and stone bridges and
-  the sailing ship let routes cross water. Roads and trails are ground materials.
-- Ruins: broken columns and stairs down.
-- Camp: tent, bedroll, fallen log, fire pit.
-- Prototype a ruined crossing using the bridge, stones and both columns. Check that
-  players can identify both routes from opposite sides of the calibrated table.
-
-## Known weak spots and the plan
-
-- Discuss an end-of-evening journal note and named scene transitions attached to doors or exits.
-
-Found by the review of 2026-11-29 (list with file and line: the review file in the project
-folder) and being worked off:
-- logic without tests in `table-app`: library actions on files (`library_actions.rs`),
-  status line text; plan: move them into `table-core` (the command interpreter, `sync_tools`,
-  the key table and screen navigation `nav` are already there);
-- the `app` `Screen` enum mirrors `nav::Screen` (a Bevy resource cannot be a core type);
-  `library::navigate` converts. `in_trash` and `picking` still live in `Library`;
-- the systems are in three sets in one `TablePlugin`; plan: split into plugins per area;
-- `ModeSpec` owns the ribbon metadata, left-button action and explicit pointer preview for
-  each mode. `Session::sync_tools` translates the action into the drawing and placement
-  fields also read by the default pointer preview;
-- the table and GM rebuild their visible tiles as a batch when tile data changes;
-  the GM map also rebuilds its tiles when updating the shade overlay;
-- Campaigns store all their scene copies in one file.
-Scene format 12 and campaign format 15 normalize legacy floor spacing to 30 ft. Both active and trashed campaign copies retain stable landing indices. Named stair positions beyond a shortened flight move to its final landing. Scene format 13 and campaign format 16 add roof materials and iron and stone balcony edges. Earlier roofs default to clay and earlier rails to wood.
+- [Floor design, mockup and original acceptance scenarios](https://github.com/tranee95/dnd-game-table/blob/ad43d675b101dc314a102e0b8d4447b628ab81cb/docs/FLOOR_VISIBILITY_DESIGN_RU.md)
+- [Floor implementation plan](https://github.com/tranee95/dnd-game-table/blob/ad43d675b101dc314a102e0b8d4447b628ab81cb/docs/FLOOR_IMPLEMENTATION_PLAN_RU.md)
+- [Starter map review sheets](https://github.com/tranee95/dnd-game-table/tree/ad43d675b101dc314a102e0b8d4447b628ab81cb/docs/map-review)
