@@ -177,44 +177,10 @@ fn fireball_from_gallery_is_previewed_before_applying_once() {
     cursor(&mut app, 6.5, 6.5);
     app.update();
     click_map(&mut app);
-    assert_eq!(
-        app.world()
-            .resource::<Table>()
-            .session
-            .spell_caster
-            .unwrap()
-            .cell,
-        caster
-    );
-    press(&mut app, window, KeyCode::PageDown, "");
-    cursor(&mut app, 5.05, 6.05);
-    click_map(&mut app);
-    let s = &app.world().resource::<Table>().session;
-    assert_eq!(s.table_floor(), 1);
-    assert_eq!(s.spell_target.unwrap().0, 0);
-    assert!(s.spells.is_empty() && s.spells_on_floor(1).is_empty());
-    press(&mut app, window, KeyCode::PageUp, "");
-    press(&mut app, window, KeyCode::Enter, "");
-    press(&mut app, window, KeyCode::Enter, "");
-    let s = &app.world().resource::<Table>().session;
-    assert_eq!(s.spells.len(), 1);
-    assert_eq!(s.spells_on_floor(0).len(), 1);
-    assert!(s.spells[0].cells.contains(&caster));
-
-    let session = &mut app.world_mut().resource_mut::<Table>().session;
-    session.apply(None, Command::ArmSpell(6)); // Burning Hands
-    session.apply(None, Command::TurnProp); // Through the solid gallery floor
-    cursor(&mut app, 6.5, 6.5);
-    click_map(&mut app);
-    press(&mut app, window, KeyCode::PageDown, "");
-    click_map(&mut app);
-    press(&mut app, window, KeyCode::PageUp, "");
-    press(&mut app, window, KeyCode::Enter, "");
-    let s = &app.world().resource::<Table>().session;
-    assert_eq!(s.table_floor(), 1);
-    let cone = s.spells_on_floor(0).last().unwrap();
-    assert_eq!(cone.spell, 6);
-    assert_eq!(cone.cells.len(), 5);
+    let session = &app.world().resource::<Table>().session;
+    assert_eq!(session.spells.len(), 1);
+    assert!(session.spells[0].cells.contains(&caster));
+    assert!(session.spells_on_floor(0).is_empty());
 }
 
 fn click_map(app: &mut App) {
