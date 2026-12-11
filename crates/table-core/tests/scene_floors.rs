@@ -618,3 +618,24 @@ fn a_held_cut_brush_takes_only_one_surface_per_cell() {
     assert!(CutStroke::default().apply(&mut scene, &[cell]));
     assert!(!TavernView::new(&scene, top).roof_at(cell));
 }
+
+#[test]
+fn empty_basements_have_no_default_terrain_texture() {
+    use table_core::{
+        grid::GridSize,
+        scene::{Scene, ThemeId},
+    };
+    let mut scene = Scene::new("Hall", GridSize::new(3, 3).unwrap(), ThemeId(0));
+    let pos = CellPos::new(1, 1);
+    assert!(scene.terrain_cell(pos).is_some());
+    for name in ["Cellar", "Vault"] {
+        scene.insert_floor(name, false).unwrap();
+        assert!(scene.terrain_cell(pos).is_none());
+        let floor = Cell {
+            kind: CellKind::Floor,
+            ..Cell::default()
+        };
+        scene.set_cell(pos, floor).unwrap();
+        assert_eq!(scene.terrain_cell(pos), Some(floor));
+    }
+}
