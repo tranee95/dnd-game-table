@@ -60,10 +60,11 @@ impl Library {
     }
 
     pub(in crate::table) fn rename_folder(&mut self, original: String, text: String) {
-        let selected = self.folder.as_deref() == Some(&original);
+        let selected_scroll = (self.folder.as_deref() == Some(&original)).then_some(self.scroll);
         if self.organize(|state| state.rename_folder(&original, &text)) {
-            if selected {
+            if let Some(scroll) = selected_scroll {
                 self.folder = Some(text.trim().to_owned());
+                self.scroll = scroll;
             }
             self.notice = None;
         } else {
