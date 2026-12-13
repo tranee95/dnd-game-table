@@ -136,13 +136,36 @@ impl Organizer {
     }
 }
 
-pub const SIDEBAR: f32 = 184.0;
+#[must_use]
+pub fn sidebar(width: f32) -> f32 {
+    (width * 0.30).min(184.0)
+}
+#[must_use]
+pub fn extra_toolbar_height(width: f32) -> f32 {
+    if width < 780.0 { 42.0 } else { 0.0 }
+}
+#[must_use]
+pub fn search_field(width: f32, row: TileRect) -> TileRect {
+    let extra = if width < 780.0 { 0.0 } else { 320.0 };
+    TileRect {
+        x: row.x + sidebar(width),
+        w: row.w - sidebar(width) - extra,
+        ..row
+    }
+}
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn folder_capacity(height: f32, search_y: f32) -> usize {
+    ((height - 56.0 - search_y - 116.0 + 4.0) / 36.0)
+        .floor()
+        .max(0.0) as usize
+}
 pub const BANNER: f32 = 76.0;
 
 #[must_use]
 pub fn grid(width: f32, height: f32, count: usize, scroll: f32, top: f32) -> TileLayout {
-    let mut layout = tiles_below_header(width - SIDEBAR, height, count, scroll, top);
-    layout.left += SIDEBAR;
+    let mut layout = tiles_below_header(width - sidebar(width), height, count, scroll, top);
+    layout.left += sidebar(width);
     layout
 }
 
@@ -160,6 +183,30 @@ pub enum Control {
     Trash,
 }
 
+impl Control {
+    #[must_use]
+    pub fn label(self, state: &Organizer) -> &str {
+        match self {
+            Self::All => crate::tr!("Все сцены", "All scenes"),
+            Self::Create => crate::tr!("Папки   +", "Folders   +"),
+            Self::Unfiled => crate::tr!("Без папки", "Unfiled"),
+            Self::Trash => crate::tr!("Корзина", "Trash"),
+            Self::Resume => crate::tr!("Продолжить", "Continue"),
+            Self::Folder(i) => state.folders.get(i).map_or("", String::as_str),
+            Self::Sort => Self::ByName(state.by_name).label(state),
+            Self::Direction => Self::Ascending(state.ascending).label(state),
+            Self::ByName(true) => crate::tr!("По названию", "By name"),
+            Self::ByName(false) => crate::tr!("По дате создания", "By creation date"),
+            Self::Ascending(a) => match (state.by_name, a) {
+                (true, true) => crate::tr!("А → Я", "A → Z"),
+                (true, false) => crate::tr!("Я → А", "Z → A"),
+                (false, true) => crate::tr!("Сначала старые", "Oldest first"),
+                (false, false) => crate::tr!("Сначала новые", "Newest first"),
+            },
+        }
+    }
+}
+
 #[must_use]
 #[allow(clippy::cast_precision_loss)]
 pub fn controls(
@@ -173,7 +220,7 @@ pub fn controls(
     let row = |y| TileRect {
         x: MARGIN,
         y,
-        w: SIDEBAR - 10.0,
+        w: sidebar(width) - 10.0,
         h: 32.0,
     };
     let mut result = vec![
@@ -182,6 +229,8 @@ pub fn controls(
         (Control::Create, row(search.y + 80.0)),
         (Control::Trash, row(height - 50.0)),
     ];
+    let capacity = folder_capacity(height, search.y);
+    let first = first.min(folders.saturating_sub(capacity));
     for i in first..folders {
         let r = row(search.y + 116.0 + (i - first) as f32 * 36.0);
         if r.y + r.h > height - 56.0 {
@@ -190,21 +239,24 @@ pub fn controls(
         result.push((Control::Folder(i), r));
     }
     let right = width - MARGIN;
+    let sort_y = search.y + extra_toolbar_height(width);
+    let controls_width = (right - MARGIN - sidebar(width)).min(310.0);
+    let half = (controls_width - 6.0) / 2.0;
     result.push((
         Control::Sort,
         TileRect {
-            x: right - 310.0,
-            y: search.y,
-            w: 158.0,
+            x: right - controls_width,
+            y: sort_y,
+            w: half,
             h: search.h,
         },
     ));
     result.push((
         Control::Direction,
         TileRect {
-            x: right - 146.0,
-            y: search.y,
-            w: 146.0,
+            x: right - half,
+            y: sort_y,
+            w: half,
             h: search.h,
         },
     ));

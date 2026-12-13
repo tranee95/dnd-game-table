@@ -37,8 +37,7 @@ pub(in crate::table) fn controls(
         let r = *result
             .iter()
             .find(|(c, _)| *c == menu)
-            .map(|(_, r)| r)
-            .unwrap_or(&search);
+            .map_or(&search, |(_, r)| r);
         let mut y = r.y + r.h;
         for option in options {
             result.push((option, TileRect { y, ..r }));
@@ -50,6 +49,16 @@ pub(in crate::table) fn controls(
 }
 
 impl Library {
+    pub(in crate::table) fn create_folder(&mut self, text: String) {
+        if self.organize(|state| state.add_folder(&text)) {
+            self.folder = Some(text.trim().to_owned());
+            self.first_folder = self.organization.folders.len().saturating_sub(1);
+            self.scroll = 0.0;
+        } else {
+            self.dialog = Some(Dialog::NewFolder { text });
+        }
+    }
+
     pub(in crate::table) fn organize(
         &mut self,
         f: impl FnOnce(&mut Organizer) -> std::io::Result<()>,
@@ -104,7 +113,7 @@ pub(super) fn activate(ctx: &mut Ctx, c: Control) {
         Control::Create => {
             lib.dialog = Some(Dialog::NewFolder {
                 text: String::new(),
-            })
+            });
         }
         Control::Resume => {
             if let Some(file) = lib.organization.last.clone() {

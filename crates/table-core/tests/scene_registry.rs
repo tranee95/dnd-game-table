@@ -17,6 +17,35 @@ fn registry_offers_a_folder_move_between_tags_and_delete() {
 
 #[test]
 #[allow(clippy::unwrap_used)]
+fn narrow_registry_keeps_search_sort_and_the_new_folder_accessible() {
+    use table_core::{
+        registry::organizer::{self, Control},
+        screens::{MARGIN, RegistryMode, header_buttons, search_rect},
+    };
+    let (w, h) = (420.0, 448.0);
+    let offset = header_buttons(w, RegistryMode::Browse, 0)
+        .iter()
+        .map(|(_, _, r)| r.y - MARGIN)
+        .fold(0.0, f32::max);
+    let mut row = search_rect(w);
+    row.y += offset + organizer::BANNER;
+    let field = organizer::search_field(w, row);
+    let controls = organizer::controls(w, h, row, 40, 39, true);
+    let get = |c| {
+        controls
+            .iter()
+            .find(|(control, _)| *control == c)
+            .unwrap()
+            .1
+    };
+    let sort = get(Control::Sort);
+    let target = get(Control::Folder(39));
+    assert!(sort.y >= field.y + field.h && sort.x >= target.x + target.w);
+    assert!(field.w > 150.0 && target.y + target.h <= get(Control::Trash).y);
+}
+
+#[test]
+#[allow(clippy::unwrap_used)]
 fn folder_moves_order_and_resume_survive_reopening_the_registry() {
     let dir = tempfile::tempdir().unwrap();
     let scene = Scene::new("Юг", GridSize::new(4, 4).unwrap(), ThemeId(0));

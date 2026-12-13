@@ -398,15 +398,7 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
     let library = &mut *ctx.library;
     let screen = &mut *ctx.screen;
     match dialog {
-        Dialog::NewFolder { text } => {
-            if !library.organize(|state| state.add_folder(&text)) {
-                library.dialog = Some(Dialog::NewFolder { text });
-            } else {
-                library.folder = Some(text.trim().to_owned());
-                library.first_folder = 0;
-                library.scroll = 0.0;
-            }
-        }
+        Dialog::NewFolder { text } => library.create_folder(text),
         Dialog::NewScene(mut draft) => {
             let name = draft.name.trim();
             if let Some(grid) = new_scene_size(&draft.width, &draft.height)

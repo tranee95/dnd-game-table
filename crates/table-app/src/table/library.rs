@@ -515,6 +515,11 @@ impl Library {
         }
     }
 
+    pub(super) fn recent_scene(&self) -> Option<(&str, &Scene)> {
+        let file = self.organization.last.as_deref()?;
+        Some((file, self.scene(file)?))
+    }
+
     pub fn scene(&self, file: &str) -> Option<&Scene> {
         self.scenes
             .iter()
@@ -589,6 +594,15 @@ fn about(entry: &SceneEntry, themes: &[String]) -> String {
 }
 
 impl Page<'_> {
+    pub(super) fn tile_top(&self, width: f32) -> f32 {
+        HEADER_HEIGHT
+            + self.header_offset()
+            + if self.actions.contains(&TileAction::Move) {
+                organizer::extra_toolbar_height(width)
+            } else {
+                0.0
+            }
+    }
     pub(super) fn header_offset(&self) -> f32 {
         (if self.resume { organizer::BANNER } else { 0.0 })
             + self
@@ -681,7 +695,9 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
         RegistryMode::Browse => (
             crate::tr!("Реестр сцен", "Scene library"),
             tile_actions(false),
-            if library.search.is_empty() {
+            if library.search.is_empty() && library.folder.is_some() {
+                crate::tr!("В этой папке пока нет сцен", "This folder is empty")
+            } else if library.search.is_empty() {
                 crate::tr!(
                     "Сцен пока нет: «+ Новая сцена» или перетащите файлы .ron в окно",
                     "No scenes yet. Create a scene or drag .ron files into this window"
@@ -695,13 +711,7 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
         ),
     };
     Page {
-        resume: mode == RegistryMode::Browse
-            && library
-                .organization
-                .last
-                .as_deref()
-                .and_then(|f| library.scene(f))
-                .is_some(),
+        resume: mode == RegistryMode::Browse && library.recent_scene().is_some(),
         title: title.to_owned(),
         lines: Vec::new(),
         search: mode != RegistryMode::Trash,
@@ -1248,7 +1258,7 @@ fn hover_at(
                 h,
                 page.tiles.len(),
                 library.scroll,
-                HEADER_HEIGHT + page.header_offset(),
+                page.tile_top(w),
             )
             .at(cursor.x, cursor.y)
             .map(Hover::Tile)
@@ -1426,25 +1436,32 @@ pub(super) fn screen_input(
     let snapshot = page(&library, *screen, w, &themes);
     let keys_of: Vec<String> = snapshot.tiles.iter().map(|t| t.key.clone()).collect();
     let actions = snapshot.actions.clone();
-    let top = HEADER_HEIGHT + snapshot.header_offset();
+    let top = snapshot.tile_top(w);
     let hover = window
         .cursor_position()
         .and_then(|c| hover_at(&library, &snapshot, window, c, tile_width));
     let browsing = actions.contains(&TileAction::Move);
-    let folder_rows = organization::controls(&library, &snapshot, w, h)
-        .iter()
-        .filter(|(c, _)| matches!(c, Control::Folder(_)))
-        .count();
+    let folder_rows = organizer::folder_capacity(
+        h,
+        table_core::screens::search_rect(w).y + snapshot.header_offset(),
+    );
     let sidebar_scroll = browsing
         && window
             .cursor_position()
-            .is_some_and(|p| p.x < organizer::SIDEBAR);
+            .is_some_and(|p| p.x < organizer::sidebar(w));
     drop(snapshot);
     if sidebar_scroll {
         let delta: f32 = wheel.read().map(|e| e.y).sum();
         if delta != 0.0 && library.dialog.is_none() {
             library.first_folder = library
                 .first_folder
+                .min(
+                    library
+                        .organization
+                        .folders
+                        .len()
+                        .saturating_sub(folder_rows),
+                )
                 .saturating_add_signed(if delta < 0.0 { 1 } else { -1 })
                 .min(
                     library
@@ -1459,7 +1476,7 @@ pub(super) fn screen_input(
             &mut library,
             &mut wheel,
             if browsing {
-                tile_width - organizer::SIDEBAR
+                tile_width - organizer::sidebar(w)
             } else {
                 tile_width
             },
@@ -1477,7 +1494,12 @@ pub(super) fn screen_input(
         }
         return;
     };
-    if browsing && library.dialog.is_none() && library.menu.is_none() {
+    if browsing
+        && library.dialog.is_none()
+        && library.menu.is_none()
+        && (library.tile_press.is_some()
+            || mouse.just_pressed(MouseButton::Left) && matches!(hover, Some(Hover::Tile(_))))
+    {
         let mut ctx = Ctx {
             library: &mut library,
             table: table.as_deref_mut(),

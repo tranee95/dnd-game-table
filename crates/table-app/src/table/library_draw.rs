@@ -22,8 +22,8 @@ use table_core::registry::{
 use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::Scene;
 use table_core::screens::{
-    HEADER_HEIGHT, MARGIN, campaign_caption_centers, menu_rects, search_rect, start_buttons,
-    tiles_below_header, title_left,
+    MARGIN, campaign_caption_centers, menu_rects, search_rect, start_buttons, tiles_below_header,
+    title_left,
 };
 use table_core::screens::{SceneField, new_scene_fields};
 
@@ -687,7 +687,7 @@ fn draw_page(
             x: 0.0,
             y: 0.0,
             w: pen.width,
-            h: HEADER_HEIGHT + page.header_offset() - 4.0,
+            h: page.tile_top(pen.width) - 4.0,
         },
         BACK,
         10.0,
@@ -725,8 +725,7 @@ fn draw_page(
         .contains(&table_core::screens::TileAction::Move)
     {
         draw_organization(pen, library, page, lines, pack, images, &mut made);
-        lines.x += organizer::SIDEBAR;
-        lines.w = (lines.w - organizer::SIDEBAR - 320.0).max(1.0);
+        lines = organizer::search_field(pen.width, lines);
     }
     if page.search {
         draw_search(pen, library, lines);
@@ -752,7 +751,7 @@ fn draw_page(
         pen.text(
             page.empty,
             pen.width / 2.0,
-            HEADER_HEIGHT + page.header_offset() + 80.0,
+            page.tile_top(pen.width) + 52.0,
             16.0,
             DIM,
             Anchor::CENTER,
@@ -775,8 +774,7 @@ fn draw_organization(
     made: &mut Vec<(String, Handle<Image>)>,
 ) {
     if page.resume
-        && let Some(file) = &lib.organization.last
-        && let Some(scene) = lib.scene(file)
+        && let Some((file, scene)) = lib.recent_scene()
     {
         let y = search.y - organizer::BANNER;
         pen.rect(
@@ -796,7 +794,7 @@ fn draw_organization(
             .cloned()
             .unwrap_or_else(|| {
                 let h = images.add(make_preview(scene, pack));
-                made.push((file.clone(), h.clone()));
+                made.push((file.to_owned(), h.clone()));
                 h
             });
         pen.image(
@@ -827,35 +825,7 @@ fn draw_organization(
         );
     }
     for (c, r) in super::library::organization::controls(lib, page, pen.width, pen.height) {
-        let label = match c {
-            Control::All => crate::tr!("Все сцены", "All scenes"),
-            Control::Create => crate::tr!("Папки   +", "Folders   +"),
-            Control::Unfiled => crate::tr!("Без папки", "Unfiled"),
-            Control::Trash => crate::tr!("Корзина", "Trash"),
-            Control::Resume => crate::tr!("Продолжить", "Continue"),
-            Control::Folder(i) => &lib.organization.folders[i],
-            Control::ByName(true) => crate::tr!("По названию", "By name"),
-            Control::ByName(false) => crate::tr!("По дате создания", "By creation date"),
-            Control::Ascending(a) => match (lib.organization.by_name, a) {
-                (true, true) => crate::tr!("А → Я", "A → Z"),
-                (true, false) => crate::tr!("Я → А", "Z → A"),
-                (false, true) => crate::tr!("Сначала старые", "Oldest first"),
-                (false, false) => crate::tr!("Сначала новые", "Newest first"),
-            },
-            Control::Sort => {
-                if lib.organization.by_name {
-                    crate::tr!("По названию", "By name")
-                } else {
-                    crate::tr!("По дате создания", "By creation date")
-                }
-            }
-            Control::Direction => match (lib.organization.by_name, lib.organization.ascending) {
-                (true, true) => crate::tr!("А → Я", "A → Z"),
-                (true, false) => crate::tr!("Я → А", "Z → A"),
-                (false, true) => crate::tr!("Сначала старые", "Oldest first"),
-                (false, false) => crate::tr!("Сначала новые", "Newest first"),
-            },
-        };
+        let label = c.label(&lib.organization);
         let active = match c {
             Control::All => lib.folder.is_none(),
             Control::Unfiled => lib.folder.as_deref() == Some(""),
@@ -943,7 +913,7 @@ fn draw_tiles(
         pen.height,
         page.tiles.len(),
         library.scroll,
-        HEADER_HEIGHT + page.header_offset(),
+        page.tile_top(pen.width),
     );
     let mut made = Vec::new();
     pen.z = 3.0;
