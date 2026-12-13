@@ -1797,6 +1797,23 @@ mod tests {
     use crate::viewport::ScreenSize;
 
     #[test]
+    fn scene_menu_can_disable_and_restore_edge_growth() {
+        let mut s = session();
+        s.apply(None, Command::SetMode(Mode::TerrainBrush));
+        let menus = crate::toolbar::menu_bar(&s.scene, &Default::default());
+        let toggle = menus[2].entries.iter()
+            .find(|entry| entry.label.contains("Авторасширение"))
+            .and_then(|entry| entry.command)
+            .expect("scene menu must offer automatic expansion");
+        let grid = s.scene.grid();
+        s.apply(None, toggle);
+        assert!(s.expand_for_edit((0, 0), None).is_none());
+        assert_eq!(s.scene.grid(), grid);
+        s.apply(None, toggle);
+        assert!(s.expand_for_edit((0, 0), None).is_some());
+    }
+
+    #[test]
     fn a_brush_makes_room_at_the_edge_and_undo_restores_the_map() {
         let mut s = session();
         s.apply(None, Command::SetMode(Mode::TerrainBrush));
