@@ -556,7 +556,7 @@ impl Mode {
             },
             Self::FogBrush => ModeSpec {
                 action: ModeAction::FogBrush,
-                tool: ToolKind::Terrain,
+                tool: ToolKind::Fog,
                 uses_brush: true,
                 name: "Показать кистью",
                 english_name: "Reveal with brush",
@@ -567,7 +567,7 @@ impl Mode {
             },
             Self::FogRoom => ModeSpec {
                 action: ModeAction::FogRoom,
-                tool: ToolKind::Terrain,
+                tool: ToolKind::Fog,
                 uses_brush: false,
                 name: "Показать комнату",
                 english_name: "Reveal room",
