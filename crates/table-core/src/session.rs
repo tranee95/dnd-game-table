@@ -1806,7 +1806,7 @@ mod tests {
     fn scene_menu_can_disable_and_restore_edge_growth() {
         let mut s = session();
         s.apply(None, Command::SetMode(Mode::TerrainBrush));
-        let menus = crate::toolbar::menu_bar(&s.scene, &Default::default());
+        let menus = crate::toolbar::menu_bar(&s.scene, &crate::menu::MenuInfo::default());
         let toggle = menus[2]
             .entries
             .iter()
