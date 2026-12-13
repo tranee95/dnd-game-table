@@ -2,6 +2,7 @@
 //! dialog over the map, again only when what they show changed.
 
 mod generator;
+use table_core::campaign_settings::{Action, Tab};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
@@ -291,7 +292,6 @@ pub(super) fn draw_screens(
         );
         return;
     }
-    thumbnails.preview_closed();
     if let Some(panel) = &library.audio_panel {
         pen.z = 40.0;
         panel.draw(&mut pen, &library, window.cursor_position());
@@ -322,6 +322,14 @@ pub(super) fn draw_screens(
             };
             // Not a change to redraw for: the pictures are drawn already.
             library.bypass_change_detection().previews.extend(made);
+            draw_campaign_settings(
+                &mut pen,
+                &library,
+                logo.as_deref(),
+                &mut thumbnails,
+                &mut images,
+                &mut shared,
+            );
             if let (Some(state), Some(pack)) = (&library.generator, pack.as_deref()) {
                 generator::draw(&mut pen, state, pack, &mut images);
             }
@@ -938,11 +946,7 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
             "",
             crate::tr!("Создать", "Create"),
         ),
-        Dialog::Players { .. } => (
-            crate::tr!("Игроки через запятую", "Separate player names with commas").to_owned(),
-            "",
-            crate::tr!("Готово", "Done"),
-        ),
+        Dialog::CampaignSettings(_) => unreachable!(),
         Dialog::StairPosition { feet, .. } => (
             crate::tr_format!("Имя персонажа · {feet} фт", "Character name · {feet} ft"),
             "",
@@ -965,20 +969,27 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
     }
 }
 
-fn draw_dialog(pen: &mut Pen, library: &Library) {
-    let Some(dialog) = &library.dialog else {
-        return;
-    };
+fn shade_dialog(pen: &mut Pen) {
     pen.rect(
         TileRect {
-            x: 0.0,
-            y: 0.0,
+            x: 0.,
+            y: 0.,
             w: pen.width,
             h: pen.height,
         },
         SHADE,
-        30.0,
+        30.,
     );
+}
+
+fn draw_dialog(pen: &mut Pen, library: &Library) {
+    if matches!(library.dialog, Some(Dialog::CampaignSettings(_))) {
+        return;
+    }
+    let Some(dialog) = &library.dialog else {
+        return;
+    };
+    shade_dialog(pen);
     let (r, answers) = dialog.rects(pen.width, pen.height);
     pen.rect(r, PANEL, 31.0);
     pen.z = 33.0;
@@ -1035,6 +1046,196 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
             Anchor::CENTER,
         );
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_campaign_settings(
+    pen: &mut Pen,
+    library: &Library,
+    logo: Option<&Logo>,
+    thumbnails: &mut super::handouts::Thumbnails,
+    images: &mut Assets<Image>,
+    shared: &mut super::image_board::SharedPictures,
+) {
+    use table_core::campaign_settings::Layout;
+    let Some(Dialog::CampaignSettings(state)) = &library.dialog else {
+        thumbnails.preview_closed();
+        return;
+    };
+    let Some((_, campaign)) = library.current_campaign() else {
+        return;
+    };
+    let layout = Layout::new(pen.width, pen.height, state, campaign);
+    let r = layout.panel;
+    shade_dialog(pen);
+    pen.rect(r, PANEL, 31.);
+    pen.z = 35.;
+    let title = crate::tr!("Настройки кампании", "Campaign settings");
+    pen.text(title, r.x + 16., r.y + 28., 20., TEXT, Anchor::CENTER_LEFT);
+    let logo_name = crate::tr!("Логотип стола", "Table logo");
+    let name = |row: usize| {
+        row.checked_sub(1)
+            .and_then(|i| campaign.curtains.get(i))
+            .map_or(logo_name, |c| c.name.as_str())
+    };
+    if state.confirming {
+        let label = crate::tr_format!(
+            "Удалить шторку «{}»?",
+            "Delete curtain “{}”?",
+            name(state.selected)
+        );
+        pen.text(
+            &fitted_label(&label, r.w - 32., 16.),
+            r.x + 16.,
+            r.y + 130.,
+            16.,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+        if state.selected.checked_sub(1) == campaign.active_curtain {
+            pen.text(
+                crate::tr!(
+                    "Активной станет шторка с логотипом стола.",
+                    "The table logo will become active."
+                ),
+                r.x + 16.,
+                r.y + 170.,
+                14.,
+                DIM,
+                Anchor::CENTER_LEFT,
+            );
+        }
+    } else if state.tab == Tab::Players {
+        pen.text(
+            crate::tr!("Имена через запятую", "Separate player names with commas"),
+            r.x + 16.,
+            r.y + 110.,
+            14.,
+            DIM,
+            Anchor::CENTER_LEFT,
+        );
+        draw_field(pen, layout.content, &state.names, "", true);
+    } else {
+        pen.text(
+            crate::tr!("Шторки кампании", "Campaign curtains"),
+            r.x + 16.,
+            r.y + 110.,
+            16.,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+        draw_curtain_preview(
+            pen,
+            layout.preview,
+            state
+                .selected
+                .checked_sub(1)
+                .and_then(|i| campaign.curtains.get(i)),
+            logo,
+            thumbnails,
+            images,
+            shared,
+        );
+    }
+    for (action, rect) in layout.controls {
+        let label = action_label(action, state.tab, campaign.active_curtain, &name);
+        let lit = action == Action::Row(state.selected)
+            || action == Action::Tab(state.tab)
+            || library.hover == Some(Hover::CampaignSetting(action));
+        pen.button(rect, &fitted_label(&label, rect.w - 8., 15.), lit);
+    }
+    if let Some(message) = &library.notice {
+        pen.text(
+            &fitted_label(message, r.w - 32., 12.),
+            r.x + 16.,
+            r.y + 326.,
+            12.,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+    }
+}
+
+fn action_label<'a>(
+    action: Action,
+    tab: Tab,
+    active: Option<usize>,
+    name: &impl Fn(usize) -> &'a str,
+) -> String {
+    match action {
+        Action::Row(row) if row.checked_sub(1) == active => {
+            crate::tr_format!("✓ Активная · {}", "✓ Active · {}", name(row))
+        }
+        Action::Row(row) => name(row).to_owned(),
+        other => match other {
+            Action::Close => "×",
+            Action::Tab(Tab::Curtains) => crate::tr!("Шторки", "Curtains"),
+            Action::Tab(Tab::Players) => crate::tr!("Игроки", "Players"),
+            Action::Previous => "‹",
+            Action::Next => "›",
+            Action::Add => crate::tr!("+ Добавить шторку", "+ Add curtain"),
+            Action::Delete => crate::tr!("Удалить…", "Delete…"),
+            Action::Apply if tab == Tab::Players => {
+                crate::tr!("Сохранить игроков", "Save players")
+            }
+            Action::Apply => crate::tr!("Выбрать шторку", "Use curtain"),
+            Action::CancelDelete => crate::tr!("Отмена", "Cancel"),
+            Action::ConfirmDelete => crate::tr!("Удалить", "Delete"),
+            Action::Row(_) => unreachable!(),
+        }
+        .into(),
+    }
+}
+
+fn draw_curtain_preview(
+    pen: &mut Pen,
+    area: TileRect,
+    custom: Option<&table_core::campaign::CampaignCurtain>,
+    logo: Option<&Logo>,
+    thumbnails: &mut super::handouts::Thumbnails,
+    images: &mut Assets<Image>,
+    shared: &mut super::image_board::SharedPictures,
+) {
+    pen.rect(area, Color::BLACK, 32.);
+    let picture = if let Some(c) = custom {
+        thumbnails
+            .preview
+            .board(images, &c.image, shared)
+            .map(|(image, size)| {
+                (
+                    image,
+                    table_core::logo::fit((size.x, size.y), (area.w, area.h)),
+                )
+            })
+    } else {
+        thumbnails.preview_closed();
+        logo.map(|l| {
+            (
+                l.image.clone(),
+                table_core::logo::curtain_logo(area.w, area.h, l.size),
+            )
+        })
+    };
+    if let Some((image, (w, h))) = picture {
+        pen.image(
+            image,
+            TileRect {
+                x: area.x + (area.w - w) / 2.,
+                y: area.y + (area.h - h) / 2.,
+                w,
+                h,
+            },
+            33.,
+        );
+    }
+    pen.text(
+        crate::tr!("Закрытый экран игроков", "Closed player screen"),
+        area.x,
+        area.y + area.h + 14.,
+        13.,
+        DIM,
+        Anchor::CENTER_LEFT,
+    );
 }
 
 fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene) {

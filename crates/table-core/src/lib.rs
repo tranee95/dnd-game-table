@@ -6,6 +6,7 @@ pub mod audio;
 pub mod calibration;
 pub mod campaign;
 pub mod campaign_panel;
+pub mod campaign_settings;
 pub mod cell_menu;
 pub mod cursor;
 pub mod demo;

@@ -56,7 +56,9 @@ pub(super) fn poll_picker(library: &mut Library) -> bool {
     import_files(library, &got)
 }
 
-type CurtainResult = Option<Result<table_core::image_board::ImageBoard, String>>;
+use table_core::campaign::CampaignCurtain;
+use table_core::campaign_settings::{Action as SettingAction, Settings as CampaignSettings, Tab};
+type CurtainResult = Option<Result<CampaignCurtain, String>>;
 pub(super) struct CurtainPicker {
     file: String,
     receiver: Mutex<std::sync::mpsc::Receiver<CurtainResult>>,
@@ -76,7 +78,12 @@ fn start_curtain_picker(library: &mut Library, file: String) {
             ))
             .add_filter("PNG / JPEG", &["png", "jpg", "jpeg"])
             .pick_file()
-            .map(|path| super::image_board::load_handout(&path));
+            .map(|path| {
+                super::image_board::load_handout(&path).map(|image| CampaignCurtain {
+                    name: file_label(&path),
+                    image,
+                })
+            });
         let _ = send.send(result);
     });
 }
@@ -92,9 +99,23 @@ pub(super) fn poll_curtain(library: &mut Library) {
     let file = picker.file.clone();
     library.curtain_picker = None;
     if let Some(Ok(Some(result))) = result {
-        library.notice = result
-            .and_then(|image| update_campaign(library, &file, |c| c.curtain = Some(image)))
-            .err();
+        let imported = result.and_then(|curtain| {
+            update_campaign(library, &file, |campaign| {
+                campaign.curtains.push(curtain);
+                campaign.curtains.len()
+            })
+        });
+        match imported {
+            Ok(row) => {
+                if library.campaign.as_ref() == Some(&file)
+                    && let Some(Dialog::CampaignSettings(state)) = &mut library.dialog
+                {
+                    state.select(row);
+                }
+                library.notice = None;
+            }
+            Err(error) => library.notice = Some(error),
+        }
     }
 }
 
@@ -300,8 +321,61 @@ fn update_campaign<T>(
     Ok(result)
 }
 
+pub(super) fn campaign_setting(library: &mut Library, action: SettingAction) {
+    let Some(file) = library.campaign.clone() else {
+        return;
+    };
+    let Some(Dialog::CampaignSettings(mut state)) = library.dialog.take() else {
+        return;
+    };
+    library.notice = None;
+    match action {
+        SettingAction::Close => return,
+        SettingAction::Tab(tab) => state.tab = tab,
+        SettingAction::Row(row) => state.select(row),
+        SettingAction::Previous => state.page = state.page.saturating_sub(1),
+        SettingAction::Next => state.page += 1,
+        SettingAction::Add => start_curtain_picker(library, file),
+        SettingAction::Delete => state.confirming = true,
+        SettingAction::CancelDelete => state.confirming = false,
+        SettingAction::ConfirmDelete => {
+            if let Some(i) = state.selected.checked_sub(1) {
+                match update_campaign(library, &file, |c| {
+                    c.remove_curtain(i);
+                    c.active_curtain.map_or(0, |i| i + 1)
+                }) {
+                    Ok(row) => state.select(row),
+                    Err(e) => library.notice = Some(e),
+                }
+            }
+        }
+        SettingAction::Apply => {
+            library.notice = update_campaign(library, &file, |c| match state.tab {
+                Tab::Players => c.players = parse_tags(&state.names),
+                Tab::Curtains => c.active_curtain = state.selected.checked_sub(1),
+            })
+            .err();
+            if library.notice.is_none() && state.tab == Tab::Players {
+                library.notice =
+                    Some(crate::tr!("Список игроков сохранён", "Players saved").into());
+            }
+        }
+    }
+    library.dialog = Some(Dialog::CampaignSettings(state));
+}
+
 /// Does what the dialog asked, if the answer is yes, and closes it.
 pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
+    if let Some(Dialog::CampaignSettings(state)) = &ctx.library.dialog {
+        let action = match (state.confirming, yes) {
+            (true, true) => SettingAction::ConfirmDelete,
+            (true, false) => SettingAction::CancelDelete,
+            (false, true) => SettingAction::Apply,
+            (false, false) => SettingAction::Close,
+        };
+        campaign_setting(ctx.library, action);
+        return;
+    }
     let Some(dialog) = ctx.library.dialog.take() else {
         return;
     };
@@ -355,7 +429,7 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
             }
         }
         Dialog::NewCampaign { text } => new_campaign(library, text.trim(), screen),
-        Dialog::Players { text } => change_campaign(library, |c| c.players = parse_tags(&text)),
+        Dialog::CampaignSettings(_) => unreachable!(),
         Dialog::RenameCopy { id, text } => {
             let name = text.trim().to_owned();
             if !name.is_empty() {
@@ -658,12 +732,11 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
             navigate(library, ctx.screen, Nav::start_picking);
             library.scroll = 0.0;
         }
-        Button::Campaign(CampaignButton::Players) => {
-            let text = library
-                .current_campaign()
-                .map(|(_, c)| c.players.join(", "))
-                .unwrap_or_default();
-            library.dialog = Some(Dialog::Players { text });
+        Button::Campaign(CampaignButton::Settings) => {
+            if let Some((_, campaign)) = library.current_campaign() {
+                library.dialog = Some(Dialog::CampaignSettings(CampaignSettings::new(campaign)));
+                library.notice = None;
+            }
         }
         Button::Campaign(CampaignButton::Audio) => {
             if let Some(file) = library.campaign.clone() {
@@ -777,11 +850,6 @@ fn campaign_tile(ctx: &mut Ctx, action: TileAction, file: &str) {
             library.scroll = 0.0;
             navigate(library, ctx.screen, Nav::open_campaign);
         }
-        TileAction::ChooseCurtain => start_curtain_picker(library, file),
-        TileAction::ResetCurtain => {
-            library.notice =
-                update_campaign(library, &file, |campaign| campaign.curtain = None).err();
-        }
         TileAction::Rename => library.dialog = Some(Dialog::RenameCampaign { file, text: name }),
         TileAction::Delete => library.dialog = Some(Dialog::DeleteCampaign { file, name }),
         TileAction::Tags | TileAction::Restore => {}
@@ -801,10 +869,7 @@ fn copy_tile(ctx: &mut Ctx, action: TileAction, id: CampaignSceneId) {
         TileAction::Open => super::campaign_panel::select(ctx.library, id),
         TileAction::Rename => ctx.library.dialog = Some(Dialog::RenameCopy { id, text: name }),
         TileAction::Delete => ctx.library.dialog = Some(Dialog::RemoveCopy { id, name }),
-        TileAction::Tags
-        | TileAction::Restore
-        | TileAction::ChooseCurtain
-        | TileAction::ResetCurtain => {}
+        TileAction::Tags | TileAction::Restore => {}
     }
 }
 

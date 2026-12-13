@@ -309,15 +309,22 @@ fn active_prop_in_open_air_overlays_the_projected_ground() {
 #[test]
 fn campaign_curtain_migrates_round_trips_and_resets() {
     let mut campaign = campaign_from_ron(include_str!("fixtures/campaign_v17.ron")).unwrap();
-    assert!(campaign.curtain.is_none());
+    assert!(campaign.active_curtain.is_none());
     let image = table_core::image_board::ImageBoard::new(vec![42], [1, 1]).unwrap();
-    campaign.curtain = Some(image.clone());
+    campaign
+        .curtains
+        .push(table_core::campaign::CampaignCurtain {
+            name: "First".into(),
+            image: image.clone(),
+        });
+    campaign.active_curtain = Some(0);
     let mut loaded = campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap();
-    assert_eq!(loaded.curtain.take(), Some(image));
+    assert_eq!(loaded.curtains[0].image, image);
+    loaded.remove_curtain(0);
     assert!(
         campaign_from_ron(&campaign_to_ron(&loaded).unwrap())
             .unwrap()
-            .curtain
+            .active_curtain
             .is_none()
     );
 }

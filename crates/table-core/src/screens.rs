@@ -370,7 +370,7 @@ fn right_buttons<T>(width: f32, labels: Vec<(T, String)>) -> Vec<(T, String, Til
 pub enum CampaignButton {
     NewCampaign,
     AddScene,
-    Players,
+    Settings,
     Audio,
     Handouts,
     /// Opens the scene play stopped on.
@@ -407,8 +407,8 @@ pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, 
             crate::tr!("+ Сцена из реестра", "+ Add scene").to_owned(),
         ),
         (
-            CampaignButton::Players,
-            crate::tr!("Игроки…", "Players…").to_owned(),
+            CampaignButton::Settings,
+            crate::tr!("Настройки кампании", "Campaign settings").to_owned(),
         ),
     ]);
     let mut buttons = with_back(width, CampaignButton::Back, labels);
@@ -440,13 +440,7 @@ pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, 
 /// Settings available from a campaign's tile in the registry.
 #[must_use]
 pub fn campaign_settings_actions() -> Vec<TileAction> {
-    vec![
-        TileAction::Open,
-        TileAction::Rename,
-        TileAction::ChooseCurtain,
-        TileAction::ResetCurtain,
-        TileAction::Delete,
-    ]
+    vec![TileAction::Open, TileAction::Rename, TileAction::Delete]
 }
 
 /// The tile menu of a scene copy.
@@ -501,8 +495,6 @@ pub fn tiles_below_header(
 /// What the right button's menu on a tile offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TileAction {
-    ChooseCurtain,
-    ResetCurtain,
     Open,
     Rename,
     Tags,
@@ -516,10 +508,6 @@ impl TileAction {
         match self {
             Self::Open => crate::tr!("Открыть", "Open"),
             Self::Rename => crate::tr!("Переименовать…", "Rename…"),
-            Self::ChooseCurtain => crate::tr!("Изображение шторки…", "Choose curtain image…"),
-            Self::ResetCurtain => {
-                crate::tr!("Вернуть стандартную шторку", "Restore default curtain")
-            }
             Self::Tags => crate::tr!("Теги…", "Tags…"),
             Self::Delete => crate::tr!("Удалить…", "Delete…"),
             Self::Restore => crate::tr!("Вернуть из корзины", "Restore from trash"),
@@ -989,7 +977,7 @@ mod tests {
                 CampaignButton::Back,
                 CampaignButton::Continue,
                 CampaignButton::AddScene,
-                CampaignButton::Players,
+                CampaignButton::Settings,
                 CampaignButton::Audio,
                 CampaignButton::Handouts,
             ]

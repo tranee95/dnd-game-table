@@ -76,7 +76,7 @@
 ### Кампании и сессии
 
 1. На главном экране выберите **Кампании и сессии → Новая кампания**, задайте название и откройте карточку.
-2. Нажмите **Игроки…** для списка имён через запятую. Через **Сцена из реестра** выберите карту. Программа создаст отдельную копию и сразу откроет её для игры.
+2. Откройте **Настройки кампании → Игроки**, введите имена через запятую и нажмите **Сохранить игроков**. Во вкладке **Шторки** добавьте PNG или JPEG. Нажмите на название для предпросмотра, затем **Выбрать шторку**, чтобы применить изображение. При удалении активной шторки стол вернётся к логотипу. Через **Сцена из реестра** выберите карту. Программа создаст отдельную копию и сразу откроет её для игры.
 3. Правый щелчок по карточке позволяет открыть, переименовать или удалить кампанию либо её копию сцены. Изменения, сделанные во время кампании, сохраняются в копии. Исходная сцена доступна в реестре.
 4. **Продолжить игру** открывает последнюю сцену. Кампания автоматически записывает дату сессии и открытые за неё сцены в журнал, который хранится в её файле.
 
@@ -163,7 +163,7 @@ Templates include Fireball, Darkness, Fog Cloud, Stinking Cloud, Spirit Guardian
 ### Campaigns and sessions
 
 1. Open **Кампании и сессии → Новая кампания** (Campaigns and Sessions → New Campaign), enter a name and open its tile.
-2. Use **Игроки…** (Players) to enter comma-separated names. **Сцена из реестра** (Scene from Library) creates a separate copy of the selected scene and opens it for play.
+2. Open **Campaign settings → Players**, enter comma-separated names and select **Save players**. In **Curtains**, add a PNG or JPEG. Select its name to preview it, then **Use curtain** to apply it. Deleting the active curtain restores the table logo. **Сцена из реестра** (Scene from Library) creates a separate copy of the selected scene and opens it for play.
 3. Right-click a campaign or campaign scene tile to open, rename or delete it. Edits during play save to the campaign scene copy. The source scene stays in the library.
 4. **Продолжить игру** (Continue Game) reopens the last scene. The campaign automatically records the session date and scenes visited in the campaign file.
 

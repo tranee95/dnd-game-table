@@ -200,7 +200,7 @@ The navigation minimap uses the full GM floor projection, with private terrain a
 Dragging the **Table** label on the GM map or the gold frame on the minimap moves the
 shared player viewport by whole cells while keeping the grab point. A left click elsewhere
 on the minimap centers the player viewport there. A right drag moves the GM view.
-The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed. The campaign tile's context menu imports a PNG/JPEG into the campaign file or restores the built-in logo. The player window centers the entire image over the black cover, fitting both dimensions and retaining its aspect ratio.
+The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed. Campaign settings use the shared `campaign_settings::Layout` for drawing and hit testing. The Curtains tab imports named PNG/JPEG entries into the campaign. Its GM preview and the active player image are selected independently. Deleting the active entry restores the built-in logo. The Players tab edits the campaign roster. The player window centers the entire image over the black cover, fitting both dimensions and retaining its aspect ratio.
 Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
 opens it as part of the same action.
 The scene menu's **Изображение для игроков** opens a separate presentation over the battle map.
@@ -317,7 +317,7 @@ Playback state starts empty on launch and is outside the scene and campaign form
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 14, `CAMPAIGN_FORMAT` 18). Older files enable auto-expansion for each scene. A scene stores the expansion flag, a shared grid and independent
+(`SCENE_FORMAT` 14, `CAMPAIGN_FORMAT` 19). The format 18 single curtain becomes the active library entry on load. Older files enable auto-expansion for each scene. A scene stores the expansion flag, a shared grid and independent
 floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
 Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
 Standalone format 6 belongs to the experimental large-map build and is refused.

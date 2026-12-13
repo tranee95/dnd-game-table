@@ -627,6 +627,7 @@ fn a_table_shore_uses_only_revealed_land_and_water() {
 #[allow(clippy::too_many_lines)]
 fn campaign_panel_actions_keep_the_player_scene_until_show() {
     use table_core::campaign::Campaign;
+    use table_core::campaign_settings::{Action, Layout, Tab};
     use table_core::registry::TileRect;
     use table_core::store::load_campaigns;
 
@@ -637,6 +638,12 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
     let grid = GridSize::new(10, 8).unwrap();
     let mut tavern = Scene::new("Таверна", grid, ThemeId(0));
     let tavern_id = campaign.add_scene_copy(&tavern, None);
+    campaign
+        .curtains
+        .push(table_core::campaign::CampaignCurtain {
+            name: "Market".into(),
+            image: table_core::image_board::ImageBoard::new(vec![42], [1, 1]).unwrap(),
+        });
     let castle_id = campaign.add_scene_copy(&Scene::new("Замок", grid, ThemeId(0)), None);
     let mill_id = campaign.add_scene_copy(&Scene::new("Мельница", grid, ThemeId(0)), None);
     assert!(campaign.add_today(castle_id));
@@ -674,15 +681,57 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
     click(&mut app, closed.tabs[0]);
     let players = table_core::screens::campaign_buttons(1280.0, false)
         .into_iter()
-        .find(|(id, _, _)| *id == table_core::screens::CampaignButton::Players)
+        .find(|(id, _, _)| *id == table_core::screens::CampaignButton::Settings)
         .unwrap()
         .2;
     click(&mut app, players);
     assert!(matches!(
         app.world().resource::<library::Library>().dialog,
-        Some(library::Dialog::Players { .. })
+        Some(library::Dialog::CampaignSettings(_))
     ));
     press(&mut app, window, KeyCode::Escape, "");
+    click(&mut app, players);
+    let setting = |app: &mut App, action| {
+        let library = app.world().resource::<library::Library>();
+        let Some(library::Dialog::CampaignSettings(state)) = &library.dialog else {
+            panic!("settings closed")
+        };
+        let layout = Layout::new(1280., 720., state, library.current_campaign().unwrap().1);
+        let rect = layout
+            .controls
+            .iter()
+            .find(|(id, _)| *id == action)
+            .unwrap()
+            .1;
+        click(app, rect);
+    };
+    setting(&mut app, Action::Row(1));
+    let current = |app: &App| {
+        app.world()
+            .resource::<library::Library>()
+            .current_campaign()
+            .unwrap()
+            .1
+            .active_curtain
+    };
+    assert_eq!(current(&app), None);
+    setting(&mut app, Action::Apply);
+    assert_eq!(current(&app), Some(0));
+    setting(&mut app, Action::Delete);
+    setting(&mut app, Action::CancelDelete);
+    assert_eq!(current(&app), Some(0));
+    setting(&mut app, Action::Delete);
+    setting(&mut app, Action::ConfirmDelete);
+    assert_eq!(current(&app), None);
+    setting(&mut app, Action::Tab(Tab::Players));
+    press(&mut app, window, KeyCode::KeyM, "Mira, Lena");
+    setting(&mut app, Action::Apply);
+    let lib = app.world().resource::<library::Library>();
+    let (saved, errors) = load_campaigns(&lib.campaigns_dir);
+    assert!(errors.is_empty());
+    assert_eq!(saved[0].1.players, ["Mira", "Lena"]);
+    assert!(saved[0].1.curtains.is_empty());
+    setting(&mut app, Action::Close);
     point_at(&mut app, closed.row(2).1);
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()

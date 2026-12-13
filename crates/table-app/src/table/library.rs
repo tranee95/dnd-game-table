@@ -138,9 +138,7 @@ pub(super) enum Dialog {
         file: String,
         name: String,
     },
-    Players {
-        text: String,
-    },
+    CampaignSettings(table_core::campaign_settings::Settings),
     RenameCopy {
         id: CampaignSceneId,
         text: String,
@@ -200,12 +198,14 @@ impl Dialog {
     /// The line the GM types into, if the dialog has one.
     pub fn text(&self) -> Option<&String> {
         match self {
+            Self::CampaignSettings(s) => {
+                (s.tab == table_core::campaign_settings::Tab::Players).then_some(&s.names)
+            }
             Self::RenameScene { text, .. }
             | Self::FloorValue { text, .. }
             | Self::Tags { text, .. }
             | Self::NewCampaign { text }
             | Self::RenameCampaign { text, .. }
-            | Self::Players { text }
             | Self::RenameCopy { text, .. }
             | Self::Note { text, .. }
             | Self::StairPosition { text, .. }
@@ -221,6 +221,9 @@ impl Dialog {
 
     fn text_mut(&mut self) -> Option<&mut String> {
         match self {
+            Self::CampaignSettings(s) => {
+                (s.tab == table_core::campaign_settings::Tab::Players).then_some(&mut s.names)
+            }
             Self::NewScene(scene) => {
                 scene.invalid = false;
                 Some(match scene.focus {
@@ -238,7 +241,6 @@ impl Dialog {
             | Self::Tags { text, .. }
             | Self::NewCampaign { text }
             | Self::RenameCampaign { text, .. }
-            | Self::Players { text }
             | Self::RenameCopy { text, .. }
             | Self::Note { text, .. }
             | Self::StairPosition { text, .. }
@@ -268,6 +270,7 @@ pub(super) enum Hover {
     MenuItem(usize),
     Answer(bool),
     SceneField(SceneField),
+    CampaignSetting(table_core::campaign_settings::Action),
 }
 
 /// The scene open on the map, and where it is saved.
@@ -775,8 +778,8 @@ fn campaign_page(library: &Library, width: f32) -> Page<'_> {
         .collect();
     let players = if campaign.players.is_empty() {
         crate::tr!(
-            "Игроки: пока никого, «Игроки…» добавит",
-            "No players yet. Select “Players…” to add them"
+            "Игроки: пока никого, добавьте в настройках кампании",
+            "No players yet. Add them in campaign settings"
         )
         .to_owned()
     } else {
@@ -1140,6 +1143,11 @@ fn hover_at(
 ) -> Option<Hover> {
     let (w, h) = (window.width(), window.height());
     if let Some(dialog) = &library.dialog {
+        if let Dialog::CampaignSettings(state) = dialog {
+            let (_, campaign) = library.current_campaign()?;
+            let layout = table_core::campaign_settings::Layout::new(w, h, state, campaign);
+            return hit(&layout.controls, cursor.x, cursor.y).map(Hover::CampaignSetting);
+        }
         let (r, answers) = dialog.rects(w, h);
         if matches!(dialog, Dialog::NewScene(_))
             && let Some(field) = hit(&new_scene_fields(r), cursor.x, cursor.y)
@@ -1516,6 +1524,9 @@ fn click(
     pack: Option<&Pack>,
 ) {
     match hover {
+        Some(Hover::CampaignSetting(action)) => {
+            super::library_actions::campaign_setting(ctx.library, action);
+        }
         Some(Hover::Answer(yes)) => answer_dialog(ctx, yes),
         Some(Hover::SceneField(field)) => {
             if let Some(Dialog::NewScene(draft)) = &mut ctx.library.dialog {

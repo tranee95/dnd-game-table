@@ -43,8 +43,8 @@ pub const SCENE_FORMAT: u32 = 14;
 /// Format 15 applies the floor migration to live and trashed scene copies.
 /// Format 16 preserves roof and railing finishes in embedded scenes.
 /// Format 17 stores automatic expansion in embedded scenes.
-/// Format 18 adds an optional campaign curtain. Older files default to the logo.
-pub const CAMPAIGN_FORMAT: u32 = 18;
+/// Format 19 stores a curtain library and its active selection.
+pub const CAMPAIGN_FORMAT: u32 = 19;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -261,6 +261,9 @@ pub fn campaign_from_ron(text: &str) -> Result<Campaign, FileError> {
         1..=CAMPAIGN_FORMAT => parse::<CampaignFileIn>(text)?.campaign,
         other => return Err(FileError::Invalid(format!("unknown format {other}"))),
     };
+    if format < 19 {
+        campaign.migrate_curtain();
+    }
     campaign.validate().map_err(FileError::Invalid)?;
     if format < 5 {
         let ids: Vec<_> = campaign.scenes().iter().map(|copy| copy.id).collect();
@@ -510,8 +513,8 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 18", "format: 19")),
-            Err(FileError::Newer { found: 19, .. })
+            campaign_from_ron(&text.replace("format: 19", "format: 20")),
+            Err(FileError::Newer { found: 20, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
@@ -545,9 +548,9 @@ mod tests {
     fn campaigns_are_written_as_format_18_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 18"), "{text}");
+        assert!(text.contains("format: 19"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 18", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 19", "format: 1")).unwrap(),
             c
         );
     }

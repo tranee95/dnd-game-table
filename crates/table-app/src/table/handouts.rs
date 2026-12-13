@@ -990,7 +990,7 @@ struct Thumbnail {
 pub(super) struct Thumbnails {
     file: String,
     images: BTreeMap<HandoutId, Thumbnail>,
-    preview: FullPicture,
+    pub(super) preview: FullPicture,
 }
 
 impl Thumbnails {
@@ -1051,8 +1051,18 @@ impl FullPicture {
         card: &Handout,
         shared: &mut image_board::SharedPictures,
     ) -> Option<(Handle<Image>, Vec2)> {
-        if self.0.as_ref().is_none_or(|p| !p.matches(card.image())) {
-            self.0 = Some(shared.get(images, card.image()));
+        self.board(images, card.image(), shared)
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    pub(super) fn board(
+        &mut self,
+        images: &mut Assets<Image>,
+        board: &table_core::image_board::ImageBoard,
+        shared: &mut image_board::SharedPictures,
+    ) -> Option<(Handle<Image>, Vec2)> {
+        if self.0.as_ref().is_none_or(|p| !p.matches(board)) {
+            self.0 = Some(shared.get(images, board));
         }
         let picture = self.0.as_ref()?;
         let [w, h] = picture.size;
