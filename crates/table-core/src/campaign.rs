@@ -46,14 +46,23 @@ pub struct JournalEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CampaignCurtain {
+    pub name: String,
+    pub image: crate::image_board::ImageBoard,
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Campaign {
     /// Last disk version seen by this editor, excluded from saved game data and equality.
     #[serde(skip)]
     pub(crate) saved_revision: crate::store::SavedRevision,
     pub name: String,
     pub players: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub curtain: Option<crate::image_board::ImageBoard>,
+    #[serde(default, rename = "curtain", skip_serializing)]
+    legacy_curtain: Option<crate::image_board::ImageBoard>,
+    #[serde(default)]
+    pub curtains: Vec<CampaignCurtain>,
+    #[serde(default)]
+    pub active_curtain: Option<usize>,
     scenes: Vec<CampaignScene>,
     #[serde(default)]
     trash: Vec<CampaignScene>,
@@ -114,7 +123,9 @@ impl Campaign {
             saved_revision: crate::store::SavedRevision::default(),
             name: name.into(),
             players: Vec::new(),
-            curtain: None,
+            legacy_curtain: None,
+            curtains: Vec::new(),
+            active_curtain: None,
             scenes: Vec::new(),
             trash: Vec::new(),
             journal: Vec::new(),
@@ -366,15 +377,42 @@ impl Campaign {
         self.scene(scene).is_some() && self.handouts.attach(scene, id)
     }
 
+    pub(crate) fn migrate_curtain(&mut self) {
+        if let Some(image) = self.legacy_curtain.take() {
+            self.active_curtain = Some(self.curtains.len());
+            self.curtains.push(CampaignCurtain {
+                name: self.name.clone(),
+                image,
+            });
+        }
+    }
+
+    pub fn remove_curtain(&mut self, index: usize) {
+        if index < self.curtains.len() {
+            self.curtains.remove(index);
+            self.active_curtain = self
+                .active_curtain
+                .and_then(|active| match active.cmp(&index) {
+                    std::cmp::Ordering::Less => Some(active),
+                    std::cmp::Ordering::Equal => None,
+                    std::cmp::Ordering::Greater => Some(active - 1),
+                });
+        }
+    }
+
     /// Checks a campaign that came from a file.
     ///
     /// # Errors
     /// A message when ids repeat, the current scene is missing, or a scene is invalid.
     pub fn validate(&self) -> Result<(), String> {
         if self
-            .curtain
-            .as_ref()
-            .is_some_and(|image| !image.valid() || !image.markers().is_empty())
+            .active_curtain
+            .is_some_and(|i| i >= self.curtains.len())
+            || self.legacy_curtain.is_some()
+            || self
+                .curtains
+                .iter()
+                .any(|c| !c.image.valid() || !c.image.markers().is_empty())
         {
             return Err("invalid campaign curtain image".into());
         }

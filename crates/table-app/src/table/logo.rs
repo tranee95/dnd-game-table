@@ -94,7 +94,12 @@ pub(super) fn place_curtain_logo(
         return;
     };
     let campaign = curtain_campaign(*screen, &library);
-    match campaign.and_then(|campaign| campaign.curtain.as_ref()) {
+    match campaign.and_then(|campaign| {
+        campaign
+            .curtains
+            .get(campaign.active_curtain?)
+            .map(|c| &c.image)
+    }) {
         Some(board)
             if !cached
                 .as_ref()

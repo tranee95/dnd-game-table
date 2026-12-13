@@ -118,8 +118,14 @@ pub fn file_name_for(name: &str, taken: &[String]) -> String {
 /// Tags typed by the GM, separated by commas: trimmed, without empty ones or repeats.
 #[must_use]
 pub fn parse_tags(text: &str) -> Vec<String> {
+    unique_names(text.split(','))
+}
+
+/// Trim names and preserve the first spelling of each distinct entry.
+#[must_use]
+pub fn unique_names<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
     let mut tags: Vec<String> = Vec::new();
-    for tag in text.split(',').map(str::trim).filter(|t| !t.is_empty()) {
+    for tag in names.map(str::trim).filter(|t| !t.is_empty()) {
         if !tags.iter().any(|t| t.to_lowercase() == tag.to_lowercase()) {
             tags.push(tag.to_owned());
         }

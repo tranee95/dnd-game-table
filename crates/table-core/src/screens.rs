@@ -370,7 +370,7 @@ fn right_buttons<T>(width: f32, labels: Vec<(T, String)>) -> Vec<(T, String, Til
 pub enum CampaignButton {
     NewCampaign,
     AddScene,
-    Players,
+    Settings,
     Audio,
     Handouts,
     /// Opens the scene play stopped on.
@@ -407,11 +407,30 @@ pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, 
             crate::tr!("+ Сцена из реестра", "+ Add scene").to_owned(),
         ),
         (
-            CampaignButton::Players,
-            crate::tr!("Игроки…", "Players…").to_owned(),
+            CampaignButton::Settings,
+            crate::tr!("Настройки кампании", "Campaign settings").to_owned(),
         ),
     ]);
     let mut buttons = with_back(width, CampaignButton::Back, labels);
+    if buttons[1].2.x < title_left() {
+        let mut right = width - MARGIN;
+        for (action, label, r) in buttons.iter_mut().rev() {
+            match action {
+                CampaignButton::Back => *label = "←".into(),
+                CampaignButton::Continue => *label = crate::tr!("▶ Игра", "▶ Play").into(),
+                CampaignButton::AddScene => *label = crate::tr!("+ Сцена", "+ Scene").into(),
+                _ => {}
+            }
+            r.w = button_width(label) - 16.;
+            right -= r.w;
+            r.x = if *action == CampaignButton::Back {
+                MARGIN
+            } else {
+                right
+            };
+            right -= 8.;
+        }
+    }
     let search = search_rect(width);
     let mut right = width - MARGIN;
     for (button, label) in [
@@ -440,13 +459,7 @@ pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, 
 /// Settings available from a campaign's tile in the registry.
 #[must_use]
 pub fn campaign_settings_actions() -> Vec<TileAction> {
-    vec![
-        TileAction::Open,
-        TileAction::Rename,
-        TileAction::ChooseCurtain,
-        TileAction::ResetCurtain,
-        TileAction::Delete,
-    ]
+    vec![TileAction::Open, TileAction::Rename, TileAction::Delete]
 }
 
 /// The tile menu of a scene copy.
@@ -501,8 +514,6 @@ pub fn tiles_below_header(
 /// What the right button's menu on a tile offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TileAction {
-    ChooseCurtain,
-    ResetCurtain,
     Open,
     Rename,
     Tags,
@@ -516,10 +527,6 @@ impl TileAction {
         match self {
             Self::Open => crate::tr!("Открыть", "Open"),
             Self::Rename => crate::tr!("Переименовать…", "Rename…"),
-            Self::ChooseCurtain => crate::tr!("Изображение шторки…", "Choose curtain image…"),
-            Self::ResetCurtain => {
-                crate::tr!("Вернуть стандартную шторку", "Restore default curtain")
-            }
             Self::Tags => crate::tr!("Теги…", "Tags…"),
             Self::Delete => crate::tr!("Удалить…", "Delete…"),
             Self::Restore => crate::tr!("Вернуть из корзины", "Restore from trash"),
@@ -989,7 +996,7 @@ mod tests {
                 CampaignButton::Back,
                 CampaignButton::Continue,
                 CampaignButton::AddScene,
-                CampaignButton::Players,
+                CampaignButton::Settings,
                 CampaignButton::Audio,
                 CampaignButton::Handouts,
             ]
@@ -1005,6 +1012,18 @@ mod tests {
             campaign_tile_actions(),
             [TileAction::Open, TileAction::Rename, TileAction::Delete]
         );
+    }
+
+    #[test]
+    fn settings_leaves_all_campaign_header_actions_clickable_on_small_windows() {
+        for width in [420., 560., 640.] {
+            let buttons = campaign_buttons(width, true);
+            let mut end = 0.;
+            for (_, _, rect) in &buttons[..4] {
+                assert!(rect.x >= end && rect.x + rect.w <= width);
+                end = rect.x + rect.w;
+            }
+        }
     }
 
     #[test]

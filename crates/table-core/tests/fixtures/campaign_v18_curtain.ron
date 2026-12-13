@@ -1,0 +1,12 @@
+(
+    format: 18,
+    campaign: (
+        name: "Mira's campaign",
+        players: ["Mira"],
+        curtain: Some((bytes: "Kg==", size: (1, 1), markers: [])),
+        scenes: [],
+        journal: [],
+        current: None,
+        next_id: 1,
+    ),
+)
