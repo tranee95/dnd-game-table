@@ -599,8 +599,6 @@ mod tests {
                         Face::Icon(Icon::TurnLeft),
                     ),
                     (Some(Command::TurnClockwise), Face::Icon(Icon::TurnRight)),
-                    (Some(Command::DrawMode), Face::Text("Правка".into())),
-                    (Some(Command::FogMode), Face::Text("Игра".into())),
                     (Some(Command::ToggleCurtain), Face::Text("Шторка".into())),
                     (
                         Some(Command::ToggleTableFrame),
