@@ -79,8 +79,8 @@ impl Layout {
         } else {
             controls.extend([
                 (Action::Close, rect(w - 52., 12., 36., 32.)),
-                (Action::Tab(Tab::Curtains), rect(16., 58., 110., 32.)),
-                (Action::Tab(Tab::Players), rect(134., 58., 110., 32.)),
+                (Action::Tab(Tab::Curtains), rect(16., 54., 110., 30.)),
+                (Action::Tab(Tab::Players), rect(134., 54., 110., 30.)),
             ]);
             if state.tab == Tab::Curtains {
                 controls.push((Action::Add, rect(w - 186., 86., 170., 32.)));

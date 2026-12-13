@@ -412,6 +412,25 @@ pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, 
         ),
     ]);
     let mut buttons = with_back(width, CampaignButton::Back, labels);
+    if buttons[1].2.x < title_left() {
+        let mut right = width - MARGIN;
+        for (action, label, r) in buttons.iter_mut().rev() {
+            match action {
+                CampaignButton::Back => *label = "←".into(),
+                CampaignButton::Continue => *label = crate::tr!("▶ Игра", "▶ Play").into(),
+                CampaignButton::AddScene => *label = crate::tr!("+ Сцена", "+ Scene").into(),
+                _ => {}
+            }
+            r.w = button_width(label) - 16.;
+            right -= r.w;
+            r.x = if *action == CampaignButton::Back {
+                MARGIN
+            } else {
+                right
+            };
+            right -= 8.;
+        }
+    }
     let search = search_rect(width);
     let mut right = width - MARGIN;
     for (button, label) in [

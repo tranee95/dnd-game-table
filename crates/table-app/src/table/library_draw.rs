@@ -292,6 +292,9 @@ pub(super) fn draw_screens(
         );
         return;
     }
+    if !matches!(library.dialog, Some(Dialog::CampaignSettings(_))) {
+        thumbnails.preview_closed();
+    }
     if let Some(panel) = &library.audio_panel {
         pen.z = 40.0;
         panel.draw(&mut pen, &library, window.cursor_position());
@@ -694,19 +697,21 @@ fn draw_page(
         .map(|(_, _, r)| r.x)
         .fold(pen.width - MARGIN, f32::min);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let title_limit = if library.picking {
+    let title_limit = if library.picking || screen == Screen::Campaign {
         (((title_right - title_left() - 8.0) / 14.0).max(1.0) as usize).min(40)
     } else {
         40
     };
-    pen.text(
-        &clip(&page.title, title_limit),
-        title_left(),
-        MARGIN + 20.0,
-        24.0,
-        TEXT,
-        Anchor::CENTER_LEFT,
-    );
+    if title_right > title_left() + 20. {
+        pen.text(
+            &clip(&page.title, title_limit),
+            title_left(),
+            MARGIN + 20.0,
+            24.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+    }
     for (button, label, r) in &page.buttons {
         pen.button(*r, label, library.hover == Some(Hover::Button(*button)));
     }
@@ -1059,7 +1064,6 @@ fn draw_campaign_settings(
 ) {
     use table_core::campaign_settings::Layout;
     let Some(Dialog::CampaignSettings(state)) = &library.dialog else {
-        thumbnails.preview_closed();
         return;
     };
     let Some((_, campaign)) = library.current_campaign() else {
