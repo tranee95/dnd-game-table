@@ -43,7 +43,7 @@ const LABEL: Color = Color::srgb(0.93, 0.91, 0.86);
 const DIM: Color = Color::srgb(0.62, 0.57, 0.49);
 const HINT_BACK: Color = Color::srgba(0.05, 0.045, 0.04, 0.96);
 const MINIMAP_BACK: Color = Color::srgb(0.05, 0.045, 0.04);
-const LEGEND_BACK: Color = Color::srgba(0.05, 0.045, 0.04, 0.8);
+const SCALE_BUTTON_BACK: Color = Color::srgba(0.05, 0.045, 0.04, 0.8);
 const GM_FRAME: Color = Color::srgb(0.96, 0.96, 0.94);
 const GM_FRAME_OUTLINE: Color = Color::srgb(0.0, 0.0, 0.0);
 pub(super) const TABLE_FRAME: Color = Color::srgb(0.9, 0.7, 0.3);
@@ -779,62 +779,8 @@ pub(super) fn redraw_panel(
             rect(&mut commands, r, TABLE_FRAME, Z_PANEL + 0.17);
         }
     }
-    // The legend in the minimap's corner.
-    let legend_y = mini.y + mini.h - 9.0;
-    rect(
-        &mut commands,
-        Rect {
-            x: mini.x,
-            y: mini.y + mini.h - 18.0,
-            w: 130.0,
-            h: 18.0,
-        },
-        LEGEND_BACK,
-        Z_PANEL + 0.2,
-    );
-    rect(
-        &mut commands,
-        Rect {
-            x: mini.x + 6.0,
-            y: legend_y - 4.0,
-            w: 12.0,
-            h: 8.0,
-        },
-        GM_FRAME,
-        Z_PANEL + 0.25,
-    );
-    text(
-        &mut commands,
-        crate::tr!("ноутбук", "GM"),
-        (mini.x + 22.0, legend_y),
-        10.0,
-        LABEL,
-        Anchor::CENTER_LEFT,
-    );
-    for r in dashed(
-        Rect {
-            x: mini.x + 76.0,
-            y: legend_y - 4.0,
-            w: 12.0,
-            h: 8.0,
-        },
-        2.0,
-        4.0,
-        2.0,
-    ) {
-        rect(&mut commands, r, TABLE_FRAME, Z_PANEL + 0.25);
-    }
-    text(
-        &mut commands,
-        crate::tr!("стол", "table"),
-        (mini.x + 92.0, legend_y),
-        10.0,
-        LABEL,
-        Anchor::CENTER_LEFT,
-    );
-
     for (hit, button) in layout.table_scale_buttons() {
-        rect(&mut commands, button, LEGEND_BACK, Z_PANEL + 0.3);
+        rect(&mut commands, button, SCALE_BUTTON_BACK, Z_PANEL + 0.3);
         text(
             &mut commands,
             if hit == PanelHit::TableLarger {
