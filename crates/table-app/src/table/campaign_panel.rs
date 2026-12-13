@@ -517,8 +517,7 @@ impl LabelWidth {
         layout.glyphs.retain_mut(|glyph| {
             glyph.position.x -= offset;
             let half = glyph.atlas_info.rect.width() / 2.0;
-            (matches!(self, Self::KeepStart(_)) || glyph.position.x >= half)
-                && glyph.position.x + half <= pixels
+            (offset <= 0.0 || glyph.position.x >= half) && glyph.position.x + half <= pixels
         });
         layout.size.x = layout.size.x.min(pixels);
     }
@@ -985,5 +984,9 @@ mod label_tests {
         LabelWidth::KeepStart(25.0).clip(&mut text);
         assert_eq!(text.glyphs.len(), 2);
         assert_eq!(text.size, Vec2::new(50.0, 20.0));
+        // A short label can have a negative left bearing inside the field's padding.
+        text.glyphs[0].position.x -= 1.0;
+        LabelWidth::KeepEnd(25.0).clip(&mut text);
+        assert_eq!(text.glyphs.len(), 2);
     }
 }
