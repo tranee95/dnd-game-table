@@ -156,10 +156,21 @@ impl Organizer {
 
     #[must_use]
     pub fn date(&self, file: &str) -> Option<String> {
-        let date = time::OffsetDateTime::from_unix_timestamp_nanos(
+        self.date_with_offset(file, |instant| {
+            time::UtcOffset::local_offset_at(instant).ok()
+        })
+    }
+
+    fn date_with_offset(
+        &self,
+        file: &str,
+        offset_at: impl FnOnce(time::OffsetDateTime) -> Option<time::UtcOffset>,
+    ) -> Option<String> {
+        let instant = time::OffsetDateTime::from_unix_timestamp_nanos(
             i128::from(*self.created.get(file)?) * 1_000_000,
         )
         .ok()?;
+        let date = instant.checked_to_offset(offset_at(instant)?)?;
         Some(format!(
             "{:02}.{:02}.{}",
             date.day(),
@@ -305,4 +316,25 @@ pub fn controls(
         ));
     }
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn card_date_crosses_midnight_in_both_directions() {
+        let mut state = Organizer::default();
+        for (ms, hours, expected) in [
+            (1_767_225_599_999, 8, "01.01.2026"),
+            (1_767_225_600_000, -5, "31.12.2025"),
+        ] {
+            state.created.insert("scene".into(), ms);
+            let date = state.date_with_offset("scene", |instant| {
+                assert_eq!(instant.unix_timestamp_nanos(), i128::from(ms) * 1_000_000);
+                time::UtcOffset::from_hms(hours, 0, 0).ok()
+            });
+            assert_eq!(date.as_deref(), Some(expected));
+        }
+    }
 }

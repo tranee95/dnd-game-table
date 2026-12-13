@@ -365,6 +365,7 @@ pub(super) struct ClosedPanels {
 #[derive(Resource)]
 pub(super) struct Library {
     pub organization: Organizer,
+    creation_dates: HashMap<String, String>,
     pub folder: Option<String>,
     pub sort_menu: Option<Control>,
     pub first_folder: usize,
@@ -428,6 +429,7 @@ impl Library {
         Self {
             sort_menu: None,
             organization: Organizer::default(),
+            creation_dates: HashMap::new(),
             folder: None,
             first_folder: 0,
             tile_press: None,
@@ -523,6 +525,13 @@ impl Library {
             Ok(state) => self.set_organization(state),
             Err(error) => self.notice = Some(error.to_string()),
         }
+        self.creation_dates = scenes
+            .iter()
+            .filter_map(|(entry, _)| {
+                let date = self.organization.date(&entry.file)?;
+                Some((entry.file.clone(), date))
+            })
+            .collect();
         self.scenes = scenes;
         self.trash = trash;
         self.campaigns = campaigns;
@@ -826,7 +835,7 @@ fn registry_tiles<'a>(
                 .get(&Opened::Registry(e.file.clone()))
                 .filter(|_| mode != RegistryMode::Trash)
                 .cloned()
-                .unwrap_or_else(|| match (mode, library.organization.date(&e.file)) {
+                .unwrap_or_else(|| match (mode, library.creation_dates.get(&e.file)) {
                     (RegistryMode::Browse, Some(date)) => format!("{date} · {}", about(e, themes)),
                     _ => about(e, themes),
                 }),
