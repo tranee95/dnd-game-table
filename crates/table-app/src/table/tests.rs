@@ -1301,7 +1301,12 @@ fn registry_card_moves_by_drag_and_context_menu_without_opening_the_editor() {
         window,
         menu_rects(center.x, center.y, actions.len(), 1280.0, 720.0)[index],
     );
-    click_rect(&mut app, window, rect(Control::Unfiled));
+    // The destination list replaces the action list at the card.
+    click_rect(
+        &mut app,
+        window,
+        menu_rects(center.x, center.y, 2, 1280.0, 720.0)[0],
+    );
     let lib = app.world().resource::<library::Library>();
     assert_eq!(lib.organization.last, None);
     assert!(
