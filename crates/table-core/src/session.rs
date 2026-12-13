@@ -1449,7 +1449,12 @@ impl Session {
                 // Anything but a door is left as it is.
                 let _ = self.scene.toggle_door(cell);
             }
-            Command::ToggleAutoExpand => self.scene.auto_expand = !self.scene.auto_expand,
+            Command::ToggleAutoExpand => {
+                self.finish_edit();
+                self.begin_edit();
+                self.scene.auto_expand = !self.scene.auto_expand;
+                self.finish_edit();
+            }
             Command::NextLight => {
                 self.scene.ambient = match self.scene.ambient {
                     LightLevel::Dark => LightLevel::Dim,
@@ -1812,6 +1817,9 @@ mod tests {
         s.apply(None, toggle);
         assert!(s.expand_for_edit((0, 0), None).is_none());
         assert_eq!(s.scene.grid(), grid);
+        s.apply(None, Command::Undo);
+        assert!(s.scene.auto_expand);
+        s.apply(None, toggle);
         s.apply(None, toggle);
         assert!(s.expand_for_edit((0, 0), None).is_some());
     }

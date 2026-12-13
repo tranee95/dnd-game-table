@@ -959,10 +959,15 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     click_rect(&mut app, window, button);
     press(&mut app, window, KeyCode::KeyH, "Hall");
     press(&mut app, window, KeyCode::Tab, "");
-    press(&mut app, window, KeyCode::KeyX, "12x10");
+    press(&mut app, window, KeyCode::Digit1, "12");
+    press(&mut app, window, KeyCode::Tab, "");
+    press(&mut app, window, KeyCode::Digit1, "10");
+    press(&mut app, window, KeyCode::Tab, "");
+    press(&mut app, window, KeyCode::Space, " ");
     press(&mut app, window, KeyCode::Enter, "");
 
     let initial = app.world().resource::<Table>().session.scene.clone();
+    assert!(!initial.auto_expand);
     assert_eq!(initial.grid(), GridSize::new(12, 10).unwrap());
     assert_eq!(initial.floor().ceiling, Ceiling::default());
 
