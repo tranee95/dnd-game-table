@@ -21,18 +21,26 @@ impl Settings {
     #[must_use]
     pub fn new(campaign: &Campaign) -> Self {
         let selected = campaign.active_curtain.map_or(0, |i| i + 1);
-        Self {
+        let mut state = Self {
             tab: Tab::Curtains,
-            names: if campaign.players.is_empty() {
-                vec![String::new()]
-            } else {
-                campaign.players.clone()
-            },
+            names: Vec::new(),
             focused_player: 0,
             selected,
             page: selected / ROWS,
             confirming: false,
+        };
+        state.load_players(&campaign.players);
+        state
+    }
+    pub fn load_players(&mut self, players: &[String]) {
+        players.clone_into(&mut self.names);
+        self.ensure_player_field();
+    }
+    fn ensure_player_field(&mut self) {
+        if self.names.is_empty() {
+            self.names.push(String::new());
         }
+        self.focused_player = self.focused_player.min(self.names.len() - 1);
     }
     pub fn add_player(&mut self) {
         if let Some(index) = self.names.iter().position(|name| name.trim().is_empty()) {
@@ -47,13 +55,10 @@ impl Settings {
             return;
         }
         self.names.remove(index);
-        if self.names.is_empty() {
-            self.names.push(String::new());
-        }
         if index < self.focused_player {
             self.focused_player -= 1;
         }
-        self.focused_player = self.focused_player.min(self.names.len() - 1);
+        self.ensure_player_field();
     }
     pub fn player_page(&mut self, next: bool) {
         let page = self.focused_player / ROWS;

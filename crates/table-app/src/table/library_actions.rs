@@ -359,12 +359,16 @@ pub(super) fn campaign_setting(library: &mut Library, action: SettingAction) {
             library.notice = update_campaign(library, &file, |c| match state.tab {
                 Tab::Players => {
                     c.players =
-                        table_core::registry::unique_names(state.names.iter().map(String::as_str))
+                        table_core::registry::unique_names(state.names.iter().map(String::as_str));
                 }
                 Tab::Curtains => c.active_curtain = state.selected.checked_sub(1),
             })
             .err();
-            if library.notice.is_none() && state.tab == Tab::Players {
+            if library.notice.is_none()
+                && state.tab == Tab::Players
+                && let Some((_, campaign)) = library.current_campaign()
+            {
+                state.load_players(&campaign.players);
                 library.notice =
                     Some(crate::tr!("Список игроков сохранён", "Players saved").into());
             }
