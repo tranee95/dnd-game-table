@@ -326,6 +326,7 @@ pub(super) struct Library {
     pub saved_copy: Option<Scene>,
     pub autosave: Autosave,
     /// Files chosen in the system's open dialog, which runs on its own thread.
+    pub curtain_picker: Option<super::library_actions::CurtainPicker>,
     pub picker: Option<Mutex<Receiver<Vec<PathBuf>>>>,
 }
 
@@ -375,6 +376,7 @@ impl Library {
             open: None,
             saved_copy: None,
             autosave: Autosave::default(),
+            curtain_picker: None,
             picker: None,
         }
     }
@@ -740,7 +742,7 @@ fn campaigns_page(library: &Library, width: f32) -> Page<'_> {
             .map(|(b, l, r)| (Button::Campaign(b), l, r))
             .collect(),
         tiles,
-        actions: campaign_tile_actions(),
+        actions: table_core::screens::campaign_settings_actions(),
         empty: crate::tr!(
             "Кампаний пока нет: «+ Новая кампания»",
             "No campaigns yet. Select “+ New campaign”"
@@ -1281,6 +1283,13 @@ pub(super) fn screen_input(
             }
             screen.set_if_neq(next_screen);
         }
+        wheel.clear();
+        dropped.clear();
+        return;
+    }
+    if library.curtain_picker.is_some() {
+        super::library_actions::poll_curtain(&mut library);
+        keys.clear();
         wheel.clear();
         dropped.clear();
         return;

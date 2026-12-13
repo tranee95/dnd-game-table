@@ -1,0 +1,11 @@
+(
+    format: 17,
+    campaign: (
+        name: "Mira's campaign",
+        players: ["Mira"],
+        scenes: [],
+        journal: [],
+        current: None,
+        next_id: 1,
+    ),
+)
