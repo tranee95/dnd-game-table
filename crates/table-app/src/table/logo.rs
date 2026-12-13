@@ -7,7 +7,7 @@ use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use table_core::logo::curtain_logo;
 
-use super::library::{Opened, Screen, TableCover};
+use super::library::{Library, Opened, Screen, TableCover};
 use super::{TABLE_LAYER, Table};
 
 /// The picture lives inside the program, so it shows wherever the program is copied.
@@ -62,11 +62,23 @@ pub(super) fn load_logo(mut commands: Commands, mut images: ResMut<Assets<Image>
     commands.insert_resource(Logo { image, size });
 }
 
+fn curtain_campaign(screen: Screen, library: &Library) -> Option<&table_core::campaign::Campaign> {
+    if screen == Screen::Campaign || (screen == Screen::Registry && library.picking) {
+        return library.current_campaign().map(|(_, campaign)| campaign);
+    }
+    if screen == Screen::Edit
+        && let Some(Opened::Campaign { file, .. }) = &library.open
+    {
+        return super::handouts::campaign(library, file);
+    }
+    None
+}
+
 /// Keeps the logo in the middle of the table screen, upright and sized to the screen.
 #[allow(clippy::too_many_arguments, clippy::cast_precision_loss)]
 pub(super) fn place_curtain_logo(
-    screen: Res<super::library::Screen>,
-    library: Res<super::library::Library>,
+    screen: Res<Screen>,
+    library: Res<Library>,
     mut cached: Local<Option<std::sync::Arc<super::image_board::Picture>>>,
     mut shared: ResMut<super::image_board::SharedPictures>,
     mut images: ResMut<Assets<Image>>,
@@ -81,14 +93,7 @@ pub(super) fn place_curtain_logo(
     else {
         return;
     };
-    // The camera turns with the map; the logo turns with it and so stays upright.
-    let campaign = match (*screen, &library.open) {
-        (Screen::Campaign, _) => library.current_campaign().map(|(_, campaign)| campaign),
-        (Screen::Edit, Some(Opened::Campaign { file, .. })) => {
-            super::handouts::campaign(&library, file)
-        }
-        _ => None,
-    };
+    let campaign = curtain_campaign(*screen, &library);
     match campaign.and_then(|campaign| campaign.curtain.as_ref()) {
         Some(board)
             if !cached
@@ -110,6 +115,7 @@ pub(super) fn place_curtain_logo(
             ))
         })
         .unwrap_or_else(|| (&logo.image, curtain_logo(room.0, room.1, logo.size)));
+    // The camera turns with the map; the curtain turns with it and stays upright.
     let at = Vec3::new(camera.translation.x, camera.translation.y, Z_CURTAIN_LOGO);
     for (mut transform, mut sprite) in &mut logos {
         if transform.translation != at || transform.rotation != camera.rotation {
@@ -123,5 +129,36 @@ pub(super) fn place_curtain_logo(
         if sprite.custom_size != size {
             sprite.custom_size = size;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use table_core::campaign::{Campaign, CampaignSceneId};
+
+    #[test]
+    fn picking_a_scene_keeps_the_campaign_curtain() -> Result<(), std::io::Error> {
+        let dir = tempfile::tempdir()?;
+        let mut library = Library::new(dir.path());
+        library
+            .campaigns
+            .push(("first".into(), Campaign::new("First")));
+        library
+            .campaigns
+            .push(("second".into(), Campaign::new("Second")));
+        library.campaign = Some("first".into());
+        assert!(curtain_campaign(Screen::Campaign, &library).is_some_and(|c| c.name == "First"));
+        library.picking = true;
+        assert!(curtain_campaign(Screen::Registry, &library).is_some_and(|c| c.name == "First"));
+        library.picking = false;
+        assert!(curtain_campaign(Screen::Registry, &library).is_none());
+        library.open = Some(Opened::Campaign {
+            file: "second".into(),
+            id: CampaignSceneId(1),
+        });
+        assert!(curtain_campaign(Screen::Edit, &library).is_some_and(|c| c.name == "Second"));
+        assert!(curtain_campaign(Screen::Campaigns, &library).is_none());
+        Ok(())
     }
 }
