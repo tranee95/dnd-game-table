@@ -156,10 +156,12 @@ impl Organizer {
 
     #[must_use]
     pub fn date(&self, file: &str) -> Option<String> {
-        let date = time::OffsetDateTime::from_unix_timestamp_nanos(
+        let instant = time::OffsetDateTime::from_unix_timestamp_nanos(
             i128::from(*self.created.get(file)?) * 1_000_000,
         )
         .ok()?;
+        let offset = time::UtcOffset::local_offset_at(instant).ok()?;
+        let date = instant.checked_to_offset(offset)?;
         Some(format!(
             "{:02}.{:02}.{}",
             date.day(),
