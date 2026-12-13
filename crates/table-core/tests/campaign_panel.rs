@@ -305,3 +305,14 @@ fn active_prop_in_open_air_overlays_the_projected_ground() {
     );
     assert!(frame.pixels.as_chunks::<4>().0.contains(&rgba));
 }
+
+#[test]
+fn campaign_curtain_migrates_round_trips_and_resets() {
+    let mut campaign = campaign_from_ron(include_str!("fixtures/campaign_v17.ron")).unwrap();
+    assert!(campaign.curtain.is_none());
+    let image = table_core::image_board::ImageBoard::new(vec![42], [1, 1]).unwrap();
+    campaign.curtain = Some(image.clone());
+    let mut loaded = campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap();
+    assert_eq!(loaded.curtain.take(), Some(image));
+    assert!(campaign_from_ron(&campaign_to_ron(&loaded).unwrap()).unwrap().curtain.is_none());
+}
