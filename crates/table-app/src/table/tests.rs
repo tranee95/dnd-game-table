@@ -732,11 +732,18 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
     setting(&mut app, Action::RemovePlayer(1));
     setting(&mut app, Action::Player(0));
     press(&mut app, window, KeyCode::KeyA, " Jr.");
+    setting(&mut app, Action::AddPlayer);
+    press(&mut app, window, KeyCode::KeyB, "bob");
     setting(&mut app, Action::Apply);
     let lib = app.world().resource::<library::Library>();
     let (saved, errors) = load_campaigns(&lib.campaigns_dir);
     assert!(errors.is_empty());
     assert_eq!(saved[0].1.players, ["Mira, Lena Jr.", "Bob"]);
+    let Some(library::Dialog::CampaignSettings(state)) = &lib.dialog else {
+        panic!("settings closed")
+    };
+    assert_eq!(state.names, saved[0].1.players);
+    assert!(state.focused_player < state.names.len());
     assert!(saved[0].1.curtains.is_empty());
     setting(&mut app, Action::Close);
     point_at(&mut app, closed.row(2).1);
