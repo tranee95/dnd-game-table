@@ -175,6 +175,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn saved_names_keep_focus_on_the_edited_player_after_removing_duplicates() {
+        let mut state = Settings::new(&Campaign::new("Campaign"));
+        state.names = ["Mira", "mira", "Bob", "Alice"].map(str::to_owned).to_vec();
+        state.focused_player = 2;
+        state.load_players(&["Mira", "Bob", "Alice"].map(str::to_owned));
+        assert_eq!(state.names[state.focused_player], "Bob");
+    }
+    #[test]
     fn existing_players_stay_in_order_across_pages_and_removal() {
         let mut campaign = Campaign::new("Campaign");
         campaign.players = (1..=5).map(|n| format!("Player {n}")).collect();
