@@ -2,6 +2,7 @@
 //! This module holds what the tiles show, how the search narrows them and where each tile
 //! lies; reading and writing the files is in [`crate::store`].
 
+pub mod organizer;
 use crate::scene::{Scene, ThemeId};
 
 /// What a registry tile needs to know about a scene without holding all of it.

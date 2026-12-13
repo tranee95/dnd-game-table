@@ -10,17 +10,20 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
+use bevy::text::{Justify, LineBreak, TextBounds};
 use bevy::window::PrimaryWindow;
 use table_core::light::{LightLevel, compute_lightmap};
 use table_core::logo::start_logo;
 use table_core::preferences::{Language, SettingButton, settings_gear, settings_layout};
 use table_core::preview::preview;
-use table_core::registry::TileRect;
+use table_core::registry::{
+    TileRect,
+    organizer::{self, Control},
+};
 use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::Scene;
 use table_core::screens::{
-    HEADER_HEIGHT, MARGIN, campaign_caption_centers, menu_rects, search_rect, start_buttons,
-    tiles_below_header, title_left,
+    MARGIN, campaign_caption_centers, search_rect, start_buttons, tiles_below_header, title_left,
 };
 use table_core::screens::{SceneField, new_scene_fields};
 
@@ -129,6 +132,22 @@ impl Pen<'_, '_, '_> {
             TEXT,
             Anchor::CENTER,
         );
+    }
+
+    fn sort_button(&mut self, r: TileRect, label: &str, lit: bool) {
+        self.rect(r, if lit { HOVER } else { BUTTON }, self.z - 1.0);
+        let center = self.at(r.x + r.w / 2.0, r.y + r.h / 2.0, self.z);
+        self.commands.spawn((
+            ScreenPart,
+            Text2d::new(label),
+            ui_font(15.0),
+            TextColor(TEXT),
+            TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+            TextBounds::new_horizontal(r.w - 8.0),
+            Anchor::CENTER,
+            center,
+            RenderLayers::layer(SCREEN_LAYER),
+        ));
     }
 }
 
@@ -669,7 +688,7 @@ fn draw_page(
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
 ) -> Vec<(String, Handle<Image>)> {
-    let made = draw_tiles(
+    let mut made = draw_tiles(
         pen,
         library,
         page,
@@ -684,7 +703,7 @@ fn draw_page(
             x: 0.0,
             y: 0.0,
             w: pen.width,
-            h: HEADER_HEIGHT + page.header_offset() - 4.0,
+            h: page.tile_top(pen.width) - 4.0,
         },
         BACK,
         10.0,
@@ -717,6 +736,13 @@ fn draw_page(
     }
     let mut lines = search_rect(pen.width);
     lines.y += page.header_offset();
+    if page
+        .actions
+        .contains(&table_core::screens::TileAction::Move)
+    {
+        draw_organization(pen, library, page, lines, pack, images, &mut made);
+        lines = organizer::search_field(pen.width, lines);
+    }
     if page.search {
         draw_search(pen, library, lines);
     }
@@ -741,7 +767,7 @@ fn draw_page(
         pen.text(
             page.empty,
             pen.width / 2.0,
-            HEADER_HEIGHT + page.header_offset() + 80.0,
+            page.tile_top(pen.width) + 52.0,
             16.0,
             DIM,
             Anchor::CENTER,
@@ -753,11 +779,105 @@ fn draw_page(
     made
 }
 
+#[allow(clippy::too_many_arguments)]
+fn draw_organization(
+    pen: &mut Pen,
+    lib: &Library,
+    page: &Page,
+    search: TileRect,
+    pack: Option<&Pack>,
+    images: &mut Assets<Image>,
+    made: &mut Vec<(String, Handle<Image>)>,
+) {
+    if page.resume
+        && let Some((file, scene)) = lib.recent_scene()
+    {
+        let y = search.y - organizer::BANNER;
+        pen.rect(
+            TileRect {
+                x: MARGIN,
+                y,
+                w: pen.width - 2.0 * MARGIN,
+                h: 66.0,
+            },
+            PANEL,
+            11.0,
+        );
+        let handle = lib
+            .previews
+            .get(file)
+            .or_else(|| made.iter().find(|(k, _)| k == file).map(|(_, h)| h))
+            .cloned()
+            .unwrap_or_else(|| {
+                let h = images.add(make_preview(scene, pack));
+                made.push((file.to_owned(), h.clone()));
+                h
+            });
+        pen.image(
+            handle,
+            TileRect {
+                x: MARGIN + 6.0,
+                y: y + 5.0,
+                w: 84.0,
+                h: 56.0,
+            },
+            12.0,
+        );
+        pen.text(
+            crate::tr!("Последняя открытая сцена", "Last opened scene"),
+            MARGIN + 102.0,
+            y + 18.0,
+            13.0,
+            DIM,
+            Anchor::CENTER_LEFT,
+        );
+        pen.text(
+            &fitted_label(&scene.name, pen.width - 340.0, 19.0),
+            MARGIN + 102.0,
+            y + 44.0,
+            19.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+    }
+    for (c, r) in super::library::organization::controls(lib, page, pen.width, pen.height) {
+        let label = c.label(&lib.organization);
+        let active = match c {
+            Control::All => lib.folder.is_none(),
+            Control::Unfiled => lib.folder.as_deref() == Some(""),
+            Control::Folder(i) => lib.folder.as_ref() == lib.organization.folders.get(i),
+            _ => false,
+        };
+        pen.z = 14.0;
+        let lit = active || c == Control::Resume || lib.hover == Some(Hover::Organizer(c));
+        match c {
+            Control::Sort | Control::Direction | Control::ByName(_) | Control::Ascending(_) => {
+                pen.sort_button(r, label, lit);
+            }
+            _ => pen.button(r, &fitted_label(label, r.w - 12.0, 15.0), lit),
+        }
+    }
+    if let Some(pos) = lib.drag_position
+        && let Some((file, _)) = &lib.tile_press
+        && let Some(scene) = lib.scene(file)
+    {
+        let r = TileRect {
+            x: (pos.x + 12.0).min(pen.width - 158.0),
+            y: pos.y + 10.0,
+            w: 150.0,
+            h: 32.0,
+        };
+        pen.z = 19.0;
+        pen.button(r, &fitted_label(&scene.name, r.w - 12.0, 15.0), true);
+    }
+    pen.z = 14.0;
+}
+
 fn draw_search(pen: &mut Pen, library: &Library, r: TileRect) {
     pen.rect(r, PANEL, 11.0);
     let y = r.y + r.h / 2.0;
     if library.search.is_empty() {
-        let hint = if library.picking && r.w < 470.0 {
+        let hint = if r.w < 470.0 {
             crate::tr!(
                 "Поиск по названию, #тегу или теме",
                 "Search by name, #tag or theme"
@@ -768,11 +888,25 @@ fn draw_search(pen: &mut Pen, library: &Library, r: TileRect) {
                 "Search by name, #tag or theme. Just start typing"
             )
         };
-        pen.text(hint, r.x + 12.0, y, 14.0, GREYED, Anchor::CENTER_LEFT);
+        pen.text(
+            &fitted_label(hint, r.w - 24.0, 14.0),
+            r.x + 12.0,
+            y,
+            14.0,
+            GREYED,
+            Anchor::CENTER_LEFT,
+        );
     } else {
         let caret = if library.dialog.is_none() { "|" } else { "" };
         let text = format!("{}{caret}", library.search);
-        pen.text(&text, r.x + 12.0, y, 15.0, TEXT, Anchor::CENTER_LEFT);
+        pen.text(
+            &fitted_label(&text, r.w - 24.0, 15.0),
+            r.x + 12.0,
+            y,
+            15.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
     }
 }
 
@@ -785,12 +919,19 @@ fn draw_tiles(
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
 ) -> Vec<(String, Handle<Image>)> {
-    let layout = tiles_below_header(
+    let layout = (if page
+        .actions
+        .contains(&table_core::screens::TileAction::Move)
+    {
+        organizer::grid
+    } else {
+        tiles_below_header
+    })(
         width,
         pen.height,
         page.tiles.len(),
         library.scroll,
-        HEADER_HEIGHT + page.header_offset(),
+        page.tile_top(pen.width),
     );
     let mut made = Vec::new();
     pen.z = 3.0;
@@ -800,7 +941,9 @@ fn draw_tiles(
             continue;
         }
         let lit = library.hover == Some(Hover::Tile(i))
-            || library.menu.as_ref().is_some_and(|(k, _)| *k == tile.key);
+            || library.menu.as_ref().is_some_and(|menu| {
+                menu.kind != super::library::MenuKind::Folder && menu.key == tile.key
+            });
         pen.rect(r, if lit { HOVER } else { PANEL }, 1.0);
         if tile.marked {
             let mark = TileRect {
@@ -864,16 +1007,20 @@ fn draw_tiles(
 }
 
 fn draw_menu(pen: &mut Pen, library: &Library, page: &Page) {
-    let Some((_, at)) = &library.menu else {
+    let Some(menu) = &library.menu else {
         return;
     };
-    let rects = menu_rects(at.x, at.y, page.actions.len(), pen.width, pen.height);
     pen.z = 21.0;
-    for (i, (action, r)) in page.actions.iter().zip(rects).enumerate() {
-        let lit = library.hover == Some(Hover::MenuItem(i));
+    for (item, label, r) in menu.rows(
+        &page.actions,
+        &library.organization.folders,
+        pen.width,
+        pen.height,
+    ) {
+        let lit = library.hover == Some(item);
         pen.rect(r, if lit { HOVER } else { BUTTON }, 20.0);
         pen.text(
-            action.label(),
+            &fitted_label(label, r.w - 12.0, 15.0),
             r.x + 12.0,
             r.y + r.h / 2.0,
             15.0,
@@ -886,6 +1033,17 @@ fn draw_menu(pen: &mut Pen, library: &Library, page: &Page) {
 /// The question a dialog asks, what it says under it, and its "yes" button.
 fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
     match dialog {
+        Dialog::RenameFolder { .. } => (
+            crate::tr!("Переименовать папку", "Rename folder").into(),
+            "",
+            crate::tr!("Сохранить", "Save"),
+        ),
+        Dialog::DeleteFolder { name } => delete_folder_words(name),
+        Dialog::NewFolder { .. } => (
+            crate::tr!("Новая папка", "New folder").into(),
+            "",
+            crate::tr!("Создать", "Create"),
+        ),
         Dialog::NewScene(_) => (
             crate::tr!("Новая сцена", "New scene").to_owned(),
             "",
@@ -974,6 +1132,17 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
     }
 }
 
+fn delete_folder_words(name: &str) -> (String, &'static str, &'static str) {
+    (
+        crate::tr_format!("Удалить папку «{}»?", "Delete folder “{}”?", clip(name, 20)),
+        crate::tr!(
+            "Сцены перейдут в «Без папки».",
+            "Scenes will move to Unfiled."
+        ),
+        crate::tr!("Удалить", "Delete"),
+    )
+}
+
 fn shade_dialog(pen: &mut Pen) {
     pen.rect(
         TileRect {
@@ -1017,6 +1186,10 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
                 "Пустая подпись удалит отметку",
                 "Leave blank to remove the marker"
             )
+        } else if matches!(dialog, Dialog::RenameFolder { .. })
+            && let Some(error) = library.notice.as_deref()
+        {
+            error
         } else if let Dialog::FloorValue {
             error: Some(error), ..
         } = dialog
@@ -1428,6 +1601,52 @@ fn draw_notice(pen: &mut Pen, library: &Library) {
 mod field_tests {
     use super::*;
     use bevy::text::{GlyphAtlasInfo, PositionedGlyph, TextLayoutInfo};
+
+    #[test]
+    fn registry_sort_captions_are_complete_at_supported_widths() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut library = Library::new(directory.path());
+        for width in [420.0, 780.0, 1280.0] {
+            for menu in [None, Some(Control::Sort), Some(Control::Direction)] {
+                library.sort_menu = menu;
+                let mut world = World::new();
+                let mut queue = bevy::ecs::world::CommandQueue::default();
+                let mut commands = Commands::new(&mut queue, &world);
+                let mut pen = Pen {
+                    commands: &mut commands,
+                    width,
+                    height: 448.0,
+                    z: 14.0,
+                    clip: None,
+                };
+                let registry = page(&library, Screen::Registry, width, &[]);
+                draw_organization(
+                    &mut pen,
+                    &library,
+                    &registry,
+                    search_rect(width),
+                    None,
+                    &mut Assets::default(),
+                    &mut Vec::new(),
+                );
+                queue.apply(&mut world);
+                let labels: Vec<_> = world
+                    .query::<&Text2d>()
+                    .iter(&world)
+                    .map(|t| t.as_str())
+                    .collect();
+                for control in [Control::Sort, Control::Direction] {
+                    let caption = control.label(&library.organization);
+                    let expected = 1 + usize::from(menu == Some(control));
+                    assert_eq!(
+                        labels.iter().filter(|s| **s == caption).count(),
+                        expected,
+                        "{width}px: {caption}, {labels:?}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn long_scene_width_keeps_its_cursor_inside_the_field() {

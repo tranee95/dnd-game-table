@@ -398,6 +398,9 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
     let library = &mut *ctx.library;
     let screen = &mut *ctx.screen;
     match dialog {
+        Dialog::RenameFolder { name, text } => library.rename_folder(name, text),
+        Dialog::DeleteFolder { name } => library.delete_folder(&name),
+        Dialog::NewFolder { text } => library.create_folder(text),
         Dialog::NewScene(mut draft) => {
             let name = draft.name.trim();
             if let Some(grid) = new_scene_size(&draft.width, &draft.height)
@@ -499,6 +502,10 @@ fn scene_dialog(library: &mut Library, dialog: Dialog) {
     let dir = library.dir.clone();
     let result = match dialog {
         Dialog::DeleteScene { file, name } => trash_scene(&dir, &file).map(|()| {
+            library.organize(|state| {
+                state.forget(&file);
+                Ok(())
+            });
             crate::tr_format!(
                 "«{name}» в корзине; вернуть можно оттуда",
                 "“{name}” moved to the trash and can be restored"
@@ -559,6 +566,12 @@ fn show_on_map(ctx: &mut Ctx, scene: Scene, opened: Opened) {
     let Some(table) = ctx.table.as_deref_mut() else {
         return;
     };
+    if let Opened::Registry(file) = &opened {
+        ctx.library.organize(|state| {
+            state.last = Some(file.clone());
+            Ok(())
+        });
+    }
     ctx.library.open = Some(opened.clone());
     ctx.library.saved_copy = Some(scene.clone());
     ctx.library.autosave = table_core::screens::Autosave::default();
@@ -865,7 +878,7 @@ fn campaign_tile(ctx: &mut Ctx, action: TileAction, file: &str) {
         }
         TileAction::Rename => library.dialog = Some(Dialog::RenameCampaign { file, text: name }),
         TileAction::Delete => library.dialog = Some(Dialog::DeleteCampaign { file, name }),
-        TileAction::Tags | TileAction::Restore => {}
+        TileAction::Tags | TileAction::Move | TileAction::Restore => {}
     }
 }
 
@@ -882,7 +895,7 @@ fn copy_tile(ctx: &mut Ctx, action: TileAction, id: CampaignSceneId) {
         TileAction::Open => super::campaign_panel::select(ctx.library, id),
         TileAction::Rename => ctx.library.dialog = Some(Dialog::RenameCopy { id, text: name }),
         TileAction::Delete => ctx.library.dialog = Some(Dialog::RemoveCopy { id, name }),
-        TileAction::Tags | TileAction::Restore => {}
+        TileAction::Tags | TileAction::Move | TileAction::Restore => {}
     }
 }
 

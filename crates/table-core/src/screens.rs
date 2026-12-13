@@ -317,13 +317,20 @@ pub fn header_buttons(
             ),
         ],
     };
+    let labels = labels
+        .into_iter()
+        .filter(|(button, _)| mode != RegistryMode::Browse || *button != RegistryButton::Trash)
+        .collect();
     let mut buttons = with_back(width, RegistryButton::Back, labels);
     // Leave room for the campaign picker title in either language.
-    if mode == RegistryMode::Pick
-        && buttons
-            .get(1)
-            .is_some_and(|(_, _, r)| r.x < title_left() + 375.0)
-    {
+    if buttons.get(1).is_some_and(|(_, _, r)| {
+        r.x < title_left()
+            + if mode == RegistryMode::Pick {
+                375.0
+            } else {
+                170.0
+            }
+    }) {
         let mut x = MARGIN;
         let mut y = MARGIN + BUTTON_HEIGHT + 10.0;
         for (_, _, rect) in &mut buttons[1..] {
@@ -517,6 +524,7 @@ pub enum TileAction {
     Open,
     Rename,
     Tags,
+    Move,
     Delete,
     Restore,
 }
@@ -527,6 +535,7 @@ impl TileAction {
         match self {
             Self::Open => crate::tr!("Открыть", "Open"),
             Self::Rename => crate::tr!("Переименовать…", "Rename…"),
+            Self::Move => crate::tr!("Переместить в…", "Move to…"),
             Self::Tags => crate::tr!("Теги…", "Tags…"),
             Self::Delete => crate::tr!("Удалить…", "Delete…"),
             Self::Restore => crate::tr!("Вернуть из корзины", "Restore from trash"),
@@ -544,9 +553,43 @@ pub fn tile_actions(in_trash: bool) -> Vec<TileAction> {
             TileAction::Open,
             TileAction::Rename,
             TileAction::Tags,
+            TileAction::Move,
             TileAction::Delete,
         ]
     }
+}
+
+/// A destination or navigation row in a scene card's folder menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderChoice {
+    Unfiled,
+    Folder(usize),
+    Previous(usize),
+    Next(usize),
+}
+
+/// Keep the unfiled destination and page controls accessible even in a short GM window.
+#[must_use]
+pub fn folder_choices(folders: usize, page: usize, height: f32) -> Vec<FolderChoice> {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let capacity = (height / MENU_ITEM.1).floor() as usize;
+    let per_page = if folders < capacity {
+        folders.max(1)
+    } else {
+        capacity.saturating_sub(3).max(1)
+    };
+    let last = folders.saturating_sub(1) / per_page;
+    let page = page.min(last);
+    let first = page * per_page;
+    let mut rows = vec![FolderChoice::Unfiled];
+    if page > 0 {
+        rows.push(FolderChoice::Previous(page - 1));
+    }
+    rows.extend((first..first.saturating_add(per_page).min(folders)).map(FolderChoice::Folder));
+    if page < last {
+        rows.push(FolderChoice::Next(page + 1));
+    }
+    rows
 }
 
 /// The menu's lines from the click down, moved left or up where it would leave the window.
@@ -918,7 +961,7 @@ mod tests {
 
     #[test]
     fn the_registry_buttons_sit_right_and_the_trash_shows_its_count() {
-        let buttons = header_buttons(1280.0, RegistryMode::Browse, 3);
+        let buttons = header_buttons(1280.0, RegistryMode::Pick, 3);
         let kinds: Vec<RegistryButton> = buttons.iter().map(|(b, _, _)| *b).collect();
         assert_eq!(
             kinds,
@@ -941,7 +984,13 @@ mod tests {
             assert!(r.w >= f32::from(letters) * 7.0, "{label} fits");
             assert!(r.y + r.h <= search_rect(1280.0).y, "above the search");
         }
-        assert_eq!(header_buttons(1280.0, RegistryMode::Pick, 3), buttons);
+        assert_eq!(
+            header_buttons(1280.0, RegistryMode::Browse, 3)
+                .last()
+                .unwrap()
+                .0,
+            RegistryButton::Import
+        );
         let trash = header_buttons(1280.0, RegistryMode::Trash, 3);
         assert_eq!(trash.len(), 1);
         assert_eq!(trash[0].0, RegistryButton::Back);
@@ -1055,6 +1104,7 @@ mod tests {
                 TileAction::Open,
                 TileAction::Rename,
                 TileAction::Tags,
+                TileAction::Move,
                 TileAction::Delete
             ]
         );
