@@ -6,6 +6,29 @@ use table_core::{
 };
 
 #[test]
+#[allow(clippy::unwrap_used)]
+fn scene_card_uses_local_calendar_date() {
+    use time::{OffsetDateTime, UtcOffset};
+
+    // Sample both sides of UTC midnight in winter and summer.
+    for midnight in [1_767_225_600, 1_782_864_000] {
+        for seconds in [midnight - 1, midnight] {
+            let instant = OffsetDateTime::from_unix_timestamp(seconds).unwrap();
+            let local = instant.to_offset(UtcOffset::local_offset_at(instant).unwrap());
+            let state: Organizer =
+                ron::from_str(&format!("(created:{{\"scene\":{}}})", seconds * 1000)).unwrap();
+            let expected = format!(
+                "{:02}.{:02}.{}",
+                local.day(),
+                u8::from(local.month()),
+                local.year()
+            );
+            assert_eq!(state.date("scene"), Some(expected));
+        }
+    }
+}
+
+#[test]
 fn card_folder_menu_reaches_every_destination_in_a_short_window() {
     use table_core::screens::{FolderChoice, folder_choices};
     let mut reached = Vec::new();
