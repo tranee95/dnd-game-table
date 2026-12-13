@@ -337,7 +337,7 @@ pub(super) fn campaign_setting(library: &mut Library, action: SettingAction) {
         SettingAction::Player(row) => state.focused_player = row,
         SettingAction::RemovePlayer(row) => state.remove_player(row),
         SettingAction::Previous | SettingAction::Next if state.tab == Tab::Players => {
-            state.player_page(action == SettingAction::Next)
+            state.player_page(action == SettingAction::Next);
         }
         SettingAction::Previous => state.page = state.page.saturating_sub(1),
         SettingAction::Next => state.page += 1,

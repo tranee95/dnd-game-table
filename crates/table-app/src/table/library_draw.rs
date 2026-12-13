@@ -1109,36 +1109,33 @@ fn draw_campaign_settings(
                 Anchor::CENTER_LEFT,
             );
         }
-    } else if state.tab == Tab::Players {
-        pen.text(
-            crate::tr!("Список игроков", "Player list"),
-            r.x + 16.,
-            r.y + 110.,
-            14.,
-            DIM,
-            Anchor::CENTER_LEFT,
-        );
     } else {
+        let heading = match state.tab {
+            Tab::Players => crate::tr!("Список игроков", "Player list"),
+            Tab::Curtains => crate::tr!("Шторки кампании", "Campaign curtains"),
+        };
         pen.text(
-            crate::tr!("Шторки кампании", "Campaign curtains"),
+            heading,
             r.x + 16.,
             r.y + 110.,
             16.,
             TEXT,
             Anchor::CENTER_LEFT,
         );
-        draw_curtain_preview(
-            pen,
-            layout.preview,
-            state
-                .selected
-                .checked_sub(1)
-                .and_then(|i| campaign.curtains.get(i)),
-            logo,
-            thumbnails,
-            images,
-            shared,
-        );
+        if state.tab == Tab::Curtains {
+            draw_curtain_preview(
+                pen,
+                layout.preview,
+                state
+                    .selected
+                    .checked_sub(1)
+                    .and_then(|i| campaign.curtains.get(i)),
+                logo,
+                thumbnails,
+                images,
+                shared,
+            );
+        }
     }
     for (action, rect) in layout.controls {
         if let Action::Player(row) = action {
@@ -1157,7 +1154,11 @@ fn draw_campaign_settings(
             || library.hover == Some(Hover::CampaignSetting(action));
         pen.button(rect, &fitted_label(&label, rect.w, 15.), lit);
     }
-    if let Some(message) = &library.notice {
+    draw_settings_notice(pen, r, library.notice.as_deref());
+}
+
+fn draw_settings_notice(pen: &mut Pen, r: TileRect, notice: Option<&str>) {
+    if let Some(message) = notice {
         pen.text(
             &fitted_label(message, r.w - 32., 12.),
             r.x + 16.,
@@ -1181,7 +1182,6 @@ fn action_label<'a>(
         }
         Action::Row(row) => name(row).to_owned(),
         other => match other {
-            Action::Player(_) => unreachable!(),
             Action::AddPlayer => crate::tr!("+ Игрок", "+ Player"),
             Action::RemovePlayer(_) => crate::tr!("Убрать", "Remove"),
             Action::Close => "×",
@@ -1197,7 +1197,7 @@ fn action_label<'a>(
             Action::Apply => crate::tr!("Выбрать шторку", "Use curtain"),
             Action::CancelDelete => crate::tr!("Отмена", "Cancel"),
             Action::ConfirmDelete => crate::tr!("Удалить", "Delete"),
-            Action::Row(_) => unreachable!(),
+            Action::Row(_) | Action::Player(_) => unreachable!(),
         }
         .into(),
     }
