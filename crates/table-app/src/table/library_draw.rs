@@ -10,6 +10,7 @@ use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
+use bevy::text::{Justify, LineBreak, TextBounds};
 use bevy::window::PrimaryWindow;
 use table_core::light::{LightLevel, compute_lightmap};
 use table_core::logo::start_logo;
@@ -131,6 +132,22 @@ impl Pen<'_, '_, '_> {
             TEXT,
             Anchor::CENTER,
         );
+    }
+
+    fn sort_button(&mut self, r: TileRect, label: &str, lit: bool) {
+        self.rect(r, if lit { HOVER } else { BUTTON }, self.z - 1.0);
+        let center = self.at(r.x + r.w / 2.0, r.y + r.h / 2.0, self.z);
+        self.commands.spawn((
+            ScreenPart,
+            Text2d::new(label),
+            ui_font(15.0),
+            TextColor(TEXT),
+            TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+            TextBounds::new(r.w - 8.0, r.h),
+            Anchor::CENTER,
+            center,
+            RenderLayers::layer(SCREEN_LAYER),
+        ));
     }
 }
 
@@ -832,11 +849,13 @@ fn draw_organization(
             _ => false,
         };
         pen.z = 14.0;
-        pen.button(
-            r,
-            &fitted_label(label, r.w - 12.0, 15.0),
-            active || c == Control::Resume || lib.hover == Some(Hover::Organizer(c)),
-        );
+        let lit = active || c == Control::Resume || lib.hover == Some(Hover::Organizer(c));
+        match c {
+            Control::Sort | Control::Direction | Control::ByName(_) | Control::Ascending(_) => {
+                pen.sort_button(r, label, lit);
+            }
+            _ => pen.button(r, &fitted_label(label, r.w - 12.0, 15.0), lit),
+        }
     }
     if let Some(pos) = lib.drag_position
         && let Some((file, _)) = &lib.tile_press
