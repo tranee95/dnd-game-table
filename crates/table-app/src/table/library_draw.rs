@@ -1038,14 +1038,7 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
             "",
             crate::tr!("Сохранить", "Save"),
         ),
-        Dialog::DeleteFolder { name } => (
-            crate::tr_format!("Удалить папку «{}»?", "Delete folder “{}”?", clip(name, 20)),
-            crate::tr!(
-                "Сцены перейдут в «Без папки».",
-                "Scenes will move to Unfiled."
-            ),
-            crate::tr!("Удалить", "Delete"),
-        ),
+        Dialog::DeleteFolder { name } => delete_folder_words(name),
         Dialog::NewFolder { .. } => (
             crate::tr!("Новая папка", "New folder").into(),
             "",
@@ -1137,6 +1130,17 @@ fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
             crate::tr!("Готово", "Done"),
         ),
     }
+}
+
+fn delete_folder_words(name: &str) -> (String, &'static str, &'static str) {
+    (
+        crate::tr_format!("Удалить папку «{}»?", "Delete folder “{}”?", clip(name, 20)),
+        crate::tr!(
+            "Сцены перейдут в «Без папки».",
+            "Scenes will move to Unfiled."
+        ),
+        crate::tr!("Удалить", "Delete"),
+    )
 }
 
 fn shade_dialog(pen: &mut Pen) {
