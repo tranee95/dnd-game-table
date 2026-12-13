@@ -1057,14 +1057,8 @@ fn type_keys(
                     scene.focus = match scene.focus {
                         SceneField::Name => SceneField::Width,
                         SceneField::Width => SceneField::Height,
-                        SceneField::Height => SceneField::AutoExpand,
-                        SceneField::AutoExpand => SceneField::Name,
+                        SceneField::Height | SceneField::AutoExpand => SceneField::Name,
                     };
-                }
-            }
-            KeyCode::Space if matches!(&library.dialog, Some(Dialog::NewScene(scene)) if scene.focus == SceneField::AutoExpand) => {
-                if let Some(Dialog::NewScene(scene)) = &mut library.dialog {
-                    scene.auto_expand = !scene.auto_expand;
                 }
             }
             KeyCode::Escape => escape(library, screen, &mut answer),
