@@ -143,7 +143,7 @@ impl Pen<'_, '_, '_> {
             ui_font(15.0),
             TextColor(TEXT),
             TextLayout::new(Justify::Center, LineBreak::WordBoundary),
-            TextBounds::new(r.w - 8.0, r.h),
+            TextBounds::new_horizontal(r.w - 8.0),
             Anchor::CENTER,
             center,
             RenderLayers::layer(SCREEN_LAYER),
