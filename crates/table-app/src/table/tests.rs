@@ -900,7 +900,6 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
 fn registry_creates_named_scenes_and_renames_the_saved_entry() {
     use table_core::screens::{
         RegistryButton, RegistryMode, TileAction, header_buttons, menu_rects, tile_actions,
-        tiles_layout,
     };
     use table_core::store::{load_registry, read_scene, scene_path};
 
@@ -946,7 +945,14 @@ fn registry_creates_named_scenes_and_renames_the_saved_entry() {
 
     app.insert_resource(Screen::Registry);
     app.update();
-    let card = tiles_layout(1280.0, 720.0, 1, 0.0).rect(0);
+    let card = table_core::registry::organizer::grid(
+        1280.0,
+        720.0,
+        1,
+        0.0,
+        table_core::screens::HEADER_HEIGHT + table_core::registry::organizer::BANNER,
+    )
+    .rect(0);
     let cursor = Vec2::new(card.x + card.w / 2.0, card.y + card.h / 2.0);
     app.world_mut()
         .get_mut::<Window>(window)
@@ -1184,7 +1190,14 @@ fn holding_a_library_click_does_not_paint_the_opened_scene() {
         );
     app.update();
 
-    let tile = table_core::screens::tiles_layout(1280.0, 720.0, 1, 0.0).rect(0);
+    let tile = table_core::registry::organizer::grid(
+        1280.0,
+        720.0,
+        1,
+        0.0,
+        table_core::screens::HEADER_HEIGHT,
+    )
+    .rect(0);
     app.world_mut()
         .get_mut::<Window>(window)
         .unwrap()
@@ -1196,13 +1209,107 @@ fn holding_a_library_click_does_not_paint_the_opened_scene() {
         .resource_mut::<ButtonInput<MouseButton>>()
         .press(MouseButton::Left);
     app.update();
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Registry);
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .release(MouseButton::Left);
+    app.update();
     assert_eq!(*app.world().resource::<Screen>(), Screen::Edit);
+    app.update();
+    let opened = &app.world().resource::<Table>().session.scene;
+    assert!(opened.same_content(&scene));
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn registry_card_moves_by_drag_and_context_menu_without_opening_the_editor() {
+    use table_core::{
+        registry::organizer::{self, Control},
+        screens::{HEADER_HEIGHT, TileAction, menu_rects, search_rect, tile_actions},
+    };
+    let (mut app, window) = editor();
+    let root = tempfile::tempdir().unwrap();
+    let mut lib = library::Library::new(root.path());
+    let scene = Scene::new("Bridge", GridSize::new(4, 4).unwrap(), ThemeId(0));
+    table_core::store::save_scene(&lib.dir, "bridge", &scene).unwrap();
+    lib.reload();
+    app.insert_resource(lib).insert_resource(Screen::Registry);
+    app.update();
+    let controls = organizer::controls(1280.0, 720.0, search_rect(1280.0), 1, 0, false);
+    let rect = |c| {
+        controls
+            .iter()
+            .find(|(control, _)| *control == c)
+            .unwrap()
+            .1
+    };
+    click_rect(&mut app, window, rect(Control::Create));
+    press(&mut app, window, KeyCode::KeyD, "Docks");
+    press(&mut app, window, KeyCode::Enter, "");
+    click_rect(&mut app, window, rect(Control::All));
+    let tile = organizer::grid(1280.0, 720.0, 1, 0.0, HEADER_HEIGHT).rect(0);
+    let center = Vec2::new(tile.x + 40.0, tile.y + 30.0);
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(center));
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    let folder = rect(Control::Folder(0));
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(folder.x + 10.0, folder.y + 10.0)));
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
         .clear_just_pressed(MouseButton::Left);
     app.update();
-    let opened = &app.world().resource::<Table>().session.scene;
-    assert!(opened.same_content(&scene));
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .release(MouseButton::Left);
+    app.update();
+    assert_eq!(*app.world().resource::<Screen>(), Screen::Registry);
+    click_rect(&mut app, window, folder);
+    assert_eq!(
+        library::page(
+            app.world().resource::<library::Library>(),
+            Screen::Registry,
+            1280.0,
+            &[]
+        )
+        .tiles
+        .len(),
+        1
+    );
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(center));
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset(MouseButton::Right);
+    let actions = tile_actions(false);
+    let index = actions.iter().position(|a| *a == TileAction::Move).unwrap();
+    click_rect(
+        &mut app,
+        window,
+        menu_rects(center.x, center.y, actions.len(), 1280.0, 720.0)[index],
+    );
+    click_rect(&mut app, window, rect(Control::Unfiled));
+    let lib = app.world().resource::<library::Library>();
+    assert_eq!(lib.organization.last, None);
+    assert!(
+        library::page(lib, Screen::Registry, 1280.0, &[])
+            .tiles
+            .is_empty()
+    );
+    assert_eq!(lib.scene("bridge"), Some(&scene));
 }
 
 fn click_rect(app: &mut App, window: Entity, r: table_core::registry::TileRect) {

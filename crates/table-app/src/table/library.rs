@@ -3,10 +3,12 @@
 //! and saving the open scene; `library_actions` does what their buttons ask and
 //! `library_draw` draws them. Layouts and rules come from `table-core`.
 
+pub(super) mod organization;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::mpsc::Receiver;
+use table_core::registry::organizer::{self, Control, Organizer};
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::ButtonState;
@@ -105,6 +107,9 @@ pub(super) fn navigate<R>(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Dialog {
     NewScene(NewScene),
+    NewFolder {
+        text: String,
+    },
     FloorPreview,
     FloorValue {
         action: FloorAction,
@@ -203,6 +208,7 @@ impl Dialog {
             Self::RenameScene { text, .. }
             | Self::FloorValue { text, .. }
             | Self::Tags { text, .. }
+            | Self::NewFolder { text }
             | Self::NewCampaign { text }
             | Self::RenameCampaign { text, .. }
             | Self::RenameCopy { text, .. }
@@ -237,6 +243,7 @@ impl Dialog {
             }
             Self::RenameScene { text, .. }
             | Self::Tags { text, .. }
+            | Self::NewFolder { text }
             | Self::NewCampaign { text }
             | Self::RenameCampaign { text, .. }
             | Self::RenameCopy { text, .. }
@@ -262,6 +269,7 @@ pub(super) enum Button {
 /// What the mouse is over, so it can be lit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Hover {
+    Organizer(Control),
     Start(StartItem),
     Button(Button),
     Tile(usize),
@@ -288,6 +296,13 @@ pub(super) struct ClosedPanels {
 /// The scenes, campaigns and the state of their screens.
 #[derive(Resource)]
 pub(super) struct Library {
+    pub organization: Organizer,
+    pub folder: Option<String>,
+    pub sort_menu: Option<Control>,
+    pub first_folder: usize,
+    pub move_file: Option<String>,
+    pub tile_press: Option<(String, Vec2)>,
+    pub drag_position: Option<Vec2>,
     pub resources: Option<table_core::pack::SceneResources>,
     pub unavailable: HashMap<Opened, String>,
     pub dir: PathBuf,
@@ -344,6 +359,13 @@ impl Library {
                 )
             });
         Self {
+            sort_menu: None,
+            organization: Organizer::default(),
+            folder: None,
+            first_folder: 0,
+            move_file: None,
+            tile_press: None,
+            drag_position: None,
             resources: None,
             unavailable: HashMap::new(),
             dir,
@@ -425,6 +447,15 @@ impl Library {
             && self.notice.as_ref() == Some(&old_notice)
         {
             self.notice = None;
+        }
+        match Organizer::edit(&self.dir, |state| {
+            for (entry, _) in &scenes {
+                state.discover(&self.dir, entry);
+            }
+            Ok(())
+        }) {
+            Ok(state) => self.organization = state,
+            Err(error) => self.notice = Some(error.to_string()),
         }
         self.scenes = scenes;
         self.trash = trash;
@@ -523,6 +554,7 @@ pub(super) struct TileItem<'a> {
 
 /// What a screen shows: its title, lines under it, buttons, tiles and the tile menu.
 pub(super) struct Page<'a> {
+    pub resume: bool,
     pub title: String,
     /// Shown where the registry has its search field.
     pub lines: Vec<String>,
@@ -558,12 +590,14 @@ fn about(entry: &SceneEntry, themes: &[String]) -> String {
 
 impl Page<'_> {
     pub(super) fn header_offset(&self) -> f32 {
-        self.buttons
-            .iter()
-            .filter_map(|(button, _, r)| {
-                matches!(button, Button::Registry(_)).then_some(r.y - MARGIN)
-            })
-            .fold(0.0, f32::max)
+        (if self.resume { organizer::BANNER } else { 0.0 })
+            + self
+                .buttons
+                .iter()
+                .filter_map(|(button, _, r)| {
+                    matches!(button, Button::Registry(_)).then_some(r.y - MARGIN)
+                })
+                .fold(0.0, f32::max)
     }
 }
 
@@ -607,6 +641,7 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
             })
             .collect();
         return Page {
+            resume: false,
             title: crate::tr_format!("Корзина кампании «{name}»", "Trash for “{name}”"),
             lines: vec![
                 crate::tr!(
@@ -660,6 +695,13 @@ fn registry_page<'a>(library: &'a Library, width: f32, themes: &[String]) -> Pag
         ),
     };
     Page {
+        resume: mode == RegistryMode::Browse
+            && library
+                .organization
+                .last
+                .as_deref()
+                .and_then(|f| library.scene(f))
+                .is_some(),
         title: title.to_owned(),
         lines: Vec::new(),
         search: mode != RegistryMode::Trash,
@@ -691,7 +733,13 @@ fn registry_tiles<'a>(
     } else {
         &library.search
     };
-    filtered(&entries, text, themes)
+    let mut visible = filtered(&entries, text, themes);
+    if mode == RegistryMode::Browse {
+        library
+            .organization
+            .arrange(&mut visible, library.folder.as_deref());
+    }
+    visible
         .into_iter()
         .filter_map(|e| list.iter().find(|(x, _)| x.file == e.file))
         .map(|(e, s)| TileItem {
@@ -702,7 +750,10 @@ fn registry_tiles<'a>(
                 .get(&Opened::Registry(e.file.clone()))
                 .filter(|_| mode != RegistryMode::Trash)
                 .cloned()
-                .unwrap_or_else(|| about(e, themes)),
+                .unwrap_or_else(|| match (mode, library.organization.date(&e.file)) {
+                    (RegistryMode::Browse, Some(date)) => format!("{date} · {}", about(e, themes)),
+                    _ => about(e, themes),
+                }),
             scene: Some(s),
             marked: false,
         })
@@ -735,6 +786,7 @@ fn campaigns_page(library: &Library, width: f32) -> Page<'_> {
         })
         .collect();
     Page {
+        resume: false,
         title: crate::tr!("Кампании", "Campaigns").to_owned(),
         lines: Vec::new(),
         search: false,
@@ -799,6 +851,7 @@ fn campaign_page(library: &Library, width: f32) -> Page<'_> {
         },
     );
     Page {
+        resume: false,
         title: campaign.name.clone(),
         lines: vec![
             players,
@@ -1102,6 +1155,14 @@ fn type_keys(
 
 /// Esc closes what is on top; the order is decided in `table-core` (`escape_step`).
 fn escape(library: &mut ResMut<Library>, screen: &mut Screen, answer: &mut Option<bool>) {
+    if library.sort_menu.take().is_some() {
+        return;
+    }
+    if library.move_file.take().is_some() || library.tile_press.take().is_some() {
+        library.drag_position = None;
+        library.notice = None;
+        return;
+    }
     let (searching, menu_screen) =
         navigate(library, screen, |nav| (nav.searching(), nav.is_menu()));
     match escape_step(
@@ -1163,11 +1224,26 @@ fn hover_at(
             .position(|r| r.contains(cursor.x, cursor.y))
             .map(Hover::MenuItem);
     }
+    if page.actions.contains(&TileAction::Move) {
+        if let Some((c, _)) = organization::controls(library, page, w, h)
+            .into_iter()
+            .find(|(_, r)| r.contains(cursor.x, cursor.y))
+        {
+            return Some(Hover::Organizer(c));
+        }
+        if library.move_file.is_some() || library.sort_menu.is_some() {
+            return None;
+        }
+    }
     let buttons: Vec<(Button, TileRect)> = page.buttons.iter().map(|(b, _, r)| (*b, *r)).collect();
     hit(&buttons, cursor.x, cursor.y)
         .map(Hover::Button)
         .or_else(|| {
-            tiles_below_header(
+            (if page.actions.contains(&TileAction::Move) {
+                organizer::grid
+            } else {
+                tiles_below_header
+            })(
                 tile_width,
                 h,
                 page.tiles.len(),
@@ -1354,14 +1430,67 @@ pub(super) fn screen_input(
     let hover = window
         .cursor_position()
         .and_then(|c| hover_at(&library, &snapshot, window, c, tile_width));
+    let browsing = actions.contains(&TileAction::Move);
+    let folder_rows = organization::controls(&library, &snapshot, w, h)
+        .iter()
+        .filter(|(c, _)| matches!(c, Control::Folder(_)))
+        .count();
+    let sidebar_scroll = browsing
+        && window
+            .cursor_position()
+            .is_some_and(|p| p.x < organizer::SIDEBAR);
     drop(snapshot);
-    scroll_registry(&mut library, &mut wheel, tile_width, h, keys_of.len(), top);
+    if sidebar_scroll {
+        let delta: f32 = wheel.read().map(|e| e.y).sum();
+        if delta != 0.0 && library.dialog.is_none() {
+            library.first_folder = library
+                .first_folder
+                .saturating_add_signed(if delta < 0.0 { 1 } else { -1 })
+                .min(
+                    library
+                        .organization
+                        .folders
+                        .len()
+                        .saturating_sub(folder_rows.max(1)),
+                );
+        }
+    } else {
+        scroll_registry(
+            &mut library,
+            &mut wheel,
+            if browsing {
+                tile_width - organizer::SIDEBAR
+            } else {
+                tile_width
+            },
+            h,
+            keys_of.len(),
+            top,
+        );
+    }
     set_hover(&mut library, hover);
     set_cursor(&mut commands, entity, icon, hover.is_some());
     let Some(cursor) = window.cursor_position() else {
+        if library.tile_press.is_some() && !mouse.pressed(MouseButton::Left) {
+            library.tile_press = None;
+            library.drag_position = None;
+        }
         return;
     };
+    if browsing && library.dialog.is_none() && library.menu.is_none() {
+        let mut ctx = Ctx {
+            library: &mut library,
+            table: table.as_deref_mut(),
+            screen: &mut next_screen,
+        };
+        if organization::gesture(&mut ctx, &mouse, hover, cursor, &keys_of) {
+            screen.set_if_neq(next_screen);
+            return;
+        }
+    }
     if mouse.just_pressed(MouseButton::Right) && library.dialog.is_none() {
+        library.sort_menu = None;
+        library.move_file = None;
         library.menu = match hover {
             Some(Hover::Tile(i)) if !actions.is_empty() => {
                 keys_of.get(i).map(|k| (k.clone(), cursor))
@@ -1522,6 +1651,7 @@ fn click(
     pack: Option<&Pack>,
 ) {
     match hover {
+        Some(Hover::Organizer(c)) => organization::activate(ctx, c),
         Some(Hover::CampaignSetting(action)) => {
             super::library_actions::campaign_setting(ctx.library, action);
         }
@@ -1556,7 +1686,13 @@ fn click(
         }
         Some(Hover::Start(_)) => {}
         // A click beside the menu closes it; one beside a dialog leaves it open.
-        None => ctx.library.menu = None,
+        None => {
+            ctx.library.sort_menu = None;
+            ctx.library.menu = None;
+            if ctx.library.move_file.take().is_some() {
+                ctx.library.notice = None;
+            }
+        }
     }
 }
 

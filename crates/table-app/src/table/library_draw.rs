@@ -15,7 +15,10 @@ use table_core::light::{LightLevel, compute_lightmap};
 use table_core::logo::start_logo;
 use table_core::preferences::{Language, SettingButton, settings_gear, settings_layout};
 use table_core::preview::preview;
-use table_core::registry::TileRect;
+use table_core::registry::{
+    TileRect,
+    organizer::{self, Control},
+};
 use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::Scene;
 use table_core::screens::{
@@ -669,7 +672,7 @@ fn draw_page(
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
 ) -> Vec<(String, Handle<Image>)> {
-    let made = draw_tiles(
+    let mut made = draw_tiles(
         pen,
         library,
         page,
@@ -717,6 +720,14 @@ fn draw_page(
     }
     let mut lines = search_rect(pen.width);
     lines.y += page.header_offset();
+    if page
+        .actions
+        .contains(&table_core::screens::TileAction::Move)
+    {
+        draw_organization(pen, library, page, lines, pack, images, &mut made);
+        lines.x += organizer::SIDEBAR;
+        lines.w = (lines.w - organizer::SIDEBAR - 320.0).max(1.0);
+    }
     if page.search {
         draw_search(pen, library, lines);
     }
@@ -753,11 +764,132 @@ fn draw_page(
     made
 }
 
+#[allow(clippy::too_many_arguments)]
+fn draw_organization(
+    pen: &mut Pen,
+    lib: &Library,
+    page: &Page,
+    search: TileRect,
+    pack: Option<&Pack>,
+    images: &mut Assets<Image>,
+    made: &mut Vec<(String, Handle<Image>)>,
+) {
+    if page.resume
+        && let Some(file) = &lib.organization.last
+        && let Some(scene) = lib.scene(file)
+    {
+        let y = search.y - organizer::BANNER;
+        pen.rect(
+            TileRect {
+                x: MARGIN,
+                y,
+                w: pen.width - 2.0 * MARGIN,
+                h: 66.0,
+            },
+            PANEL,
+            11.0,
+        );
+        let handle = lib
+            .previews
+            .get(file)
+            .or_else(|| made.iter().find(|(k, _)| k == file).map(|(_, h)| h))
+            .cloned()
+            .unwrap_or_else(|| {
+                let h = images.add(make_preview(scene, pack));
+                made.push((file.clone(), h.clone()));
+                h
+            });
+        pen.image(
+            handle,
+            TileRect {
+                x: MARGIN + 6.0,
+                y: y + 5.0,
+                w: 84.0,
+                h: 56.0,
+            },
+            12.0,
+        );
+        pen.text(
+            crate::tr!("Последняя открытая сцена", "Last opened scene"),
+            MARGIN + 102.0,
+            y + 18.0,
+            13.0,
+            DIM,
+            Anchor::CENTER_LEFT,
+        );
+        pen.text(
+            &fitted_label(&scene.name, pen.width - 340.0, 19.0),
+            MARGIN + 102.0,
+            y + 44.0,
+            19.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
+    }
+    for (c, r) in super::library::organization::controls(lib, page, pen.width, pen.height) {
+        let label = match c {
+            Control::All => crate::tr!("Все сцены", "All scenes"),
+            Control::Create => crate::tr!("Папки   +", "Folders   +"),
+            Control::Unfiled => crate::tr!("Без папки", "Unfiled"),
+            Control::Trash => crate::tr!("Корзина", "Trash"),
+            Control::Resume => crate::tr!("Продолжить", "Continue"),
+            Control::Folder(i) => &lib.organization.folders[i],
+            Control::ByName(true) => crate::tr!("По названию", "By name"),
+            Control::ByName(false) => crate::tr!("По дате создания", "By creation date"),
+            Control::Ascending(a) => match (lib.organization.by_name, a) {
+                (true, true) => crate::tr!("А → Я", "A → Z"),
+                (true, false) => crate::tr!("Я → А", "Z → A"),
+                (false, true) => crate::tr!("Сначала старые", "Oldest first"),
+                (false, false) => crate::tr!("Сначала новые", "Newest first"),
+            },
+            Control::Sort => {
+                if lib.organization.by_name {
+                    crate::tr!("По названию", "By name")
+                } else {
+                    crate::tr!("По дате создания", "By creation date")
+                }
+            }
+            Control::Direction => match (lib.organization.by_name, lib.organization.ascending) {
+                (true, true) => crate::tr!("А → Я", "A → Z"),
+                (true, false) => crate::tr!("Я → А", "Z → A"),
+                (false, true) => crate::tr!("Сначала старые", "Oldest first"),
+                (false, false) => crate::tr!("Сначала новые", "Newest first"),
+            },
+        };
+        let active = match c {
+            Control::All => lib.folder.is_none(),
+            Control::Unfiled => lib.folder.as_deref() == Some(""),
+            Control::Folder(i) => lib.folder.as_ref() == lib.organization.folders.get(i),
+            _ => false,
+        };
+        pen.z = 14.0;
+        pen.button(
+            r,
+            &fitted_label(label, r.w - 12.0, 15.0),
+            active || c == Control::Resume || lib.hover == Some(Hover::Organizer(c)),
+        );
+    }
+    if let Some(pos) = lib.drag_position
+        && let Some((file, _)) = &lib.tile_press
+        && let Some(scene) = lib.scene(file)
+    {
+        let r = TileRect {
+            x: (pos.x + 12.0).min(pen.width - 158.0),
+            y: pos.y + 10.0,
+            w: 150.0,
+            h: 32.0,
+        };
+        pen.z = 19.0;
+        pen.button(r, &fitted_label(&scene.name, r.w - 12.0, 15.0), true);
+    }
+    pen.z = 14.0;
+}
+
 fn draw_search(pen: &mut Pen, library: &Library, r: TileRect) {
     pen.rect(r, PANEL, 11.0);
     let y = r.y + r.h / 2.0;
     if library.search.is_empty() {
-        let hint = if library.picking && r.w < 470.0 {
+        let hint = if r.w < 470.0 {
             crate::tr!(
                 "Поиск по названию, #тегу или теме",
                 "Search by name, #tag or theme"
@@ -768,11 +900,25 @@ fn draw_search(pen: &mut Pen, library: &Library, r: TileRect) {
                 "Search by name, #tag or theme. Just start typing"
             )
         };
-        pen.text(hint, r.x + 12.0, y, 14.0, GREYED, Anchor::CENTER_LEFT);
+        pen.text(
+            &fitted_label(hint, r.w - 24.0, 14.0),
+            r.x + 12.0,
+            y,
+            14.0,
+            GREYED,
+            Anchor::CENTER_LEFT,
+        );
     } else {
         let caret = if library.dialog.is_none() { "|" } else { "" };
         let text = format!("{}{caret}", library.search);
-        pen.text(&text, r.x + 12.0, y, 15.0, TEXT, Anchor::CENTER_LEFT);
+        pen.text(
+            &fitted_label(&text, r.w - 24.0, 15.0),
+            r.x + 12.0,
+            y,
+            15.0,
+            TEXT,
+            Anchor::CENTER_LEFT,
+        );
     }
 }
 
@@ -785,7 +931,14 @@ fn draw_tiles(
     pack: Option<&Pack>,
     images: &mut Assets<Image>,
 ) -> Vec<(String, Handle<Image>)> {
-    let layout = tiles_below_header(
+    let layout = (if page
+        .actions
+        .contains(&table_core::screens::TileAction::Move)
+    {
+        organizer::grid
+    } else {
+        tiles_below_header
+    })(
         width,
         pen.height,
         page.tiles.len(),
@@ -886,6 +1039,11 @@ fn draw_menu(pen: &mut Pen, library: &Library, page: &Page) {
 /// The question a dialog asks, what it says under it, and its "yes" button.
 fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
     match dialog {
+        Dialog::NewFolder { .. } => (
+            crate::tr!("Новая папка", "New folder").into(),
+            "",
+            crate::tr!("Создать", "Create"),
+        ),
         Dialog::NewScene(_) => (
             crate::tr!("Новая сцена", "New scene").to_owned(),
             "",
