@@ -1113,14 +1113,18 @@ fn draw_field(pen: &mut Pen, r: TileRect, text: &str, placeholder: &str, active:
         &shown
     };
     let cursor = if active { "|" } else { "" };
-    pen.text(
-        &format!("{value}{cursor}"),
-        r.x + 10.0,
-        r.y + r.h / 2.0,
-        15.0,
-        if shown.is_empty() { DIM } else { TEXT },
+    let padding = 10.0;
+    let at = pen.at(r.x + padding, r.y + r.h / 2.0, pen.z);
+    pen.commands.spawn((
+        ScreenPart,
+        Text2d::new(format!("{value}{cursor}")),
+        super::campaign_panel::LabelWidth::KeepEnd((r.w - 2.0 * padding).max(0.0)),
+        ui_font(15.0),
+        TextColor(if shown.is_empty() { DIM } else { TEXT }),
         Anchor::CENTER_LEFT,
-    );
+        at,
+        RenderLayers::layer(SCREEN_LAYER),
+    ));
 }
 
 #[allow(clippy::cast_precision_loss)]
@@ -1201,4 +1205,69 @@ fn draw_notice(pen: &mut Pen, library: &Library) {
         TEXT,
         Anchor::CENTER_LEFT,
     );
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    use bevy::text::{GlyphAtlasInfo, PositionedGlyph, TextLayoutInfo};
+
+    #[test]
+    fn long_scene_width_keeps_its_cursor_inside_the_field() {
+        let mut app = App::new();
+        app.add_systems(PostUpdate, super::super::campaign_panel::clip_labels);
+        let [_, (_, width), _, _] = new_scene_fields(TileRect {
+            x: 0.0,
+            y: 0.0,
+            w: 420.0,
+            h: 290.0,
+        });
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, app.world());
+        let mut pen = Pen {
+            commands: &mut commands,
+            width: 420.0,
+            height: 480.0,
+            z: 35.0,
+            clip: None,
+        };
+        draw_field(&mut pen, width, &"0".repeat(30), "", true);
+        queue.apply(app.world_mut());
+        let world = app.world_mut();
+        let (entity, label) = world.query::<(Entity, &Text2d)>().single(world).unwrap();
+        assert!(label.ends_with('|'));
+        let count = label.len();
+        // Supply a shaped line at 2x display scale, with the caret as its final glyph.
+        let mut glyphs = Vec::new();
+        let mut right = 0.0;
+        for index in 0..count {
+            let w = if index + 1 == count { 4.0 } else { 18.0 };
+            glyphs.push(PositionedGlyph {
+                position: Vec2::new(right + w / 2.0, 10.0),
+                atlas_info: GlyphAtlasInfo {
+                    texture: default(),
+                    rect: Rect::from_corners(Vec2::ZERO, Vec2::new(w, 20.0)),
+                    offset: Vec2::ZERO,
+                    is_alpha_mask: true,
+                },
+                section_index: 0,
+                line_index: 0,
+            });
+            right += w;
+        }
+        world.entity_mut(entity).insert(TextLayoutInfo {
+            scale_factor: 2.0,
+            size: Vec2::new(right, 20.0),
+            glyphs,
+            ..default()
+        });
+        app.update();
+        let layout = app.world().get::<TextLayoutInfo>(entity).unwrap();
+        assert!(layout.glyphs.last().unwrap().atlas_info.rect.width() < 5.0);
+        for glyph in &layout.glyphs {
+            let half = glyph.atlas_info.rect.width() / 2.0;
+            assert!(glyph.position.x - half >= 0.0);
+            assert!(glyph.position.x + half <= (width.w - 20.0) * layout.scale_factor);
+        }
+    }
 }
