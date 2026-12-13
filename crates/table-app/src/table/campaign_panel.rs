@@ -495,14 +495,31 @@ const BACK: Color = Color::srgb(0.075, 0.07, 0.063);
 
 /// Logical width available to the single-line label inside its control.
 #[derive(Component)]
-pub(super) struct LabelWidth(f32);
+pub(super) enum LabelWidth {
+    KeepStart(f32),
+    KeepEnd(f32),
+}
 
 impl LabelWidth {
     fn clip(&self, layout: &mut TextLayoutInfo) {
-        let pixels = self.0 * layout.scale_factor;
-        layout
-            .glyphs
-            .retain(|glyph| glyph.position.x + glyph.atlas_info.rect.width() / 2.0 <= pixels);
+        let pixels = match *self {
+            Self::KeepStart(width) | Self::KeepEnd(width) => width * layout.scale_factor,
+        };
+        let offset = match self {
+            Self::KeepStart(_) => 0.0,
+            Self::KeepEnd(_) => {
+                let right = layout.glyphs.iter().fold(layout.size.x, |right, glyph| {
+                    right.max(glyph.position.x + glyph.atlas_info.rect.width() / 2.0)
+                });
+                (right - pixels).max(0.0)
+            }
+        };
+        layout.glyphs.retain_mut(|glyph| {
+            glyph.position.x -= offset;
+            let half = glyph.atlas_info.rect.width() / 2.0;
+            (matches!(self, Self::KeepStart(_)) || glyph.position.x >= half)
+                && glyph.position.x + half <= pixels
+        });
         layout.size.x = layout.size.x.min(pixels);
     }
 }
@@ -552,7 +569,7 @@ impl PanelPen<'_, '_, '_> {
         self.commands.spawn((
             ScenePanelPart,
             Text2d::new(label.lines().next().unwrap_or_default()),
-            LabelWidth((r.w - if centered { 8.0 } else { 16.0 }).max(1.0)),
+            LabelWidth::KeepStart((r.w - if centered { 8.0 } else { 16.0 }).max(1.0)),
             ui_font(size),
             TextColor(color),
             if centered {
@@ -962,10 +979,10 @@ mod label_tests {
             glyphs: vec![glyph(20.0), glyph(42.0), glyph(61.0)],
             ..default()
         };
-        LabelWidth(100.0).clip(&mut text);
+        LabelWidth::KeepStart(100.0).clip(&mut text);
         assert_eq!(text.glyphs.len(), 3);
         assert_eq!(text.size, Vec2::new(80.0, 20.0));
-        LabelWidth(25.0).clip(&mut text);
+        LabelWidth::KeepStart(25.0).clip(&mut text);
         assert_eq!(text.glyphs.len(), 2);
         assert_eq!(text.size, Vec2::new(50.0, 20.0));
     }

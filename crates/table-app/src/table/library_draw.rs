@@ -1113,14 +1113,18 @@ fn draw_field(pen: &mut Pen, r: TileRect, text: &str, placeholder: &str, active:
         &shown
     };
     let cursor = if active { "|" } else { "" };
-    pen.text(
-        &format!("{value}{cursor}"),
-        r.x + 10.0,
-        r.y + r.h / 2.0,
-        15.0,
-        if shown.is_empty() { DIM } else { TEXT },
+    let padding = 10.0;
+    let at = pen.at(r.x + padding, r.y + r.h / 2.0, pen.z);
+    pen.commands.spawn((
+        ScreenPart,
+        Text2d::new(format!("{value}{cursor}")),
+        super::campaign_panel::LabelWidth::KeepEnd((r.w - 2.0 * padding).max(0.0)),
+        ui_font(15.0),
+        TextColor(if shown.is_empty() { DIM } else { TEXT }),
         Anchor::CENTER_LEFT,
-    );
+        at,
+        RenderLayers::layer(SCREEN_LAYER),
+    ));
 }
 
 #[allow(clippy::cast_precision_loss)]
