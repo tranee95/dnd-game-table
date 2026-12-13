@@ -744,7 +744,7 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
     };
     assert_eq!(state.names, saved[0].1.players);
     assert!(state.focused_player < state.names.len());
-    assert!(saved[0].1.curtains.is_empty());
+    assert_eq!(saved[0].1.curtains, []);
     setting(&mut app, Action::Close);
     point_at(&mut app, closed.row(2).1);
     app.world_mut()

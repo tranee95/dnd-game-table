@@ -205,7 +205,7 @@ mod tests {
         assert_eq!(settings.focused_player, 3);
         settings.add_player();
         assert_eq!(settings.focused_player, 4);
-        assert!(settings.names[4].is_empty());
+        assert_eq!(settings.names[4], "");
         assert_eq!(campaign.players.len(), 5);
     }
 }
