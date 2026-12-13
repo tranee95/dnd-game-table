@@ -27,6 +27,42 @@ fn card_folder_menu_reaches_every_destination_in_a_short_window() {
 }
 
 #[test]
+#[allow(clippy::unwrap_used)]
+fn folder_rename_rejects_conflicts_and_preserves_other_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let before = Organizer::edit(dir.path(), |s| {
+        s.add_folder("Берег")?;
+        s.add_folder("Город")?;
+        s.move_to("пирс", Some("Берег"))?;
+        s.move_to("порт", Some("Берег"))?;
+        s.move_to("рынок", Some("Город"))?;
+        s.last = Some("порт".into());
+        Ok(())
+    })
+    .unwrap();
+    for invalid in ["  ", " город "] {
+        assert!(Organizer::edit(dir.path(), |s| s.rename_folder("Берег", invalid)).is_err());
+        assert_eq!(Organizer::edit(dir.path(), |_| Ok(())).unwrap(), before);
+    }
+    let renamed = Organizer::edit(dir.path(), |s| s.rename_folder("Берег", " БЕРЕГ ")).unwrap();
+    assert_eq!(renamed.folders, ["БЕРЕГ", "Город"]);
+    let scene = Scene::new("Сцена", GridSize::new(1, 1).unwrap(), ThemeId(0));
+    let entries = ["пирс", "порт", "рынок"].map(|file| SceneEntry::of(file, &scene));
+    let visible = |s: &Organizer, folder: &str| {
+        let mut rows = entries.iter().collect();
+        s.arrange(&mut rows, Some(folder));
+        rows.into_iter()
+            .map(|r| r.file.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(visible(&renamed, "БЕРЕГ"), ["порт", "пирс"]);
+    let deleted = Organizer::edit(dir.path(), |s| s.delete_folder("БЕРЕГ")).unwrap();
+    assert_eq!(visible(&deleted, ""), ["порт", "пирс"]);
+    assert_eq!(visible(&deleted, "Город"), ["рынок"]);
+    assert_eq!(deleted.last, before.last);
+}
+
+#[test]
 fn registry_offers_a_folder_move_between_tags_and_delete() {
     let actions = tile_actions(false);
     assert_eq!(actions.len(), 5, "browse menu: {actions:?}");

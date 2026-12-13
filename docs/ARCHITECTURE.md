@@ -257,7 +257,7 @@ gameplay audio transitions.
 
 Screens: `Screen` decides which systems run. `Start` and library screens draw with
 `library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
-The browse screen keeps single-level folders, scene membership, the last opened registry key, sort settings and creation timestamps in `Сцены/.registry/organization.ron`. The organizer serializes edits under a file lock and replaces the index atomically. Existing scenes acquire their file creation timestamp on discovery, with modification time as a fallback. Folder moves change the index while preserving portable scene files and campaign source keys.
+The browse screen keeps single-level folders, scene membership, the last opened registry key, sort settings and creation timestamps in `Сцены/.registry/organization.ron`. The organizer serializes edits under a file lock and replaces the index atomically. Existing scenes acquire their file creation timestamp on discovery, with modification time as a fallback. Moving scenes, renaming a folder and deleting a folder update the index while preserving portable scene files and campaign source keys. Renaming updates all memberships in the same write. Deletion clears the memberships of that folder.
 
 The registry's **New scene** dialog focuses the required title before separate width and height fields. Empty sides default independently to 30 and 20 cells. The auto-expansion checkbox starts enabled and the editor’s Scene menu can toggle it later.
 Creation saves the entered title and chooses a free filename. The saved tile's

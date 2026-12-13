@@ -107,6 +107,13 @@ pub(super) fn navigate<R>(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum Dialog {
     NewScene(NewScene),
+    RenameFolder {
+        name: String,
+        text: String,
+    },
+    DeleteFolder {
+        name: String,
+    },
     NewFolder {
         text: String,
     },
@@ -208,6 +215,7 @@ impl Dialog {
             Self::RenameScene { text, .. }
             | Self::FloorValue { text, .. }
             | Self::Tags { text, .. }
+            | Self::RenameFolder { text, .. }
             | Self::NewFolder { text }
             | Self::NewCampaign { text }
             | Self::RenameCampaign { text, .. }
@@ -218,6 +226,7 @@ impl Dialog {
             Self::NewScene(_)
             | Self::FloorPreview
             | Self::DeleteFloor { .. }
+            | Self::DeleteFolder { .. }
             | Self::DeleteScene { .. }
             | Self::DeleteCampaign { .. }
             | Self::RemoveCopy { .. } => None,
@@ -243,6 +252,7 @@ impl Dialog {
             }
             Self::RenameScene { text, .. }
             | Self::Tags { text, .. }
+            | Self::RenameFolder { text, .. }
             | Self::NewFolder { text }
             | Self::NewCampaign { text }
             | Self::RenameCampaign { text, .. }
@@ -252,6 +262,7 @@ impl Dialog {
             | Self::FloorPosition { text, .. } => Some(text),
             Self::FloorPreview
             | Self::DeleteFloor { .. }
+            | Self::DeleteFolder { .. }
             | Self::DeleteScene { .. }
             | Self::DeleteCampaign { .. }
             | Self::RemoveCopy { .. } => None,
@@ -274,19 +285,28 @@ pub(super) enum Hover {
     Button(Button),
     Tile(usize),
     MenuItem(usize),
+    RenameFolder,
+    DeleteFolder,
     FolderChoice(table_core::screens::FolderChoice),
     Answer(bool),
     SceneField(SceneField),
     CampaignSetting(table_core::campaign_settings::Action),
 }
 
-pub(super) struct CardMenu {
-    pub key: String,
-    pub at: Vec2,
-    pub folder_page: Option<usize>,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MenuKind {
+    Card,
+    Destinations(usize),
+    Folder,
 }
 
-impl CardMenu {
+pub(super) struct RegistryMenu {
+    pub key: String,
+    pub at: Vec2,
+    pub kind: MenuKind,
+}
+
+impl RegistryMenu {
     pub fn rows<'a>(
         &self,
         actions: &[TileAction],
@@ -295,8 +315,8 @@ impl CardMenu {
         h: f32,
     ) -> Vec<(Hover, &'a str, TileRect)> {
         use table_core::screens::{FolderChoice, folder_choices};
-        let items: Vec<_> = if let Some(page) = self.folder_page {
-            folder_choices(folders.len(), page, h)
+        let items: Vec<_> = match self.kind {
+            MenuKind::Destinations(page) => folder_choices(folders.len(), page, h)
                 .into_iter()
                 .map(|choice| {
                     let label = match choice {
@@ -307,13 +327,16 @@ impl CardMenu {
                     };
                     (Hover::FolderChoice(choice), label)
                 })
-                .collect()
-        } else {
-            actions
+                .collect(),
+            MenuKind::Folder => vec![
+                (Hover::RenameFolder, TileAction::Rename.label()),
+                (Hover::DeleteFolder, TileAction::Delete.label()),
+            ],
+            MenuKind::Card => actions
                 .iter()
                 .enumerate()
                 .map(|(i, a)| (Hover::MenuItem(i), a.label()))
-                .collect()
+                .collect(),
         };
         let rects = menu_rects(self.at.x, self.at.y, items.len(), w, h);
         items
@@ -363,7 +386,7 @@ pub(super) struct Library {
     /// The registry is shown to choose a scene for the campaign.
     pub picking: bool,
     /// The tile menu: which tile, and where it opened.
-    pub menu: Option<CardMenu>,
+    pub menu: Option<RegistryMenu>,
     pub dialog: Option<Dialog>,
     pub(super) closed_this_frame: ClosedPanels,
     pub generator: Option<super::generator::Generator>,
@@ -497,7 +520,7 @@ impl Library {
             }
             Ok(())
         }) {
-            Ok(state) => self.organization = state,
+            Ok(state) => self.set_organization(state),
             Err(error) => self.notice = Some(error.to_string()),
         }
         self.scenes = scenes;
@@ -1496,7 +1519,7 @@ pub(super) fn screen_input(
     if library
         .menu
         .as_ref()
-        .is_some_and(|menu| menu.folder_page.is_some())
+        .is_some_and(|menu| menu.kind != MenuKind::Card)
     {
         wheel.clear();
     } else if sidebar_scroll {
@@ -1562,11 +1585,20 @@ pub(super) fn screen_input(
     if mouse.just_pressed(MouseButton::Right) && library.dialog.is_none() {
         library.sort_menu = None;
         library.menu = match hover {
-            Some(Hover::Tile(i)) if !actions.is_empty() => keys_of.get(i).map(|key| CardMenu {
+            Some(Hover::Tile(i)) if !actions.is_empty() => keys_of.get(i).map(|key| RegistryMenu {
                 key: key.clone(),
                 at: cursor,
-                folder_page: None,
+                kind: MenuKind::Card,
             }),
+            Some(Hover::Organizer(Control::Folder(i))) if browsing => library
+                .organization
+                .folders
+                .get(i)
+                .map(|name| RegistryMenu {
+                    key: name.clone(),
+                    at: cursor,
+                    kind: MenuKind::Folder,
+                }),
             _ => None,
         };
     } else if mouse.just_pressed(MouseButton::Left) {
@@ -1736,13 +1768,27 @@ fn click(
                 }
             }
         }
+        Some(action @ (Hover::RenameFolder | Hover::DeleteFolder)) => {
+            if let Some(menu) = ctx.library.menu.take() {
+                let name = menu.key;
+                ctx.library.notice = None;
+                ctx.library.dialog = Some(if action == Hover::RenameFolder {
+                    Dialog::RenameFolder {
+                        text: name.clone(),
+                        name,
+                    }
+                } else {
+                    Dialog::DeleteFolder { name }
+                });
+            }
+        }
         Some(Hover::FolderChoice(choice)) => organization::choose_folder(ctx.library, choice),
         Some(Hover::MenuItem(i)) => {
             if let Some(action) = actions.get(i)
                 && let Some(mut menu) = ctx.library.menu.take()
             {
                 if *action == TileAction::Move {
-                    menu.folder_page = Some(0);
+                    menu.kind = MenuKind::Destinations(0);
                     ctx.library.menu = Some(menu);
                 } else {
                     tile_pressed(ctx, *action, &menu.key);

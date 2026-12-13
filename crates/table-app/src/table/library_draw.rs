@@ -941,10 +941,9 @@ fn draw_tiles(
             continue;
         }
         let lit = library.hover == Some(Hover::Tile(i))
-            || library
-                .menu
-                .as_ref()
-                .is_some_and(|menu| menu.key == tile.key);
+            || library.menu.as_ref().is_some_and(|menu| {
+                menu.kind != super::library::MenuKind::Folder && menu.key == tile.key
+            });
         pen.rect(r, if lit { HOVER } else { PANEL }, 1.0);
         if tile.marked {
             let mark = TileRect {
@@ -1034,6 +1033,19 @@ fn draw_menu(pen: &mut Pen, library: &Library, page: &Page) {
 /// The question a dialog asks, what it says under it, and its "yes" button.
 fn dialog_words(dialog: &Dialog) -> (String, &'static str, &'static str) {
     match dialog {
+        Dialog::RenameFolder { .. } => (
+            crate::tr!("Переименовать папку", "Rename folder").into(),
+            "",
+            crate::tr!("Сохранить", "Save"),
+        ),
+        Dialog::DeleteFolder { name } => (
+            crate::tr_format!("Удалить папку «{}»?", "Delete folder “{}”?", clip(name, 20)),
+            crate::tr!(
+                "Сцены перейдут в «Без папки».",
+                "Scenes will move to Unfiled."
+            ),
+            crate::tr!("Удалить", "Delete"),
+        ),
         Dialog::NewFolder { .. } => (
             crate::tr!("Новая папка", "New folder").into(),
             "",
@@ -1170,6 +1182,10 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
                 "Пустая подпись удалит отметку",
                 "Leave blank to remove the marker"
             )
+        } else if matches!(dialog, Dialog::RenameFolder { .. })
+            && let Some(error) = library.notice.as_deref()
+        {
+            error
         } else if let Dialog::FloorValue {
             error: Some(error), ..
         } = dialog

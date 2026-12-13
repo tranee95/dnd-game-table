@@ -61,18 +61,56 @@ impl Organizer {
     /// Rejects empty and duplicate folder names.
     pub fn add_folder(&mut self, name: &str) -> io::Result<()> {
         let name = name.trim();
+        self.validate_name(name, None)?;
+        self.folders.push(name.to_owned());
+        Ok(())
+    }
+
+    fn validate_name(&self, name: &str, original: Option<&str>) -> io::Result<()> {
         if name.is_empty()
             || self
                 .folders
                 .iter()
-                .any(|f| f.to_lowercase() == name.to_lowercase())
+                .any(|f| Some(f.as_str()) != original && f.to_lowercase() == name.to_lowercase())
         {
             return Err(io::Error::other(crate::tr!(
                 "Введите уникальное название папки",
                 "Enter a unique folder name"
             )));
         }
-        self.folders.push(name.to_owned());
+        Ok(())
+    }
+
+    fn folder_index(&self, name: &str) -> io::Result<usize> {
+        self.folders
+            .iter()
+            .position(|f| f == name)
+            .ok_or_else(|| io::Error::other(crate::tr!("Папка не найдена", "Folder not found")))
+    }
+
+    /// # Errors
+    /// Rejects missing source folders and empty or conflicting new names.
+    pub fn rename_folder(&mut self, original: &str, name: &str) -> io::Result<()> {
+        let index = self.folder_index(original)?;
+        let name = name.trim();
+        self.validate_name(name, Some(original))?;
+        name.clone_into(&mut self.folders[index]);
+        for folder in self
+            .membership
+            .values_mut()
+            .filter(|folder| folder.as_str() == original)
+        {
+            name.clone_into(folder);
+        }
+        Ok(())
+    }
+
+    /// # Errors
+    /// Returns an error if the folder no longer exists.
+    pub fn delete_folder(&mut self, name: &str) -> io::Result<()> {
+        let index = self.folder_index(name)?;
+        self.folders.remove(index);
+        self.membership.retain(|_, folder| folder != name);
         Ok(())
     }
 
@@ -88,12 +126,7 @@ impl Organizer {
     /// Reports a missing destination.
     pub fn move_to(&mut self, file: &str, folder: Option<&str>) -> io::Result<()> {
         if let Some(name) = folder {
-            if !self.folders.iter().any(|f| f == name) {
-                return Err(io::Error::other(crate::tr!(
-                    "Папка не найдена",
-                    "Folder not found"
-                )));
-            }
+            self.folder_index(name)?;
             self.membership.insert(file.into(), name.into());
         } else {
             self.membership.remove(file);

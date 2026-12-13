@@ -59,13 +59,43 @@ impl Library {
         }
     }
 
+    pub(in crate::table) fn rename_folder(&mut self, original: String, text: String) {
+        let selected = self.folder.as_deref() == Some(&original);
+        if self.organize(|state| state.rename_folder(&original, &text)) {
+            if selected {
+                self.folder = Some(text.trim().to_owned());
+            }
+            self.notice = None;
+        } else {
+            self.dialog = Some(Dialog::RenameFolder {
+                name: original,
+                text,
+            });
+        }
+    }
+
+    pub(in crate::table) fn delete_folder(&mut self, name: &str) {
+        self.organize(|state| state.delete_folder(name));
+    }
+
+    pub(super) fn set_organization(&mut self, state: Organizer) {
+        if let Some(selected) = &self.folder
+            && !selected.is_empty()
+            && !state.folders.contains(selected)
+        {
+            self.folder = Some(String::new());
+            self.scroll = 0.0;
+        }
+        self.organization = state;
+    }
+
     pub(in crate::table) fn organize(
         &mut self,
         f: impl FnOnce(&mut Organizer) -> std::io::Result<()>,
     ) -> bool {
         match Organizer::edit(&self.dir, f) {
             Ok(state) => {
-                self.organization = state;
+                self.set_organization(state);
                 true
             }
             Err(error) => {
@@ -97,7 +127,7 @@ pub(super) fn choose_folder(lib: &mut Library, choice: table_core::screens::Fold
     };
     match choice {
         FolderChoice::Previous(page) | FolderChoice::Next(page) => {
-            menu.folder_page = Some(page);
+            menu.kind = super::MenuKind::Destinations(page);
             lib.menu = Some(menu);
         }
         FolderChoice::Unfiled => move_scene(lib, &menu.key, ""),

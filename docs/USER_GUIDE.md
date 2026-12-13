@@ -26,7 +26,7 @@
 ### Реестр сцен
 
 - Кнопка **Продолжить** над списком открывает последнюю сцену, с которой вы работали в редакторе. Справа от поиска можно выбрать название или дату создания и направление сортировки. При первом запуске новые сцены идут первыми. Реестр запоминает выбор.
-- Нажмите **Папки +**, чтобы создать папку. Перетащите карточку на папку слева или выберите **Переместить в…** правой кнопкой и выберите папку в меню карточки. **Без папки** убирает сцену из папки. В **Все сцены** видна вся коллекция.
+- Нажмите **Папки +**, чтобы создать папку. Перетащите карточку на папку слева или выберите **Переместить в…** правой кнопкой и выберите папку в меню карточки. **Без папки** убирает сцену из папки. В **Все сцены** видна вся коллекция. Щёлкните правой кнопкой по своей папке, чтобы переименовать или удалить её. После подтверждения удаления её сцены появятся в **Без папки**.
 
 - В окне **Новая сцена** введите название, ширину и высоту в отдельных полях. Пустая ширина означает 30 клеток, пустая высота — 20. Галочка **Авторасширение сцены** разрешает карте расти при строительстве у края. Её можно изменить позже в меню **Сцена**. Допустимо от 1 до 1000 клеток по каждой стороне. Новая сцена начинается с открытой маской тумана и дневным уличным светом. Перед игрой настройте туман и проверьте вид на столе.
 - По карточке щёлкните, чтобы открыть сцену. Правая кнопка показывает действия **Открыть**, **Переименовать**, **Теги** и **Удалить**. Указывайте несколько тегов через запятую. В поиск можно вводить название или тему. Запрос вида `#таверна` ищет точный тег.
@@ -116,7 +116,7 @@ The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 ### Scene library
 
 - **Continue** opens the last scene used in the registry editor. Use the controls beside search to sort by name or creation date in either direction. The initial order is newest first. The library remembers your choice.
-- Click **Folders +** to create a folder. Drag a card onto a folder or right-click it, select **Move to…**, and choose a destination in the card menu. Choose **Unfiled** to remove the folder assignment. **All scenes** shows the entire collection.
+- Click **Folders +** to create a folder. Drag a card onto a folder or right-click it, select **Move to…**, and choose a destination in the card menu. Choose **Unfiled** to remove the folder assignment. **All scenes** shows the entire collection. Right-click a custom folder to rename or delete it. Confirming deletion moves its scenes to **Unfiled**.
 
 - **Новая сцена** (New Scene) asks for a name and the map dimensions in cells. Enter width and height separately. A blank width defaults to 30 cells and a blank height to 20. **Auto-expand scene** allows building tools to grow the map at its edges. You can change this later in the **Scene** menu. Each side can be 1 to 1000 cells. A new scene starts with its fog mask revealed and ambient outdoor lighting set to daylight. Set up fog before showing the map.
 - Click a scene tile to open it. Right-click for Open, Rename, Tags and Delete. Separate tags with commas. Search by name, theme or tag. A query such as `#tavern` matches an exact tag.

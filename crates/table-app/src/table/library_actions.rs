@@ -398,6 +398,8 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
     let library = &mut *ctx.library;
     let screen = &mut *ctx.screen;
     match dialog {
+        Dialog::RenameFolder { name, text } => library.rename_folder(name, text),
+        Dialog::DeleteFolder { name } => library.delete_folder(&name),
         Dialog::NewFolder { text } => library.create_folder(text),
         Dialog::NewScene(mut draft) => {
             let name = draft.name.trim();
