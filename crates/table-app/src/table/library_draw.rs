@@ -1202,3 +1202,68 @@ fn draw_notice(pen: &mut Pen, library: &Library) {
         Anchor::CENTER_LEFT,
     );
 }
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    use bevy::text::{GlyphAtlasInfo, PositionedGlyph, TextLayoutInfo};
+
+    #[test]
+    fn long_scene_width_keeps_its_cursor_inside_the_field() {
+        let mut app = App::new();
+        app.add_systems(PostUpdate, super::super::campaign_panel::clip_labels);
+        let [_, (_, width), _, _] = new_scene_fields(TileRect {
+            x: 0.0,
+            y: 0.0,
+            w: 420.0,
+            h: 290.0,
+        });
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        let mut commands = Commands::new(&mut queue, app.world());
+        let mut pen = Pen {
+            commands: &mut commands,
+            width: 420.0,
+            height: 480.0,
+            z: 35.0,
+            clip: None,
+        };
+        draw_field(&mut pen, width, &"0".repeat(30), "", true);
+        queue.apply(app.world_mut());
+        let world = app.world_mut();
+        let (entity, label) = world.query::<(Entity, &Text2d)>().single(world).unwrap();
+        assert!(label.ends_with('|'));
+        let count = label.len();
+        // Supply a shaped line at 2x display scale, with the caret as its final glyph.
+        let mut glyphs = Vec::new();
+        let mut right = 0.0;
+        for index in 0..count {
+            let w = if index + 1 == count { 4.0 } else { 18.0 };
+            glyphs.push(PositionedGlyph {
+                position: Vec2::new(right + w / 2.0, 10.0),
+                atlas_info: GlyphAtlasInfo {
+                    texture: default(),
+                    rect: Rect::from_corners(Vec2::ZERO, Vec2::new(w, 20.0)),
+                    offset: Vec2::ZERO,
+                    is_alpha_mask: true,
+                },
+                section_index: 0,
+                line_index: 0,
+            });
+            right += w;
+        }
+        world.entity_mut(entity).insert(TextLayoutInfo {
+            scale_factor: 2.0,
+            size: Vec2::new(right, 20.0),
+            glyphs,
+            ..default()
+        });
+        app.update();
+        let layout = app.world().get::<TextLayoutInfo>(entity).unwrap();
+        assert_eq!(layout.glyphs.last().unwrap().atlas_info.rect.width(), 4.0);
+        for glyph in &layout.glyphs {
+            let half = glyph.atlas_info.rect.width() / 2.0;
+            assert!(glyph.position.x - half >= 0.0);
+            assert!(glyph.position.x + half <= (width.w - 20.0) * layout.scale_factor);
+        }
+    }
+}
