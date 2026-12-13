@@ -200,7 +200,7 @@ The navigation minimap uses the full GM floor projection, with private terrain a
 Dragging the **Table** label on the GM map or the gold frame on the minimap moves the
 shared player viewport by whole cells while keeping the grab point. A left click elsewhere
 on the minimap centers the player viewport there. A right drag moves the GM view.
-The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed. Campaign settings use the shared `campaign_settings::Layout` for drawing and hit testing. The Curtains tab imports named PNG/JPEG entries into the campaign. Its GM preview and the active player image are selected independently. Deleting the active entry restores the built-in logo. The Players tab edits the campaign roster. The player window centers the entire image over the black cover, fitting both dimensions and retaining its aspect ratio.
+The curtain (`Curtain`, Space) is a black cover sprite over the table. It starts closed. Campaign settings use the shared `campaign_settings::Layout` for drawing and hit testing. The Curtains tab imports named PNG/JPEG entries into the campaign. Its GM preview and the active player image are selected independently. Deleting the active entry restores the built-in logo. The Players tab edits one roster entry per row in a temporary list and commits the names together on Save. The player window centers the entire image over the black cover, fitting both dimensions and retaining its aspect ratio.
 Opening the registry editor closes it. Confirming a campaign scene with **Show on the table**
 opens it as part of the same action.
 The scene menu's **Изображение для игроков** opens a separate presentation over the battle map.

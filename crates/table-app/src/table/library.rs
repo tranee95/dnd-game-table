@@ -198,9 +198,8 @@ impl Dialog {
     /// The line the GM types into, if the dialog has one.
     pub fn text(&self) -> Option<&String> {
         match self {
-            Self::CampaignSettings(s) => {
-                (s.tab == table_core::campaign_settings::Tab::Players).then_some(&s.names)
-            }
+            Self::CampaignSettings(s) => (s.tab == table_core::campaign_settings::Tab::Players)
+                .then(|| &s.names[s.focused_player]),
             Self::RenameScene { text, .. }
             | Self::FloorValue { text, .. }
             | Self::Tags { text, .. }
@@ -221,9 +220,8 @@ impl Dialog {
 
     fn text_mut(&mut self) -> Option<&mut String> {
         match self {
-            Self::CampaignSettings(s) => {
-                (s.tab == table_core::campaign_settings::Tab::Players).then_some(&mut s.names)
-            }
+            Self::CampaignSettings(s) => (s.tab == table_core::campaign_settings::Tab::Players)
+                .then(|| &mut s.names[s.focused_player]),
             Self::NewScene(scene) => {
                 scene.invalid = false;
                 Some(match scene.focus {

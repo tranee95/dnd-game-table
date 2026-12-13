@@ -333,6 +333,12 @@ pub(super) fn campaign_setting(library: &mut Library, action: SettingAction) {
         SettingAction::Close => return,
         SettingAction::Tab(tab) => state.tab = tab,
         SettingAction::Row(row) => state.select(row),
+        SettingAction::AddPlayer => state.add_player(),
+        SettingAction::Player(row) => state.focused_player = row,
+        SettingAction::RemovePlayer(row) => state.remove_player(row),
+        SettingAction::Previous | SettingAction::Next if state.tab == Tab::Players => {
+            state.player_page(action == SettingAction::Next)
+        }
         SettingAction::Previous => state.page = state.page.saturating_sub(1),
         SettingAction::Next => state.page += 1,
         SettingAction::Add => start_curtain_picker(library, file),
@@ -351,7 +357,10 @@ pub(super) fn campaign_setting(library: &mut Library, action: SettingAction) {
         }
         SettingAction::Apply => {
             library.notice = update_campaign(library, &file, |c| match state.tab {
-                Tab::Players => c.players = parse_tags(&state.names),
+                Tab::Players => {
+                    c.players =
+                        table_core::registry::unique_names(state.names.iter().map(String::as_str))
+                }
                 Tab::Curtains => c.active_curtain = state.selected.checked_sub(1),
             })
             .err();

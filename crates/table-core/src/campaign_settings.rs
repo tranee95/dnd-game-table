@@ -9,7 +9,8 @@ pub enum Tab {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub tab: Tab,
-    pub names: String,
+    pub names: Vec<String>,
+    pub focused_player: usize,
     /// Zero represents the built-in logo.
     pub selected: usize,
     pub page: usize,
@@ -22,11 +23,46 @@ impl Settings {
         let selected = campaign.active_curtain.map_or(0, |i| i + 1);
         Self {
             tab: Tab::Curtains,
-            names: campaign.players.join(", "),
+            names: if campaign.players.is_empty() {
+                vec![String::new()]
+            } else {
+                campaign.players.clone()
+            },
+            focused_player: 0,
             selected,
             page: selected / ROWS,
             confirming: false,
         }
+    }
+    pub fn add_player(&mut self) {
+        if let Some(index) = self.names.iter().position(|name| name.trim().is_empty()) {
+            self.focused_player = index;
+        } else {
+            self.focused_player = self.names.len();
+            self.names.push(String::new());
+        }
+    }
+    pub fn remove_player(&mut self, index: usize) {
+        if index >= self.names.len() {
+            return;
+        }
+        self.names.remove(index);
+        if self.names.is_empty() {
+            self.names.push(String::new());
+        }
+        if index < self.focused_player {
+            self.focused_player -= 1;
+        }
+        self.focused_player = self.focused_player.min(self.names.len() - 1);
+    }
+    pub fn player_page(&mut self, next: bool) {
+        let page = self.focused_player / ROWS;
+        let page = if next {
+            page + 1
+        } else {
+            page.saturating_sub(1)
+        };
+        self.focused_player = (page * ROWS).min(self.names.len() - 1);
     }
     pub fn select(&mut self, row: usize) {
         self.selected = row;
@@ -39,6 +75,9 @@ pub enum Action {
     Close,
     Tab(Tab),
     Row(usize),
+    Player(usize),
+    RemovePlayer(usize),
+    AddPlayer,
     Previous,
     Next,
     Add,
@@ -50,7 +89,6 @@ pub enum Action {
 #[derive(Debug)]
 pub struct Layout {
     pub panel: TileRect,
-    pub content: TileRect,
     pub preview: TileRect,
     pub controls: Vec<(Action, TileRect)>,
 }
@@ -69,7 +107,6 @@ impl Layout {
             h,
         };
         let panel = rect(0., 0., w, h);
-        let content = rect(16., 128., w - 32., 34.);
         let left = (w - 48.) * 0.42;
         let preview = rect(32. + left, 128., w - left - 48., 162.);
         let mut controls = Vec::new();
@@ -100,6 +137,20 @@ impl Layout {
                 if state.selected > 0 {
                     controls.push((Action::Delete, rect(16., 336., 126., 36.)));
                 }
+            } else {
+                controls.push((Action::AddPlayer, rect(w - 196., 88., 180., 32.)));
+                let first = state.focused_player / ROWS * ROWS;
+                for (slot, index) in (first..state.names.len()).take(ROWS).enumerate() {
+                    let y = 128. + slot as f32 * 39.;
+                    controls.push((Action::Player(index), rect(16., y, w - 144., 34.)));
+                    controls.push((Action::RemovePlayer(index), rect(w - 120., y, 104., 34.)));
+                }
+                if first > 0 {
+                    controls.push((Action::Previous, rect(16., 287., 52., 30.)));
+                }
+                if first + ROWS < state.names.len() {
+                    controls.push((Action::Next, rect(78., 287., 52., 30.)));
+                }
             }
             if state.tab == Tab::Players || state.selected.checked_sub(1) != campaign.active_curtain
             {
@@ -108,9 +159,31 @@ impl Layout {
         }
         Self {
             panel,
-            content,
             preview,
             controls,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn existing_players_stay_in_order_across_pages_and_removal() {
+        let mut campaign = Campaign::new("Campaign");
+        campaign.players = (1..=5).map(|n| format!("Player {n}")).collect();
+        let mut settings = Settings::new(&campaign);
+        settings.tab = Tab::Players;
+        assert_eq!(settings.names, campaign.players);
+        settings.player_page(true);
+        let controls = Layout::new(420., 448., &settings, &campaign).controls;
+        assert!(controls.iter().any(|(a, _)| *a == Action::Player(4)));
+        settings.remove_player(4);
+        assert_eq!(settings.focused_player, 3);
+        settings.add_player();
+        assert_eq!(settings.focused_player, 4);
+        assert!(settings.names[4].is_empty());
+        assert_eq!(campaign.players.len(), 5);
     }
 }

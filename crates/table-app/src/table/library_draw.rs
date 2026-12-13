@@ -1111,14 +1111,13 @@ fn draw_campaign_settings(
         }
     } else if state.tab == Tab::Players {
         pen.text(
-            crate::tr!("Имена через запятую", "Separate player names with commas"),
+            crate::tr!("Список игроков", "Player list"),
             r.x + 16.,
             r.y + 110.,
             14.,
             DIM,
             Anchor::CENTER_LEFT,
         );
-        draw_field(pen, layout.content, &state.names, "", true);
     } else {
         pen.text(
             crate::tr!("Шторки кампании", "Campaign curtains"),
@@ -1142,11 +1141,21 @@ fn draw_campaign_settings(
         );
     }
     for (action, rect) in layout.controls {
+        if let Action::Player(row) = action {
+            draw_field(
+                pen,
+                rect,
+                &state.names[row],
+                crate::tr!("Имя игрока", "Player name"),
+                row == state.focused_player,
+            );
+            continue;
+        }
         let label = action_label(action, state.tab, campaign.active_curtain, &name);
         let lit = action == Action::Row(state.selected)
             || action == Action::Tab(state.tab)
             || library.hover == Some(Hover::CampaignSetting(action));
-        pen.button(rect, &fitted_label(&label, rect.w - 8., 15.), lit);
+        pen.button(rect, &fitted_label(&label, rect.w, 15.), lit);
     }
     if let Some(message) = &library.notice {
         pen.text(
@@ -1172,6 +1181,9 @@ fn action_label<'a>(
         }
         Action::Row(row) => name(row).to_owned(),
         other => match other {
+            Action::Player(_) => unreachable!(),
+            Action::AddPlayer => crate::tr!("+ Игрок", "+ Player"),
+            Action::RemovePlayer(_) => crate::tr!("Убрать", "Remove"),
             Action::Close => "×",
             Action::Tab(Tab::Curtains) => crate::tr!("Шторки", "Curtains"),
             Action::Tab(Tab::Players) => crate::tr!("Игроки", "Players"),
@@ -1180,7 +1192,7 @@ fn action_label<'a>(
             Action::Add => crate::tr!("+ Добавить шторку", "+ Add curtain"),
             Action::Delete => crate::tr!("Удалить…", "Delete…"),
             Action::Apply if tab == Tab::Players => {
-                crate::tr!("Сохранить игроков", "Save players")
+                crate::tr!("Сохранить", "Save")
             }
             Action::Apply => crate::tr!("Выбрать шторку", "Use curtain"),
             Action::CancelDelete => crate::tr!("Отмена", "Cancel"),
