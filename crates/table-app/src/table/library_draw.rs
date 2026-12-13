@@ -1564,6 +1564,52 @@ mod field_tests {
     use bevy::text::{GlyphAtlasInfo, PositionedGlyph, TextLayoutInfo};
 
     #[test]
+    fn registry_sort_captions_are_complete_at_supported_widths() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut library = Library::new(directory.path());
+        for width in [420.0, 780.0, 1280.0] {
+            for menu in [None, Some(Control::Sort), Some(Control::Direction)] {
+                library.sort_menu = menu;
+                let mut world = World::new();
+                let mut queue = bevy::ecs::world::CommandQueue::default();
+                let mut commands = Commands::new(&mut queue, &world);
+                let mut pen = Pen {
+                    commands: &mut commands,
+                    width,
+                    height: 448.0,
+                    z: 14.0,
+                    clip: None,
+                };
+                let registry = page(&library, Screen::Registry, width, &[]);
+                draw_organization(
+                    &mut pen,
+                    &library,
+                    &registry,
+                    search_rect(width),
+                    None,
+                    &mut Assets::default(),
+                    &mut Vec::new(),
+                );
+                queue.apply(&mut world);
+                let labels: Vec<_> = world
+                    .query::<&Text2d>()
+                    .iter(&world)
+                    .map(|t| t.as_str())
+                    .collect();
+                for control in [Control::Sort, Control::Direction] {
+                    let caption = control.label(&library.organization);
+                    let expected = 1 + usize::from(menu == Some(control));
+                    assert_eq!(
+                        labels.iter().filter(|s| **s == caption).count(),
+                        expected,
+                        "{width}px: {caption}, {labels:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn long_scene_width_keeps_its_cursor_inside_the_field() {
         let mut app = App::new();
         app.add_systems(PostUpdate, super::super::campaign_panel::clip_labels);
