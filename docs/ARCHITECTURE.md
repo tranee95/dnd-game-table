@@ -153,7 +153,7 @@ constants and a few shared helpers. Submodules in `table/`:
 | `logo.rs` | logo on the start menu and on the closed curtain |
 | `window.rs` | GM window camera and size; opening the table window on the chosen monitor; following window sizes |
 | `settings.rs` | settings page input, native data-folder picker, and connected display inventory |
-| `input.rs` | keys (`key_of` maps the window's key codes to core's `Key`), left button fog brush, placing, right-button remove, the thin wrappers `apply`/`sync_tools`/`select_at` over `Session` |
+| `input.rs` | keys (`key_of` maps the window's key codes to core's `Key`), left button fog brush, placing, right-button remove, the thin wrappers `apply` and `select_at` over `Session` |
 | `draw.rs` | the table's map, tiles, doors, wall lines, props, grid, GM props, note marks, water flow |
 | `terrain.rs` | terrain edges with sand along animated water and rotated walls. Each window reuses up to 16 atlas textures. CPU source samples retain RGB at overlay-column resolution and all rows for rotated walls. Slots used by the current redraw stay pinned. The table uses only revealed cells |
 | `map_view.rs` wall contours | the GM walls layer clips the shared masonry silhouette to the viewport and draws it above terrain, below doors and shading |
