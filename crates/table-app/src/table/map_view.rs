@@ -1022,10 +1022,9 @@ pub(super) fn show_refusals(
         &[]
     };
     // Props that stand against the rules are framed in red in every editing tool.
-    let misplaced = match (pack.as_deref(), table.session.tools.in_game()) {
-        (Some(p), false) => placement::misplaced(&table.session.scene, &p.def.props),
-        _ => Vec::new(),
-    };
+    let misplaced = pack.as_deref().map_or_else(Vec::new, |p| {
+        placement::misplaced(&table.session.scene, &p.def.props)
+    });
     let key = format!(
         "{refused:?} {misplaced:?} {:?} {} {}x{}",
         gm_view.zoom,

@@ -644,18 +644,15 @@ pub struct ToolState {
     modes: [Mode; ToolKind::ALL.len()],
     brushes: [u32; ToolKind::ALL.len()],
     pub vegetation_density: VegetationDensity,
-    /// The tool «Правка» goes back to after «Игра».
-    last_edit: ToolKind,
 }
 
 impl Default for ToolState {
     fn default() -> Self {
         Self {
-            tool: ToolKind::Fog,
+            tool: ToolKind::Terrain,
             modes: ToolKind::ALL.map(|t| t.modes()[0]),
             brushes: [3; ToolKind::ALL.len()],
             vegetation_density: VegetationDensity::default(),
-            last_edit: ToolKind::Terrain,
         }
     }
 }
@@ -680,9 +677,6 @@ impl ToolState {
 
     pub const fn set_tool(&mut self, tool: ToolKind) {
         self.tool = tool;
-        if !matches!(tool, ToolKind::Fog) {
-            self.last_edit = tool;
-        }
     }
 
     /// Chooses a mode and its tool.
@@ -720,21 +714,6 @@ impl ToolState {
 
     pub fn brush_smaller(&mut self) {
         self.set_brush(self.brush().saturating_sub(2));
-    }
-
-    /// «Игра»: the fog of war is in hand.
-    #[must_use]
-    pub const fn in_game(&self) -> bool {
-        matches!(self.tool, ToolKind::Fog)
-    }
-
-    /// «Игра» takes the fog of war; «Правка» goes back to the last drawing tool.
-    pub const fn set_game(&mut self, game: bool) {
-        if game {
-            self.tool = ToolKind::Fog;
-        } else {
-            self.tool = self.last_edit;
-        }
     }
 }
 
@@ -854,18 +833,6 @@ mod tests {
         s.brush_smaller();
         s.brush_smaller();
         assert_eq!(s.brush(), 1);
-    }
-
-    #[test]
-    fn game_takes_fog_and_edit_goes_back_to_the_last_tool() {
-        let mut s = ToolState::default();
-        assert!(s.in_game(), "a session starts with the fog of war in hand");
-        s.set_mode(Mode::WallRoom);
-        assert!(!s.in_game());
-        s.set_game(true);
-        assert_eq!(s.tool(), ToolKind::Fog);
-        s.set_game(false);
-        assert_eq!(s.mode(), Mode::WallRoom);
     }
 
     #[test]

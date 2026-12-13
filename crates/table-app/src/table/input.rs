@@ -107,7 +107,6 @@ pub(super) fn key_of(code: KeyCode) -> Option<Key> {
         KeyCode::Minus | KeyCode::NumpadSubtract => Some(Key::Minus),
         KeyCode::BracketLeft => Some(Key::BracketLeft),
         KeyCode::BracketRight => Some(Key::BracketRight),
-        KeyCode::Tab => Some(Key::Tab),
         KeyCode::Space => Some(Key::Space),
         KeyCode::Home => Some(Key::Home),
         _ => None,
@@ -175,9 +174,9 @@ pub(super) fn handle_keys(
         .into_iter()
         .enumerate()
     {
-        // In the editor the digits choose palette tiles instead.
+        // With the fog tool, the first three digits toggle named areas.
         if keys.just_pressed(key)
-            && table.session.tools.in_game()
+            && table.session.tools.tool() == table_core::tools::ToolKind::Fog
             && let Some(id) = table.session.scene.fog().areas().get(i).map(|a| a.id)
         {
             commands.push(Command::ToggleArea(id));
@@ -193,11 +192,6 @@ pub(super) fn handle_keys(
     for command in commands {
         apply(&mut table, pack.as_deref(), command);
     }
-}
-
-/// Fills the fields the drawing code reads from the chosen tool and mode.
-pub(super) fn sync_tools(table: &mut Table) {
-    table.session.sync_tools();
 }
 
 /// Does one GM command to the table.

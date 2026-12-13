@@ -32,7 +32,7 @@
 
 ### Редактор карты
 
-На ленте сначала выберите инструмент, затем его режим. Правая панель собирает палитру и мини-карту. Наведение на кнопку ленты показывает её действие и клавишу. `Tab` переключает **Правка** и **Игра**. **Правка** возвращает последний инструмент редактирования, **Игра** переключает на работу с туманом.
+На ленте сначала выберите инструмент, затем его режим. Правая панель собирает палитру и мини-карту. Наведение на кнопку ленты показывает её действие и клавишу.
 
 | Инструмент | Режимы и применение |
 | --- | --- |
@@ -46,7 +46,7 @@
 | **Туман войны** (`F`) | **Показать кистью** работает по клеткам, **Показать комнату** раскрывает связную область. `Shift` с левой кнопкой скрывает. Кнопки с глазами на ленте показывают или скрывают всю карту. |
 | **Заклинания** (`Z`) | **Наложить** начинает прицеливание, **Убрать заклинание** удаляет область под курсором. Корзина на ленте убирает все действующие заклинания. |
 
-**Палитра.** Вкладки содержат местность, стены, двери, предметы, эффекты, свет и заклинания. Ищите по названию, используйте фильтры вкладки и возвращайтесь к недавно выбранным плиткам. Правая кнопка на плитке переключает отметку **Избранное**. В режиме **Правка** цифровые клавиши `1`–`9` выбирают первые видимые плитки. В режимах кисти её размер изменяют ползунком, клавишами `[` и `]` или `Alt` с колесом над картой.
+**Палитра.** Вкладки содержат местность, стены, двери, предметы, эффекты, свет и заклинания. Ищите по названию, используйте фильтры вкладки и возвращайтесь к недавно выбранным плиткам. Правая кнопка на плитке переключает отметку **Избранное**. Цифровые клавиши `1`–`9` выбирают первые видимые плитки. В режимах кисти её размер изменяют ползунком, клавишами `[` и `]` или `Alt` с колесом над картой.
 
 **Подготовка карты с нуля.** Выберите материал пола, нарисуйте **Комнату** и залейте её отдельным материалом. Соедините помещения дверями. Для протяжённой стены используйте **Линия по точкам**. Через меню клетки стены можно сделать проходной **Пролом**. Окно пропускает свет и перекрывает проход. Тайная дверь выглядит для игроков как стена, пока её не откроют.
 
@@ -54,7 +54,7 @@
 
 ### Ведение игры
 
-**Туман и двери.** Включите **Игра** и оставьте шторку закрытой, пока готовите первые открытые клетки. Левой кнопкой открывайте туман, с `Shift` скрывайте. В режиме **Показать комнату** щёлкните внутри ограждённой области. В сценах с именованными областями, например в демонстрационной таверне, раздел **Карта** открывает и закрывает их по названию. `1`–`3` управляют первыми тремя такими областями в режиме **Игра**. Подведите курсор к двери или воротам и нажмите `D`, чтобы открыть или закрыть их. У проёма есть и контекстное меню.
+**Туман и двери.** Выберите **Туман войны** (`F`) и оставьте шторку закрытой, пока готовите первые открытые клетки. Левой кнопкой открывайте туман, с `Shift` скрывайте. В режиме **Показать комнату** щёлкните внутри ограждённой области. В сценах с именованными областями, например в демонстрационной таверне, раздел **Карта** открывает и закрывает их по названию. `1`–`3` управляют первыми тремя такими областями при выбранном инструменте **Туман войны**. Подведите курсор к двери или воротам и нажмите `D`, чтобы открыть или закрыть их. У проёма есть и контекстное меню.
 
 **Свет и эффекты.** `N` переключает уличное освещение между днём, сумерками и темнотой. Свет от источника идёт вокруг препятствий в пределах своей дальности. Наружный свет попадает внутрь через окна, открытые двери, ворота и проломы. Костры, камины и лампы дают свет. Дым, мухи, птицы и ветер добавляют анимацию. Для явного переопределения освещённости нарисуйте световую зону.
 
@@ -119,7 +119,7 @@ The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 
 ### Map editor
 
-Pick a tool on the ribbon, then choose its mode. The side panel contains the minimap and palette. Hover over the ribbon for descriptions and shortcuts. `Tab` switches between **Правка** (Edit), which restores the last editing tool, and **Игра** (Play), which switches to fog control.
+Pick a tool on the ribbon, then choose its mode. The side panel contains the minimap and palette. Hover over the ribbon for descriptions and shortcuts.
 
 | Tool | Modes and controls |
 | --- | --- |
@@ -133,7 +133,7 @@ Pick a tool on the ribbon, then choose its mode. The side panel contains the min
 | **Туман войны** / Fog (`F`) | Reveal by brush or room. Hold `Shift` to hide using the same mode. The ribbon's eye buttons reveal or hide the entire map. |
 | **Заклинания** / Spells (`Z`) | Select Cast to aim an area, or Remove Spell to clear the area under the cursor. The trash button clears every active spell. |
 
-**Palette.** Tabs hold terrain, walls, doors, props, effects, lights and spells. Search by name, narrow the list with filters and revisit recent items. Right-click a tile to toggle its favorite flag. In Edit mode, `1`–`9` pick the first visible palette tiles. In brush modes, use the slider, `[` and `]`, or `Alt` + wheel to change brush size.
+**Palette.** Tabs hold terrain, walls, doors, props, effects, lights and spells. Search by name, narrow the list with filters and revisit recent items. Right-click a tile to toggle its favorite flag. `1`–`9` pick the first visible palette tiles. In brush modes, use the slider, `[` and `]`, or `Alt` + wheel to change brush size.
 
 **Build a map.** Choose a floor material and create a room with Wall Room. Use terrain fill to give the room a different floor. Connect rooms with doors and draw longer walls with Line. The wall context menu can open a walkable breach. Windows let light through and block movement. A closed secret door looks like a wall to players.
 
@@ -141,7 +141,7 @@ Pick a tool on the ribbon, then choose its mode. The side panel contains the min
 
 ### Run a session
 
-**Fog and doors.** Switch to **Игра** (Play) and keep the curtain closed while preparing the initial reveal. Left-click to reveal, or hold `Shift` to hide. In Room mode, click inside the enclosed area. For scenes with named fog areas, such as the sample tavern, open **Карта** (Map) to toggle them by name. In Play mode `1`–`3` toggle the first three named areas. Press `D` with the cursor over a door or gate, or use its context menu.
+**Fog and doors.** Select **Fog of war** (`F`) and keep the curtain closed while preparing the initial reveal. Left-click to reveal, or hold `Shift` to hide. In Room mode, click inside the enclosed area. For scenes with named fog areas, such as the sample tavern, open **Карта** (Map) to toggle them by name. With the fog tool selected `1`–`3` toggle the first three named areas. Press `D` with the cursor over a door or gate, or use its context menu.
 
 **Lighting and effects.** `N` cycles daylight, dusk and darkness outdoors. Light from a source reaches around obstacles within its radius. Outdoor light enters through windows, open doors, open gates and breaches. Campfires, fireplaces and lamps give off light. Smoke, flies, birds and wind add animation. Paint a light zone where you need to set the light level explicitly.
 

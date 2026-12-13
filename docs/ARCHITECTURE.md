@@ -153,7 +153,7 @@ constants and a few shared helpers. Submodules in `table/`:
 | `logo.rs` | logo on the start menu and on the closed curtain |
 | `window.rs` | GM window camera and size; opening the table window on the chosen monitor; following window sizes |
 | `settings.rs` | settings page input, native data-folder picker, and connected display inventory |
-| `input.rs` | keys (`key_of` maps the window's key codes to core's `Key`), left button fog brush, placing, right-button remove, the thin wrappers `apply`/`sync_tools`/`select_at` over `Session` |
+| `input.rs` | keys (`key_of` maps the window's key codes to core's `Key`), left button fog brush, placing, right-button remove, the thin wrappers `apply` and `select_at` over `Session` |
 | `draw.rs` | the table's map, tiles, doors, wall lines, props, grid, GM props, note marks, water flow |
 | `terrain.rs` | terrain edges with sand along animated water and rotated walls. Each window reuses up to 16 atlas textures. CPU source samples retain RGB at overlay-column resolution and all rows for rotated walls. Slots used by the current redraw stay pinned. The table uses only revealed cells |
 | `map_view.rs` wall contours | the GM walls layer clips the shared masonry silhouette to the viewport and draws it above terrain, below doors and shading |
@@ -266,7 +266,7 @@ closes the curtain, switches to `Screen::Edit`.
 On the campaign screen and the live map, the Scenes panel draws and hit-tests the same
 ordered rows from `campaign_panel::rows`. **All locations** is a static heading below
 **For today**. Searching filters the locations, and an empty campaign has its own message.
-Continue opens the saved current campaign copy directly in game mode behind the closed curtain.
+Continue opens the saved current campaign copy in the GM editor with the Terrain tool selected behind the closed curtain.
 A campaign without a surviving current copy has no Continue button. Browsing a location
 (including Previous location) sets a GM-only
 selection. The central private preview fits the full map and outlines the entry viewport using calibrated whole cells and its quarter turn.

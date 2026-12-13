@@ -63,7 +63,6 @@ Download and run the Windows x64 setup EXE, connect the TV in **Extend** mode, t
 | `M`, `W`, `O` | Местность, стены, двери | Terrain, Walls, Doors |
 | `P`, `E`, `L` | Предметы, эффекты, свет | Props, Effects, Light |
 | `F`, `Z` | Туман войны, заклинания | Fog of War, Spells |
-| `Tab` | Переключить **Правка** и **Игра** | Switch between editing and play |
 | `Space` | Открыть или закрыть шторку | Toggle the player curtain |
 | Стрелки / Arrow keys | Сдвинуть вид на столе | Pan the player table view |
 | `Page Up` / `Page Down` | Выбрать соседний этаж в окне мастера | Select the adjacent floor in the GM window |
@@ -75,8 +74,8 @@ Download and run the Windows x64 setup EXE, connect the TV in **Extend** mode, t
 | `D` | Открыть / закрыть дверь или ворота под курсором | Toggle the door or gate under the cursor |
 | `R` | Повернуть объект при переносе или установке | Rotate the object being carried or placed |
 | `N` | Сменить уличное освещение | Cycle ambient outdoor lighting |
-| `1`–`9` | В **Правке** выбрать видимую плитку палитры | Pick a visible palette item in Edit mode |
-| `1`–`3` | В **Игре** переключить первые именованные области тумана, если они есть в сцене | Toggle the first named fog areas, when present, in Play mode |
+| `1`–`9` | Выбрать видимую плитку палитры | Pick a visible palette item |
+| `1`–`3` | С инструментом **Туман войны** переключить первые именованные области тумана, если они есть в сцене | Toggle the first named fog areas, when present, with the Fog of war tool |
 | `Esc` | Закрыть меню, отменить текущий жест, очистить маршрут или вернуться из показа изображения | Close a menu, cancel the current action, clear the route or exit the image view |
 | `Ctrl+S` / `Ctrl+Z` | Сохранить сцену / отменить правку | Save the scene / undo an edit |
 | `Enter` / `Esc` | Подтвердить / отменить диалог | Confirm / cancel a dialog |
@@ -85,7 +84,7 @@ Download and run the Windows x64 setup EXE, connect the TV in **Extend** mode, t
 
 | Действие / Input | Окно мастера / GM window |
 | --- | --- |
-| Левая кнопка / Left click | Открыть карточку сцены или использовать активный инструмент. В **Игре** открывает туман / Open a scene tile or use the active tool. In Play mode, reveal fog |
+| Левая кнопка / Left click | Открыть карточку сцены или использовать активный инструмент. Инструмент **Туман войны** открывает клетки / Open a scene tile or use the active tool. With the Fog of war tool, reveal cells |
 | `Shift` + левая / Left click | В режимах тумана скрывает клетки / Hide cells in fog modes |
 | Правая кнопка / Right click | Меню клетки. На плитке палитры переключает избранное / Cell menu. On a palette tile, toggle favorite |
 | `Shift` + правая / Right click | Удалить предмет под курсором / Remove the prop under the cursor |

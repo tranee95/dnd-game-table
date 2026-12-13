@@ -149,7 +149,7 @@ pub struct Session {
 impl Session {
     #[must_use]
     pub fn new(scene: Scene, viewport: Viewport) -> Self {
-        Self {
+        let mut session = Self {
             table_floor: scene.active_floor(),
             scene,
             show_lower_floor: false,
@@ -199,7 +199,9 @@ impl Session {
             showing_image: false,
             active_handout: None,
             refused: (Vec::new(), 0.0),
-        }
+        };
+        session.sync_tools();
+        session
     }
 
     /// Puts a scene on the table: the view as given, the left button drawing it, spells
@@ -225,8 +227,7 @@ impl Session {
         self.inactive_floor_spells.clear();
         self.showing_image = false;
         self.active_handout = None;
-        self.editing = true;
-        self.placing = None;
+        self.tools.set_tool(ToolKind::Terrain);
         self.stroke_start = None;
         self.brush_last = None;
         self.look = 0;
@@ -234,6 +235,7 @@ impl Session {
         self.save_note = None;
         self.spells.clear();
         self.armed_spell = None;
+        self.sync_tools();
     }
 
     #[must_use]
@@ -549,13 +551,6 @@ impl Session {
         self.carrying = None;
         let before = self.tools.mode();
         match command {
-            Command::ToggleEditor => {
-                let game = self.tools.in_game();
-                self.tools.set_game(!game);
-            }
-            Command::FogMode | Command::DrawMode => {
-                self.tools.set_game(matches!(command, Command::FogMode));
-            }
             Command::SetToolKind(tool) => self.tools.set_tool(tool),
             Command::SetMode(mode) => self.tools.set_mode(mode),
             Command::ArmProp => self.tools.set_mode(Mode::PropPlace),
@@ -650,7 +645,7 @@ impl Session {
         pack: Option<&TexturePack>,
     ) -> Option<Growth> {
         let grid = self.scene.grid();
-        if !self.scene.auto_expand || self.tools.in_game() {
+        if !self.scene.auto_expand {
             return None;
         }
         let action = self.tools.mode().spec().action;
@@ -1498,10 +1493,7 @@ impl Session {
             | Command::ZoomIn
             | Command::ZoomOut
             | Command::ZoomFit => self.view_wants.push(command),
-            Command::ToggleEditor
-            | Command::FogMode
-            | Command::DrawMode
-            | Command::ArmSelect
+            Command::ArmSelect
             | Command::ArmErase
             | Command::ArmProp
             | Command::ArmEffect(_)
@@ -2054,16 +2046,15 @@ mod tests {
     }
 
     #[test]
-    fn the_edit_and_play_switch_flips() {
+    fn new_and_reopened_scenes_start_with_the_terrain_tool() {
         let mut s = session();
-        assert!(
-            s.tools.in_game(),
-            "a session starts with the fog of war in hand"
-        );
-        s.apply(None, Command::ToggleEditor);
-        assert!(!s.tools.in_game());
-        s.apply(None, Command::ToggleEditor);
-        assert!(s.tools.in_game());
+        assert_eq!(s.tools.tool(), ToolKind::Terrain);
+        assert!(s.editing);
+        s.apply(None, Command::SetToolKind(ToolKind::Fog));
+        assert_eq!(s.tools.tool(), ToolKind::Fog);
+        s.open_scene(s.scene.clone(), s.viewport);
+        assert_eq!(s.tools.tool(), ToolKind::Terrain);
+        assert!(s.editing);
     }
 
     #[test]

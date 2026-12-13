@@ -67,7 +67,7 @@ use self::draw::{
     redraw_tiles, smooth_cell_image,
 };
 use self::editor::grow_map;
-use self::input::{apply, handle_keys, paint_fog, place_on_click, remove_props, sync_tools};
+use self::input::{apply, handle_keys, paint_fog, place_on_click, remove_props};
 use self::status::{GmStatus, update_gm_status};
 use self::window::{follow_gm_size, follow_table_size, open_table_window, setup_gm_window};
 pub(crate) use library::Screen;
