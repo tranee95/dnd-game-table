@@ -271,10 +271,10 @@ pub(super) fn answer_dialog(ctx: &mut Ctx, yes: bool) {
     match dialog {
         Dialog::NewScene(mut draft) => {
             let name = draft.name.trim();
-            if let Some(grid) = new_scene_size(&draft.size)
+            if let Some(grid) = new_scene_size(&draft.width, &draft.height)
                 && !name.is_empty()
             {
-                new_scene(ctx, name, grid);
+                new_scene(ctx, name, grid, draft.auto_expand);
             } else {
                 if name.is_empty() {
                     draft.focus = SceneField::Name;
@@ -520,8 +520,9 @@ pub(super) fn show_campaign_scene(ctx: &mut Ctx, now: f64) -> bool {
 }
 
 /// Makes an empty scene under a free name, saves it and opens it.
-fn new_scene(ctx: &mut Ctx, name: &str, grid: GridSize) {
+fn new_scene(ctx: &mut Ctx, name: &str, grid: GridSize, auto_expand: bool) {
     let mut scene = Scene::new(name, grid, ThemeId(0));
+    scene.auto_expand = auto_expand;
     // A new scene is built in the open; the GM hides parts of it for the players later.
     scene.fog_mut().set_all(grid, true);
     scene.ambient = LightLevel::Bright;

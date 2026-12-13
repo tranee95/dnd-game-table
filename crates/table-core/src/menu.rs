@@ -37,6 +37,7 @@ pub enum Command {
     TurnProp,
     /// Switches the left button between fog and drawing the scene.
     ToggleEditor,
+    ToggleAutoExpand,
     /// The left button opens and hides fog.
     FogMode,
     /// The left button draws the scene.

@@ -650,7 +650,7 @@ impl Session {
         pack: Option<&TexturePack>,
     ) -> Option<Growth> {
         let grid = self.scene.grid();
-        if self.tools.in_game() {
+        if !self.scene.auto_expand || self.tools.in_game() {
             return None;
         }
         let action = self.tools.mode().spec().action;
@@ -1449,6 +1449,12 @@ impl Session {
                 // Anything but a door is left as it is.
                 let _ = self.scene.toggle_door(cell);
             }
+            Command::ToggleAutoExpand => {
+                self.finish_edit();
+                self.begin_edit();
+                self.scene.auto_expand = !self.scene.auto_expand;
+                self.finish_edit();
+            }
             Command::NextLight => {
                 self.scene.ambient = match self.scene.ambient {
                     LightLevel::Dark => LightLevel::Dim,
@@ -1795,6 +1801,28 @@ mod tests {
     use crate::grid::GridSize;
     use crate::scene::{Blocks, NewObject};
     use crate::viewport::ScreenSize;
+
+    #[test]
+    fn scene_menu_can_disable_and_restore_edge_growth() {
+        let mut s = session();
+        s.apply(None, Command::SetMode(Mode::TerrainBrush));
+        let menus = crate::toolbar::menu_bar(&s.scene, &crate::menu::MenuInfo::default());
+        let toggle = menus[2]
+            .entries
+            .iter()
+            .find(|entry| entry.label.contains("Авторасширение"))
+            .and_then(|entry| entry.command)
+            .expect("scene menu must offer automatic expansion");
+        let grid = s.scene.grid();
+        s.apply(None, toggle);
+        assert!(s.expand_for_edit((0, 0), None).is_none());
+        assert_eq!(s.scene.grid(), grid);
+        s.apply(None, Command::Undo);
+        assert!(s.scene.auto_expand);
+        s.apply(None, toggle);
+        s.apply(None, toggle);
+        assert!(s.expand_for_edit((0, 0), None).is_some());
+    }
 
     #[test]
     fn a_brush_makes_room_at_the_edge_and_undo_restores_the_map() {

@@ -218,6 +218,9 @@ fn campaign_creation_edits_only_the_campaign_copy() {
                 panic!("expected the new scene dialog");
             };
             draft.name = "New location".to_owned();
+            draft.width = "17".into();
+            draft.height = "8".into();
+            draft.auto_expand = false;
             let yes = library
                 .dialog
                 .as_ref()
@@ -237,6 +240,10 @@ fn campaign_creation_edits_only_the_campaign_copy() {
                 assert!(table.session.curtain.is_closed());
                 assert!(table.session.in_campaign);
                 let original = table.session.scene.clone();
+                if button == RegistryButton::NewScene {
+                    assert_eq!((original.grid().cols(), original.grid().rows()), (17, 8));
+                    assert!(!original.auto_expand);
+                }
                 table.session.scene.name = "Edited copy".to_owned();
                 assert!(super::write_open_scene(&mut library, &mut table, 0.0));
                 let saved = load_campaigns(&library.campaigns_dir).0;

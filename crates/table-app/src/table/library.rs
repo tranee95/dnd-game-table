@@ -164,18 +164,33 @@ pub(super) enum Dialog {
     },
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct NewScene {
     pub name: String,
-    pub size: String,
+    pub width: String,
+    pub height: String,
+    pub auto_expand: bool,
     pub focus: SceneField,
     pub invalid: bool,
+}
+
+impl Default for NewScene {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            width: String::new(),
+            height: String::new(),
+            auto_expand: true,
+            focus: SceneField::Name,
+            invalid: false,
+        }
+    }
 }
 
 impl Dialog {
     pub fn rects(&self, w: f32, h: f32) -> (TileRect, [(bool, TileRect); 2]) {
         let height = match self {
-            Self::NewScene(_) => 250.0,
+            Self::NewScene(_) => 290.0,
             Self::FloorPreview => 370.0,
             _ => 200.0,
         };
@@ -210,7 +225,9 @@ impl Dialog {
                 scene.invalid = false;
                 Some(match scene.focus {
                     SceneField::Name => &mut scene.name,
-                    SceneField::Size => &mut scene.size,
+                    SceneField::Width => &mut scene.width,
+                    SceneField::Height => &mut scene.height,
+                    SceneField::AutoExpand => return None,
                 })
             }
             Self::FloorValue { text, error, .. } => {
@@ -1038,8 +1055,9 @@ fn type_keys(
             KeyCode::Tab if matches!(library.dialog, Some(Dialog::NewScene(_))) => {
                 if let Some(Dialog::NewScene(scene)) = &mut library.dialog {
                     scene.focus = match scene.focus {
-                        SceneField::Name => SceneField::Size,
-                        SceneField::Size => SceneField::Name,
+                        SceneField::Name => SceneField::Width,
+                        SceneField::Width => SceneField::Height,
+                        SceneField::Height | SceneField::AutoExpand => SceneField::Name,
                     };
                 }
             }
@@ -1493,6 +1511,9 @@ fn click(
         Some(Hover::SceneField(field)) => {
             if let Some(Dialog::NewScene(draft)) = &mut ctx.library.dialog {
                 draft.focus = field;
+                if field == SceneField::AutoExpand {
+                    draft.auto_expand = !draft.auto_expand;
+                }
             }
         }
         Some(Hover::MenuItem(i)) => {

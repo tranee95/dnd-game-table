@@ -46,7 +46,7 @@ Session and keys
 - The Props tool's Undergrowth mode uses `placement::undergrowth` for both preview and placement.
   It offers four densities and permits all vegetation to overlap. A repeated brush
   stroke skips existing vegetation anchors.
-- Building tools grow the grid when the cursor or the tool's footprint reaches an edge.
+- When scene auto-expansion is enabled, building tools grow the grid when the cursor or the tool's footprint reaches an edge.
   `Session::expand_for_edit` caps each side at 1000 cells, remaps the active stroke and other
   cell coordinates, and records the growth with the edit for Ctrl+Z. New cells start hidden
   on the table. The GM view follows the stroke, and redraw resizes cell textures from the grid.
@@ -257,7 +257,7 @@ gameplay audio transitions.
 
 Screens: `Screen` decides which systems run. `Start` and library screens draw with
 `library_draw`; `Edit` shows the map and tools (`in_edit` run condition).
-The registry's **New scene** dialog focuses the required title before the dimensions field.
+The registry's **New scene** dialog focuses the required title before separate width and height fields. Empty sides default independently to 30 and 20 cells. The auto-expansion checkbox starts enabled and the editor’s Scene menu can toggle it later.
 Creation saves the entered title and chooses a free filename. The saved tile's
 **Rename…** action updates the title in that file, preserving the registry key used by campaigns.
 
@@ -317,7 +317,7 @@ Playback state starts empty on launch and is outside the scene and campaign form
 ## Saved data
 
 Everything is RON text, written atomically (`files::atomic_write`), with a `format` number
-(`SCENE_FORMAT` 13, `CAMPAIGN_FORMAT` 16). A scene stores a shared grid and independent
+(`SCENE_FORMAT` 14, `CAMPAIGN_FORMAT` 17). Older files enable auto-expansion for each scene. A scene stores the expansion flag, a shared grid and independent
 floor maps with names, elevations and ceilings. Grid growth shifts all floors together.
 Older supported standalone and embedded scenes become one floor at 0 ft with a 10 ft ceiling.
 Standalone format 6 belongs to the experimental large-map build and is refused.

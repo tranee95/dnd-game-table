@@ -454,6 +454,7 @@ pub struct Scene {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) stairs: Vec<Stair>,
     pub name: String,
+    pub auto_expand: bool,
     pub theme: ThemeId,
     grid: GridSize,
     floors: Vec<Arc<FloorMap>>,
@@ -470,6 +471,7 @@ impl Scene {
     #[must_use]
     pub fn same_content(&self, other: &Self) -> bool {
         self.name == other.name
+            && self.auto_expand == other.auto_expand
             && self.theme == other.theme
             && self.grid == other.grid
             && self.stairs == other.stairs
@@ -485,6 +487,8 @@ struct SceneIn {
     #[serde(default)]
     stairs: Vec<Stair>,
     name: String,
+    #[serde(default = "default_auto_expand")]
+    auto_expand: bool,
     theme: ThemeId,
     grid: GridSize,
     #[serde(default, deserialize_with = "present")]
@@ -511,6 +515,10 @@ struct SceneIn {
     fog: Fog,
     #[serde(default)]
     effects: Vec<PlacedEffect>,
+}
+
+const fn default_auto_expand() -> bool {
+    true
 }
 
 fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
@@ -549,6 +557,7 @@ impl TryFrom<SceneIn> for Scene {
         Ok(Self {
             stairs: data.stairs,
             name: data.name,
+            auto_expand: data.auto_expand,
             theme: data.theme,
             grid: data.grid,
             floors,
@@ -640,6 +649,7 @@ impl Scene {
         Self {
             stairs: Vec::new(),
             name: name.into(),
+            auto_expand: default_auto_expand(),
             theme,
             grid,
             floors: vec![Arc::new(FloorMap::empty(grid))],
