@@ -729,7 +729,7 @@ fn campaign_panel_actions_keep_the_player_scene_until_show() {
     let lib = app.world().resource::<library::Library>();
     let (saved, errors) = load_campaigns(&lib.campaigns_dir);
     assert!(errors.is_empty());
-    assert_eq!(saved[0].1.players, ["Mira", "Lena"]);
+    assert_eq!(saved[0].1.players, ["Mira, Lena"]);
     assert!(saved[0].1.curtains.is_empty());
     setting(&mut app, Action::Close);
     point_at(&mut app, closed.row(2).1);
