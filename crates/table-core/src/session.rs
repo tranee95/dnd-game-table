@@ -650,7 +650,7 @@ impl Session {
         pack: Option<&TexturePack>,
     ) -> Option<Growth> {
         let grid = self.scene.grid();
-        if self.tools.in_game() {
+        if !self.scene.auto_expand || self.tools.in_game() {
             return None;
         }
         let action = self.tools.mode().spec().action;
@@ -1449,6 +1449,7 @@ impl Session {
                 // Anything but a door is left as it is.
                 let _ = self.scene.toggle_door(cell);
             }
+            Command::ToggleAutoExpand => self.scene.auto_expand = !self.scene.auto_expand,
             Command::NextLight => {
                 self.scene.ambient = match self.scene.ambient {
                     LightLevel::Dark => LightLevel::Dim,
@@ -1801,7 +1802,9 @@ mod tests {
         let mut s = session();
         s.apply(None, Command::SetMode(Mode::TerrainBrush));
         let menus = crate::toolbar::menu_bar(&s.scene, &Default::default());
-        let toggle = menus[2].entries.iter()
+        let toggle = menus[2]
+            .entries
+            .iter()
             .find(|entry| entry.label.contains("Авторасширение"))
             .and_then(|entry| entry.command)
             .expect("scene menu must offer automatic expansion");

@@ -101,6 +101,13 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     let mut scene_menu = Menu(Vec::new());
     scene_menu.scene_section(scene, None, info.in_campaign);
     scene_menu.0.push(entry(
+        mark(
+            scene.auto_expand,
+            crate::tr!("Авторасширение сцены", "Auto-expand scene"),
+        ),
+        Command::ToggleAutoExpand,
+    ));
+    scene_menu.0.push(entry(
         crate::screens::FloorAction::Rename.title().to_owned(),
         Command::FloorAction(crate::screens::FloorAction::Rename),
     ));

@@ -25,7 +25,7 @@
 
 ### Реестр сцен
 
-- В окне **Новая сцена** введите название и размеры в клетках, например `42×28`. Если оставить поле размеров пустым, получится карта 30 × 20. Допустимо от 1 до 1000 клеток по каждой стороне. Новая сцена начинается с открытой маской тумана и дневным уличным светом. Перед игрой настройте туман и проверьте вид на столе.
+- В окне **Новая сцена** введите название, ширину и высоту в отдельных полях. Пустая ширина означает 30 клеток, пустая высота — 20. Галочка **Авторасширение сцены** разрешает карте расти при строительстве у края. Её можно изменить позже в меню **Сцена**. Допустимо от 1 до 1000 клеток по каждой стороне. Новая сцена начинается с открытой маской тумана и дневным уличным светом. Перед игрой настройте туман и проверьте вид на столе.
 - По карточке щёлкните, чтобы открыть сцену. Правая кнопка показывает действия **Открыть**, **Переименовать**, **Теги** и **Удалить**. Указывайте несколько тегов через запятую. В поиск можно вводить название или тему. Запрос вида `#таверна` ищет точный тег.
 - Кнопка **Импорт…** в реестре и в окне выбора сцены для кампании добавляет локальные файлы `.ron`. Чтобы передать свою сцену другому мастеру, скопируйте её `.ron` из каталога сцен. Показанное игрокам изображение и его маркеры входят в файл сцены.
 - Удалённая сцена перемещается в **Корзину**. Откройте её, вызовите меню карточки и выберите **Восстановить**. `Esc` закрывает открытый диалог или меню и помогает вернуться на предыдущий экран.
@@ -112,7 +112,7 @@ The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 
 ### Scene library
 
-- **Новая сцена** (New Scene) asks for a name and the map dimensions in cells. Enter a size such as `42×28`, or leave the size blank for 30 × 20. Each side can be 1 to 1000 cells. A new scene starts with its fog mask revealed and ambient outdoor lighting set to daylight. Set up fog before showing the map.
+- **Новая сцена** (New Scene) asks for a name and the map dimensions in cells. Enter width and height separately. A blank width defaults to 30 cells and a blank height to 20. **Auto-expand scene** allows building tools to grow the map at its edges. You can change this later in the **Scene** menu. Each side can be 1 to 1000 cells. A new scene starts with its fog mask revealed and ambient outdoor lighting set to daylight. Set up fog before showing the map.
 - Click a scene tile to open it. Right-click for Open, Rename, Tags and Delete. Separate tags with commas. Search by name, theme or tag. A query such as `#tavern` matches an exact tag.
 - **Импорт…** (Import) in the scene library or campaign scene picker adds local `.ron` files. To share a scene, copy its `.ron` file from the scene directory. The file includes any player image and its markers.
 - Deleted scenes move to **Корзина** (Trash). Open it and choose **Восстановить** (Restore) from a tile menu. `Esc` dismisses a dialog or menu and can take you back from a library screen.

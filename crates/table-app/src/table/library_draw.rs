@@ -1038,7 +1038,7 @@ fn draw_dialog(pen: &mut Pen, library: &Library) {
 }
 
 fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene) {
-    let [(_, name), (_, size)] = new_scene_fields(r);
+    let [(_, name), (_, width), (_, height), (_, toggle)] = new_scene_fields(r);
     pen.text(
         crate::tr!("Название сцены", "Scene name"),
         name.x,
@@ -1049,20 +1049,36 @@ fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene) {
     );
     draw_field(pen, name, &draft.name, "", draft.focus == SceneField::Name);
     let (cols, rows) = table_core::screens::DEFAULT_SCENE_SIZE;
+    for (rect, field, value, default, label) in [
+        (
+            width,
+            SceneField::Width,
+            &draft.width,
+            cols,
+            crate::tr!("Ширина в клетках", "Width in cells"),
+        ),
+        (
+            height,
+            SceneField::Height,
+            &draft.height,
+            rows,
+            crate::tr!("Высота в клетках", "Height in cells"),
+        ),
+    ] {
+        pen.text(label, rect.x, rect.y - 9.0, 13.0, DIM, Anchor::CENTER_LEFT);
+        draw_field(pen, rect, value, &default.to_string(), draft.focus == field);
+    }
+    let focused = draft.focus == SceneField::AutoExpand;
+    pen.rect(toggle, if focused { BUTTON } else { BACK }, 32.0);
+    let mark = if draft.auto_expand { "[x]" } else { "[ ]" };
+    let label = crate::tr!("Авторасширение сцены", "Auto-expand scene");
     pen.text(
-        crate::tr!("Ширина × высота в клетках", "Width × height in cells"),
-        size.x,
-        size.y - 9.0,
-        13.0,
-        DIM,
+        &format!("{mark}  {label}"),
+        toggle.x + 10.0,
+        toggle.y + toggle.h / 2.0,
+        15.0,
+        TEXT,
         Anchor::CENTER_LEFT,
-    );
-    draw_field(
-        pen,
-        size,
-        &draft.size,
-        &format!("{cols} × {rows}"),
-        draft.focus == SceneField::Size,
     );
     if draft.invalid {
         let max = table_core::grid::MAX_SIDE;
@@ -1074,7 +1090,14 @@ fn draw_new_scene_fields(pen: &mut Pen, r: TileRect, draft: &NewScene) {
                 "Sides must be 1–{max} cells"
             )
         };
-        pen.text(&hint, size.x, size.y + 46.0, 12.0, DIM, Anchor::CENTER_LEFT);
+        pen.text(
+            &hint,
+            toggle.x,
+            toggle.y + 46.0,
+            12.0,
+            DIM,
+            Anchor::CENTER_LEFT,
+        );
     }
 }
 
