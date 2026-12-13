@@ -7,7 +7,7 @@ use bevy::image::{CompressedImageFormats, ImageSampler, ImageType};
 use bevy::prelude::*;
 use table_core::logo::curtain_logo;
 
-use super::library::TableCover;
+use super::library::{Opened, Screen, TableCover};
 use super::{TABLE_LAYER, Table};
 
 /// The picture lives inside the program, so it shows wherever the program is copied.
@@ -63,7 +63,13 @@ pub(super) fn load_logo(mut commands: Commands, mut images: ResMut<Assets<Image>
 }
 
 /// Keeps the logo in the middle of the table screen, upright and sized to the screen.
+#[allow(clippy::too_many_arguments, clippy::cast_precision_loss)]
 pub(super) fn place_curtain_logo(
+    screen: Res<super::library::Screen>,
+    library: Res<super::library::Library>,
+    mut cached: Local<Option<std::sync::Arc<super::image_board::Picture>>>,
+    mut shared: ResMut<super::image_board::SharedPictures>,
+    mut images: ResMut<Assets<Image>>,
     table: Res<Table>,
     logo: Option<Res<Logo>>,
     windows: Query<&Window>,
@@ -76,12 +82,42 @@ pub(super) fn place_curtain_logo(
         return;
     };
     // The camera turns with the map; the logo turns with it and so stays upright.
-    let (w, h) = curtain_logo(window.width(), window.height(), logo.size);
+    let campaign = match (*screen, &library.open) {
+        (Screen::Campaign, _) => library.current_campaign().map(|(_, campaign)| campaign),
+        (Screen::Edit, Some(Opened::Campaign { file, .. })) => {
+            super::handouts::campaign(&library, file)
+        }
+        _ => None,
+    };
+    match campaign.and_then(|campaign| campaign.curtain.as_ref()) {
+        Some(board)
+            if !cached
+                .as_ref()
+                .is_some_and(|picture| picture.matches(board)) =>
+        {
+            *cached = Some(shared.get(&mut images, board));
+        }
+        None => *cached = None,
+        Some(_) => {}
+    }
+    let room = (window.width(), window.height());
+    let (image, (w, h)) = cached
+        .as_ref()
+        .and_then(|p| {
+            Some((
+                p.texture.as_ref()?,
+                table_core::logo::fit((p.size[0] as f32, p.size[1] as f32), room),
+            ))
+        })
+        .unwrap_or_else(|| (&logo.image, curtain_logo(room.0, room.1, logo.size)));
     let at = Vec3::new(camera.translation.x, camera.translation.y, Z_CURTAIN_LOGO);
     for (mut transform, mut sprite) in &mut logos {
         if transform.translation != at || transform.rotation != camera.rotation {
             transform.translation = at;
             transform.rotation = camera.rotation;
+        }
+        if sprite.image != *image {
+            sprite.image = image.clone();
         }
         let size = Some(Vec2::new(w, h));
         if sprite.custom_size != size {

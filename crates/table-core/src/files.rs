@@ -43,7 +43,8 @@ pub const SCENE_FORMAT: u32 = 14;
 /// Format 15 applies the floor migration to live and trashed scene copies.
 /// Format 16 preserves roof and railing finishes in embedded scenes.
 /// Format 17 stores automatic expansion in embedded scenes.
-pub const CAMPAIGN_FORMAT: u32 = 17;
+/// Format 18 adds an optional campaign curtain. Older files default to the logo.
+pub const CAMPAIGN_FORMAT: u32 = 18;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -509,8 +510,8 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 17", "format: 18")),
-            Err(FileError::Newer { found: 18, .. })
+            campaign_from_ron(&text.replace("format: 18", "format: 19")),
+            Err(FileError::Newer { found: 19, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
@@ -541,12 +542,12 @@ mod tests {
     }
 
     #[test]
-    fn campaigns_are_written_as_format_17_and_format_1_still_loads() {
+    fn campaigns_are_written_as_format_18_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 17"), "{text}");
+        assert!(text.contains("format: 18"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 17", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 18", "format: 1")).unwrap(),
             c
         );
     }

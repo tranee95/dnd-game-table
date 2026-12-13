@@ -52,6 +52,8 @@ pub struct Campaign {
     pub(crate) saved_revision: crate::store::SavedRevision,
     pub name: String,
     pub players: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curtain: Option<crate::image_board::ImageBoard>,
     scenes: Vec<CampaignScene>,
     #[serde(default)]
     trash: Vec<CampaignScene>,
@@ -112,6 +114,7 @@ impl Campaign {
             saved_revision: crate::store::SavedRevision::default(),
             name: name.into(),
             players: Vec::new(),
+            curtain: None,
             scenes: Vec::new(),
             trash: Vec::new(),
             journal: Vec::new(),
@@ -368,6 +371,13 @@ impl Campaign {
     /// # Errors
     /// A message when ids repeat, the current scene is missing, or a scene is invalid.
     pub fn validate(&self) -> Result<(), String> {
+        if self
+            .curtain
+            .as_ref()
+            .is_some_and(|image| !image.valid() || !image.markers().is_empty())
+        {
+            return Err("invalid campaign curtain image".into());
+        }
         let active: std::collections::HashSet<_> = self.scenes.iter().map(|copy| copy.id).collect();
         let mut ids = active.clone();
         if ids.len() != self.scenes.len() || self.trash.iter().any(|copy| !ids.insert(copy.id)) {

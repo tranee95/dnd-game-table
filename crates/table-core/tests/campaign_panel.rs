@@ -314,5 +314,10 @@ fn campaign_curtain_migrates_round_trips_and_resets() {
     campaign.curtain = Some(image.clone());
     let mut loaded = campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap();
     assert_eq!(loaded.curtain.take(), Some(image));
-    assert!(campaign_from_ron(&campaign_to_ron(&loaded).unwrap()).unwrap().curtain.is_none());
+    assert!(
+        campaign_from_ron(&campaign_to_ron(&loaded).unwrap())
+            .unwrap()
+            .curtain
+            .is_none()
+    );
 }

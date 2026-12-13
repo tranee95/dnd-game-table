@@ -437,7 +437,19 @@ pub fn campaign_buttons(width: f32, can_continue: bool) -> Vec<(CampaignButton, 
     buttons
 }
 
-/// The tile menu of a campaign, or of a scene in one.
+/// Settings available from a campaign's tile in the registry.
+#[must_use]
+pub fn campaign_settings_actions() -> Vec<TileAction> {
+    vec![
+        TileAction::Open,
+        TileAction::Rename,
+        TileAction::ChooseCurtain,
+        TileAction::ResetCurtain,
+        TileAction::Delete,
+    ]
+}
+
+/// The tile menu of a scene copy.
 #[must_use]
 pub fn campaign_tile_actions() -> Vec<TileAction> {
     vec![TileAction::Open, TileAction::Rename, TileAction::Delete]
@@ -489,6 +501,8 @@ pub fn tiles_below_header(
 /// What the right button's menu on a tile offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TileAction {
+    ChooseCurtain,
+    ResetCurtain,
     Open,
     Rename,
     Tags,
@@ -502,6 +516,10 @@ impl TileAction {
         match self {
             Self::Open => crate::tr!("Открыть", "Open"),
             Self::Rename => crate::tr!("Переименовать…", "Rename…"),
+            Self::ChooseCurtain => crate::tr!("Изображение шторки…", "Choose curtain image…"),
+            Self::ResetCurtain => {
+                crate::tr!("Вернуть стандартную шторку", "Restore default curtain")
+            }
             Self::Tags => crate::tr!("Теги…", "Tags…"),
             Self::Delete => crate::tr!("Удалить…", "Delete…"),
             Self::Restore => crate::tr!("Вернуть из корзины", "Restore from trash"),

@@ -56,6 +56,48 @@ pub(super) fn poll_picker(library: &mut Library) -> bool {
     import_files(library, &got)
 }
 
+type CurtainResult = Option<Result<table_core::image_board::ImageBoard, String>>;
+pub(super) struct CurtainPicker {
+    file: String,
+    receiver: Mutex<std::sync::mpsc::Receiver<CurtainResult>>,
+}
+
+fn start_curtain_picker(library: &mut Library, file: String) {
+    let (send, receive) = std::sync::mpsc::channel();
+    library.curtain_picker = Some(CurtainPicker {
+        file,
+        receiver: Mutex::new(receive),
+    });
+    std::thread::spawn(move || {
+        let result = rfd::FileDialog::new()
+            .set_title(crate::tr!(
+                "Выбрать изображение шторки",
+                "Choose curtain image"
+            ))
+            .add_filter("PNG / JPEG", &["png", "jpg", "jpeg"])
+            .pick_file()
+            .map(|path| super::image_board::load_handout(&path));
+        let _ = send.send(result);
+    });
+}
+
+pub(super) fn poll_curtain(library: &mut Library) {
+    let Some(picker) = &library.curtain_picker else {
+        return;
+    };
+    let result = picker.receiver.lock().ok().map(|r| r.try_recv());
+    if matches!(result, Some(Err(TryRecvError::Empty))) {
+        return;
+    }
+    let file = picker.file.clone();
+    library.curtain_picker = None;
+    if let Some(Ok(Some(result))) = result {
+        library.notice = result
+            .and_then(|image| update_campaign(library, &file, |c| c.curtain = Some(image)))
+            .err();
+    }
+}
+
 /// Copies scene files into the registry after checking them, and says what came in.
 pub(super) fn import_files(library: &mut Library, files: &[PathBuf]) -> bool {
     if files.is_empty() {
@@ -735,6 +777,11 @@ fn campaign_tile(ctx: &mut Ctx, action: TileAction, file: &str) {
             library.scroll = 0.0;
             navigate(library, ctx.screen, Nav::open_campaign);
         }
+        TileAction::ChooseCurtain => start_curtain_picker(library, file),
+        TileAction::ResetCurtain => {
+            library.notice =
+                update_campaign(library, &file, |campaign| campaign.curtain = None).err();
+        }
         TileAction::Rename => library.dialog = Some(Dialog::RenameCampaign { file, text: name }),
         TileAction::Delete => library.dialog = Some(Dialog::DeleteCampaign { file, name }),
         TileAction::Tags | TileAction::Restore => {}
@@ -754,7 +801,10 @@ fn copy_tile(ctx: &mut Ctx, action: TileAction, id: CampaignSceneId) {
         TileAction::Open => super::campaign_panel::select(ctx.library, id),
         TileAction::Rename => ctx.library.dialog = Some(Dialog::RenameCopy { id, text: name }),
         TileAction::Delete => ctx.library.dialog = Some(Dialog::RemoveCopy { id, name }),
-        TileAction::Tags | TileAction::Restore => {}
+        TileAction::Tags
+        | TileAction::Restore
+        | TileAction::ChooseCurtain
+        | TileAction::ResetCurtain => {}
     }
 }
 
