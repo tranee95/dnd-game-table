@@ -6,6 +6,27 @@ use table_core::{
 };
 
 #[test]
+fn card_folder_menu_reaches_every_destination_in_a_short_window() {
+    use table_core::screens::{FolderChoice, folder_choices};
+    let mut reached = Vec::new();
+    for page in 0..4 {
+        let rows = folder_choices(40, page, 448.0);
+        assert!(rows.len() <= 14);
+        assert_eq!(rows.first(), Some(&FolderChoice::Unfiled));
+        if page > 0 {
+            assert!(rows.contains(&FolderChoice::Previous(page - 1)));
+        }
+        assert_eq!(rows.contains(&FolderChoice::Next(page + 1)), page < 3);
+        reached.extend(rows.iter().filter_map(|row| match row {
+            FolderChoice::Folder(i) => Some(*i),
+            _ => None,
+        }));
+    }
+    assert_eq!(reached, (0..40).collect::<Vec<_>>());
+    assert_eq!(folder_choices(0, 0, 448.0), [FolderChoice::Unfiled]);
+}
+
+#[test]
 fn registry_offers_a_folder_move_between_tags_and_delete() {
     let actions = tile_actions(false);
     assert_eq!(actions.len(), 5, "browse menu: {actions:?}");

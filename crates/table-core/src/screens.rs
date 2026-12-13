@@ -559,6 +559,39 @@ pub fn tile_actions(in_trash: bool) -> Vec<TileAction> {
     }
 }
 
+/// A destination or navigation row in a scene card's folder menu.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FolderChoice {
+    Unfiled,
+    Folder(usize),
+    Previous(usize),
+    Next(usize),
+}
+
+/// Keep the unfiled destination and page controls accessible even in a short GM window.
+#[must_use]
+pub fn folder_choices(folders: usize, page: usize, height: f32) -> Vec<FolderChoice> {
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let capacity = (height / MENU_ITEM.1).floor() as usize;
+    let per_page = if folders < capacity {
+        folders.max(1)
+    } else {
+        capacity.saturating_sub(3).max(1)
+    };
+    let last = folders.saturating_sub(1) / per_page;
+    let page = page.min(last);
+    let first = page * per_page;
+    let mut rows = vec![FolderChoice::Unfiled];
+    if page > 0 {
+        rows.push(FolderChoice::Previous(page - 1));
+    }
+    rows.extend((first..first.saturating_add(per_page).min(folders)).map(FolderChoice::Folder));
+    if page < last {
+        rows.push(FolderChoice::Next(page + 1));
+    }
+    rows
+}
+
 /// The menu's lines from the click down, moved left or up where it would leave the window.
 #[must_use]
 pub fn menu_rects(x: f32, y: f32, count: usize, width: f32, height: f32) -> Vec<TileRect> {

@@ -274,9 +274,54 @@ pub(super) enum Hover {
     Button(Button),
     Tile(usize),
     MenuItem(usize),
+    FolderChoice(table_core::screens::FolderChoice),
     Answer(bool),
     SceneField(SceneField),
     CampaignSetting(table_core::campaign_settings::Action),
+}
+
+pub(super) struct CardMenu {
+    pub key: String,
+    pub at: Vec2,
+    pub folder_page: Option<usize>,
+}
+
+impl CardMenu {
+    pub fn rows<'a>(
+        &self,
+        actions: &[TileAction],
+        folders: &'a [String],
+        w: f32,
+        h: f32,
+    ) -> Vec<(Hover, &'a str, TileRect)> {
+        use table_core::screens::{FolderChoice, folder_choices};
+        let items: Vec<_> = if let Some(page) = self.folder_page {
+            folder_choices(folders.len(), page, h)
+                .into_iter()
+                .map(|choice| {
+                    let label = match choice {
+                        FolderChoice::Unfiled => crate::tr!("Без папки", "Unfiled"),
+                        FolderChoice::Folder(i) => folders[i].as_str(),
+                        FolderChoice::Previous(_) => crate::tr!("↑ Назад", "↑ Previous"),
+                        FolderChoice::Next(_) => crate::tr!("↓ Ещё папки", "↓ More folders"),
+                    };
+                    (Hover::FolderChoice(choice), label)
+                })
+                .collect()
+        } else {
+            actions
+                .iter()
+                .enumerate()
+                .map(|(i, a)| (Hover::MenuItem(i), a.label()))
+                .collect()
+        };
+        let rects = menu_rects(self.at.x, self.at.y, items.len(), w, h);
+        items
+            .into_iter()
+            .zip(rects)
+            .map(|((item, label), rect)| (item, label, rect))
+            .collect()
+    }
 }
 
 /// The scene open on the map, and where it is saved.
@@ -300,7 +345,6 @@ pub(super) struct Library {
     pub folder: Option<String>,
     pub sort_menu: Option<Control>,
     pub first_folder: usize,
-    pub move_file: Option<String>,
     pub tile_press: Option<(String, Vec2)>,
     pub drag_position: Option<Vec2>,
     pub resources: Option<table_core::pack::SceneResources>,
@@ -319,7 +363,7 @@ pub(super) struct Library {
     /// The registry is shown to choose a scene for the campaign.
     pub picking: bool,
     /// The tile menu: which tile, and where it opened.
-    pub menu: Option<(String, Vec2)>,
+    pub menu: Option<CardMenu>,
     pub dialog: Option<Dialog>,
     pub(super) closed_this_frame: ClosedPanels,
     pub generator: Option<super::generator::Generator>,
@@ -363,7 +407,6 @@ impl Library {
             organization: Organizer::default(),
             folder: None,
             first_folder: 0,
-            move_file: None,
             tile_press: None,
             drag_position: None,
             resources: None,
@@ -1168,7 +1211,7 @@ fn escape(library: &mut ResMut<Library>, screen: &mut Screen, answer: &mut Optio
     if library.sort_menu.take().is_some() {
         return;
     }
-    if library.move_file.take().is_some() || library.tile_press.take().is_some() {
+    if library.tile_press.take().is_some() {
         library.drag_position = None;
         library.notice = None;
         return;
@@ -1227,12 +1270,12 @@ fn hover_at(
             .filter(|yes| *yes || !matches!(dialog, Dialog::FloorPreview))
             .map(Hover::Answer);
     }
-    if let Some((_, at)) = &library.menu {
-        let rects = menu_rects(at.x, at.y, page.actions.len(), w, h);
-        return rects
-            .iter()
-            .position(|r| r.contains(cursor.x, cursor.y))
-            .map(Hover::MenuItem);
+    if let Some(menu) = &library.menu {
+        return menu
+            .rows(&page.actions, &library.organization.folders, w, h)
+            .into_iter()
+            .find(|(_, _, r)| r.contains(cursor.x, cursor.y))
+            .map(|(item, _, _)| item);
     }
     if page.actions.contains(&TileAction::Move) {
         if let Some((c, _)) = organization::controls(library, page, w, h)
@@ -1241,7 +1284,7 @@ fn hover_at(
         {
             return Some(Hover::Organizer(c));
         }
-        if library.move_file.is_some() || library.sort_menu.is_some() {
+        if library.sort_menu.is_some() {
             return None;
         }
     }
@@ -1450,7 +1493,13 @@ pub(super) fn screen_input(
             .cursor_position()
             .is_some_and(|p| p.x < organizer::sidebar(w));
     drop(snapshot);
-    if sidebar_scroll {
+    if library
+        .menu
+        .as_ref()
+        .is_some_and(|menu| menu.folder_page.is_some())
+    {
+        wheel.clear();
+    } else if sidebar_scroll {
         let delta: f32 = wheel.read().map(|e| e.y).sum();
         if delta != 0.0 && library.dialog.is_none() {
             library.first_folder = library
@@ -1512,11 +1561,12 @@ pub(super) fn screen_input(
     }
     if mouse.just_pressed(MouseButton::Right) && library.dialog.is_none() {
         library.sort_menu = None;
-        library.move_file = None;
         library.menu = match hover {
-            Some(Hover::Tile(i)) if !actions.is_empty() => {
-                keys_of.get(i).map(|k| (k.clone(), cursor))
-            }
+            Some(Hover::Tile(i)) if !actions.is_empty() => keys_of.get(i).map(|key| CardMenu {
+                key: key.clone(),
+                at: cursor,
+                folder_page: None,
+            }),
             _ => None,
         };
     } else if mouse.just_pressed(MouseButton::Left) {
@@ -1686,10 +1736,17 @@ fn click(
                 }
             }
         }
+        Some(Hover::FolderChoice(choice)) => organization::choose_folder(ctx.library, choice),
         Some(Hover::MenuItem(i)) => {
-            if let (Some(action), Some((key, _))) = (actions.get(i), ctx.library.menu.clone()) {
-                ctx.library.menu = None;
-                tile_pressed(ctx, *action, &key);
+            if let Some(action) = actions.get(i)
+                && let Some(mut menu) = ctx.library.menu.take()
+            {
+                if *action == TileAction::Move {
+                    menu.folder_page = Some(0);
+                    ctx.library.menu = Some(menu);
+                } else {
+                    tile_pressed(ctx, *action, &menu.key);
+                }
             }
         }
         Some(Hover::Button(Button::Registry(RegistryButton::Generate))) => {
@@ -1711,9 +1768,6 @@ fn click(
         None => {
             ctx.library.sort_menu = None;
             ctx.library.menu = None;
-            if ctx.library.move_file.take().is_some() {
-                ctx.library.notice = None;
-            }
         }
     }
 }

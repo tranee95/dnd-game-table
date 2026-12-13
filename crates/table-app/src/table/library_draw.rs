@@ -22,8 +22,7 @@ use table_core::registry::{
 use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::Scene;
 use table_core::screens::{
-    MARGIN, campaign_caption_centers, menu_rects, search_rect, start_buttons, tiles_below_header,
-    title_left,
+    MARGIN, campaign_caption_centers, search_rect, start_buttons, tiles_below_header, title_left,
 };
 use table_core::screens::{SceneField, new_scene_fields};
 
@@ -923,7 +922,10 @@ fn draw_tiles(
             continue;
         }
         let lit = library.hover == Some(Hover::Tile(i))
-            || library.menu.as_ref().is_some_and(|(k, _)| *k == tile.key);
+            || library
+                .menu
+                .as_ref()
+                .is_some_and(|menu| menu.key == tile.key);
         pen.rect(r, if lit { HOVER } else { PANEL }, 1.0);
         if tile.marked {
             let mark = TileRect {
@@ -987,16 +989,20 @@ fn draw_tiles(
 }
 
 fn draw_menu(pen: &mut Pen, library: &Library, page: &Page) {
-    let Some((_, at)) = &library.menu else {
+    let Some(menu) = &library.menu else {
         return;
     };
-    let rects = menu_rects(at.x, at.y, page.actions.len(), pen.width, pen.height);
     pen.z = 21.0;
-    for (i, (action, r)) in page.actions.iter().zip(rects).enumerate() {
-        let lit = library.hover == Some(Hover::MenuItem(i));
+    for (item, label, r) in menu.rows(
+        &page.actions,
+        &library.organization.folders,
+        pen.width,
+        pen.height,
+    ) {
+        let lit = library.hover == Some(item);
         pen.rect(r, if lit { HOVER } else { BUTTON }, 20.0);
         pen.text(
-            action.label(),
+            &fitted_label(label, r.w - 12.0, 15.0),
             r.x + 12.0,
             r.y + r.h / 2.0,
             15.0,

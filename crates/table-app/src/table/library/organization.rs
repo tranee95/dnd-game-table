@@ -90,15 +90,27 @@ fn move_scene(lib: &mut Library, file: &str, folder: &str) {
     }
 }
 
+pub(super) fn choose_folder(lib: &mut Library, choice: table_core::screens::FolderChoice) {
+    use table_core::screens::FolderChoice;
+    let Some(mut menu) = lib.menu.take() else {
+        return;
+    };
+    match choice {
+        FolderChoice::Previous(page) | FolderChoice::Next(page) => {
+            menu.folder_page = Some(page);
+            lib.menu = Some(menu);
+        }
+        FolderChoice::Unfiled => move_scene(lib, &menu.key, ""),
+        FolderChoice::Folder(i) => {
+            if let Some(folder) = lib.organization.folders.get(i).cloned() {
+                move_scene(lib, &menu.key, &folder);
+            }
+        }
+    }
+}
+
 pub(super) fn activate(ctx: &mut Ctx, c: Control) {
     let lib = &mut *ctx.library;
-    if let Some(file) = lib.move_file.take() {
-        lib.notice = None;
-        if let Some(folder) = destination(lib, c) {
-            move_scene(lib, &file, &folder);
-        }
-        return;
-    }
     if matches!(c, Control::Sort | Control::Direction) {
         lib.sort_menu = if lib.sort_menu == Some(c) {
             None

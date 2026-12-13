@@ -828,16 +828,6 @@ fn scene_tile(ctx: &mut Ctx, action: TileAction, file: &str) {
                 text: scene.name,
             });
         }
-        (TileAction::Move, Some(_)) => {
-            library.move_file = Some(file);
-            library.notice = Some(
-                crate::tr!(
-                    "Выберите папку слева или «Без папки». Esc — отмена",
-                    "Choose a folder on the left or Unfiled. Esc to cancel"
-                )
-                .into(),
-            );
-        }
         (TileAction::Tags, Some(scene)) => {
             let text = scene.tags.join(", ");
             library.dialog = Some(Dialog::Tags { file, text });

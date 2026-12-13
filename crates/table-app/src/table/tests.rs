@@ -1283,30 +1283,33 @@ fn registry_card_moves_by_drag_and_context_menu_without_opening_the_editor() {
         .len(),
         1
     );
-    app.world_mut()
-        .get_mut::<Window>(window)
-        .unwrap()
-        .set_cursor_position(Some(center));
-    app.world_mut()
-        .resource_mut::<ButtonInput<MouseButton>>()
-        .press(MouseButton::Right);
-    app.update();
-    app.world_mut()
-        .resource_mut::<ButtonInput<MouseButton>>()
-        .reset(MouseButton::Right);
-    let actions = tile_actions(false);
-    let index = actions.iter().position(|a| *a == TileAction::Move).unwrap();
-    click_rect(
-        &mut app,
-        window,
-        menu_rects(center.x, center.y, actions.len(), 1280.0, 720.0)[index],
-    );
-    // The destination list replaces the action list at the card.
-    click_rect(
-        &mut app,
-        window,
-        menu_rects(center.x, center.y, 2, 1280.0, 720.0)[0],
-    );
+    let choose_at_card = |app: &mut App, destination: usize| {
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(center));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset(MouseButton::Right);
+        let actions = tile_actions(false);
+        let index = actions.iter().position(|a| *a == TileAction::Move).unwrap();
+        click_rect(
+            app,
+            window,
+            menu_rects(center.x, center.y, actions.len(), 1280.0, 720.0)[index],
+        );
+        // The destination list replaces the action list at the card.
+        click_rect(
+            app,
+            window,
+            menu_rects(center.x, center.y, 2, 1280.0, 720.0)[destination],
+        );
+    };
+    choose_at_card(&mut app, 0);
     let lib = app.world().resource::<library::Library>();
     assert_eq!(lib.organization.last, None);
     assert!(
@@ -1315,6 +1318,14 @@ fn registry_card_moves_by_drag_and_context_menu_without_opening_the_editor() {
             .is_empty()
     );
     assert_eq!(lib.scene("bridge"), Some(&scene));
+    click_rect(&mut app, window, rect(Control::Unfiled));
+    choose_at_card(&mut app, 1);
+    click_rect(&mut app, window, folder);
+    let lib = app.world().resource::<library::Library>();
+    assert_eq!(
+        library::page(lib, Screen::Registry, 1280.0, &[]).tiles[0].key,
+        "bridge"
+    );
 }
 
 fn click_rect(app: &mut App, window: Entity, r: table_core::registry::TileRect) {
