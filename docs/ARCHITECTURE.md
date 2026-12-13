@@ -266,7 +266,7 @@ closes the curtain, switches to `Screen::Edit`.
 On the campaign screen and the live map, the Scenes panel draws and hit-tests the same
 ordered rows from `campaign_panel::rows`. **All locations** is a static heading below
 **For today**. Searching filters the locations, and an empty campaign has its own message.
-Continue opens the saved current campaign copy directly in game mode behind the closed curtain.
+Continue opens the saved current campaign copy in the GM editor with the Terrain tool selected behind the closed curtain.
 A campaign without a surviving current copy has no Continue button. Browsing a location
 (including Previous location) sets a GM-only
 selection. The central private preview fits the full map and outlines the entry viewport using calibrated whole cells and its quarter turn.

@@ -422,7 +422,7 @@ fn new_campaign(library: &mut Library, name: &str, screen: &mut Screen) {
 }
 
 /// Puts a scene on the map and remembers where it is saved.
-fn show_on_map(ctx: &mut Ctx, scene: Scene, opened: Opened, editing: bool) {
+fn show_on_map(ctx: &mut Ctx, scene: Scene, opened: Opened) {
     if let Some(reason) = ctx.library.unavailable.get(&opened) {
         ctx.library.notice = Some(reason.clone());
         return;
@@ -438,15 +438,13 @@ fn show_on_map(ctx: &mut Ctx, scene: Scene, opened: Opened, editing: bool) {
     open_scene(table, scene);
     // The table stays black until the GM opens the curtain (Space).
     table.session.curtain.close();
-    table.session.tools.set_game(!editing);
-    super::sync_tools(table);
     *ctx.screen = Screen::Edit;
 }
 
 /// Opens a scene of the registry in the editor.
 fn open_registry_scene(ctx: &mut Ctx, file: &str) {
     if let Some(scene) = ctx.library.scene(file).cloned() {
-        show_on_map(ctx, scene, Opened::Registry(file.to_owned()), true);
+        show_on_map(ctx, scene, Opened::Registry(file.to_owned()));
     }
 }
 
@@ -512,7 +510,7 @@ pub(super) fn show_campaign_scene(ctx: &mut Ctx, now: f64) -> bool {
     if let Some(campaign) = ctx.library.campaign_mut(&file) {
         *campaign = next;
     }
-    show_on_map(ctx, scene, opened, false);
+    show_on_map(ctx, scene, opened);
     if let Some(table) = ctx.table.as_deref_mut() {
         table.session.curtain.toggle();
     }
@@ -544,7 +542,7 @@ pub(super) fn save_new_scene(ctx: &mut Ctx, scene: Scene, file: &str) -> bool {
     };
     ctx.library.reload();
     navigate(ctx.library, ctx.screen, Nav::stop_picking);
-    show_on_map(ctx, scene, opened, true);
+    show_on_map(ctx, scene, opened);
     true
 }
 
@@ -649,7 +647,7 @@ pub(super) fn button_pressed(ctx: &mut Ctx, button: Button) {
                     id,
                 };
                 let scene = scene.clone();
-                show_on_map(ctx, scene, opened, false);
+                show_on_map(ctx, scene, opened);
             }
         }
     }

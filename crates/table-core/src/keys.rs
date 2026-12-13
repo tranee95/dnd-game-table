@@ -15,7 +15,6 @@ pub enum Key {
     Minus,
     BracketLeft,
     BracketRight,
-    Tab,
     Space,
     Home,
 }
@@ -51,7 +50,6 @@ pub fn command_for_key(key: Key, ctrl: bool) -> Option<Command> {
         Key::Minus => Command::CellSmaller,
         Key::BracketLeft => Command::BrushSmaller,
         Key::BracketRight => Command::BrushBigger,
-        Key::Tab => Command::ToggleEditor,
         Key::Space => Command::ToggleCurtain,
         Key::Home => Command::ZoomFit,
         Key::Letter('R') => Command::TurnProp,
@@ -111,7 +109,6 @@ mod tests {
     fn the_other_keys_give_their_commands() {
         let cases = [
             (Key::Space, Command::ToggleCurtain),
-            (Key::Tab, Command::ToggleEditor),
             (Key::Home, Command::ZoomFit),
             (Key::Plus, Command::CellBigger),
             (Key::Minus, Command::CellSmaller),

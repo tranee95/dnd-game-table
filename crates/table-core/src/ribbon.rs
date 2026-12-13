@@ -336,28 +336,6 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
         Command::TurnClockwise,
         false,
     ));
-    let mut edit = button(
-        Face::Text(crate::tr!("Правка", "Edit").to_owned()),
-        "",
-        crate::tr!(
-            "Правка: в руке последний инструмент рисования. Tab переключает.",
-            "Edit mode uses your last drawing tool. Press Tab to switch."
-        ),
-        Command::DrawMode,
-        !tools.in_game(),
-    );
-    edit.group = true;
-    out.push(edit);
-    out.push(button(
-        Face::Text(crate::tr!("Игра", "Play").to_owned()),
-        "",
-        crate::tr!(
-            "Игра: в руке туман войны, левая кнопка открывает, с Shift скрывает. Tab переключает.",
-            "Play mode uses fog of war. Left click reveals and Shift hides. Press Tab to switch."
-        ),
-        Command::FogMode,
-        tools.in_game(),
-    ));
     let mut curtain = button(
         Face::Text(crate::tr!("Шторка", "Curtain").to_owned()),
         "",
@@ -690,22 +668,20 @@ mod tests {
             [
                 Command::SetToolKind(ToolKind::Walls),
                 Command::SetMode(Mode::WallRoom),
-                Command::DrawMode
             ]
         );
-        let mut game = MenuInfo {
+        let mut fog = MenuInfo {
             grid: true,
             table_frame: true,
             ..info()
         };
-        game.tools.set_game(true);
+        fog.tools.set_tool(ToolKind::Fog);
         assert_eq!(
-            lit(&game),
+            lit(&fog),
             [
                 Command::SetToolKind(ToolKind::Fog),
                 Command::SetMode(Mode::FogBrush),
                 Command::ToggleGrid,
-                Command::FogMode,
                 Command::ToggleTableFrame
             ]
         );

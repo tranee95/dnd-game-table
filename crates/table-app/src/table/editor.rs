@@ -55,7 +55,7 @@ pub(super) fn grow_map(
     if !held && last.as_ref().is_some_and(StrokeAnchor::grew_from_fit) {
         gm_view.zoom = GmZoom::FIT;
     }
-    if menu.blocks_mouse() || table.session.tools.in_game() {
+    if menu.blocks_mouse() {
         *previous = if held { last } else { None };
         return;
     }

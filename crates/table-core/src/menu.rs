@@ -35,13 +35,7 @@ pub enum Command {
     NextProp,
     PrevProp,
     TurnProp,
-    /// Switches the left button between fog and drawing the scene.
-    ToggleEditor,
     ToggleAutoExpand,
-    /// The left button opens and hides fog.
-    FogMode,
-    /// The left button draws the scene.
-    DrawMode,
     /// The left button places the chosen prop, one per click.
     ArmProp,
     /// Chooses the pack's prop with this index, and the left button places it.
@@ -218,7 +212,7 @@ pub enum Placing {
 pub fn full_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Vec<MenuEntry> {
     let here = cell.and_then(|c| scene.cell(c).map(|kind| (c, kind.kind)));
     let mut menu = Menu(Vec::new());
-    menu.editor_section(info);
+    menu.editor_section();
     menu.table_section(here.map(|(c, _)| c), info.curtain);
     menu.fog_section(scene, here.map(|(c, _)| c), info.brush);
     menu.scene_section(scene, here, info.in_campaign);
@@ -260,21 +254,9 @@ impl Menu {
         });
     }
 
-    fn editor_section(&mut self, info: &MenuInfo) {
+    fn editor_section(&mut self) {
         self.title(crate::tr!("Редактор", "Editor"));
         self.item(crate::tr!("Отменить", "Undo"), "Ctrl+Z", Command::Undo);
-        let toggle = if info.editing {
-            crate::tr!(
-                "Выключить рисование (ЛКМ снова открывает туман)",
-                "Stop drawing (left click reveals fog)"
-            )
-        } else {
-            crate::tr!(
-                "Включить рисование левой кнопкой",
-                "Draw with the left button"
-            )
-        };
-        self.item(toggle, "Tab", Command::ToggleEditor);
         // The tools and their keys come from the tool list, so the menu cannot drift from it.
         for tool in ToolKind::ALL {
             self.item(
@@ -718,19 +700,13 @@ mod tests {
     }
 
     #[test]
-    fn editor_section_switches_the_mode_and_picks_the_tools() {
+    fn editor_section_picks_the_tools() {
         let entries = full_menu(&demo_tavern(), None, &info());
-        assert!(label_of(&entries, Command::ToggleEditor).contains("Включить"));
+        assert!(entries.iter().all(|entry| entry.key != "Tab"));
         let got = commands(&entries);
         for tool in ToolKind::ALL {
             assert!(got.contains(&Command::SetToolKind(tool)), "{tool:?}");
         }
-        let editing = MenuInfo {
-            editing: true,
-            ..info()
-        };
-        let entries = full_menu(&demo_tavern(), None, &editing);
-        assert!(label_of(&entries, Command::ToggleEditor).contains("Выключить"));
     }
 
     fn commands(entries: &[MenuEntry]) -> Vec<Command> {
