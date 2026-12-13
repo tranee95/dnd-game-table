@@ -321,3 +321,11 @@ fn campaign_curtain_migrates_round_trips_and_resets() {
             .is_none()
     );
 }
+
+#[test]
+fn legacy_curtain_becomes_selected_library_entry() {
+    let campaign = campaign_from_ron(include_str!("fixtures/campaign_v18_curtain.ron")).unwrap();
+    let saved = campaign_to_ron(&campaign).unwrap();
+    assert!(saved.contains("curtains: ["));
+    assert!(saved.contains("active_curtain: Some(0)"));
+}
