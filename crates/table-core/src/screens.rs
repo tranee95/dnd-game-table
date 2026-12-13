@@ -996,6 +996,18 @@ mod tests {
     }
 
     #[test]
+    fn settings_leaves_all_campaign_header_actions_clickable_on_small_windows() {
+        for width in [420., 560., 640.] {
+            let buttons = campaign_buttons(width, true);
+            let mut end = 0.;
+            for (_, _, rect) in &buttons[..4] {
+                assert!(rect.x >= end && rect.x + rect.w <= width);
+                end = rect.x + rect.w;
+            }
+        }
+    }
+
+    #[test]
     fn campaign_caption_rows_fit_between_the_toolbar_and_scrolling_tiles() {
         let [first, second, heading] = campaign_caption_centers();
         let toolbar_bottom = MARGIN + BUTTON_HEIGHT;
