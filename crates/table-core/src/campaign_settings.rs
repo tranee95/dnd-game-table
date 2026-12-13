@@ -33,6 +33,15 @@ impl Settings {
         state
     }
     pub fn load_players(&mut self, players: &[String]) {
+        if let Some(name) = self.names.get(self.focused_player) {
+            let key = name.trim().to_lowercase();
+            if let Some(index) = players
+                .iter()
+                .position(|player| player.to_lowercase() == key)
+            {
+                self.focused_player = index;
+            }
+        }
         players.clone_into(&mut self.names);
         self.ensure_player_field();
     }
