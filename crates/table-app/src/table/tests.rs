@@ -962,7 +962,19 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     press(&mut app, window, KeyCode::Digit1, "12");
     press(&mut app, window, KeyCode::Tab, "");
     press(&mut app, window, KeyCode::Digit1, "10");
-    press(&mut app, window, KeyCode::Tab, "");
+    let dialog = app
+        .world()
+        .resource::<library::Library>()
+        .dialog
+        .as_ref()
+        .unwrap();
+    let (panel, _) = dialog.rects(1280.0, 720.0);
+    let checkbox = table_core::screens::new_scene_fields(panel)
+        .into_iter()
+        .find(|(field, _)| *field == table_core::screens::SceneField::AutoExpand)
+        .unwrap()
+        .1;
+    click_rect(&mut app, window, checkbox);
     press(&mut app, window, KeyCode::Space, " ");
     press(&mut app, window, KeyCode::Enter, "");
 
