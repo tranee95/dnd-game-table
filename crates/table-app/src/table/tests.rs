@@ -1328,6 +1328,77 @@ fn registry_card_moves_by_drag_and_context_menu_without_opening_the_editor() {
     );
 }
 
+#[test]
+fn folder_menu_renames_and_deletes_a_populated_folder() {
+    use table_core::{
+        registry::organizer::{self, Control},
+        screens::{menu_rects, search_rect},
+    };
+    let (mut app, window) = editor();
+    let root = tempfile::tempdir().unwrap();
+    let mut lib = library::Library::new(root.path());
+    let scene = Scene::new("Bridge", GridSize::new(4, 4).unwrap(), ThemeId(0));
+    table_core::store::save_scene(&lib.dir, "bridge", &scene).unwrap();
+    lib.reload();
+    lib.create_folder("A".into());
+    assert!(lib.organize(|state| state.move_to("bridge", Some("A"))));
+    app.insert_resource(lib).insert_resource(Screen::Registry);
+    app.update();
+    let (_, r) = organizer::controls(1280.0, 720.0, search_rect(1280.0), 1, 0, false)
+        .into_iter()
+        .find(|(c, _)| *c == Control::Folder(0))
+        .unwrap();
+    let at = Vec2::new(r.x + 8.0, r.y + 8.0);
+    let select = |app: &mut App, i: usize| {
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(at));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset(MouseButton::Right);
+        assert!(
+            app.world().resource::<library::Library>().menu.is_some(),
+            "folder should open its own menu"
+        );
+        click_rect(app, window, menu_rects(at.x, at.y, 2, 1280.0, 720.0)[i]);
+    };
+    select(&mut app, 0);
+    press(&mut app, window, KeyCode::Backspace, "");
+    press(&mut app, window, KeyCode::KeyB, "Берег");
+    press(&mut app, window, KeyCode::Enter, "");
+    let lib = app.world().resource::<library::Library>();
+    assert_eq!(lib.folder.as_deref(), Some("Берег"));
+    assert_eq!(
+        library::page(lib, Screen::Registry, 1280.0, &[]).tiles[0].key,
+        "bridge"
+    );
+    select(&mut app, 1);
+    press(&mut app, window, KeyCode::Escape, "");
+    assert_eq!(
+        app.world()
+            .resource::<library::Library>()
+            .organization
+            .folders,
+        ["Берег"]
+    );
+    select(&mut app, 1);
+    press(&mut app, window, KeyCode::Enter, "");
+    let mut reopened = library::Library::new(root.path());
+    reopened.reload();
+    assert!(reopened.organization.folders.is_empty());
+    reopened.folder = Some(String::new());
+    assert_eq!(
+        library::page(&reopened, Screen::Registry, 1280.0, &[]).tiles[0].key,
+        "bridge"
+    );
+    assert_eq!(reopened.scene("bridge"), Some(&scene));
+}
+
 fn click_rect(app: &mut App, window: Entity, r: table_core::registry::TileRect) {
     app.world_mut()
         .get_mut::<Window>(window)
