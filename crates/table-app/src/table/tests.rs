@@ -1390,7 +1390,7 @@ fn folder_menu_renames_and_deletes_a_populated_folder() {
     press(&mut app, window, KeyCode::Enter, "");
     let mut reopened = library::Library::new(root.path());
     reopened.reload();
-    assert!(reopened.organization.folders.is_empty());
+    assert_eq!(reopened.organization.folders, Vec::<String>::new());
     reopened.folder = Some(String::new());
     assert_eq!(
         library::page(&reopened, Screen::Registry, 1280.0, &[]).tiles[0].key,
