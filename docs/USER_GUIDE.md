@@ -12,7 +12,7 @@
 
 1. Скачайте `dnd-table-setup-windows-x64.exe` из [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest) и запустите его. После установки откройте **D&D Game Table** из меню «Пуск». Установщик размещает игру в `%LOCALAPPDATA%/Programs/DnD Game Table/` для текущего пользователя.
 2. Для переносного запуска скачайте `dnd-table-windows-x64.zip`, распакуйте весь архив в папку, куда у вас есть право записи, и запускайте `dnd-table.exe` в её корне. Для собственного ярлыка используйте этот же файл.
-3. Игра открывает главное меню и проверяет стабильный релиз в фоне. Меню показывает ход загрузки. После проверки размера и SHA-256 игра устанавливает обновление и перезапускается. Если вы открыли другой экран, перезапуск произойдёт после возврата в главное меню. Для перехода с версии 7.x, включая 7.0.0a, закройте игру и один раз запустите установщик 8.0.0a. Если у вас переносная копия, распакуйте ZIP в отдельную папку.
+3. Игра открывает главное меню и проверяет стабильный релиз в фоне. Меню показывает ход загрузки. После проверки размера и SHA-256 игра устанавливает обновление и перезапускается. Если вы открыли другой экран, перезапуск произойдёт после возврата в главное меню. Для перехода с любой версии 7.x закройте игру и запустите актуальный установщик. Если у вас переносная копия, распакуйте ZIP в отдельную папку.
 4. При ошибке можно продолжить работу или нажать «Повторить». Номер запущенной версии виден в левом нижнем углу главного меню. Ошибки обновления записываются в `%LOCALAPPDATA%/DnD Table/logs/updater.log`.
 
 ### Два экрана и калибровка
@@ -104,7 +104,7 @@ The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 
 1. Download and run `dnd-table-setup-windows-x64.exe` from [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest), then open **D&D Game Table** from the Start menu. Setup installs per user under `%LOCALAPPDATA%/Programs/DnD Game Table/`.
 2. For a portable copy, extract all of `dnd-table-windows-x64.zip` to a writable folder and run `dnd-table.exe` at its root. Point any shortcut at that executable.
-3. The game opens the main menu and checks for a stable release in the background. The menu shows download progress. After verifying the size and SHA-256, the game installs the update and restarts. If you opened another screen, the restart waits until you return to the main menu. To upgrade from 7.x, including 7.0.0a, close the game and run the 8.0.0a installer once. For a portable installation, extract the ZIP into a separate folder.
+3. The game opens the main menu and checks for a stable release in the background. The menu shows download progress. After verifying the size and SHA-256, the game installs the update and restarts. If you opened another screen, the restart waits until you return to the main menu. To upgrade from any 7.x version, close the game and run the latest installer. For a portable installation, extract the ZIP into a separate folder.
 4. If an update fails, continue using the game or choose Retry. The bottom-left corner of the main menu shows the running version. Update errors are recorded in `%LOCALAPPDATA%/DnD Table/logs/updater.log`.
 
 ### Two displays and calibration

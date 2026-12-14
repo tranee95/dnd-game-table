@@ -1,91 +1,75 @@
-[Русский](#русский) · [English](#english)
+[Русский](#русский) · [English](#english) · [8.0.0a](https://github.com/tranee95/dnd-game-table/releases/tag/8.0.0a)
 
-![Демонстрация работы / Gameplay and editor demonstration](media/demo.gif)
-
-![Базар Медных Навесов со второго этажа / GM upstairs at the market](media/8.0.0a/market-gm.jpg)
-
-[Улица глазами игроков / Player view](media/8.0.0a/market-players.jpg) · [Реестр сцен / Scene registry](media/8.0.0a/scene-library.png)
+![Мастер раскрывает комнаты таверны, и они становятся видны на столе / The GM reveals tavern rooms on the player display](media/demo.gif)
 
 ## Русский
 
-D&D Game Table превращает телевизор в игровой стол для очной партии. Мастер управляет картой с компьютера, а игроки видят сцену под своими миниатюрами.
+D&D Game Table превращает телевизор в игровой стол для очной партии. Мастер редактирует карту на своём компьютере, а игроки видят сцену под миниатюрами на отдельном экране. В приложении есть 51 редактируемая карта, генератор с 13 планировками, туман войны, освещение, шаблоны заклинаний, кампании, раздаточные материалы и звук. [Руководство](USER_GUIDE.md#русский)
 
-### Что нового в 8.0.0a
+### Что нового в 8.1.0a
 
-**Карты и подготовка партии**
+#### Добавлено
 
-- В стартовой коллекции 51 редактируемая карта. В реестре видны миниатюры, размеры и темы. Старые сцены, включая переименованные и перемещённые в корзину, сохраняются при пополнении библиотеки.
-- В генераторе доступны 13 вариантов планировки. Среди них лес, болото, побережье, пустыня, замок, таверна, пещеры и склеп. Можно задать размер в клетках или взять размер экрана стола, настроить число комнат и плотность предметов. Seed позволяет повторить результат. Созданная карта открывается в обычном редакторе.
-- В кампании постоянно виден список «Все локации». Сцены для ближайшей игры можно собрать в порядке показа в списке «На сегодня». Новая, сгенерированная или импортированная из кампании сцена попадает и в реестр, и в текущую кампанию. У кампании своя корзина. Импорт доступен в реестре и при добавлении сцены в кампанию.
-- «Сцены», «Раздаточные материалы» и «Аудио» переключаются в одной панели. Мастер может посмотреть всю карту с рамкой игроков или открыть изображение в центре своего экрана. Изображение появляется у игроков по отдельной команде. Музыку и фоновые звуки можно назначать сценам и регулировать раздельно во время игры.
+- **Папки в реестре сцен.** Создавайте, переименовывайте и удаляйте папки. Переносите сцены перетаскиванием или через меню карточки. После удаления папки её сцены доступны в разделе «Без папки». Кнопка «Продолжить» открывает последнюю редактировавшуюся сцену. Реестр запоминает способ сортировки по имени или дате создания и её направление. [#72](https://github.com/tranee95/dnd-game-table/pull/72)
+- **Создание сцен.** В реестре новая сцена получает имя до открытия редактора. Переименование карточки сохраняет привязку к кампании. Ширина и высота задаются отдельно. Авторасширение включается явной галочкой и сохраняется в сцене. Его можно переключить из меню «Сцена», а изменение можно отменить. [#63](https://github.com/tranee95/dnd-game-table/pull/63) · [#66](https://github.com/tranee95/dnd-game-table/pull/66)
+- **Шторки кампании и список игроков.** В настройках можно хранить несколько изображений PNG и JPEG, предварительно просматривать их у мастера и выбирать активную шторку для стола. Картинка вписывается целиком с сохранением пропорций. Имена игроков редактируются по одному на строку. Сохранённая ранее шторка переносится в новый список. [#69](https://github.com/tranee95/dnd-game-table/pull/69) · [#70](https://github.com/tranee95/dnd-game-table/pull/70)
+- **Управление этажами.** В списке этажи идут по высоте. Новый уровень можно вставить непосредственно выше или ниже выбранного с шагом в 30 футов. `Page Up` и `Page Down` переключают этаж мастера, а кнопка с глазом показывает выбранный этаж игрокам. Можно включить контуры стен соседних этажей. Существующие сцены и кампании преобразуются при открытии. [#61](https://github.com/tranee95/dnd-game-table/pull/61)
+- **Лестницы, проёмы, перила и крыши.** Лестница может связать соседние этажи одним действием и целиком видна с обеих площадок. Кисть «Убрать пол» снимает по одному видимому перекрытию за мазок, включая крышу. Отдельно задаются материалы перил и готовых крыш. Перила видны сверху, и над их клетками крыша автоматически не строится. Через проёмы видны затемнённые полы и предметы нижних этажей. Миникарта учитывает тот же вид сверху. Автоматические крыши накрывают стены, углы и двери вокруг комнаты. Уровни под землёй начинаются без текстуры местности. [#61](https://github.com/tranee95/dnd-game-table/pull/61)
+- **Перетаскивание вида игроков.** Потяните за подпись рамки на карте мастера или перетащите её левой кнопкой на миникарте. Правая кнопка на миникарте перемещает вид мастера. Рамка ограничена картой. [#64](https://github.com/tranee95/dnd-game-table/pull/64)
 
-**Этажи и тактическая карта**
+#### Изменено
 
-- В одной сцене можно создавать именованные этажи на общей сетке, задавать высоту пола и потолка. Кнопка слоёв перебирает этажи мастера по порядку создания, соседний глаз показывает выбранный этаж игрокам. Управление этажами доступно и в верхнем меню.
-- С балкона, через проём или за краем верхнего этажа виден нижний уровень. Видимые участки нижнего этажа и расположенные там предметы отображаются примерно на 35% темнее. Крыши строятся по контурам стен и сохраняют яркость. Мастер может изменить или убрать отдельную крышу и сохранить результат. Миникарта учитывает тот же вид сверху.
-- Лестницы связывают этажи. При измерении маршрута можно выбрать лестницу, отметить на ней позицию персонажа и продолжить движение от этой точки. Свет проходит между этажами через открытые участки.
-- Для межэтажного прицеливания учитываются высота, перекрытия и препятствия. Сферы, конусы, линии, цилиндры и кубы показывают на выбранном этаже соответствующее сечение области. Туман каждого этажа ограничивает то, что увидят игроки.
+- **Редактор всегда готов к правке.** Переключатель «Правка / Игра» и клавиша `Tab` убраны. При открытии сцены выбран инструмент «Местность». Туман и шторка управляются независимо. [#68](https://github.com/tranee95/dnd-game-table/pull/68)
+- **Лента, меню и палитра.** В инструменте «Свет» кнопка «Сцена» показывает и меняет общее освещение. Двери выбираются в своей вкладке палитры, заклинания — из списка инструмента «Заклинания». Очистка маршрута доступна через `Esc` и кнопку инструмента. Убраны переключатели видимости слоёв и подписи видов под миникартой. Предпросмотр этажа доступен в меню этажей. [#71](https://github.com/tranee95/dnd-game-table/pull/71) · [#74](https://github.com/tranee95/dnd-game-table/pull/74)
+- **Заклинания на многоэтажных картах.** Прицеливание и область действия рассчитываются на выбранном этаже. Заклинание остаётся на этаже, где его применили. Обычные источники света могут освещать соседние этажи через проёмы. [#61](https://github.com/tranee95/dnd-game-table/pull/61)
+- **Расход памяти.** Снимки для отмены совместно используют неизменённые данные, миникарта не загружается повторно при правке тумана или общего света, при импорте раздаточных материалов создаются миниатюры, а мастер и игроки могут использовать одну текстуру изображения. Проверки препятствий для заклинаний пропускают декорации, которые не блокируют область. [#53](https://github.com/tranee95/dnd-game-table/pull/53) · [#60](https://github.com/tranee95/dnd-game-table/pull/60)
+- Актуализированы руководство и архитектурная документация, удалены устаревшие материалы из репозитория. Правила проекта требуют явного запроса для автоматизации через интерфейс. [#62](https://github.com/tranee95/dnd-game-table/pull/62) · [#65](https://github.com/tranee95/dnd-game-table/pull/65)
 
-**Запуск и исправления**
+#### Исправлено
 
-- «Продолжить игру» открывает последнюю сыгранную сцену с закрытой шторкой. В настройках главного меню можно выбрать русский или английский язык.
-- Площадные заклинания корректно распространяются по открытой местности, в том числе через воду, заболоченные клетки и лесные тропы. Стены и закрытые двери по-прежнему учитываются. В редакторе тонкая обводка помогает различать границы стен.
-- Игра для Windows загружает обновление в фоне. В главном меню виден прогресс. После проверки пакета игра перезапускается из меню.
-- Для графики требуется видеодрайвер с поддержкой Vulkan. Для перехода с любой версии 7.x, включая 7.0.0a, закройте игру и один раз запустите установщик 8.0.0a. Обновлятор 7.0.0a не распознаёт новый тег. Переносную сборку можно распаковать в отдельную папку.
+- Исправлен рост памяти при переключении освещения и перерисовке текста. Сохранение небольших правок тумана в истории отмены занимает меньше памяти. [#60](https://github.com/tranee95/dnd-game-table/pull/60)
+- В реестре даты создания отображаются по местному времени. Длинные значения и курсор остаются внутри полей сцены. Элементы управления реестра доступны в узких окнах. [#67](https://github.com/tranee95/dnd-game-table/pull/67) · [#72](https://github.com/tranee95/dnd-game-table/pull/72) · [#73](https://github.com/tranee95/dnd-game-table/pull/73)
+- Шторка кампании остаётся на столе при переходе к выбору сцены. Предпросмотр сцены кампании открывает её стартовый этаж. [#53](https://github.com/tranee95/dnd-game-table/pull/53) · [#69](https://github.com/tranee95/dnd-game-table/pull/69)
+- Импорт аудио надёжнее проверяет MP3 и сохраняет понятное сообщение об ошибке импорта или устройства предпрослушивания. У ранее импортированных MP3 сохраняется возможность воспроизведения. [#53](https://github.com/tranee95/dnd-game-table/pull/53)
+- При повторной расстановке предметов генератор избегает одинаковых вариантов, сохраняет количество предметов и сообщает, если не нашёл другой вариант. Восстановлена отдельная текстура лесных досок. [#53](https://github.com/tranee95/dnd-game-table/pull/53)
+- После изменения позиции на лестнице пересчитывается измеренный маршрут. Промежуточные перекрытия блокируют межэтажный свет, а грунт первого этажа остаётся видимым над подвалом. [#53](https://github.com/tranee95/dnd-game-table/pull/53) · [#61](https://github.com/tranee95/dnd-game-table/pull/61)
 
-### Возможности приложения
+#### Установка и обновление
 
-- Два окна с разными видами, сетка 5 футов на клетку, калибровка под миниатюры, поворот и сдвиг карты, шторка.
-- Реестр сцен с поиском и предпросмотром, демонстрационная таверна, импорт RON, корзина и восстановление, автосохранение и отмена правок.
-- Кампании с копиями сцен, списком игроков, журналом и продолжением с последней сцены.
-- Редактор местности, комнат и стен. Тематические текстуры, берега, дороги и тропы. Обычные и секретные двери, двухклеточные ворота, окна и проломы.
-- Палитра объектов и материалов, избранное, поворот и перемещение объектов, растительность с четырьмя плотностями. Мосты, суда, мебель и декорации.
-- Туман войны по клеткам и комнатам, источники света и световые зоны, прохождение наружного света через проёмы.
-- Семь анимированных эффектов окружения и 14 шаблонов заклинаний, включая области с распространением вокруг препятствий.
-- Указка для игроков, маршрут с учётом препятствий, мини-карта, линейки, слои и заметки мастера.
-- Показ PNG и JPEG игрокам с общим положением изображения, масштабом и пронумерованными маркерами.
-- Windows-версия загружает обновления из GitHub Releases в фоне. После проверки пакета игра перезапускается из главного меню.
-
-Скачайте и запустите **dnd-table-setup-windows-x64.exe**, затем откройте **D&D Game Table** в меню «Пуск». Для переносного запуска распакуйте **dnd-table-windows-x64.zip** целиком в доступную для записи папку и запустите `dnd-table.exe` из её корня. Подключите телевизор в режиме **Расширить**. Для знакомства откройте демонстрационную таверну через **Редактор сцен**. Полное [руководство](USER_GUIDE.md#русский) доступно на русском и английском языках.
+В 8.0.0a дождитесь загрузки обновления в главном меню. При переходе с 7.x закройте приложение и запустите `dnd-table-setup-windows-x64.exe`. Для переносной установки распакуйте `dnd-table-windows-x64.zip` целиком в отдельную папку и запустите `dnd-table.exe`. Требуется видеодрайвер с поддержкой Vulkan. [Инструкция](USER_GUIDE.md#установка)
 
 ## English
 
-D&D Game Table turns a TV into a battle map for an in-person tabletop session. The GM runs the game on their computer while the players see the scene beneath their miniatures.
+D&D Game Table turns a TV into a battle map for in-person tabletop sessions. The GM edits on their computer while the players see the scene beneath their miniatures on a separate display. The app includes 51 editable maps, 13 generator layouts, fog of war, lighting, spell templates, campaigns, handouts and audio. [User guide](USER_GUIDE.md#english)
 
-### What's new in 8.0.0a
+### What's new in 8.1.0a
 
-**Maps and session preparation**
+#### Added
 
-- The starter library contains 51 editable maps. The registry shows thumbnails, dimensions and themes. New starter content preserves existing maps, including renamed and trashed scenes.
-- The generator offers 13 layouts, including forests, marshes, coasts, deserts, castles, taverns, caves and crypts. Set the grid dimensions or fit one table screen, choose a room count and prop density, and reuse a seed to reproduce a layout. Generated maps can be edited like any other scene.
-- All Locations stays expanded. Arrange scenes for the next session in the Today list. Creating, generating or importing a scene from a campaign adds it to both the registry and that campaign. Campaigns have their own trash. Import is available from the registry or the campaign scene picker.
-- Switch between Scenes, Handouts and Audio in one panel. The GM can privately preview the entire map with the players’ frame, or view a handout in the center of the screen before showing it. Assign music and ambience to scenes and control them independently during play.
+- **Scene library folders.** Create, rename and delete folders. Move a scene by dragging it or using its card menu. Deleting a folder puts its scenes under Unfiled. Continue opens the last edited scene. The library remembers the sort direction and whether you sort by name or creation date. [#72](https://github.com/tranee95/dnd-game-table/pull/72)
+- **Scene creation.** Name a new scene in the library before opening the editor. Renaming a card preserves its campaign link. Set width and height independently. The auto-expand checkbox saves its setting with the scene. You can toggle it from the Scene menu and undo the change. [#63](https://github.com/tranee95/dnd-game-table/pull/63) · [#66](https://github.com/tranee95/dnd-game-table/pull/66)
+- **Campaign curtains and player roster.** Store multiple PNG and JPEG curtain images, preview them privately and choose which one to show on the player display. The full image fits with its aspect ratio intact. Edit player names one per row. An existing custom curtain carries over to the new list. [#69](https://github.com/tranee95/dnd-game-table/pull/69) · [#70](https://github.com/tranee95/dnd-game-table/pull/70)
+- **Floor management.** Floors are listed by elevation. Insert a level immediately above or below the selected floor at 30-foot intervals. Use `Page Up` and `Page Down` to change the GM's floor and the eye button to show that floor to players. Toggle neighboring wall outlines for reference. Existing scenes and campaigns migrate when opened. [#61](https://github.com/tranee95/dnd-game-table/pull/61)
+- **Stairs, openings, railings and roofs.** Link adjacent floors with a single stair placement and see the full flight from either landing. The Remove Floor brush cuts one visible surface per stroke, including roofs. Set separate finishes for railings and existing roofs. Railings remain visible from above and leave their cells open during automatic roofing. Openings reveal shaded floors and props below, and the minimap follows the same projection. Automatic roofs cover the enclosing walls, corners and doors. Underground levels start with untextured terrain. [#61](https://github.com/tranee95/dnd-game-table/pull/61)
+- **Drag the player view.** Drag the frame label on the GM map or left-drag on the minimap. Right-drag on the minimap moves the GM view. The player frame stays within the map bounds. [#64](https://github.com/tranee95/dnd-game-table/pull/64)
 
-**Floors and tactical play**
+#### Changed
 
-- Named floors share a grid and have their own elevations and ceilings. The stack button cycles the GM’s floor in creation order. The eye button sends it to the table. Floor management is also available from the top menu.
-- Balconies, openings and the edges of upper floors reveal what lies below. Exposed lower terrain and props appear about 35% darker. Roofs follow wall contours and keep their brightness. Edit or remove an individual roof and save the result. The GM’s minimap follows the same floor projection.
-- Stairs connect floors. Choose a stairway when measuring a route, mark a character partway along it and resume movement from that point. Light can travel between floors through openings.
-- Cross-floor targeting accounts for elevation, ceilings and obstacles. Spheres, cones, lines, cylinders and cubes show the affected section on each floor. Each floor’s fog controls what players see.
+- **The editor stays editable.** The Edit/Play switch and its `Tab` shortcut are gone. Scenes open with the Terrain tool selected. Fog and curtain controls operate independently. [#68](https://github.com/tranee95/dnd-game-table/pull/68)
+- **Ribbon, menus and palette.** The Light tool's Scene button shows and cycles ambient lighting. Pick doors in their palette tab and spells in the Spells tool's list. Clear a route with `Esc` or the tool button. GM layer visibility toggles and the viewport legend beneath the minimap were removed. The floor menu includes the private floor preview. [#71](https://github.com/tranee95/dnd-game-table/pull/71) · [#74](https://github.com/tranee95/dnd-game-table/pull/74)
+- **Spells on multilevel maps.** Aim and resolve spells on the selected floor. Each spell stays on the floor where it was cast. Ordinary light sources can illuminate other floors through openings. [#61](https://github.com/tranee95/dnd-game-table/pull/61)
+- **Lower memory use.** Undo snapshots share unchanged data, the minimap avoids new uploads on fog and ambient light edits, handout imports prepare thumbnails, and GM and player handout views can share a texture. Spell ray checks skip decorative props that cannot block the area. [#53](https://github.com/tranee95/dnd-game-table/pull/53) · [#60](https://github.com/tranee95/dnd-game-table/pull/60)
+- Updated the user guide and architecture documentation and removed obsolete repository material. Project rules require an explicit request for UI automation. [#62](https://github.com/tranee95/dnd-game-table/pull/62) · [#65](https://github.com/tranee95/dnd-game-table/pull/65)
 
-**Startup and fixes**
+#### Fixed
 
-- Continue Game resumes the last played scene with the curtain closed. Settings in the main menu include a choice of English or Russian.
-- Area spells propagate across open water, marsh and woodland paths. Walls and closed doors still affect their spread. Thin wall outlines make boundaries easier to see in the editor.
-- The Windows game downloads updates in the background and displays progress in the main menu. After verifying the package, it restarts from the menu.
-- Rendering requires a Vulkan-capable graphics driver. To upgrade from any 7.x installation, including 7.0.0a, close the game and run the 8.0.0a installer once. The 7.0.0a updater cannot recognize the new tag. For portable use, extract the ZIP to a separate folder.
+- Fixed memory growth during lighting changes and text redraws. Small fog edits take less space in undo history. [#60](https://github.com/tranee95/dnd-game-table/pull/60)
+- Scene cards display creation dates in local time. Long values and the caret stay inside scene fields. Registry controls remain accessible in narrow windows. [#67](https://github.com/tranee95/dnd-game-table/pull/67) · [#72](https://github.com/tranee95/dnd-game-table/pull/72) · [#73](https://github.com/tranee95/dnd-game-table/pull/73)
+- The campaign curtain stays visible while choosing a scene. Campaign scenes preview their opening floor. [#53](https://github.com/tranee95/dnd-game-table/pull/53) · [#69](https://github.com/tranee95/dnd-game-table/pull/69)
+- Audio import validates MP3 data more reliably and reports import and preview device errors. Previously imported MP3s remain playable. [#53](https://github.com/tranee95/dnd-game-table/pull/53)
+- Furnishing rerolls avoid visually identical layouts, preserve the prop count and report when no alternative fits. Restored a distinct woodland plank texture. [#53](https://github.com/tranee95/dnd-game-table/pull/53)
+- Measured routes update when a position on the stairs changes. Intervening ceilings block light, and ground-level terrain stays visible above basements. [#53](https://github.com/tranee95/dnd-game-table/pull/53) · [#61](https://github.com/tranee95/dnd-game-table/pull/61)
 
-### Features
+#### Installing and updating
 
-- Separate GM and player windows, a 5-foot grid calibrated for physical miniatures, map rotation and panning, and a player curtain.
-- Searchable scene library with previews, a sample tavern, RON import, trash and restore, autosave and undo.
-- Campaigns with their own copies of scenes, a player list, a session journal and resume from the last scene.
-- Terrain, room and wall editing with themed textures, shorelines, roads and trails. Standard and secret doors, two-cell gates, windows and wall breaches.
-- Props and material palette with favorites, rotation and repositioning, four vegetation densities, bridges, boats, furniture and scenery.
-- Cell and room fog controls, light sources and light zones, and outdoor light that passes through openings.
-- Seven animated environmental effects and 14 spell templates, including areas that spread around obstacles.
-- Player pointer, obstacle-aware route measurement, minimap, rulers, GM layers and cell notes.
-- Shared PNG and JPEG presentations with synchronized position and zoom and numbered markers.
-- The Windows game downloads updates from GitHub Releases in the background. After verifying the package, it restarts from the main menu.
-
-Download and run **dnd-table-setup-windows-x64.exe**, then open **D&D Game Table** from the Start menu. For a portable installation, extract the entire **dnd-table-windows-x64.zip** archive to a writable folder and run the root `dnd-table.exe`. Set the TV to **Extend** and open the sample tavern from **Редактор сцен** (Scene Editor). The full [user guide](USER_GUIDE.md#english) is available in English and Russian.
+From 8.0.0a, let the update download in the main menu. To upgrade from 7.x, close the app and run `dnd-table-setup-windows-x64.exe`. For a portable installation, extract the full `dnd-table-windows-x64.zip` archive to a separate folder and run `dnd-table.exe`. A Vulkan-capable graphics driver is required. [Setup instructions](USER_GUIDE.md#installation)
