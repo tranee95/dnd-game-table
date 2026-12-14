@@ -12,7 +12,6 @@ use bevy::text::{Justify, LineBreak, TextBounds, TextLayout};
 use bevy::window::PrimaryWindow;
 use table_core::files::atomic_write;
 use table_core::grid::CellPos;
-use table_core::light::LightLevel;
 use table_core::menu::MenuInfo;
 use table_core::palette::{
     CHIP_FONT, COLUMNS, FAVORITES_FILE, Filter, HOTKEYS, PAD, PaletteItem, PaletteLayout, PanelHit,
@@ -118,7 +117,6 @@ fn items(table: &Table, pack: Option<&Pack>, tab: Tab, info: &MenuInfo) -> Vec<P
                 .unwrap_or_else(|| scene_theme(table)),
             info,
             table.session.prop,
-            table.session.scene.ambient,
         )
     })
 }
@@ -434,14 +432,6 @@ pub(super) fn handle_panel(
 #[derive(Component)]
 pub(super) struct PanelPart;
 
-const fn ambient_color(level: LightLevel) -> Color {
-    match level {
-        LightLevel::Dark => Color::srgb(0.06, 0.07, 0.14),
-        LightLevel::Dim => Color::srgb(0.36, 0.3, 0.42),
-        LightLevel::Bright => Color::srgb(0.95, 0.84, 0.5),
-    }
-}
-
 /// The picture of a tile fitted in `room`, keeping its proportions.
 pub(super) fn picture_sprite(
     picture: &Picture,
@@ -494,14 +484,6 @@ pub(super) fn picture_sprite(
         Picture::Window => Some(Sprite::from_color(
             super::draw::WINDOW_COLOR,
             Vec2::new(room.x * 0.85, room.y * 0.22),
-        )),
-        Picture::Ambient(level) => Some(Sprite::from_color(
-            ambient_color(*level),
-            Vec2::splat(room.x.min(room.y) * 0.8),
-        )),
-        Picture::Spell([r, g, b]) => Some(Sprite::from_color(
-            Color::srgb_u8(*r, *g, *b),
-            Vec2::splat(room.x.min(room.y) * 0.7),
         )),
     }
 }

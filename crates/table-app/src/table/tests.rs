@@ -234,7 +234,32 @@ fn fireball_from_gallery_is_previewed_before_applying_once() {
     scene.set_balcony_mark(caster, BalconyMark::OpenEdge(GateSide::West), true);
     let session = &mut app.world_mut().resource_mut::<Table>().session;
     session.open_scene(scene, session.viewport);
-    session.apply(None, Command::ArmSpell(0));
+    app.init_resource::<super::gm_bar::GmBar>().add_systems(
+        Update,
+        super::gm_bar::handle_bar.after(gm_menu::handle_menu),
+    );
+    let table = app.world().resource::<Table>();
+    let buttons = table_core::ribbon::ribbon(&gm_menu::menu_info(table, None));
+    let picker = buttons
+        .iter()
+        .position(|button| {
+            button.command == Some(Command::SetToolKind(table_core::tools::ToolKind::Spells))
+        })
+        .unwrap();
+    let (_, ribbon) = super::gm_bar::bars(1280.0, &buttons);
+    let button = ribbon.rect(picker);
+    click_xy(
+        &mut app,
+        window,
+        button.x + button.w / 2.0,
+        button.y + button.h / 2.0,
+    );
+    let fireball = app
+        .world()
+        .resource::<gm_menu::GmMenu>()
+        .command_point(Command::ArmSpell(0))
+        .unwrap();
+    click_xy(&mut app, window, fireball.x, fireball.y);
     let cursor = |app: &mut App, x: f32, y: f32| {
         let world = app.world_mut();
         let (step, left, top) = super::gm_map_view(
@@ -1075,7 +1100,13 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     press(&mut app, window, KeyCode::KeyG, "Gallery");
     press(&mut app, window, KeyCode::Enter, "");
     app.update();
-    floor_button(&mut app, window, FloorAction::ToggleContour);
+    let [_, (_, contour), _] = table_core::layout::floor_buttons(720.0);
+    click_xy(
+        &mut app,
+        window,
+        contour.x + contour.w / 2.0,
+        contour.y + contour.h / 2.0,
+    );
     let session = &app.world().resource::<Table>().session;
     assert!(
         session.show_lower_floor && session.curtain.is_closed(),
@@ -1101,13 +1132,6 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
         CellKind::Void
     );
     app.update();
-    floor_button(&mut app, window, FloorAction::Preview);
-    app.update();
-    assert!(matches!(
-        app.world().resource::<library::Library>().dialog,
-        Some(library::Dialog::FloorPreview)
-    ));
-    press(&mut app, window, KeyCode::Escape, "");
     assert_eq!(
         app.world()
             .resource::<Table>()

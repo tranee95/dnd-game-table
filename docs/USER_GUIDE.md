@@ -42,14 +42,16 @@
 | **Выбор** (`S`) | Щёлкните предмет, эффект или источник света, затем клетку назначения. **Указатель** отмечает открытую клетку на столе, **Рука** перетаскивает GM-карту, **Маршрут** измеряет путь. |
 | **Местность** (`M`) | **Кисть** рисует при удержании кнопки, **Прямоугольник** заполняет выделение, **Залить комнату** заполняет область до стен и дверей, **Стереть** возвращает базовую местность. |
 | **Стены** (`W`) | **Прямоугольник** ставит стены по периметру, **Комната** добавляет пол внутри, **Линия по точкам** соединяет щелчки. Правая кнопка или `Esc` заканчивает линию. **Убрать стену** превращает стены и проёмы под кистью в пол. |
-| **Двери** (`O`) | Обычная и тайная двери, ворота и окна ставятся в стены. Для новых ворот нужны две соседние клетки стены. Оба крыла ворот открываются вместе. |
+| **Двери** (`O`) | Выберите дверь во вкладке палитры **Двери**. Обычная и тайная двери, ворота и окна ставятся в стены. Для новых ворот нужны две соседние клетки стены. Оба крыла ворот открываются вместе. |
 | **Предметы** (`P`) | **Поставить предмет** размещает плитку палитры, **Подлесок** рассыпает растительность, **Убрать кистью** снимает предметы в области кисти. |
 | **Эффекты** (`E`) | Поставьте выбранный эффект щелчком или уберите эффекты кистью. |
 | **Свет** (`L`) | Поставьте источник, нарисуйте зону яркого, слабого света или темноты. **Убрать свет** очищает источники и зоны под кистью. |
 | **Туман войны** (`F`) | **Показать кистью** работает по клеткам, **Показать комнату** раскрывает связную область. `Shift` с левой кнопкой скрывает. Кнопки с глазами на ленте показывают или скрывают всю карту. |
 | **Заклинания** (`Z`) | **Наложить** начинает прицеливание, **Убрать заклинание** удаляет область под курсором. Корзина на ленте убирает все действующие заклинания. |
 
-**Палитра.** Вкладки содержат местность, стены, двери, предметы, эффекты, свет и заклинания. Ищите по названию, используйте фильтры вкладки и возвращайтесь к недавно выбранным плиткам. Правая кнопка на плитке переключает отметку **Избранное**. Цифровые клавиши `1`–`9` выбирают первые видимые плитки. В режимах кисти её размер изменяют ползунком, клавишами `[` и `]` или `Alt` с колесом над картой.
+В инструменте **Свет** кнопка «Сцена» показывает общее освещение. Щелчок по ней или клавиша `N` переключает уровень.
+
+**Палитра.** Вкладки содержат местность, стены, двери, предметы, эффекты и источники света. Ищите по названию, используйте фильтры вкладки и возвращайтесь к недавно выбранным плиткам. Правая кнопка на плитке переключает отметку **Избранное**. Цифровые клавиши `1`–`9` выбирают первые видимые плитки. В режимах кисти её размер изменяют ползунком, клавишами `[` и `]` или `Alt` с колесом над картой.
 
 **Подготовка карты с нуля.** Выберите материал пола, нарисуйте **Комнату** и залейте её отдельным материалом. Соедините помещения дверями. Для протяжённой стены используйте **Линия по точкам**. Через меню клетки стены можно сделать проходной **Пролом**. Окно пропускает свет и перекрывает проход. Тайная дверь выглядит для игроков как стена, пока её не откроют.
 
@@ -61,13 +63,13 @@
 
 **Свет и эффекты.** `N` переключает уличное освещение между днём, сумерками и темнотой. Свет от источника идёт вокруг препятствий в пределах своей дальности. Наружный свет попадает внутрь через окна, открытые двери, ворота и проломы. Костры, камины и лампы дают свет. Дым, мухи, птицы и ветер добавляют анимацию. Для явного переопределения освещённости нарисуйте световую зону.
 
-**Заклинания.** Откройте **Заклинания** в верхнем меню или выберите заклинание на палитре. Для ненаправленного шаблона щёлкните в точке применения. Для конуса, линии и иных направленных шаблонов первый щелчок задаёт начало, второй — направление. Предварительный вид показывает площадь. Некоторые шаблоны распространяются вокруг преград, другие останавливаются препятствиями. Мгновенные эффекты исчезают сами. Длительные можно удалить по одному или все сразу. Активные заклинания относятся к текущей игре и сбрасываются при открытии сцены.
+**Заклинания.** Нажмите инструмент **Заклинания** и выберите заклинание из списка. Кнопка **Наложить** снова открывает список. Для ненаправленного шаблона щёлкните в точке применения. Для конуса, линии и иных направленных шаблонов первый щелчок задаёт начало, второй — направление. Предварительный вид показывает площадь. Некоторые шаблоны распространяются вокруг преград, другие останавливаются препятствиями. Мгновенные эффекты исчезают сами. Длительные можно удалить по одному или все сразу. Активные заклинания относятся к текущей игре и сбрасываются при открытии сцены.
 
 В списке 14 шаблонов. Огненный шар, Тьма, Туманное облако, Зловонное облако, Духовные стражи, Ледяная буря, Огненные ладони, Конус холода, Молния, Порыв ветра, Стена огня, Стена силы, Волна грома и Паутина.
 
-**Маршрут, заметки и указатель.** В режиме **Маршрут** щёлкайте точки по порядку. Программа ищет проходимый путь, а диагонали стоят попеременно 5 и 10 футов. `Esc`, значок корзины режима или **Вид → Очистить маршрут** удаляют маршрут. В режиме **Указатель** щёлкните раскрытую клетку, чтобы показать её игрокам. Через правую кнопку на клетке добавляйте, меняйте или удаляйте заметку мастера. Пункт в меню **Заметки** центрирует карту мастера на этой клетке.
+**Маршрут, заметки и указатель.** В режиме **Маршрут** щёлкайте точки по порядку. Программа ищет проходимый путь, а диагонали стоят попеременно 5 и 10 футов. Нажмите `Esc` или значок корзины, чтобы очистить маршрут. В режиме **Указатель** щёлкните раскрытую клетку, чтобы показать её игрокам. Через правую кнопку на клетке добавляйте, меняйте или удаляйте заметку мастера. Пункт в меню **Заметки** центрирует карту мастера на этой клетке.
 
-**Вид мастера.** Колесо приближает карту к курсору, `Home` показывает сцену целиком. Перетаскивайте карту средней кнопкой, левой с `Alt` или левой в режиме **Рука** (`H`). Кнопки с глазами управляют слоями у мастера — полом, стенами, предметами, эффектами, светом и туманом. Эти переключатели помогают увидеть содержимое клетки и действуют в окне мастера. `G` управляет его сеткой. На карте справа доступна мини-карта с рамками обоих видов.
+**Вид мастера.** Колесо приближает карту к курсору, `Home` показывает сцену целиком. Перетаскивайте карту средней кнопкой, левой с `Alt` или левой в режиме **Рука** (`H`). `G` управляет его сеткой. На карте справа доступна мини-карта с рамками обоих видов.
 
 ### Изображение для игроков
 
@@ -132,14 +134,16 @@ Pick a tool on the ribbon, then choose its mode. The side panel contains the min
 | **Выбор** / Select (`S`) | Click a prop, effect or light and then its destination. Pointer marks a revealed cell, Hand pans the GM view, and Route measures a path. |
 | **Местность** / Terrain (`M`) | Brush paints while held, Rectangle fills a drag selection, Fill Room fills up to walls and doors, and Erase restores the default terrain. |
 | **Стены** / Walls (`W`) | Rectangle builds the perimeter, Room adds a floor, and Line connects successive clicks. Right-click or press `Esc` to end a line. Remove Walls turns walls and openings under the brush into floor. |
-| **Двери** / Doors (`O`) | Place standard or secret doors, gates and windows in walls. New gates need two adjacent wall cells and both leaves toggle together. |
+| **Двери** / Doors (`O`) | Select a tile in the **Doors** palette tab. Place standard or secret doors, gates and windows in walls. New gates need two adjacent wall cells and both leaves toggle together. |
 | **Предметы** / Props (`P`) | Place a palette item, scatter vegetation with Undergrowth or remove objects within a brush area. |
 | **Эффекты** / Effects (`E`) | Click to place the selected effect or use the brush to remove effects. |
 | **Свет** / Light (`L`) | Place a source, paint bright light, dim light or darkness, or clear sources and zones with Remove Light. |
 | **Туман войны** / Fog (`F`) | Reveal by brush or room. Hold `Shift` to hide using the same mode. The ribbon's eye buttons reveal or hide the entire map. |
 | **Заклинания** / Spells (`Z`) | Select Cast to aim an area, or Remove Spell to clear the area under the cursor. The trash button clears every active spell. |
 
-**Palette.** Tabs hold terrain, walls, doors, props, effects, lights and spells. Search by name, narrow the list with filters and revisit recent items. Right-click a tile to toggle its favorite flag. `1`–`9` pick the first visible palette tiles. In brush modes, use the slider, `[` and `]`, or `Alt` + wheel to change brush size.
+In the **Light** tool, the Scene button shows the current ambient light level. Click it or press `N` to cycle levels.
+
+**Palette.** Tabs hold terrain, walls, doors, props, effects and light sources. Search by name, narrow the list with filters and revisit recent items. Right-click a tile to toggle its favorite flag. `1`–`9` pick the first visible palette tiles. In brush modes, use the slider, `[` and `]`, or `Alt` + wheel to change brush size.
 
 **Build a map.** Choose a floor material and create a room with Wall Room. Use terrain fill to give the room a different floor. Connect rooms with doors and draw longer walls with Line. The wall context menu can open a walkable breach. Windows let light through and block movement. A closed secret door looks like a wall to players.
 
@@ -151,13 +155,13 @@ Pick a tool on the ribbon, then choose its mode. The side panel contains the min
 
 **Lighting and effects.** `N` cycles daylight, dusk and darkness outdoors. Light from a source reaches around obstacles within its radius. Outdoor light enters through windows, open doors, open gates and breaches. Campfires, fireplaces and lamps give off light. Smoke, flies, birds and wind add animation. Paint a light zone where you need to set the light level explicitly.
 
-**Spells.** Choose a template in **Заклинания** (Spells) or in the palette. Click once for a template without a direction. For a cone, line or other directional shape, click the origin, aim and click again to cast. The preview shows the area. Some spells spread around barriers while others stop at them. Instant effects expire automatically. Clear lasting areas individually or all at once. Active spells reset when a scene opens.
+**Spells.** Click the **Spells** tool and choose a spell from the list. Click **Cast** to reopen the list. Click once for a template without a direction. For a cone, line or other directional shape, click the origin, aim and click again to cast. The preview shows the area. Some spells spread around barriers while others stop at them. Instant effects expire automatically. Clear lasting areas individually or all at once. Active spells reset when a scene opens.
 
 Templates include Fireball, Darkness, Fog Cloud, Stinking Cloud, Spirit Guardians, Ice Storm, Burning Hands, Cone of Cold, Lightning Bolt, Gust of Wind, Wall of Fire, Wall of Force, Thunderwave and Web.
 
-**Routes, notes and pointer.** In Route mode, click waypoints in order. The route avoids obstacles and diagonal steps alternate between 5 and 10 feet. Clear it with `Esc`, the Route trash button or **Вид → Очистить маршрут** (View → Clear Route). In Pointer mode, click a revealed cell to mark it on the player display. Use the cell menu to add, edit or remove a private GM note. Choose a note under **Заметки** (Notes) to center the GM map on it.
+**Routes, notes and pointer.** In Route mode, click waypoints in order. The route avoids obstacles and diagonal steps alternate between 5 and 10 feet. Clear it with `Esc` or the Route trash button. In Pointer mode, click a revealed cell to mark it on the player display. Use the cell menu to add, edit or remove a private GM note. Choose a note under **Заметки** (Notes) to center the GM map on it.
 
-**GM view.** Scroll to zoom toward the cursor and use `Home` to fit the map. Pan with the middle button, `Alt` + left drag or left drag in Hand mode (`H`). The layer controls show or hide floor, walls, props, effects, light and fog for the GM. `G` toggles the GM grid. The minimap shows the frames of the GM and table views.
+**GM view.** Scroll to zoom toward the cursor and use `Home` to fit the map. Pan with the middle button, `Alt` + left drag or left drag in Hand mode (`H`). `G` toggles the GM grid. The minimap shows the frames of the GM and table views.
 
 ### Player image
 

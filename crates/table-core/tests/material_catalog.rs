@@ -1,6 +1,5 @@
 #![allow(clippy::unwrap_used)]
 
-use table_core::light::LightLevel;
 use table_core::menu::MenuInfo;
 use table_core::pack::pack_from_ron;
 use table_core::palette::{Picture, Tab, palette};
@@ -11,7 +10,7 @@ fn any_scene_can_use_materials_from_every_theme() {
     let pack = pack_from_ron(include_str!("../../../assets/packs/dndavid/pack.ron")).unwrap();
     for tab in [Tab::Terrain, Tab::Walls] {
         let pictures = |theme| {
-            palette(tab, &pack, theme, &MenuInfo::default(), 0, LightLevel::Dark)
+            palette(tab, &pack, theme, &MenuInfo::default(), 0)
                 .into_iter()
                 .map(|tile| tile.picture)
                 .collect::<Vec<_>>()

@@ -188,6 +188,7 @@ pub struct MenuInfo {
     pub table_frame: bool,
     /// How many spells are on the map.
     pub spells: usize,
+    pub ambient: LightLevel,
     /// The table is closed by the curtain.
     pub curtain: bool,
     /// The chosen tool, its mode and its brush.
@@ -643,6 +644,7 @@ mod tests {
             layers: crate::layers::Layers::default(),
             grid: false,
             table_frame: false,
+            ambient: LightLevel::Dark,
             spells: 0,
             curtain: false,
             tools: crate::tools::ToolState::default(),
