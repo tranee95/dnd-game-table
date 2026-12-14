@@ -6,50 +6,37 @@ D&D Game Table помогает вести очные партии с физич
 
 Run in-person tabletop sessions with physical miniatures on a TV. The GM gets a full editor on their own display. Players see a separate, calibrated view with only the areas the GM has revealed.
 
-[Скачать для Windows x64](https://github.com/tranee95/dnd-game-table/releases/latest) · [Руководство на русском](docs/USER_GUIDE.md#русский) · [English user guide](docs/USER_GUIDE.md#english)
+[Скачать для Windows x64](https://github.com/tranee95/dnd-game-table/releases/latest) · [Руководство на русском](docs/USER_GUIDE.md#русский) · [English user guide](docs/USER_GUIDE.md#english) · [История релизов / Release history](https://github.com/tranee95/dnd-game-table/releases)
 
-## Новое в 8.0.0a / New in 8.0.0a
-
-**Переход с 7.x.** Закройте игру и один раз запустите установщик 8.0.0a. Для переносной версии распакуйте ZIP в отдельную папку. Требуется видеодрайвер с поддержкой Vulkan. / Upgrading from 7.x requires the 8.0.0a installer or a fresh portable extraction and a Vulkan-capable driver.
-
-**Подготовка партии.** Выберите одну из 51 редактируемой карты или создайте свою в генераторе с 13 вариантами планировки. Добавьте сцены в список «На сегодня», привяжите музыку и фоновые звуки. Во время игры можно открыть раздаточный материал у мастера и отдельной командой показать его игрокам.
-
-Choose from 51 editable starter maps or generate a layout. Queue scenes for the session, assign music and ambience, and preview handouts privately before sharing them.
-
-![Реестр сцен с миниатюрами, размерами и темами карт / Scene registry with map previews](docs/media/8.0.0a/scene-library.png)
-
-**Два экрана на примере «Базара Медных Навесов».** Мастер поднялся на второй этаж. На карте и миникарте видны две крыши, деревянный переход и затемнённые прилавки внизу. Игроки в этот момент продолжают видеть первый этаж. Кнопка с глазом у нижнего края редактора позволяет показать им выбранный этаж.
-
-The GM is viewing the market from upstairs while the players remain at street level. The eye button sends the selected floor to the player display.
-
-| У мастера — второй этаж / GM upstairs | У игроков — первый этаж / Players at street level |
-| --- | --- |
-| ![Крыши и миникарта мастера](docs/media/8.0.0a/market-gm.jpg) | ![Тот же рынок на столе игроков](docs/media/8.0.0a/market-players.jpg) |
-
-Лестницы, межэтажный свет и заклинания, обновления из главного меню и требования Vulkan описаны в [патчноуте 8.0.0a / full release notes](docs/RELEASE_NOTES.md).
+![Мастер раскрывает комнаты таверны, и они становятся видны на столе / The GM reveals tavern rooms on the player display](docs/media/demo.gif)
 
 ## Возможности / Features
 
 | Что можно сделать | English |
 | --- | --- |
-| Открыть карту на отдельном экране, подогнать клетку под основание миниатюры, повернуть и сдвинуть карту. Шторка скрывает весь стол от игроков. | Run a separate player display with a grid calibrated to miniature bases, independent map rotation and panning, and a curtain to hide the table. |
+| Открыть карту на отдельном экране и подогнать клетку под основание миниатюры. Поворачивать и перетаскивать рамку вида игроков. Настроить шторку с изображением кампании. | Run a separate player display calibrated to your miniature bases. Rotate and drag its viewport and use a custom campaign curtain. |
+| Строить этажи и подвалы с лестницами, крышами, проёмами и перилами. Мастер может осмотреть другой этаж, пока игроки остаются на своём. | Build floors and basements with stairs, roofs, openings and railings. The GM can explore a different floor while players stay on theirs. |
 | Нарисовать местность, комнаты и стены, поставить двери, двухклеточные ворота, окна и проломы. Использовать многотемную палитру полов, земли, воды, дорог и троп. | Build terrain, rooms and walls. Place doors, two-cell gates, windows and breaches. Choose floors, ground, water, roads and trails from the material palette. |
 | Разместить мебель, мосты, суда, декорации и растительность. Поворачивать и переносить предметы. Искать материалы, выбирать недавние и добавлять избранное. | Place and rotate props, bridges, boats, scenery and vegetation. Search the palette and reuse recent items and favorites. |
 | Управлять туманом войны по клеткам или комнатам, ставить источники света и световые зоны. Добавлять костры, камины, лампы, дым, мух, птиц и ветер. | Reveal fog by cell or room, position light sources and light zones, and add animated campfires, fireplaces, lamps, smoke, flies, birds and wind. |
 | Применять 14 шаблонов заклинаний, показывать клетки указателем, считать маршрут в обход препятствий и прикреплять закрытые от игроков заметки. | Aim 14 spell templates, point out visible cells, measure obstacle-aware routes and leave private GM notes. |
-| Показать PNG или JPEG на экране игроков. Приближать, сдвигать и расставлять пронумерованные маркеры. | Show a PNG or JPEG to players with shared pan and zoom and numbered markers. |
-| Хранить и искать сцены по названию, тегам и теме, импортировать файлы RON, возвращать сцены из корзины и продолжать кампанию с последней сцены. | Search a local scene library by name, tags and theme, import RON scenes, restore scenes from the trash and resume a campaign at the last scene. |
+| Подготовить кампанию со списком игроков и сценами «На сегодня». Назначить сценам музыку и фоновые звуки. Просмотреть раздаточный PNG или JPEG у мастера, затем показать игрокам и поставить маркеры. | Prepare a roster and a Today scene queue, assign music and ambience, and preview PNG or JPEG handouts privately before sharing them with numbered markers. |
+| Выбрать одну из 51 стартовой карты или сгенерировать свою. Искать сцены по названию, тегам и теме, сортировать и раскладывать по папкам, импортировать RON и продолжать работу с последней сцены. | Choose from 51 editable starter maps or generate your own. Search by name, tags or theme, sort and organize scenes into folders, import RON and resume editing the last scene. |
 
-![Демонстрационная таверна и туман войны / Sample tavern and fog of war](docs/media/demo.gif)
+![Реестр сцен с папками, сортировкой и миниатюрами / Scene library with folders, sorting and map previews](docs/media/scene-library.png)
+
+| Окно мастера / GM window | Экран игроков / Player display |
+| --- | --- |
+| ![Редактор и миникарта / Editor and minimap](docs/media/gm-editor.jpg) | ![Карта с открытыми областями / Map with revealed areas](docs/media/player-table.jpg) |
 
 ## Быстрый старт / Quick start
 
-1. Скачайте `dnd-table-setup-windows-x64.exe` из [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest), запустите установщик и откройте **D&D Game Table** из меню «Пуск». Для переносного запуска распакуйте ZIP целиком и запустите `dnd-table.exe` в его корне.
+1. Установите видеодрайвер с поддержкой Vulkan. Скачайте `dnd-table-setup-windows-x64.exe` из [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest), запустите установщик и откройте **D&D Game Table** из меню «Пуск». Для переносного запуска распакуйте `dnd-table-windows-x64.zip` целиком и запустите `dnd-table.exe` в его корне.
 2. Подключите телевизор и выберите **Расширить** в меню `Win+P`. Если подключён один монитор, стол откроется отдельным обычным окном.
 3. Откройте **Редактор сцен** и выберите **Таверна (демо)** или создайте сцену. Подберите размер клетки по основанию миниатюры клавишами `+` и `−` или кнопками у мини-карты.
-4. Откройте шторку пробелом. В демонстрационной таверне можно раскрыть комнаты через **Карта** или клавишами `1` и `2` в режиме **Игра**.
+4. Откройте шторку пробелом. В демонстрационной таверне раскройте комнаты через меню **Карта** или выберите **Туман войны** (`F`) и нажмите `1` или `2`.
 
-Download and run the Windows x64 setup EXE, connect the TV in **Extend** mode, then open the sample tavern from **Редактор сцен** (Scene Editor). Set the table grid size to match a miniature base and press `Space` to lift the curtain.
+Install a Vulkan-capable graphics driver and run the Windows x64 setup. Connect the TV in **Extend** mode and open the sample tavern from **Scene Editor**. Set the table grid size to match a miniature base, press `Space` to lift the curtain and select **Fog of War** (`F`) to reveal rooms with `1` and `2`.
 
 В главном меню игра автоматически проверяет и загружает стабильное обновление. После проверки пакета игра перезапускается из главного меню. Можно продолжить работу и вернуться в меню позже. [Все способы установки и обновления / Full setup and update instructions](docs/USER_GUIDE.md)
 
