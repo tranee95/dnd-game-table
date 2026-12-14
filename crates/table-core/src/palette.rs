@@ -11,7 +11,6 @@ use crate::menu::{Command, MenuInfo, Placing};
 use crate::pack::TexturePack;
 use crate::particles::Look;
 use crate::scene::{CellKind, ThemeId};
-use crate::spells::SPELLS;
 use crate::toolbar::{Rect, label_width};
 use crate::tools::{Mode, ToolKind};
 
@@ -55,18 +54,16 @@ pub enum Tab {
     Effects,
     /// Fires and lamps, lit and dark areas, and the light of the whole scene.
     Light,
-    Spells,
 }
 
 impl Tab {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 6] = [
         Self::Terrain,
         Self::Walls,
         Self::Doors,
         Self::Props,
         Self::Effects,
         Self::Light,
-        Self::Spells,
     ];
 
     #[must_use]
@@ -78,7 +75,6 @@ impl Tab {
             Self::Props => crate::tr!("Предметы", "Props"),
             Self::Effects => crate::tr!("Эффекты", "Effects"),
             Self::Light => crate::tr!("Свет", "Light"),
-            Self::Spells => crate::tr!("Заклинания", "Spells"),
         }
     }
 }
@@ -96,10 +92,6 @@ pub enum Picture {
     Door,
     Gate,
     Window,
-    /// The light of the whole scene, or of a lit or dark area.
-    Ambient(LightLevel),
-    /// A spell, by its colour.
-    Spell([u8; 3]),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,9 +143,6 @@ pub fn group_name(group: &str) -> String {
         "decor" => crate::tr!("Декор", "Decor"),
         "obstacle" => crate::tr!("Препятствия", "Obstacles"),
         "source" => crate::tr!("Огни", "Lights"),
-        "ambient" => crate::tr!("Уличный", "Outdoor"),
-        "zone" => crate::tr!("Зоны", "Zones"),
-        "spell" => crate::tr!("Заклинания", "Spells"),
         "living" => crate::tr!("Живое", "Living"),
         other => other,
     }
@@ -173,7 +162,6 @@ pub fn palette(
     theme: ThemeId,
     info: &MenuInfo,
     prop: usize,
-    ambient: LightLevel,
 ) -> Vec<PaletteItem> {
     let mode = info.tools.mode();
     let tool = info.tools.tool();
@@ -214,15 +202,6 @@ pub fn palette(
         commands: vec![Command::ArmEffect(kind)],
         active: matches!(mode, Mode::EffectPlace | Mode::LightSource)
             && info.placing == Some(Placing::Effect(kind)),
-    };
-    let level_item = |key: String, name: &str, group: &str, level, command, active| PaletteItem {
-        key,
-        name: name.to_owned(),
-        group: group.to_owned(),
-        picture: Picture::Ambient(level),
-        cells: None,
-        commands: vec![command],
-        active,
     };
     match tab {
         Tab::Terrain => {
@@ -296,47 +275,10 @@ pub fn palette(
             .filter(|&k| !gives_light(k))
             .map(|k| effect(k, "living"))
             .collect(),
-        Tab::Light => {
-            let mut items: Vec<PaletteItem> = EffectKind::ALL
-                .into_iter()
-                .filter(|&k| gives_light(k))
-                .map(|k| effect(k, "source"))
-                .collect();
-            for level in [LightLevel::Bright, LightLevel::Dim, LightLevel::Dark] {
-                let zone = Mode::LightZone(level);
-                items.push(level_item(
-                    format!("zone:{level:?}"),
-                    &crate::tr_format!("Зона: {}", "Zone: {}", level_name(level).to_lowercase()),
-                    "zone",
-                    level,
-                    Command::SetMode(zone),
-                    mode == zone,
-                ));
-            }
-            for level in [LightLevel::Bright, LightLevel::Dim, LightLevel::Dark] {
-                items.push(level_item(
-                    format!("ambient:{level:?}"),
-                    level_name(level),
-                    "ambient",
-                    level,
-                    Command::SetAmbient(level),
-                    ambient == level,
-                ));
-            }
-            items
-        }
-        Tab::Spells => SPELLS
-            .iter()
-            .enumerate()
-            .map(|(i, spell)| PaletteItem {
-                key: format!("spell:{}", spell.name),
-                name: spell.display_name().to_owned(),
-                group: "spell".to_owned(),
-                picture: Picture::Spell(spell.color),
-                cells: None,
-                commands: vec![Command::ArmSpell(i)],
-                active: mode == Mode::SpellCast && info.placing == Some(Placing::Spell(i)),
-            })
+        Tab::Light => EffectKind::ALL
+            .into_iter()
+            .filter(|&k| gives_light(k))
+            .map(|k| effect(k, "source"))
             .collect(),
     }
 }
@@ -361,8 +303,7 @@ pub const fn tab_of(info: &MenuInfo) -> Option<Tab> {
         ToolKind::Props => Some(Tab::Props),
         ToolKind::Effects => Some(Tab::Effects),
         ToolKind::Light => Some(Tab::Light),
-        ToolKind::Spells => Some(Tab::Spells),
-        ToolKind::Select | ToolKind::Fog => None,
+        ToolKind::Spells | ToolKind::Select | ToolKind::Fog => None,
     }
 }
 
@@ -785,7 +726,7 @@ mod tests {
     }
 
     fn items(tab: Tab, info: &MenuInfo) -> Vec<PaletteItem> {
-        palette(tab, &pack(), ThemeId(0), info, 0, LightLevel::Dark)
+        palette(tab, &pack(), ThemeId(0), info, 0)
     }
 
     fn panel() -> Rect {
@@ -862,14 +803,14 @@ mod tests {
     fn props_show_their_size_and_the_chosen_one_is_lit_while_placing() {
         let p = pack();
         let placing = with_mode(Mode::PropPlace);
-        let items = palette(Tab::Props, &p, ThemeId(0), &placing, 2, LightLevel::Dark);
+        let items = palette(Tab::Props, &p, ThemeId(0), &placing, 2);
         assert_eq!(items.len(), p.props.len());
         assert_eq!(items[2].commands, [Command::ChooseProp(2)]);
         assert_eq!(items[0].cells, Some((p.props[0].width, p.props[0].height)));
         assert_eq!(items[0].group, p.props[0].category);
         let lit: Vec<usize> = (0..items.len()).filter(|&i| items[i].active).collect();
         assert_eq!(lit, [2]);
-        let drawing = palette(Tab::Props, &p, ThemeId(0), &info(), 2, LightLevel::Dark);
+        let drawing = palette(Tab::Props, &p, ThemeId(0), &info(), 2);
         assert!(
             !drawing.iter().any(|i| i.active),
             "not placing: nothing lit"
@@ -919,38 +860,18 @@ mod tests {
     }
 
     #[test]
-    fn the_light_tab_paints_zones_and_sets_the_whole_maps_light() {
-        let p = pack();
-        let info = with_mode(Mode::LightZone(LightLevel::Dark));
-        let light = palette(Tab::Light, &p, ThemeId(0), &info, 0, LightLevel::Dim);
-        let ambient: Vec<&PaletteItem> = light.iter().filter(|i| i.group == "ambient").collect();
-        let names: Vec<&str> = ambient.iter().map(|i| i.name.as_str()).collect();
-        assert_eq!(names, ["Освещено", "Слабо освещено", "Темнота"]);
-        assert_eq!(ambient[1].commands, [Command::SetAmbient(LightLevel::Dim)]);
-        assert!(ambient[1].active && !ambient[0].active && !ambient[2].active);
-        let zones: Vec<&PaletteItem> = light.iter().filter(|i| i.group == "zone").collect();
-        assert_eq!(zones.len(), 3);
-        assert_eq!(
-            zones[2].commands,
-            [Command::SetMode(Mode::LightZone(LightLevel::Dark))]
-        );
-        assert!(zones[2].active && !zones[0].active);
+    fn light_palette_only_contains_sources() {
+        let light = items(Tab::Light, &info());
+        assert_eq!(light.len(), 3);
+        assert!(light.iter().all(|item| item.group == "source"));
     }
 
     #[test]
-    fn the_spells_tab_holds_every_spell() {
-        let spells = items(Tab::Spells, &with_mode(Mode::SpellCast));
-        assert_eq!(spells.len(), SPELLS.len());
-        assert_eq!(spells[0].commands, [Command::ArmSpell(0)]);
-        assert_eq!(spells[0].picture, Picture::Spell(SPELLS[0].color));
-    }
-
-    #[test]
-    fn nothing_is_lit_with_the_fog_of_war_but_the_scenes_light() {
+    fn nothing_is_lit_with_the_fog_of_war() {
         let fog = with_mode(Mode::FogBrush);
         for tab in Tab::ALL {
             let lit: Vec<PaletteItem> = items(tab, &fog).into_iter().filter(|i| i.active).collect();
-            assert!(lit.iter().all(|i| i.group == "ambient"), "{tab:?}");
+            assert!(lit.is_empty(), "{tab:?}");
         }
     }
 
@@ -970,7 +891,7 @@ mod tests {
         assert_eq!(tab_of(&with_mode(Mode::PropRemove)), Some(Tab::Props));
         assert_eq!(tab_of(&with_mode(Mode::EffectPlace)), Some(Tab::Effects));
         assert_eq!(tab_of(&with_mode(Mode::LightSource)), Some(Tab::Light));
-        assert_eq!(tab_of(&with_mode(Mode::SpellCast)), Some(Tab::Spells));
+        assert_eq!(tab_of(&with_mode(Mode::SpellCast)), None);
         assert_eq!(tab_of(&with_mode(Mode::Select)), None);
         assert_eq!(tab_of(&with_mode(Mode::FogRoom)), None);
     }
@@ -1074,13 +995,12 @@ mod tests {
         let p = panel();
         assert!(l.minimap.y >= p.y && (l.minimap.h - MINIMAP_HEIGHT).abs() < 0.01);
         let terrain = l.tab(Tab::Terrain);
-        let props = l.tab(Tab::Props);
-        let spells = l.tab(Tab::Spells);
+        let doors = l.tab(Tab::Doors);
         let light = l.tab(Tab::Light);
         assert!(terrain.y > l.minimap.y + l.minimap.h);
-        assert!((terrain.y - props.y).abs() < 0.01 && props.x + props.w <= p.x + p.w);
-        assert!(spells.y >= terrain.y + terrain.h, "a second row of tabs");
-        assert!(l.search.y > spells.y + spells.h);
+        assert!((terrain.y - doors.y).abs() < 0.01 && doors.x + doors.w <= p.x + p.w);
+        assert!(light.y >= terrain.y + terrain.h, "a second row of tabs");
+        assert!(l.search.y > light.y + light.h);
         let chip = l.chip(0).unwrap();
         assert!(chip.y >= l.search.y + l.search.h);
         assert!(l.recent_caption >= chip.y + chip.h);

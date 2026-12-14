@@ -162,7 +162,7 @@ pub enum Mode {
     FogBrush,
     /// Reveals the whole room under the click; with Shift it hides it.
     FogRoom,
-    /// Lays the spell chosen in the palette, aimed with the mouse.
+    /// Lays the spell chosen in the ribbon, aimed with the mouse.
     SpellCast,
     /// Takes the spell under the click off the map.
     SpellRemove,
@@ -582,8 +582,8 @@ impl Mode {
                 uses_brush: false,
                 name: "Наложить",
                 english_name: "Cast",
-                hint: "Накладывает заклинание, выбранное в палитре.",
-                english_hint: "Cast the spell selected in the palette.",
+                hint: "Выберите заклинание из списка и укажите цель на карте.",
+                english_hint: "Choose a spell from the list, then aim on the map.",
                 icon: Icon::Spells,
                 preview: ModePreview::Default,
             },

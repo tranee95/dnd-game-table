@@ -1,18 +1,13 @@
-//! The ribbon under the menu bar, laid out as in the editor's design: tools, brush size,
-//! paints as texture swatches, eyes of the layers, view buttons, the edit/game switch and
-//! the table frame button. Square buttons with icons from the icon pack, the key in the corner and a hint
-//! on hover.
+//! The GM ribbon groups the tool selector, modes, tool actions and view controls.
 
-use crate::layers::Layer;
 use crate::menu::{Command, MenuInfo};
 use crate::toolbar::{BarLayout, label_width};
 use crate::tools::{MAX_BRUSH, MIN_BRUSH, Mode, ToolKind};
 
 /// Side of a square ribbon button.
 pub const RIBBON_BUTTON: f32 = 36.0;
-/// Width of the brush slider and of a layer's eye.
+/// Width of the brush slider.
 pub const SLIDER_WIDTH: f32 = 72.0;
-pub const EYE_WIDTH: f32 = 42.0;
 /// Width of a group's caption, written upwards before it.
 pub const CAPTION_WIDTH: f32 = 12.0;
 pub const TEXT_FONT: f32 = 14.0;
@@ -101,8 +96,6 @@ pub enum Face {
     Icon(Icon),
     /// The brush size slider, at this many cells across.
     Slider(u32),
-    /// A layer's eye, open while the layer shows.
-    Eye(Layer, bool),
     /// Words: the edit and game halves of the switch, the table frame button.
     Text(String),
 }
@@ -202,6 +195,20 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
                 false,
             )]
         }
+        ToolKind::Light => vec![button(
+            Face::Text(crate::tr_format!(
+                "Сцена: {}",
+                "Scene: {}",
+                crate::palette::level_name(info.ambient)
+            )),
+            "N",
+            crate::tr!(
+                "Переключить общее освещение сцены. Клавиша N.",
+                "Cycle scene lighting. Press N."
+            ),
+            Command::NextLight,
+            false,
+        )],
         ToolKind::Fog => vec![
             button(
                 Face::Icon(Icon::Eye),
@@ -245,7 +252,10 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
 pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     let tools = &info.tools;
     let mut out = vec![caption(crate::tr!("ИНСТР.", "TOOLS"))];
-    for tool in ToolKind::ALL {
+    for tool in ToolKind::ALL
+        .into_iter()
+        .filter(|&tool| tool != ToolKind::Doors)
+    {
         out.push(button(
             Face::Icon(tool_icon(tool)),
             tool.key(),
@@ -281,27 +291,6 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
                 }
             },
             Command::SetBrush(size),
-            false,
-        ));
-    }
-    out.push(caption(crate::tr!("СЛОИ", "LAYERS")));
-    for layer in Layer::ALL {
-        let shows = info.layers.shows(layer);
-        let hint = crate::tr_format!(
-            "{} у мастера: {}. На столе видно всё.",
-            "{} on the GM view: {}. The table view is unaffected.",
-            if shows {
-                crate::tr!("Скрыть", "Hide")
-            } else {
-                crate::tr!("Показать", "Show")
-            },
-            layer.hint()
-        );
-        out.push(button(
-            Face::Eye(layer, shows),
-            "",
-            &hint,
-            Command::ToggleLayer(layer),
             false,
         ));
     }
@@ -409,7 +398,6 @@ pub fn button_width(face: &Face) -> f32 {
         Face::Caption(_) => CAPTION_WIDTH,
         Face::Icon(_) => RIBBON_BUTTON,
         Face::Slider(_) => SLIDER_WIDTH,
-        Face::Eye(..) => EYE_WIDTH,
         Face::Text(t) => label_width(t, TEXT_FONT),
     }
 }
@@ -471,7 +459,6 @@ pub const fn icon_file(icon: Icon) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layers::Layers;
     use crate::tools::{Mode, ToolKind, ToolState};
 
     fn info() -> MenuInfo {
@@ -513,7 +500,6 @@ mod tests {
             (ToolKind::Light, Icon::Lamp),
             (ToolKind::Fog, Icon::Fog),
             (ToolKind::Spells, Icon::Spells),
-            (ToolKind::Doors, Icon::Door),
         ];
         for (tool, _) in tools {
             for &mode in tool.modes() {
@@ -548,26 +534,18 @@ mod tests {
                     }
                     _ => {}
                 }
+                if tool == ToolKind::Light {
+                    expected.push((
+                        Some(Command::NextLight),
+                        Face::Text("Сцена: Темнота".into()),
+                    ));
+                }
                 if mode.uses_brush() {
                     let size = info.tools.brush();
                     expected.extend([
                         (None, Face::Caption("РАЗМЕР")),
                         (Some(Command::SetBrush(size)), Face::Slider(size)),
                     ]);
-                }
-                expected.push((None, Face::Caption("СЛОИ")));
-                for layer in [
-                    Layer::Floor,
-                    Layer::Walls,
-                    Layer::Props,
-                    Layer::Effects,
-                    Layer::Light,
-                    Layer::Fog,
-                ] {
-                    expected.push((
-                        Some(Command::ToggleLayer(layer)),
-                        Face::Eye(layer, info.layers.shows(layer)),
-                    ));
                 }
                 expected.extend([
                     (None, Face::Caption("ВИД")),
@@ -630,6 +608,25 @@ mod tests {
     }
 
     #[test]
+    fn light_indicator_tracks_scene_ambient_and_uses_the_n_command() {
+        use crate::keys::{Key, command_for_key};
+        use crate::light::LightLevel;
+
+        for ambient in [LightLevel::Dark, LightLevel::Dim, LightLevel::Bright] {
+            let info = MenuInfo {
+                ambient,
+                ..with_mode(Mode::LightSource)
+            };
+            let button = ribbon(&info).into_iter().find(|b| b.key == "N").unwrap();
+            assert_eq!(
+                button.face,
+                Face::Text(format!("Сцена: {}", crate::palette::level_name(ambient)))
+            );
+            assert_eq!(button.command, command_for_key(Key::Letter('N'), false));
+        }
+    }
+
+    #[test]
     fn spells_cast_remove_and_clear() {
         let got = commands(&ribbon(&with_mode(Mode::SpellCast)));
         assert!(got.contains(&Command::SetMode(Mode::SpellCast)));
@@ -688,20 +685,7 @@ mod tests {
     }
 
     #[test]
-    fn eyes_close_on_hidden_layers_and_the_frame_button_says_its_state() {
-        let mut layers = Layers::default();
-        layers.toggle(Layer::Fog);
-        let hidden = MenuInfo { layers, ..info() };
-        let r = ribbon(&hidden);
-        let eye = |l: Layer| {
-            r.iter()
-                .find_map(|b| match b.face {
-                    Face::Eye(x, shows) if x == l => Some(shows),
-                    _ => None,
-                })
-                .unwrap()
-        };
-        assert!(!eye(Layer::Fog) && eye(Layer::Floor));
+    fn frame_button_says_its_state() {
         let label = |info: &MenuInfo| {
             ribbon(info)
                 .into_iter()

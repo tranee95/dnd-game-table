@@ -2,21 +2,18 @@
 //! always in sight. What they hold and where each button lies is decided here; the app only
 //! draws them.
 
-use crate::layers::Layer;
 use crate::menu::{Command, Menu, MenuEntry, MenuInfo, Placing};
 use crate::scene::Scene;
 use crate::spells::{SPELLS, describe};
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 6] = ["Файл", "Карта", "Сцена", "Заклинания", "Заметки", "Вид"];
+pub const MENU_TITLES: [&str; 5] = ["Файл", "Карта", "Сцена", "Заметки", "Вид"];
 
 #[must_use]
-pub fn menu_titles() -> [&'static str; 6] {
+pub fn menu_titles() -> [&'static str; 5] {
     match crate::preferences::language() {
         crate::preferences::Language::Russian => MENU_TITLES,
-        crate::preferences::Language::English => {
-            ["File", "Map", "Scene", "Spells", "Notes", "View"]
-        }
+        crate::preferences::Language::English => ["File", "Map", "Scene", "Notes", "View"],
     }
 }
 
@@ -60,14 +57,7 @@ fn entry(label: String, command: Command) -> MenuEntry {
 #[must_use]
 #[allow(clippy::too_many_lines)]
 pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
-    let [
-        file,
-        map_title,
-        scene_title,
-        spells_title,
-        notes_title,
-        view_title,
-    ] = menu_titles();
+    let [file, map_title, scene_title, notes_title, view_title] = menu_titles();
     let back = if info.in_campaign {
         crate::tr!(
             "Сохранить и вернуться к кампании",
@@ -115,28 +105,6 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
         title: scene_title.to_owned(),
         entries: scene_menu.0.into_iter().skip(1).collect(),
     });
-    let mut spells = Menu(
-        SPELLS
-            .iter()
-            .enumerate()
-            .map(|(i, spell)| {
-                let armed = info.placing == Some(Placing::Spell(i));
-                let label = format!(
-                    "«{}»: {}",
-                    spell.display_name(),
-                    describe(spell.shape, spell.reach)
-                );
-                entry(mark(armed, &label), Command::ArmSpell(i))
-            })
-            .collect(),
-    );
-    if info.spells > 0 {
-        spells.spells_off(info.spells);
-    }
-    menus.push(BarMenu {
-        title: spells_title.to_owned(),
-        entries: spells.0,
-    });
     let notes = if scene.notes().is_empty() {
         vec![MenuEntry {
             label: crate::tr!("В сцене пока нет заметок", "No notes in this scene yet").to_owned(),
@@ -167,11 +135,7 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
         title: notes_title.to_owned(),
         entries: notes,
     });
-    let mut view = vec![
-        entry(
-            crate::tr!("Очистить маршрут", "Clear route").to_owned(),
-            Command::ClearRoute,
-        ),
+    let view = vec![
         MenuEntry {
             label: mark(info.grid, crate::tr!("Сетка", "Grid")),
             key: "G",
@@ -196,24 +160,6 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
             command: Some(Command::ZoomFit),
         },
     ];
-    view.extend(Layer::ALL.into_iter().map(|layer| {
-        entry(
-            mark(
-                info.layers.shows(layer),
-                &crate::tr_format!("Слой: {}", "Layer: {}", layer.hint()),
-            ),
-            Command::ToggleLayer(layer),
-        )
-    }));
-    for action in [
-        crate::screens::FloorAction::Preview,
-        crate::screens::FloorAction::ToggleContour,
-    ] {
-        view.push(entry(
-            action.title().to_owned(),
-            Command::FloorAction(action),
-        ));
-    }
     menus.push(BarMenu {
         title: view_title.to_owned(),
         entries: view,
@@ -222,18 +168,40 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
 }
 
 #[must_use]
+pub fn spell_picker(info: &MenuInfo) -> Vec<MenuEntry> {
+    SPELLS
+        .iter()
+        .enumerate()
+        .map(|(i, spell)| {
+            let armed = info.placing == Some(Placing::Spell(i));
+            let label = format!(
+                "«{}»: {}",
+                spell.display_name(),
+                describe(spell.shape, spell.reach)
+            );
+            entry(mark(armed, &label), Command::ArmSpell(i))
+        })
+        .collect()
+}
+
+#[must_use]
 pub fn floor_popup(scene: &Scene, manage: bool) -> Vec<MenuEntry> {
     use crate::screens::FloorAction;
     if manage {
-        return [FloorAction::Add, FloorAction::AddBelow, FloorAction::Delete]
-            .into_iter()
-            .map(|action| MenuEntry {
-                label: action.title().to_owned(),
-                key: "",
-                command: (action != FloorAction::Delete || scene.floors().len() > 1)
-                    .then_some(Command::FloorAction(action)),
-            })
-            .collect();
+        return [
+            FloorAction::Preview,
+            FloorAction::Add,
+            FloorAction::AddBelow,
+            FloorAction::Delete,
+        ]
+        .into_iter()
+        .map(|action| MenuEntry {
+            label: action.title().to_owned(),
+            key: "",
+            command: (action != FloorAction::Delete || scene.floors().len() > 1)
+                .then_some(Command::FloorAction(action)),
+        })
+        .collect();
     }
     let arrow = |above, label: &str| MenuEntry {
         label: label.to_owned(),
@@ -450,6 +418,7 @@ mod tests {
             placing: None,
             in_campaign: false,
             carrying: None,
+            ambient: crate::light::LightLevel::Dark,
             layers: crate::layers::Layers::default(),
             grid: false,
             table_frame: false,
@@ -525,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn file_saves_and_goes_back_and_view_holds_grid_zoom_and_layers() {
+    fn file_saves_and_goes_back_and_view_holds_grid_zoom() {
         let menus = menu_bar(&demo_tavern(), &info());
         let file = &menus[0];
         assert_eq!(file.title, crate::tr!("Файл", "File"));
@@ -534,16 +503,16 @@ mod tests {
         let is_view = |menu: &&BarMenu| menu.title == crate::tr!("Вид", "View");
         let view = menus.iter().find(is_view).unwrap();
         let got: Vec<Command> = view.entries.iter().filter_map(|e| e.command).collect();
-        for c in [
-            Command::ToggleGrid,
-            Command::ToggleTableFrame,
-            Command::ZoomIn,
-            Command::ZoomOut,
-            Command::ZoomFit,
-            Command::ToggleLayer(Layer::Fog),
-        ] {
-            assert!(got.contains(&c), "{c:?}");
-        }
+        assert_eq!(
+            got,
+            [
+                Command::ToggleGrid,
+                Command::ToggleTableFrame,
+                Command::ZoomIn,
+                Command::ZoomOut,
+                Command::ZoomFit,
+            ]
+        );
         let grid_on = MenuInfo {
             grid: true,
             ..info()
@@ -583,25 +552,23 @@ mod tests {
 
     #[test]
     fn the_spells_menu_arms_every_spell_and_marks_the_armed_one() {
-        let menus = menu_bar(&demo_tavern(), &info());
-        let spells = menus.iter().find(|m| m.title == "Заклинания").unwrap();
-        let armable: Vec<Command> = spells.entries.iter().filter_map(|e| e.command).collect();
+        let spells = spell_picker(&info());
+        let armable: Vec<Command> = spells.iter().filter_map(|e| e.command).collect();
         assert_eq!(
             armable,
             (0..crate::spells::SPELLS.len())
                 .map(Command::ArmSpell)
                 .collect::<Vec<_>>()
         );
-        assert!(spells.entries[0].label.contains("Огненный шар"));
-        assert!(spells.entries[0].label.contains("20 фт"));
+        assert!(spells[0].label.contains("Огненный шар"));
+        assert!(spells[0].label.contains("20 фт"));
         let armed = MenuInfo {
             placing: Some(Placing::Spell(1)),
             spells: 3,
             ..info()
         };
-        let menus = menu_bar(&demo_tavern(), &armed);
-        let spells = menus.iter().find(|m| m.title == "Заклинания").unwrap();
-        for e in &spells.entries {
+        let spells = spell_picker(&armed);
+        for e in &spells {
             let marked = e.label.starts_with("• ");
             assert_eq!(
                 marked,
@@ -610,10 +577,6 @@ mod tests {
                 e.label
             );
         }
-        assert_eq!(
-            spells.entries.last().and_then(|e| e.command),
-            Some(Command::ClearSpells)
-        );
     }
 
     #[test]

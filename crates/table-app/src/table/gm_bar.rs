@@ -80,7 +80,13 @@ pub(super) fn bars_bottom(window_width: f32) -> f32 {
     let mut menus_height = 0.0;
     for tool in ToolKind::ALL {
         for &mode in tool.modes() {
-            let mut info = MenuInfo::default();
+            let mut info = MenuInfo {
+                ambient: match lang {
+                    Language::Russian => table_core::light::LightLevel::Dim,
+                    Language::English => table_core::light::LightLevel::Bright,
+                },
+                ..MenuInfo::default()
+            };
             info.tools.set_mode(mode);
             let (menus, tools) = bars(window_width, &ribbon(&info));
             menus_height = menus.height();
@@ -266,6 +272,20 @@ pub(super) fn handle_bar(
                     bar.sliding = true;
                 } else if let Some(command) = button.command {
                     apply(&mut table, pack.as_deref(), command);
+                    if matches!(
+                        command,
+                        Command::SetMode(table_core::tools::Mode::SpellCast)
+                            | Command::SetToolKind(ToolKind::Spells)
+                    ) {
+                        let r = tools.rect(i);
+                        let current = menu_info(&table, pack.as_deref());
+                        menu.open_at(
+                            table_core::toolbar::spell_picker(&current),
+                            r.x,
+                            r.y + r.h,
+                            window,
+                        );
+                    }
                 }
             }
             menu.swallow_click();
@@ -552,23 +572,6 @@ pub(super) fn redraw_bar(
                     r.y + r.h / 2.0,
                     12.0,
                     LABEL,
-                    Anchor::CENTER,
-                );
-            }
-            Face::Eye(layer, shows) => {
-                let (picture, color) = if *shows {
-                    (Icon::Eye, ICON_INK)
-                } else {
-                    (Icon::EyeOff, KEY)
-                };
-                icon(&mut commands, picture, at.x, at.y + 7.0, EYE_ICON_PX, color);
-                text(
-                    &mut commands,
-                    layer.name(),
-                    r.x + r.w / 2.0,
-                    r.y + r.h - 9.0,
-                    10.0,
-                    color,
                     Anchor::CENTER,
                 );
             }
