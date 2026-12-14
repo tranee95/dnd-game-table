@@ -24,3 +24,14 @@ fn scene_menu_keeps_floor_properties() {
             .any(|entry| entry.command == Some(Command::FloorAction(FloorAction::Rename)))
     );
 }
+
+#[test]
+fn floor_management_keeps_private_floor_preview_accessible() {
+    let scene = table_core::demo::demo_tavern();
+    let preview = table_core::menu::Command::FloorAction(table_core::screens::FloorAction::Preview);
+    assert!(
+        table_core::toolbar::floor_popup(&scene, true)
+            .iter()
+            .any(|entry| entry.command == Some(preview))
+    );
+}
