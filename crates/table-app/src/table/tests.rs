@@ -1132,6 +1132,13 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
         CellKind::Void
     );
     app.update();
+    floor_button(&mut app, window, FloorAction::Preview);
+    app.update();
+    assert!(matches!(
+        app.world().resource::<library::Library>().dialog,
+        Some(library::Dialog::FloorPreview)
+    ));
+    press(&mut app, window, KeyCode::Escape, "");
     assert_eq!(
         app.world()
             .resource::<Table>()
@@ -1441,7 +1448,7 @@ fn floor_button(app: &mut App, window: Entity, action: table_core::screens::Floo
             click_xy(app, window, eye.x + 4.0, eye.y + 4.0);
             return;
         }
-        FloorAction::Add | FloorAction::AddBelow | FloorAction::Delete => {
+        FloorAction::Preview | FloorAction::Add | FloorAction::AddBelow | FloorAction::Delete => {
             app.world_mut()
                 .get_mut::<Window>(window)
                 .unwrap()

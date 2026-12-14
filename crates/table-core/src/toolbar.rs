@@ -188,15 +188,20 @@ pub fn spell_picker(info: &MenuInfo) -> Vec<MenuEntry> {
 pub fn floor_popup(scene: &Scene, manage: bool) -> Vec<MenuEntry> {
     use crate::screens::FloorAction;
     if manage {
-        return [FloorAction::Add, FloorAction::AddBelow, FloorAction::Delete]
-            .into_iter()
-            .map(|action| MenuEntry {
-                label: action.title().to_owned(),
-                key: "",
-                command: (action != FloorAction::Delete || scene.floors().len() > 1)
-                    .then_some(Command::FloorAction(action)),
-            })
-            .collect();
+        return [
+            FloorAction::Preview,
+            FloorAction::Add,
+            FloorAction::AddBelow,
+            FloorAction::Delete,
+        ]
+        .into_iter()
+        .map(|action| MenuEntry {
+            label: action.title().to_owned(),
+            key: "",
+            command: (action != FloorAction::Delete || scene.floors().len() > 1)
+                .then_some(Command::FloorAction(action)),
+        })
+        .collect();
     }
     let arrow = |above, label: &str| MenuEntry {
         label: label.to_owned(),
