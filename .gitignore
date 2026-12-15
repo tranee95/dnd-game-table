@@ -4,3 +4,11 @@
 /lcov.info
 .DS_Store
 Thumbs.db
+
+# Local development documentation and test profile helpers.
+/AGENTS.md
+/CLAUDE.md
+/docs/ARCHITECTURE.md
+/docs/TASK_WORKFLOW.md
+/tools/prepare-test-profile.ps1
+/tools/test-prepare-test-profile.ps1
