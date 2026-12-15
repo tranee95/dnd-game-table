@@ -295,7 +295,7 @@ impl Plugin for TablePlugin {
 
 /// The order of the table's systems in one frame: the menu screens first, then what reads
 /// input and changes the session, then everything that draws from the result. A new system
-/// goes into the set that says what it does; see `docs/ARCHITECTURE.md`.
+/// goes into the set that matches its role.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 enum TableSet {
     /// The screens before the map: start, registry, campaigns, autosave, window close.

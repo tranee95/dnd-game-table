@@ -99,8 +99,6 @@ mise run setup
 mise run check
 ```
 
-[Правила для участников / Contributor rules](AGENTS.md) · [Архитектура / Architecture](docs/ARCHITECTURE.md)
-
 ## Авторы ресурсов / Asset credits
 
 - Набор текстур DnDavid. [Авторы, источник и условия](assets/packs/dndavid/CREDITS.md)
