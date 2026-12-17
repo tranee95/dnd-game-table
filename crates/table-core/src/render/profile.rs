@@ -424,11 +424,11 @@ pub fn floor_outline(
     let mut counts = vec![0_usize; width as usize];
     for sy in 0..height as usize * 2 + 2 {
         let y = y0 + (sy as f32 * 0.5 - 0.75) * dy;
-        let iy = y.floor() as i32;
-        if row != Some(iy) {
+        let cell_y = y.floor() as i32;
+        if row != Some(cell_y) {
             profiles.clear();
             profiles.extend((first..=x1.ceil() as u32).map(|x| {
-                let Ok(y) = u32::try_from(iy) else {
+                let Ok(y) = u32::try_from(cell_y) else {
                     return FloorProfile::Empty;
                 };
                 if !level.grid().contains(CellPos::new(x, y)) {
@@ -436,7 +436,7 @@ pub fn floor_outline(
                 }
                 FloorProfile::wall(&level, CellPos::new(x, y))
             }));
-            row = Some(iy);
+            row = Some(cell_y);
         }
         let mut left = [false; 2];
         let buffer = &mut previous[sy % 2 * pitch..][..pitch];
