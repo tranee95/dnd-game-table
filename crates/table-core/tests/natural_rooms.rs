@@ -82,3 +82,71 @@ fn old_caves_keep_their_original_roofs_even_in_trash() {
     assert_eq!(campaign_from_ron(&campaign_to_ron(&c).unwrap()).unwrap(), c);
     assert_eq!((SCENE_FORMAT, CAMPAIGN_FORMAT), (18, 23));
 }
+
+use table_core::construction::{RoomKind, WallControl as C};
+
+#[test]
+fn natural_circle_carries_its_finish_and_restores_the_previous_floor() {
+    let mut s = game();
+    s.set_wall_shape(WallShape::Circle);
+    s.wall_control(C::Kind(RoomKind::Natural));
+    draw(&mut s, (5, 5), (8, 5));
+    let original = s.scene.clone();
+    s.wall_control(C::Kind(RoomKind::Building));
+    assert!(s.circle_handle(P(5, 5)));
+    draw(&mut s, (5, 5), (16, 6));
+    assert_eq!(s.scene.roof_material(P(16, 6)), RoofMaterial::Rock);
+    assert_eq!(s.scene.roof_material(P(5, 5)), RoofMaterial::Clay);
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, original);
+    s.scene
+        .edit_roof(0, P(5, 5), RoofEdit::Finish(RoofMaterial::Grass));
+    assert!(!s.circle_handle(P(5, 5)));
+}
+
+#[test]
+fn natural_covers_require_floors_and_do_not_change_tactics() {
+    let mut built = game();
+    let mut natural = game();
+    natural.wall_control(C::Kind(RoomKind::Natural));
+    for s in [&mut built, &mut natural] {
+        draw(s, (1, 1), (10, 10));
+        s.wall_control(C::Floor);
+        draw(s, (12, 1), (21, 10));
+        assert!(!s.scene.roof_cells().contains(&P(16, 6)));
+    }
+    assert_eq!(built.scene.roof_cells(), natural.scene.roof_cells());
+    for x in 0..24 {
+        for y in 0..14 {
+            let p = P(x, y);
+            assert_eq!(built.scene.blocks_at(p), natural.scene.blocks_at(p));
+        }
+    }
+}
+
+#[test]
+fn cave_selects_rock_and_keeps_manual_materials_separate() {
+    let mut s = game();
+    let pack = table_core::pack::pack_from_ron(include_str!(
+        "../../../assets/packs/starter-caves/pack.ron"
+    ))
+    .unwrap();
+    s.init_natural_materials(&pack);
+    s.set_room_floor(ThemeId(2), 2);
+    s.set_wall_shape(WallShape::Cave);
+    assert_eq!(s.room_kind(), RoomKind::Natural);
+    assert_eq!(s.room_floor_material(), (Some(ThemeId(0)), 0));
+    s.set_room_floor(ThemeId(0), 1);
+    s.wall_control(C::Kind(RoomKind::Building));
+    assert_eq!(s.room_floor_material(), (Some(ThemeId(2)), 2));
+    s.wall_control(C::Kind(RoomKind::Natural));
+    assert_eq!(s.room_floor_material(), (Some(ThemeId(0)), 1));
+    s.wall_control(C::Mode(Mode::WallCorridor));
+    assert_eq!(s.room_kind(), RoomKind::Building);
+    s.wall_control(C::Kind(RoomKind::Natural));
+    draw(&mut s, (3, 4), (9, 4));
+    assert_eq!(s.scene.roof_material(P(6, 4)), RoofMaterial::Rock);
+    s.wall_control(C::Mode(Mode::WallRoom));
+    s.set_wall_shape(WallShape::Rectangle);
+    assert_eq!(s.room_kind(), RoomKind::Building);
+}
