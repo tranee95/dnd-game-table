@@ -297,8 +297,19 @@ impl Session {
                 return Err(ConstructionError::Conflict(pos));
             }
         } else {
-            for &c in &plan.after {
+            let finish = self.scene.roof_material(pos);
+            for (before, &c) in plan.before.iter().zip(&plan.after) {
                 write(&mut next, c);
+                // Posts extending a curved cave onto bare ground belong to
+                // the same cover. Restoring Void removes this temporary finish.
+                if finish.natural()
+                    && before.cell.kind == CellKind::Void
+                    && c.cell.kind == CellKind::Wall
+                    && !next.explicit_roof(c.pos)
+                    && !next.cut_roof(c.pos)
+                {
+                    next.set_cover(c.pos, finish);
+                }
             }
             Arc::make_mut(&mut next.seats).insert(
                 pos,
@@ -565,7 +576,10 @@ fn fit(
                     reconnect(s, *c, neighbor, &leaves, along, cross, &mut adjustments)?;
                 }
                 CellKind::Floor | CellKind::Void | CellKind::Breach => {
-                    if neighbor.cell.kind == CellKind::Void && s.adjacent_floor(false).is_some() {
+                    if neighbor.cell.kind == CellKind::Void
+                        && (s.terrain_cell(p).is_none()
+                            || !s.active_surface_at(p, s.adjacent_floor(false).is_some()))
+                    {
                         return None;
                     }
                 }
