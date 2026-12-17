@@ -186,3 +186,50 @@ fn invalid_endpoint_cannot_commit_last_good_preview() {
     drag(&mut s, (2, 2), (2, 6));
     assert_eq!(s.scene.cell(P(2, 4)).unwrap().kind, CellKind::Wall);
 }
+
+#[test]
+fn context_row_and_floor_choice_follow_room_mode() {
+    use table_core::construction::WallControl;
+    let mut s = game(Mode::WallRoom);
+    let buttons = s.wall_controls(800.0, 90.0);
+    assert!(
+        buttons
+            .iter()
+            .all(|b| b.rect.x + b.rect.w <= 800.0 && b.rect.y >= 90.0)
+    );
+    assert!(
+        buttons
+            .iter()
+            .any(|b| b.action == WallControl::Round && !b.selected)
+    );
+    s.wall_control(WallControl::Shape(WallShape::Circle));
+    assert!(
+        !s.wall_controls(800.0, 90.0)
+            .iter()
+            .any(|b| b.action == WallControl::Round)
+    );
+    s.wall_control(WallControl::Mode(Mode::WallLine));
+    assert!(
+        s.wall_controls(800.0, 90.0)
+            .iter()
+            .any(|b| b.action == WallControl::Round)
+    );
+    assert!(
+        !s.wall_controls(800.0, 90.0)
+            .iter()
+            .any(|b| matches!(b.action, WallControl::Shape(_)))
+    );
+}
+#[test]
+fn rounded_corner_trims_only_the_exposed_wall_edge() {
+    use table_core::construction::WallTrim;
+    let mut s = game(Mode::WallRoom);
+    s.toggle_wall_rounding();
+    drag(&mut s, (1, 1), (6, 6));
+    let trim = WallTrim::at(&s.scene, P(1, 1), |_| true).unwrap();
+    assert!(trim.cut([0.01, 0.01]));
+    assert!(!trim.cut([0.5, 0.5]));
+    assert!(!trim.cut([0.9, 0.01]));
+    assert!(WallTrim::at(&s.scene, P(1, 1), |_| false).is_none());
+    assert!(WallTrim::at(&s.scene, P(3, 1), |_| true).is_none());
+}

@@ -2760,3 +2760,69 @@ fn editor_redraws_reuse_the_system_font_behind_live_labels() {
     let redrawn_label = cx.source_cache.get(source).unwrap();
     assert_eq!(live_label.id(), redrawn_label.id());
 }
+
+#[test]
+fn regular_editor_builds_only_on_release_and_discards_unfocused_drags() {
+    use table_core::construction::WallShape;
+    let (mut app, window) = editor();
+    app.init_resource::<Time>().add_systems(
+        Update,
+        (
+            super::begin_edit,
+            super::editor::grow_map,
+            super::editor::draw_scene,
+            super::finish_edit,
+        )
+            .chain()
+            .after(input::place_on_click),
+    );
+    let original = Scene::new("Hall", GridSize::new(18, 16).unwrap(), ThemeId(0));
+    let mut table = app.world_mut().resource_mut::<Table>();
+    super::open_scene(&mut table, original.clone());
+    table.session.apply(None, Command::SetMode(Mode::WallRoom));
+    table.session.set_wall_shape(WallShape::Circle);
+    let view = super::gm_map_view(
+        app.world().get::<Window>(window).unwrap(),
+        app.world().resource::<GmView>(),
+    );
+    let (pitch, x, y) = view.fit(original.grid());
+    let at = |col: f32| Vec2::new(x + pitch * (col + 0.5), y + pitch * 6.5);
+    for focused in [false, true] {
+        let mut w = app.world_mut().get_mut::<Window>(window).unwrap();
+        w.focused = true;
+        w.set_cursor_position(Some(at(2.0)));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(at(6.0)));
+        app.update();
+        let s = &app.world().resource::<Table>().session;
+        assert_eq!(s.scene, original);
+        assert_eq!(s.construction_preview().unwrap().grid.cols(), 20);
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = focused;
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        let s = &app.world().resource::<Table>().session;
+        if focused {
+            assert_eq!(s.scene.grid().cols(), 20);
+            assert_eq!(
+                s.scene.cell(CellPos::new(4, 6)).unwrap().kind,
+                CellKind::Floor
+            );
+        } else {
+            assert_eq!(s.scene, original);
+        }
+    }
+}
