@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use table_core::pack::tile_offset;
-use table_core::render::{FloorProfile, RoofTile};
+use table_core::render::{FloorProfile, NaturalPatch, RoofTile};
 use table_core::scene::RoofMaterial;
 
 use crate::textures::Pack;
@@ -23,6 +23,7 @@ enum Sample {
 #[derive(Default)]
 pub(super) struct Tiles {
     solid: HashMap<Sample, Handle<Image>>,
+    natural: HashMap<(Sample, NaturalPatch), Handle<Image>>,
     edges: HashMap<(Sample, FloorProfile), Handle<Image>>,
 }
 
@@ -55,13 +56,16 @@ impl Tiles {
         pack: &Pack,
         material: RoofMaterial,
         tile: RoofTile,
+        patch: Option<NaturalPatch>,
         cell: f32,
     ) -> Sprite {
         let sample = material.terrain().and_then(|id| pack.tiles.get(id)).map_or(
             Sample::Built(material, tile.slopes),
             |texture| {
                 let (x, y) = tile_offset(
-                    tile.terrain_sample(),
+                    patch
+                        .as_ref()
+                        .map_or_else(|| tile.terrain_sample(), NaturalPatch::position),
                     pack.def.cell_px,
                     texture.width,
                     texture.height,
@@ -82,7 +86,23 @@ impl Tiles {
                 images.add(terrain.unwrap_or_else(|| tile_image(material, tile.slopes)))
             })
             .clone();
-        let image = if tile.profile == FloorProfile::Full {
+        let image = if let Some(patch) = patch {
+            if self.natural.len() >= 2048 {
+                self.natural.clear();
+            }
+            self.natural
+                .entry((sample, patch))
+                .or_insert_with_key(|(_, patch)| {
+                    let Some(mut image) = images.get(&base).cloned() else {
+                        return base;
+                    };
+                    if let Some(data) = image.data.as_mut() {
+                        patch.paint(data, SIDE as usize);
+                    }
+                    images.add(image)
+                })
+                .clone()
+        } else if tile.profile == FloorProfile::Full {
             base
         } else {
             // Moving or resizing a tower creates new paths. Don't retain all

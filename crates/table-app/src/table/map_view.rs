@@ -552,8 +552,8 @@ pub(super) fn redraw_gm_map(
                         top + (y as f32 + 0.5) * cell,
                     );
                     if let Some(roof) = roof.as_ref()
-                        && let Some(tile) =
-                            table_core::render::RoofTile::at(scene, roof, pos, |p| {
+                        && let Some((tile, patch)) =
+                            table_core::render::RoofTile::paint_at(scene, roof, pos, |p| {
                                 projection.source_floor(p) == scene.active_floor()
                             })
                     {
@@ -571,6 +571,7 @@ pub(super) fn redraw_gm_map(
                                 pack,
                                 scene.roof_material(tile.source),
                                 tile,
+                                patch,
                                 cell,
                             ),
                             Transform::from_xyz(at.x, at.y, Z_DOORS + z + 0.08),

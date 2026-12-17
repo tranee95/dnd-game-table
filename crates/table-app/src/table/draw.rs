@@ -643,9 +643,11 @@ fn spawn_roofs(
             };
             let floor = source.active_floor();
             let roof = &footprints[&floor];
-            let Some(tile) = table_core::render::RoofTile::at(source, roof, pos, |p| {
-                view.source_floor(p) == floor && view.lower_revealed(p)
-            }) else {
+            let Some((tile, patch)) =
+                table_core::render::RoofTile::paint_at(source, roof, pos, |p| {
+                    view.source_floor(p) == floor && view.lower_revealed(p)
+                })
+            else {
                 continue;
             };
             let x = left + (x as f32 + 0.5) * cell;
@@ -664,7 +666,14 @@ fn spawn_roofs(
             }
             commands.spawn((
                 TileSprite,
-                roofs.sprite(images, pack, source.roof_material(tile.source), tile, cell),
+                roofs.sprite(
+                    images,
+                    pack,
+                    source.roof_material(tile.source),
+                    tile,
+                    patch,
+                    cell,
+                ),
                 Transform::from_xyz(x, y, z),
                 RenderLayers::layer(TABLE_LAYER),
             ));

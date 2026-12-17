@@ -364,13 +364,19 @@ impl TerrainTransitions {
                     ));
                     continue;
                 }
-                pixels.extend_from_slice(&overlay(pos, uv, base.flow, |delta| {
+                let pixel = |delta| {
                     let index = NEIGHBORS.iter().position(|&offset| offset == delta)?;
                     if other(index) {
                         return None;
                     }
                     neighbors[index].as_ref()?.at(x, y, src, side, turned)
-                }));
+                };
+                let blend = if center.kind == CellKind::Void && !base.flow {
+                    table_core::terrain_edges::landscape(pos, uv, pixel)
+                } else {
+                    overlay(pos, uv, base.flow, pixel)
+                };
+                pixels.extend_from_slice(&blend);
             }
         }
         atlas.insert(images, key, side, &pixels)

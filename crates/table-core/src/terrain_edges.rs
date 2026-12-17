@@ -9,6 +9,61 @@ pub struct Sample {
     pub flowing: bool,
 }
 
+// World-space value noise keeps a broken edge stable across tile and camera boundaries.
+#[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)]
+pub(crate) fn grain(x: i32, y: i32) -> f32 {
+    let mut v = (x as u32).wrapping_mul(0x9e37_79b1) ^ (y as u32).wrapping_mul(0x85eb_ca77);
+    v = (v ^ (v >> 16)).wrapping_mul(0x7feb_352d);
+    v = (v ^ (v >> 15)).wrapping_mul(0x846c_a68b);
+    (v ^ (v >> 16)) as f32 / u32::MAX as f32
+}
+
+pub(crate) fn ease(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+#[allow(clippy::cast_possible_truncation)]
+pub(crate) fn noise(x: f32, y: f32) -> f32 {
+    let (ix, iy) = (x.floor() as i32, y.floor() as i32);
+    let (u, v) = (ease(x - x.floor()), ease(y - y.floor()));
+    let line = |j| grain(ix, j) * (1. - u) + grain(ix + 1, j) * u;
+    line(iy) * (1. - v) + line(iy + 1) * v - 0.5
+}
+
+fn shoulder(d: f32, along: f32, boundary: f32) -> f32 {
+    let slow = noise(along * 2.4, boundary * 5.3);
+    let fine = noise(along * 12., boundary * 9.7);
+    let width = (0.414 + 0.26 * slow + 0.12 * fine).clamp(0.26, 0.5);
+    let mix = 0.5 * ease(1. - d.abs() / width);
+    if d < 0. { 1. - mix } else { mix }
+}
+
+/// Offset the blend weights in map space, never the texture samples. The
+/// two sides use opposite distances to the very same irregular boundary.
+#[must_use]
+#[allow(clippy::cast_precision_loss)]
+pub fn landscape(
+    cell: CellPos,
+    [u, v]: [f32; 2],
+    sample: impl Fn([i8; 2]) -> Option<Sample>,
+) -> Rgba {
+    let x = cell.x as f32 + u;
+    let y = cell.y as f32 + v;
+    let shift = |a: f32, b: f32| {
+        noise(a * 1.52, b * 1.52) * 0.28
+            + noise(a * 5.7, b * 5.7) * 0.14
+            + noise(a * 21., b * 21.) * 0.086
+    };
+    let bend = |t: f32, drift: f32| t + drift * ease((t - 0.5).abs() * 3.);
+    overlay(
+        cell,
+        [bend(u, shift(x, y)), bend(v, shift(y + 47., x))],
+        false,
+        sample,
+    )
+}
+
 fn edge(coordinate: f32, along: f32, boundary: u32, width: f32) -> f32 {
     #[allow(clippy::cast_precision_loss)]
     let phase = boundary as f32 * 0.73;
@@ -31,22 +86,22 @@ pub fn overlay(
     flowing: bool,
     sample: impl Fn([i8; 2]) -> Option<Sample>,
 ) -> Rgba {
-    let width = if flowing { 0.34 } else { 0.24 };
+    let weight = |d, along, boundary| {
+        if flowing {
+            edge(d, along, boundary, 0.34)
+        } else {
+            shoulder(d, along, boundary as f32)
+        }
+    };
     let right = x >= 0.5;
     let bottom = y >= 0.5;
     let dx = if right { 1 } else { -1 };
     let dy = if bottom { 1 } else { -1 };
-    let u = edge(
-        x.min(1.0 - x),
-        cell.y as f32 + y,
-        cell.x + u32::from(right),
-        width,
-    );
-    let v = edge(
+    let u = weight(x.min(1.0 - x), cell.y as f32 + y, cell.x + u32::from(right));
+    let v = weight(
         y.min(1.0 - y),
         cell.x as f32 + x,
         cell.y + u32::from(bottom),
-        width,
     );
     let mut color = [0.0; 3];
     let mut total = 0.0;

@@ -282,7 +282,7 @@ fn different_natural_surfaces_mix_only_along_the_visible_join() {
         .edit_roof(0, P(6, 6), RoofEdit::Finish(RoofMaterial::Rock));
     let uniform = render(&s.scene, |_| true);
     assert_eq!(hidden, render(&s.scene, |p| p.x >= 12));
-    assert!(joined != uniform);
+    assert_ne!(joined, uniform);
     for row in 0..32 {
         let mid = (row * 32 + 16) * 4;
         assert_eq!(&joined[mid..mid + 4], &uniform[mid..mid + 4]);

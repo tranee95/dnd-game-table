@@ -4,6 +4,8 @@
 //! The table and the GM see different things: on the table hidden cells are solid fog and
 //! darkness is dark; the GM sees through fog (dimmed) and never loses the map in darkness.
 
+mod natural;
+pub use natural::NaturalPatch;
 mod profile;
 pub use profile::{FloorProfile, RoofTile, floor_outline};
 mod tavern;

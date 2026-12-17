@@ -15,6 +15,13 @@ pub enum FloorProfile {
     Empty,
     Full,
     Corner(WallTrim),
+    TowerJoin {
+        pos: CellPos,
+        center: CellPos,
+        radius: u32,
+        from: CellPos,
+        to: CellPos,
+    },
     Band {
         path: WallPath,
         pos: CellPos,
@@ -83,6 +90,16 @@ impl FloorProfile {
             Self::Empty => false,
             Self::Full => true,
             Self::Corner(trim) => !trim.cut(uv),
+            Self::TowerJoin {
+                pos,
+                center,
+                radius,
+                from,
+                to,
+            } => {
+                normal(WallPath::Circle { center, radius }, pos, uv) <= 0.5
+                    || normal(WallPath::Line { from, to }, pos, uv).abs() <= 0.5
+            }
             Self::Band {
                 path,
                 pos,
@@ -262,13 +279,27 @@ impl RoofTile {
         visible: impl Fn(CellPos) -> bool,
     ) -> Option<Self> {
         let mut tile = Self::shape(scene, roof, pos, &visible)?;
-        if !scene.roof_material(tile.source).natural() {
+        if scene.roof_material(tile.source).natural() {
+            // Back an exposed wall with visible ground so the feathered rim
+            // never reveals the underlying room, even at a straight edge.
+            if tile.source == pos && tile.ground.is_none() && !scene.explicit_roof(pos) {
+                tile.ground = neighbours(pos).find_map(|p| {
+                    let cell = scene.terrain_cell(p)?;
+                    (cell.kind == CellKind::Void
+                        && !roof.contains(&p)
+                        && visible(p)
+                        && !scene.cut_roof(p)
+                        && !scene.balcony().contains_key(&p))
+                    .then_some(cell)
+                });
+            }
+        } else {
             tile.slopes = roof_slopes(scene, roof, tile.source, &visible);
         }
         Some(tile)
     }
 
-    fn shape(
+    pub(super) fn shape(
         scene: &Scene,
         roof: &BTreeSet<CellPos>,
         pos: CellPos,
@@ -369,12 +400,61 @@ impl RoofTile {
             *fill_positive |= !positive;
         }
         Some(Self {
-            profile,
+            profile: tower_join(scene, roof, profile, &visible).unwrap_or(profile),
             source,
             ground,
             ..full
         })
     }
+}
+
+// A corridor can replace part of a tower wall. Continue its eave into the
+// arc cell only where the actual diagonal runs through the visible joint.
+fn tower_join(
+    scene: &Scene,
+    roof: &BTreeSet<CellPos>,
+    profile: FloorProfile,
+    visible: &impl Fn(CellPos) -> bool,
+) -> Option<FloorProfile> {
+    let FloorProfile::Band {
+        path: WallPath::Circle { center, radius },
+        pos,
+        fill_negative: true,
+        fill_positive: false,
+    } = profile
+    else {
+        return None;
+    };
+    crate::scene::BalconyCell::SIDES
+        .into_iter()
+        .find_map(|side| {
+            let q = side.neighbor(pos)?;
+            if !roof.contains(&q)
+                || !visible(q)
+                || scene.explicit_roof(q)
+                || scene.roof_material(q) != scene.roof_material(pos)
+            {
+                return None;
+            }
+            let path = scene.wall_geometry().get(&q)?.path;
+            let WallPath::Line { from, to } = path else {
+                return None;
+            };
+            if from.x == to.x || from.y == to.y {
+                return None;
+            }
+            let [along, across] = Masonry::path_uv(path, pos, [0.5; 2]);
+            let length = (from.x.abs_diff(to.x) as f32).hypot(from.y.abs_diff(to.y) as f32);
+            (along >= 0. && along <= length && (across - 0.5).abs() <= 1.21).then_some(
+                FloorProfile::TowerJoin {
+                    pos,
+                    center,
+                    radius,
+                    from,
+                    to,
+                },
+            )
+        })
 }
 
 fn joined_interior(

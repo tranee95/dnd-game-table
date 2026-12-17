@@ -489,6 +489,7 @@ pub(super) fn redraw_menu(
                 pack,
                 material,
                 table_core::render::RoofTile::full(pos),
+                None,
                 ROW_HEIGHT - 4.0,
             );
             let at = to_world(row_left + layout.column_width - ROW_HEIGHT, middle);

@@ -74,7 +74,7 @@ fn gesture(
         begin(&mut table, &mut screen, &mut view);
     }
     if *frame >= 456 {
-        if matches!(*frame, 456 | 502 | 558 | 620 | 720) {
+        if matches!(*frame, 456 | 502 | 558 | 620 | 720 | 820) {
             begin(&mut table, &mut screen, &mut view);
             view.grid = false;
             script.0 = None;
@@ -230,7 +230,8 @@ fn capture(
         778 => "corridor-roof",
         795 => "cave-grass",
         811 => "cave-earth",
-        825.. if pending.is_empty() => {
+        832 => "landscape",
+        846.. if pending.is_empty() => {
             if s.scene.at_floor(0).wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
@@ -267,6 +268,7 @@ fn operations(frame: u32, table: &mut Table, pack: Option<&crate::textures::Pack
         s.wall_event(Release(b), None);
     };
     match frame {
+        820 => landscape(s),
         620 => {
             s.set_wall_shape(WallShape::Rectangle);
             s.wall_control(WallControl::Operation(RoomOperation::Build));
@@ -349,6 +351,34 @@ fn operations(frame: u32, table: &mut Table, pack: Option<&crate::textures::Pack
         }
         _ => {}
     }
+}
+
+fn landscape(s: &mut table_core::session::Session) {
+    use table_core::{construction::WallEvent, grid::CellPos, scene::Cell};
+    for y in 0..13u32 {
+        for x in 0..22u32 {
+            let (theme, look) = if x < 5 + y / 2 {
+                (0, 1)
+            } else if x < 11 + y / 3 {
+                (1, 1)
+            } else if x < 18 - y / 3 {
+                (2, 1)
+            } else {
+                (0, 0)
+            };
+            let _ = s.scene.set_cell(
+                CellPos::new(x, y),
+                Cell {
+                    theme: ThemeId(theme),
+                    look,
+                    ..Cell::default()
+                },
+            );
+        }
+    }
+    s.set_wall_shape(WallShape::Circle);
+    s.wall_event(WallEvent::Press((4, 6)), None);
+    s.wall_event(WallEvent::Release((6, 6)), None);
 }
 
 fn areas(frame: u32, table: &mut Table) {
