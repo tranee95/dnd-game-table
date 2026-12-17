@@ -50,6 +50,100 @@ fn corridor(s: &mut Session, w: u8) {
     s.wall_control(C::Mode(Mode::WallCorridor));
     s.wall_control(C::Width(w));
 }
+
+fn paved() -> Session {
+    let mut s = game();
+    let paving = Cell {
+        kind: Floor,
+        theme: ThemeId(1),
+        look: 2,
+    };
+    for y in 0..32 {
+        for x in 0..40 {
+            s.scene.set_cell(P(x, y), paving).unwrap();
+        }
+    }
+    s
+}
+
+#[test]
+fn corridor_builds_both_flanks_between_rooms_on_paving() {
+    for width in 1..=5 {
+        let mut s = paved();
+        draw(&mut s, (3, 2), (17, 8));
+        draw(&mut s, (3, 12), (17, 20));
+        let old = s.scene.clone();
+        corridor(&mut s, width);
+        draw(&mut s, (10, 6), (10, 15));
+        let left = 10 - u32::from((width - 1) / 2);
+        let right = left + u32::from(width) - 1;
+        for y in 8..=12 {
+            for x in left..=right {
+                assert_eq!(kind(&s, x, y), Floor);
+            }
+            for x in [left - 1, right + 1] {
+                assert_eq!(kind(&s, x, y), Wall, "width {width}, {x} {y}");
+                assert_eq!(kind(&s, x, 7), Floor);
+                assert_eq!(kind(&s, x, 13), Floor);
+            }
+        }
+        assert!(s.scene.roof_cells().contains(&P(10, 10)));
+        s.cancel_wall_gesture();
+        s.apply(None, Command::Undo);
+        assert_eq!(s.scene, old);
+    }
+}
+
+#[test]
+fn merge_on_pavement_connects_rooms_and_keeps_the_outer_boundary() {
+    use table_core::scene::RoofEdit;
+    let mut s = paved();
+    draw(&mut s, (2, 2), (10, 12));
+    draw(&mut s, (16, 2), (24, 12));
+    s.scene.edit_roof(0, P(8, 4), RoofEdit::RemoveCell);
+    s.scene.edit_roof(0, P(13, 4), RoofEdit::AddCell);
+    let old = s.scene.clone();
+    draw(&mut s, (7, 4), (19, 10));
+    assert_eq!(kind(&s, 10, 7), Wall);
+    assert_eq!(kind(&s, 16, 7), Wall);
+    s.apply(None, Command::Undo);
+    s.wall_control(C::Operation(Op::Merge));
+    draw(&mut s, (7, 4), (19, 10));
+    for x in 10..=16 {
+        assert_eq!(kind(&s, x, 4), Wall);
+        assert_eq!(kind(&s, x, 10), Wall);
+        assert_eq!(kind(&s, x, 7), Floor);
+    }
+    assert_eq!(kind(&s, 8, 4), Floor);
+    assert_eq!(kind(&s, 19, 8), Floor);
+    assert!(s.scene.roof_cells().contains(&P(13, 7)));
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, old);
+}
+
+#[test]
+fn corridor_turn_on_paving_has_the_same_walls_as_on_empty_ground() {
+    for w in 1..=5 {
+        let build = |mut s: Session| {
+            corridor(&mut s, w);
+            draw(&mut s, (6, 6), (24, 6));
+            draw(&mut s, (24, 23), (24, 23));
+            s
+        };
+        let paved = build(paved());
+        let bare = build(game());
+        for y in 0..32 {
+            for x in 0..40 {
+                assert_eq!(
+                    kind(&paved, x, y) == Wall,
+                    kind(&bare, x, y) == Wall,
+                    "w={w} {x} {y}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn build_preserves_dividers_and_merge_opens_only_the_overlap() {
     let mut s = game();
