@@ -2760,3 +2760,220 @@ fn editor_redraws_reuse_the_system_font_behind_live_labels() {
     let redrawn_label = cx.source_cache.get(source).unwrap();
     assert_eq!(live_label.id(), redrawn_label.id());
 }
+
+#[test]
+fn regular_editor_builds_only_on_release_and_discards_unfocused_drags() {
+    use table_core::construction::WallShape;
+    let (mut app, window) = editor();
+    app.init_resource::<Time>().add_systems(
+        Update,
+        (
+            super::begin_edit,
+            super::editor::grow_map,
+            super::editor::draw_scene,
+            super::finish_edit,
+        )
+            .chain()
+            .after(input::place_on_click),
+    );
+    let original = Scene::new("Hall", GridSize::new(18, 16).unwrap(), ThemeId(0));
+    let mut table = app.world_mut().resource_mut::<Table>();
+    super::open_scene(&mut table, original.clone());
+    table.session.apply(None, Command::SetMode(Mode::WallRoom));
+    table.session.set_wall_shape(WallShape::Circle);
+    let view = super::gm_map_view(
+        app.world().get::<Window>(window).unwrap(),
+        app.world().resource::<GmView>(),
+    );
+    let (pitch, x, y) = view.fit(original.grid());
+    let at = |col: f32| Vec2::new(x + pitch * (col + 0.5), y + pitch * 6.5);
+    for focused in [false, true] {
+        let mut w = app.world_mut().get_mut::<Window>(window).unwrap();
+        w.focused = true;
+        w.set_cursor_position(Some(at(2.0)));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(at(6.0)));
+        app.update();
+        let s = &app.world().resource::<Table>().session;
+        assert_eq!(s.scene, original);
+        assert_eq!(s.construction_preview().unwrap().grid.cols(), 20);
+        if !focused {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::ShiftLeft);
+            app.world_mut()
+                .get_mut::<Window>(window)
+                .unwrap()
+                .set_cursor_position(Some(at(10.0)));
+            app.update();
+            let s = &app.world().resource::<Table>().session;
+            assert_eq!(s.wall_center(), Some((6, 6)));
+            assert_eq!(s.construction_preview().unwrap().grid, original.grid());
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .release(KeyCode::ShiftLeft);
+        }
+        app.world_mut().get_mut::<Window>(window).unwrap().focused = focused;
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        let s = &app.world().resource::<Table>().session;
+        if focused {
+            assert_eq!(s.scene.grid().cols(), 20);
+            assert_eq!(
+                s.scene.cell(CellPos::new(4, 6)).unwrap().kind,
+                CellKind::Floor
+            );
+        } else {
+            assert_eq!(s.scene, original);
+        }
+    }
+}
+
+#[test]
+fn gate_mouse_release_places_both_leaves_once_and_escape_cancels() {
+    let (mut app, window) = editor();
+    app.init_resource::<Time>().add_systems(
+        Update,
+        (
+            super::begin_edit,
+            super::editor::grow_map,
+            super::editor::draw_scene,
+            super::finish_edit,
+        )
+            .chain()
+            .after(input::place_on_click),
+    );
+    let mut original = Scene::new("Gate", GridSize::new(18, 16).unwrap(), ThemeId(0));
+    for x in 1..12 {
+        original
+            .set_cell(
+                CellPos::new(x, 6),
+                Cell {
+                    kind: CellKind::Wall,
+                    ..Cell::default()
+                },
+            )
+            .unwrap();
+    }
+    let mut table = app.world_mut().resource_mut::<Table>();
+    super::open_scene(&mut table, original.clone());
+    table.session.apply(None, Command::SetMode(Mode::Gate));
+    let view = super::gm_map_view(
+        app.world().get::<Window>(window).unwrap(),
+        app.world().resource::<GmView>(),
+    );
+    let (pitch, x, y) = view.fit(original.grid());
+    let mut w = app.world_mut().get_mut::<Window>(window).unwrap();
+    w.focused = true;
+    w.set_cursor_position(Some(Vec2::new(x + 5.5 * pitch, y + 6.5 * pitch)));
+    for cancel in [true, false] {
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        assert_eq!(app.world().resource::<Table>().session.scene, original);
+        if cancel {
+            let _ = app.world_mut().resource_mut::<Table>().session.escape();
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        let mut table = app.world_mut().resource_mut::<Table>();
+        if !cancel {
+            for col in [5, 6] {
+                assert!(matches!(
+                    table.session.scene.cell(CellPos::new(col, 6)).unwrap().kind,
+                    CellKind::GateLeaf { .. }
+                ));
+            }
+            table.session.apply(None, Command::Undo);
+        }
+        assert_eq!(table.session.scene, original);
+    }
+}
+
+#[test]
+fn terrain_point_events_keep_the_draft_private_until_the_closing_release() {
+    use table_core::construction::{WallControl, WallShape};
+    let (mut app, window) = editor();
+    app.init_resource::<Time>().add_systems(
+        Update,
+        (
+            super::begin_edit,
+            super::editor::grow_map,
+            super::editor::draw_scene,
+            super::finish_edit,
+        )
+            .chain()
+            .after(input::place_on_click),
+    );
+    let original = Scene::new("Ground", GridSize::new(18, 16).unwrap(), ThemeId(0));
+    let mut table = app.world_mut().resource_mut::<Table>();
+    super::open_scene(&mut table, original.clone());
+    table
+        .session
+        .apply(None, Command::SetMode(Mode::TerrainBrush));
+    table
+        .session
+        .wall_control(WallControl::Shape(WallShape::Points));
+    let view = super::gm_map_view(
+        app.world().get::<Window>(window).unwrap(),
+        app.world().resource::<GmView>(),
+    );
+    let (pitch, x, y) = view.fit(original.grid());
+    let mut click = |col: f32, row: f32, button: MouseButton| {
+        let mut w = app.world_mut().get_mut::<Window>(window).unwrap();
+        w.focused = true;
+        w.set_cursor_position(Some(Vec2::new(
+            x + pitch * (col + 0.5),
+            y + pitch * (row + 0.5),
+        )));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(button);
+        app.update();
+        assert_eq!(app.world().resource::<Table>().session.scene, original);
+        let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        mouse.clear();
+        mouse.release(button);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        app.world().resource::<Table>().session.wall_points().len()
+    };
+    assert_eq!(click(2., 2., MouseButton::Left), 1);
+    assert_eq!(click(13., 2., MouseButton::Left), 2);
+    assert_eq!(click(13., 10., MouseButton::Left), 3);
+    assert_eq!(click(13., 10., MouseButton::Right), 2);
+    assert_eq!(click(2., 10., MouseButton::Left), 3);
+    assert_eq!(click(2., 2., MouseButton::Left), 0);
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    assert_eq!(
+        s.scene.cell(CellPos::new(4, 4)).unwrap().kind,
+        CellKind::Floor
+    );
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, original);
+}

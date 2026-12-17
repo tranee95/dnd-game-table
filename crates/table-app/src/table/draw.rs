@@ -264,13 +264,11 @@ pub(super) fn redraw_map(
     let single = scene.floors().len() == 1;
     let table_light_changed = changes.table_light || (single && changes.light);
     if table_light_changed {
-        light_cache.table = if table.session.table_floor() == scene.active_floor() {
-            light_cache.gm.clone()
-        } else {
-            Some(std::sync::Arc::new(floors::floor_light(
-                &table,
-                &table.session.table_scene(),
-            )))
+        light_cache.table = match table.session.table_scene() {
+            std::borrow::Cow::Borrowed(_) => light_cache.gm.clone(),
+            std::borrow::Cow::Owned(public) => {
+                Some(std::sync::Arc::new(floors::floor_light(&table, &public)))
+            }
         };
     }
     let shade_changed = changes.table_floors || table_light_changed || pack_changed;
@@ -393,8 +391,17 @@ pub(super) fn opening_sprite(
         _ => return None,
     };
     let (x, y) = (pos.x, pos.y);
-    let vertical = is_wall(scene, i64::from(x), i64::from(y) - 1)
-        || is_wall(scene, i64::from(x), i64::from(y) + 1);
+    let vertical = scene
+        .wall_geometry()
+        .get(&pos)
+        .and_then(|detail| detail.opening)
+        .map_or_else(
+            || {
+                is_wall(scene, i64::from(x), i64::from(y) - 1)
+                    || is_wall(scene, i64::from(x), i64::from(y) + 1)
+            },
+            |opening| opening.axis == table_core::walls::WallAxis::Vertical,
+        );
     let (long, thick) = (cell, cell * fraction);
     let (size, offset) = match (vertical, open) {
         (true, false) => (Vec2::new(thick, long), Vec2::ZERO),
@@ -412,6 +419,69 @@ pub(super) fn opening_sprite(
     Some((size, offset, color))
 }
 
+/// Frame ends sit against the masonry. Paired leaves have a post only on
+/// their outside edge, keeping the centre of an open gate clear.
+pub(super) fn opening_frame(
+    scene: &Scene,
+    pos: CellPos,
+    kind: CellKind,
+    cell: f32,
+    mut draw: impl FnMut(Vec2, Vec2, Color, f32),
+) {
+    use table_core::scene::GateSide::{East, North, South, West};
+    let Some(axis) = scene
+        .wall_geometry()
+        .get(&pos)
+        .and_then(|d| d.opening)
+        .map(|o| o.axis)
+    else {
+        return;
+    };
+    let orient = |along: f32, across: f32| {
+        if axis == table_core::walls::WallAxis::Horizontal {
+            Vec2::new(along, across) * cell
+        } else {
+            Vec2::new(across, -along) * cell
+        }
+    };
+    let ends: &[f32] = match kind {
+        CellKind::GateLeaf {
+            toward: East | South,
+            ..
+        } => &[-1.0],
+        CellKind::GateLeaf {
+            toward: West | North,
+            ..
+        } => &[1.0],
+        _ => &[-1.0, 1.0],
+    };
+    for &end in ends {
+        let at = orient(0.445 * end, 0.0);
+        draw(
+            at,
+            orient(0.11, 0.7).abs(),
+            Color::srgb(0.16, 0.105, 0.065),
+            0.001,
+        );
+        draw(
+            at,
+            orient(0.055, 0.59).abs(),
+            Color::srgb(0.73, 0.55, 0.32),
+            0.002,
+        );
+    }
+    if kind == CellKind::Window {
+        for offset in [-0.2, 0.2] {
+            draw(
+                orient(offset, 0.0),
+                orient(0.04, 0.23).abs(),
+                Color::srgb(0.23, 0.18, 0.14),
+                0.002,
+            );
+        }
+    }
+}
+
 fn spawn_opening(
     commands: &mut Commands,
     scene: &Scene,
@@ -424,6 +494,14 @@ fn spawn_opening(
     let Some((size, offset, color)) = opening_sprite(scene, pos, kind, cell) else {
         return;
     };
+    opening_frame(scene, pos, kind, cell, |delta, size, color, z| {
+        commands.spawn((
+            TileSprite,
+            Sprite::from_color(color, size),
+            Transform::from_translation((at + delta).extend(Z_DOORS + depth + z)),
+            RenderLayers::layer(TABLE_LAYER),
+        ));
+    });
     let at = at + offset;
     // The leaf's outline, like the walls' and props' one.
     let [red, green, blue] = OUTLINE_RGB;
@@ -492,8 +570,8 @@ pub(super) fn redraw_tiles(
     let Some(pack) = pack else {
         return;
     };
-    let view =
-        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
+    let public = table.session.table_scene();
+    let view = table_core::render::TavernView::new(&public, table.session.table_floor());
     #[allow(clippy::cast_precision_loss)]
     for (index, lower) in view.lower_levels().enumerate() {
         let depth = floors::LOWER_DEPTH * (1 + index) as f32;
@@ -514,7 +592,7 @@ pub(super) fn redraw_tiles(
         );
         floors::spawn_lower_shade(&mut commands, &mut images, &table, lower, &view, depth);
     }
-    spawn_roofs(&mut commands, &mut images, &mut roofs, &table, &view);
+    spawn_roofs(&mut commands, &mut images, &mut roofs, &table, &view, &pack);
     draw_floor_tiles(
         &mut commands,
         &table,
@@ -534,6 +612,7 @@ fn spawn_roofs(
     roofs: &mut super::roof::Tiles,
     table: &Table,
     view: &table_core::render::TavernView<'_>,
+    pack: &Pack,
 ) {
     let scene = view.active();
     let grid = scene.grid();
@@ -551,7 +630,7 @@ fn spawn_roofs(
     for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
         for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
             let pos = CellPos::new(x, y);
-            if !view.roof_at(pos) || !view.lower_revealed(pos) {
+            if !view.lower_revealed(pos) {
                 continue;
             }
             let Some(source) = view
@@ -560,20 +639,40 @@ fn spawn_roofs(
             else {
                 continue;
             };
+            let floor = source.active_floor();
+            let roof = &footprints[&floor];
+            let Some((tile, patch)) =
+                table_core::render::RoofTile::paint_at(source, roof, pos, |p| {
+                    view.source_floor(p) == floor && view.lower_revealed(p)
+                })
+            else {
+                continue;
+            };
+            let x = left + (x as f32 + 0.5) * cell;
+            let y = -(top + (y as f32 + 0.5) * cell);
+            let z = Z_FOG + floors::LOWER_DEPTH + 0.001;
+            let factor = view.brightness(floor);
+            if let Some(ground) =
+                super::roof::ground(tile, pack, cell, Color::srgb_u8(factor, factor, factor))
+            {
+                commands.spawn((
+                    TileSprite,
+                    ground,
+                    Transform::from_xyz(x, y, z - 0.0005),
+                    RenderLayers::layer(TABLE_LAYER),
+                ));
+            }
             commands.spawn((
                 TileSprite,
                 roofs.sprite(
                     images,
-                    source.roof_material(pos),
-                    &footprints[&source.active_floor()],
-                    pos,
+                    pack,
+                    source.roof_material(tile.source),
+                    tile,
+                    patch,
                     cell,
                 ),
-                Transform::from_xyz(
-                    left + (x as f32 + 0.5) * cell,
-                    -(top + (y as f32 + 0.5) * cell),
-                    Z_FOG + floors::LOWER_DEPTH + 0.001,
-                ),
+                Transform::from_xyz(x, y, z),
                 RenderLayers::layer(TABLE_LAYER),
             ));
         }
@@ -591,8 +690,6 @@ fn draw_floor_tiles(
     clip: Option<&dyn Fn(CellPos) -> bool>,
     depth: f32,
 ) {
-    let seen = scene.table_view();
-    let scene = &seen;
     let grid = scene.grid();
     let (left, top, cell) = map_corner(table);
     let shown = table.session.viewport.shown(grid);

@@ -188,17 +188,25 @@ fn load_tiles(
     images: &mut Assets<Image>,
     errors: &mut Vec<String>,
 ) -> Tiles {
+    use table_core::scene::RoofMaterial::{Earth, Grass, Rock};
     let mut tiles = HashMap::new();
     let mut minis = HashMap::new();
     let mut terrain_pixels = HashMap::new();
     for material in &pack.materials {
-        let image = match load_tile(dir, pack, &material.file) {
+        let mut image = match load_tile(dir, pack, &material.file) {
             Ok(image) => image,
             Err(error) => {
                 errors.push(error);
                 continue;
             }
         };
+        // Keep terrain samples for clipping the edges of natural coverings.
+        if [Rock, Earth, Grass]
+            .iter()
+            .any(|m| m.terrain() == Some(material.id.as_str()))
+        {
+            image.asset_usage = RenderAssetUsages::default();
+        }
         let (width, height) = (image.width(), image.height());
         if let Some(data) = image.data.as_ref() {
             let side = pack.cell_px;
@@ -514,6 +522,6 @@ mod tests {
         let pack = app.world().resource::<Pack>();
         assert_eq!(pack.tiles.len(), pack.def.materials.len() + 3);
         assert_eq!(pack.props.len(), pack.def.props.len());
-        assert_eq!(starter_scenes(&pack.def).unwrap().len(), 40);
+        assert_eq!(starter_scenes(&pack.def).unwrap().len(), 37);
     }
 }

@@ -4,6 +4,10 @@
 //! The table and the GM see different things: on the table hidden cells are solid fog and
 //! darkness is dark; the GM sees through fog (dimmed) and never loses the map in darkness.
 
+mod natural;
+pub use natural::NaturalPatch;
+mod profile;
+pub use profile::{FloorProfile, RoofTile, floor_outline};
 mod tavern;
 pub use tavern::{
     BalconyStroke, FloorProjection, LOWER_FACTOR, TavernView, balcony_strokes, dim_lower,
@@ -149,10 +153,11 @@ impl RedrawState {
             .is_none_or(|old| old.active_floor() != scene.active_floor());
         let contour_changed = self.update_contours(session);
         let cells = floor_changed
-            || self
-                .scene
-                .as_ref()
-                .is_none_or(|old| old.cells() != scene.cells());
+            || self.scene.as_ref().is_none_or(|old| {
+                old.cells() != scene.cells()
+                    || old.wall_geometry() != scene.wall_geometry()
+                    || old.rounded_ground_cells() != scene.rounded_ground_cells()
+            });
         let kinds = floor_changed
             || grid
             || cells

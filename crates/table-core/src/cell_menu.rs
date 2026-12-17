@@ -105,6 +105,9 @@ pub fn context_menu(scene: &Scene, cell: Option<CellPos>, here: &Here) -> Vec<Me
                         (RoofMaterial::Clay, crate::tr!("Черепица", "Clay tiles")),
                         (RoofMaterial::Slate, crate::tr!("Сланец", "Slate")),
                         (RoofMaterial::Shingle, crate::tr!("Гонт", "Wood shingles")),
+                        (RoofMaterial::Rock, crate::tr!("Скала", "Rock")),
+                        (RoofMaterial::Earth, crate::tr!("Земля", "Earth")),
+                        (RoofMaterial::Grass, crate::tr!("Трава", "Grass")),
                     ] {
                         entries.push(item(
                             name,

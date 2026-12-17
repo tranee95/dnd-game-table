@@ -142,6 +142,9 @@ impl<'a> TavernView<'a> {
             .find(|level| level.active_floor() == floor)
             .map(|level| level.roof_material(pos))
         {
+            Some(crate::scene::RoofMaterial::Rock) => [78, 78, 76, 255],
+            Some(crate::scene::RoofMaterial::Earth) => [134, 100, 67, 255],
+            Some(crate::scene::RoofMaterial::Grass) => [88, 119, 53, 255],
             Some(crate::scene::RoofMaterial::Slate) => [90, 103, 115, 255],
             Some(crate::scene::RoofMaterial::Shingle) => [144, 108, 69, 255],
             _ => roof_color(pos),

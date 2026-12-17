@@ -59,6 +59,7 @@ type FloorSpells = std::collections::HashMap<usize, Vec<PlacedSpell>>;
 
 #[derive(Debug)]
 struct UndoStep {
+    circle: Option<crate::construction::PlacedCircle>,
     scene: Option<crate::scene::UndoEdit>,
     spells: Option<Vec<PlacedSpell>>,
     inactive: Option<FloorSpells>,
@@ -79,6 +80,8 @@ pub struct Session {
     before_inactive: Option<FloorSpells>,
     history: std::collections::VecDeque<UndoStep>,
     before_edit: Option<(Scene, Vec<PlacedSpell>)>,
+    pub(crate) construction: Option<crate::construction::Draft>,
+    pub(crate) wall_gesture: crate::construction::WallGesture,
     edit_growth: Growth,
     pub route: Vec<CellPos>,
     pub measures: Vec<crate::route::Measure>,
@@ -158,6 +161,8 @@ impl Session {
             before_inactive: None,
             history: std::collections::VecDeque::new(),
             before_edit: None,
+            construction: None,
+            wall_gesture: crate::construction::WallGesture::default(),
             edit_growth: Growth::default(),
             route: Vec::new(),
             measures: Vec::new(),
@@ -216,6 +221,7 @@ impl Session {
         self.route_unreachable = None;
         self.pointer = None;
         self.before_edit = None;
+        self.cancel_wall_gesture();
         self.before_inactive = None;
         self.edit_growth = Growth::default();
         self.carrying = None;
@@ -269,7 +275,7 @@ impl Session {
 
     #[must_use]
     pub fn table_scene(&self) -> std::borrow::Cow<'_, Scene> {
-        self.scene.at_floor(self.table_floor)
+        self.scene.table_at_floor(self.table_floor)
     }
 
     #[must_use]
@@ -417,6 +423,7 @@ impl Session {
     }
 
     fn clear_floor_edit_state(&mut self) {
+        self.cancel_wall_gesture();
         self.history.clear();
         self.before_edit = None;
         self.before_inactive = None;
@@ -471,6 +478,10 @@ impl Session {
     /// then it drops what the select tool carries, and only then does it go back to the
     /// select tool. Returns the command to do, if any.
     pub fn escape(&mut self) -> Option<Command> {
+        if self.wall_active() || self.construction.is_some() {
+            self.cancel_wall_gesture();
+            return None;
+        }
         if self.pending_stair.take().is_some() {
             return None;
         }
@@ -497,7 +508,7 @@ impl Session {
         let action = self.tools.mode().spec().action;
         let (terrain, wall) = (
             (self.terrain, self.terrain_look),
-            (Paint::Wall, self.wall_look),
+            (Paint::Wall, self.room_wall_material().1),
         );
         // What the old drawing code does for each mode: a stroke, or placing something.
         let (stroke, placing): (Option<Stroke>, Option<Placing>) = match action {
@@ -547,6 +558,7 @@ impl Session {
 
     /// What the left button does from now on: which tool and mode, and what it draws with.
     pub fn set_mode(&mut self, command: Command) {
+        self.cancel_wall_gesture();
         // Whatever the select tool carried is dropped where it stood.
         self.carrying = None;
         let before = self.tools.mode();
@@ -596,10 +608,13 @@ impl Session {
                 }
                 Paint::Wall => {
                     let mode = self.tools.mode_of(ToolKind::Walls);
-                    if matches!(mode, Mode::WallRect | Mode::WallRoom | Mode::WallLine) {
+                    if matches!(
+                        mode,
+                        Mode::WallFreehand | Mode::WallRoom | Mode::WallLine | Mode::WallCorridor
+                    ) {
                         self.tools.set_tool(ToolKind::Walls);
                     } else {
-                        self.tools.set_mode(Mode::WallRect);
+                        self.tools.set_mode(Mode::WallFreehand);
                     }
                 }
                 Paint::Door => self.tools.set_mode(Mode::Door),
@@ -610,8 +625,13 @@ impl Session {
                     _ => None,
                 };
                 if self.tools.tool() == ToolKind::Walls {
-                    self.wall_look = look;
-                    self.wall_theme = theme;
+                    if self.room_kind() == crate::construction::RoomKind::Natural {
+                        self.wall_gesture.natural_wall =
+                            Some((theme.unwrap_or(self.scene.theme), look));
+                    } else {
+                        self.wall_look = look;
+                        self.wall_theme = theme;
+                    }
                 } else {
                     self.terrain_look = look;
                     self.terrain_theme = theme;
@@ -635,6 +655,42 @@ impl Session {
         if self.before_edit.is_none() {
             self.before_edit = Some((self.scene.clone(), self.spells.clone()));
         }
+    }
+
+    pub(crate) fn attach_circle(&mut self, circle: crate::construction::PlacedCircle) {
+        if let Some(step) = self.history.back_mut() {
+            step.circle = Some(circle);
+        }
+    }
+
+    pub(crate) fn recent_circles(
+        &self,
+    ) -> impl Iterator<Item = (&crate::construction::PlacedCircle, Growth)> {
+        let mut shift = Growth::default();
+        self.history.iter().rev().filter_map(move |step| {
+            let offset = shift;
+            shift.shift_x += step.growth.shift_x;
+            shift.shift_y += step.growth.shift_y;
+            Some((step.circle.as_ref()?, offset))
+        })
+    }
+
+    pub(crate) fn installing_edit(&self) -> bool {
+        // The app opens an empty edit on mouse down, before dispatching a tool.
+        self.before_edit
+            .as_ref()
+            .is_some_and(|(scene, spells)| scene != &self.scene || spells != &self.spells)
+            || self.before_inactive.is_some()
+    }
+
+    pub(crate) fn install_construction(&mut self, scene: Scene, growth: Growth) -> bool {
+        self.begin_edit();
+        self.route_preview = None;
+        self.scene = scene;
+        if growth != Growth::default() {
+            self.shift_after_growth(growth);
+        }
+        self.finish_edit()
     }
 
     /// Makes room at the edge for a building tool and returns the old origin's new offset.
@@ -688,6 +744,12 @@ impl Session {
         let growth = Growth { shift_x, shift_y };
         self.begin_edit();
         self.scene.expand(grid, growth);
+        self.shift_after_growth(growth);
+        Some(growth)
+    }
+
+    fn shift_after_growth(&mut self, growth: Growth) {
+        let Growth { shift_x, shift_y } = growth;
         self.edit_growth.shift_x += shift_x;
         self.edit_growth.shift_y += shift_y;
         self.stroke_start = self.stroke_start.map(|p| growth.translate(p));
@@ -715,7 +777,6 @@ impl Session {
             }
         }
         self.pan_after_growth(growth, 1);
-        Some(growth)
     }
 
     #[allow(clippy::cast_precision_loss)]
@@ -742,7 +803,7 @@ impl Session {
     #[must_use]
     pub fn stroke_theme(&self) -> Option<ThemeId> {
         match self.tools.mode().spec().action {
-            ModeAction::Wall(_) => self.wall_theme,
+            ModeAction::Wall(_) => self.room_wall_material().0,
             ModeAction::Terrain(_) => self.terrain_theme,
             _ => None,
         }
@@ -754,6 +815,7 @@ impl Session {
             return false;
         };
         let step = UndoStep {
+            circle: None,
             scene: (scene != self.scene)
                 .then(|| crate::scene::UndoEdit::between(scene, &self.scene)),
             spells: (spells != self.spells).then_some(spells),
@@ -1169,6 +1231,7 @@ impl Session {
         let props = pack.map_or(1, |p| p.props.len().max(1));
         match command {
             Command::Undo => {
+                self.cancel_wall_gesture();
                 self.finish_edit();
                 if let Some(edit) = self.history.pop_back() {
                     if self.resumed_stair.is_some() {

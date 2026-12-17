@@ -91,9 +91,10 @@ impl ToolKind {
                 Mode::CutFloor,
             ],
             Self::Walls => &[
-                Mode::WallRect,
-                Mode::WallRoom,
+                Mode::WallFreehand,
                 Mode::WallLine,
+                Mode::WallRoom,
+                Mode::WallCorridor,
                 Mode::WallRemove,
             ],
             Self::Props => &[Mode::PropPlace, Mode::PropScatter, Mode::PropRemove],
@@ -128,12 +129,14 @@ pub enum Mode {
     /// Turns cells back into the default ground outside.
     TerrainErase,
     CutFloor,
-    /// The edge of a rectangle, empty inside.
-    WallRect,
-    /// Walls on a rectangle's edge, floor inside.
+    /// One wall cell wide, following the pointer until release.
+    WallFreehand,
+    /// Rectangular or circular perimeter with an optional floor.
     WallRoom,
     /// A wall through points clicked one after another.
     WallLine,
+    /// Connected segments with a walkable centre and two side walls.
+    WallCorridor,
     /// A closed door, only into a wall.
     Door,
     /// A door the table shows as wall until it is opened.
@@ -304,10 +307,10 @@ impl Mode {
                 action: ModeAction::Terrain(Tool::Rect),
                 tool: ToolKind::Terrain,
                 uses_brush: false,
-                name: "Прямоугольник",
-                english_name: "Rectangle",
-                hint: "Заливает прямоугольник от нажатия до отпускания.",
-                english_hint: "Drag to fill a rectangle.",
+                name: "Фигура",
+                english_name: "Shape",
+                hint: "Выберите форму области под лентой.",
+                english_hint: "Choose the area shape below the ribbon.",
                 icon: Icon::Rect,
                 preview: ModePreview::Default,
             },
@@ -356,15 +359,15 @@ impl Mode {
                 english_hint: "Choose the deck edge beside the opening.",
                 ..Self::WallLine.spec()
             },
-            Self::WallRect => ModeSpec {
-                action: ModeAction::Wall(Tool::Rect),
+            Self::WallFreehand => ModeSpec {
+                action: ModeAction::Wall(Tool::Brush),
                 tool: ToolKind::Walls,
                 uses_brush: false,
-                name: "Прямоугольник",
-                english_name: "Rectangle",
-                hint: "Стены по краю прямоугольника, внутри пусто.",
-                english_hint: "Draw walls around an empty rectangle.",
-                icon: Icon::Rect,
+                name: "Произвольная стена",
+                english_name: "Freehand wall",
+                hint: "Зажмите ЛКМ и ведите мышью. Отпустите, чтобы поставить стену.",
+                english_hint: "Hold the left mouse button to draw. Release to place the wall.",
+                icon: Icon::Brush,
                 preview: ModePreview::Default,
             },
             Self::WallRoom => ModeSpec {
@@ -373,10 +376,17 @@ impl Mode {
                 uses_brush: false,
                 name: "Комната",
                 english_name: "Room",
-                hint: "Комната: стены по краю, пол внутри.",
-                english_hint: "Draw a room with walls and a floor.",
+                hint: "Растяните комнату мышью. Пол можно отключить.",
+                english_hint: "Drag to draw a room with an optional floor.",
                 icon: Icon::Room,
                 preview: ModePreview::Default,
+            },
+            Self::WallCorridor => ModeSpec {
+                name: "Коридор",
+                english_name: "Corridor",
+                hint: "Щёлкните начало и следующую точку. Esc завершает коридор.",
+                english_hint: "Click the start and the next point. Esc ends the corridor.",
+                ..Self::WallLine.spec()
             },
             Self::WallLine => ModeSpec {
                 action: ModeAction::Wall(Tool::Line),
@@ -644,6 +654,8 @@ pub struct ToolState {
     modes: [Mode; ToolKind::ALL.len()],
     brushes: [u32; ToolKind::ALL.len()],
     pub vegetation_density: VegetationDensity,
+    pub opening_axis: Option<crate::walls::WallAxis>,
+    pub restore_opening: bool,
 }
 
 impl Default for ToolState {
@@ -653,6 +665,8 @@ impl Default for ToolState {
             modes: ToolKind::ALL.map(|t| t.modes()[0]),
             brushes: [3; ToolKind::ALL.len()],
             vegetation_density: VegetationDensity::default(),
+            opening_axis: None,
+            restore_opening: false,
         }
     }
 }
@@ -681,6 +695,7 @@ impl ToolState {
 
     /// Chooses a mode and its tool.
     pub const fn set_mode(&mut self, mode: Mode) {
+        self.restore_opening = false;
         self.set_tool(mode.tool());
         self.modes[mode.tool().index()] = mode;
     }
@@ -751,14 +766,15 @@ mod tests {
     }
 
     #[test]
-    fn walls_draw_rectangles_rooms_lines_and_remove() {
+    fn walls_draw_freehand_lines_rooms_corridors_and_remove() {
         let names: Vec<&str> = ToolKind::Walls.modes().iter().map(|m| m.name()).collect();
         assert_eq!(
             names,
             [
-                "Прямоугольник",
-                "Комната",
+                "Произвольная стена",
                 "Линия по точкам",
+                "Комната",
+                "Коридор",
                 "Убрать стену"
             ]
         );
@@ -782,7 +798,7 @@ mod tests {
     fn choosing_a_tool_takes_its_first_mode_at_once() {
         let mut s = ToolState::default();
         s.set_tool(ToolKind::Walls);
-        assert_eq!(s.mode(), Mode::WallRect);
+        assert_eq!(s.mode(), Mode::WallFreehand);
         s.set_tool(ToolKind::Terrain);
         assert_eq!(s.mode(), Mode::TerrainBrush);
     }
@@ -808,7 +824,7 @@ mod tests {
         assert!(Mode::TerrainBrush.uses_brush());
         assert!(Mode::FogBrush.uses_brush());
         assert!(Mode::WallRemove.uses_brush());
-        assert!(!Mode::WallRect.uses_brush());
+        assert!(!Mode::WallFreehand.uses_brush());
         assert!(!Mode::Door.uses_brush());
         assert!(!Mode::FogRoom.uses_brush());
         assert!(!Mode::PropPlace.uses_brush());

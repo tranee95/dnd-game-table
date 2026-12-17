@@ -5927,7 +5927,7 @@ dependencies = [
 
 [[package]]
 name = "table-app"
-version = "8.1.0-alpha.1"
+version = "8.2.0-alpha.1"
 dependencies = [
  "bevy",
  "image",
@@ -5948,7 +5948,7 @@ dependencies = [
 
 [[package]]
 name = "table-core"
-version = "8.1.0-alpha.1"
+version = "8.2.0-alpha.1"
 dependencies = [
  "base64 0.22.1",
  "proptest",

@@ -277,6 +277,21 @@ fn open_cell_menu(
     menu.dirty = true;
 }
 
+fn backtrack(
+    table: &mut Table,
+    menu: &GmMenu,
+    window: &Window,
+    gm_view: &GmView,
+    cursor: Vec2,
+) -> bool {
+    table.session.drawing_points()
+        && !menu.is_open()
+        && super::gm_map_view(window, gm_view)
+            .cell_coordinate(cursor.x, cursor.y, table.session.scene.grid())
+            .is_some()
+        && table.session.pop_wall_point()
+}
+
 /// Right click opens the menu, a left click on a line does it, anything else closes it.
 pub(super) fn handle_menu(
     gm_view: Res<GmView>,
@@ -306,6 +321,9 @@ pub(super) fn handle_menu(
         return;
     };
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
+        if backtrack(&mut table, &menu, window, &gm_view, cursor) {
+            return;
+        }
         if table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y)
             == Some(Command::CycleFloor)
         {
@@ -398,6 +416,7 @@ pub(super) fn redraw_menu(
     mut menu: ResMut<GmMenu>,
     old: Query<Entity, With<MenuPart>>,
     mut roof_tiles: Local<super::roof::Tiles>,
+    pack: Option<Res<Pack>>,
     mut images: Option<ResMut<Assets<Image>>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
 ) {
@@ -462,10 +481,17 @@ pub(super) fn redraw_menu(
         if let Some(Command::EditRoof(_, _, table_core::scene::RoofEdit::Finish(material))) =
             entry.command
             && let Some(images) = images.as_deref_mut()
+            && let Some(pack) = pack.as_deref()
         {
             let pos = CellPos::new(0, 0);
-            let sample = std::collections::BTreeSet::from([pos]);
-            let sprite = roof_tiles.sprite(images, material, &sample, pos, ROW_HEIGHT - 4.0);
+            let sprite = roof_tiles.sprite(
+                images,
+                pack,
+                material,
+                table_core::render::RoofTile::full(pos),
+                None,
+                ROW_HEIGHT - 4.0,
+            );
             let at = to_world(row_left + layout.column_width - ROW_HEIGHT, middle);
             commands.spawn((
                 MenuPart,

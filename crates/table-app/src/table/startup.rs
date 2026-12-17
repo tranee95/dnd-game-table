@@ -104,12 +104,8 @@ mod tests {
         let pack = app.world().resource::<Pack>();
         let mut registry = library::Library::new(tmp.path());
         seed_library(&registry.dir, &pack.def).unwrap();
-        let atlas = crate::textures::find_dir("assets", "packs/dndavid/pack.ron")
-            .unwrap()
-            .join("scene-atlas");
-        table_core::demo::starter::install_atlas(&registry.dir, &atlas).unwrap();
         registry.reload();
-        assert!(registry.scenes.len() >= 51);
+        assert_eq!(registry.scenes.len(), 37);
         for (_, scene) in &registry.scenes {
             assert!(
                 table_core::placement::misplaced(scene, &pack.def.props).is_empty(),
@@ -148,8 +144,14 @@ mod tests {
                 .iter()
                 .map(|tile| {
                     let scene = tile.scene.unwrap();
-                    let unavailable =
-                        omit_altar && scene.objects().iter().any(|o| o.prop == "chapel_altar");
+                    let unavailable = omit_altar
+                        && (0..scene.floors().len()).any(|i| {
+                            scene
+                                .at_floor(i)
+                                .objects()
+                                .iter()
+                                .any(|o| o.prop == "chapel_altar")
+                        });
                     assert_eq!(tile.about.contains("chapel_altar"), unavailable);
                     (tile.key.clone(), scene.name.clone(), unavailable)
                 })

@@ -5,12 +5,18 @@ use std::path::Path;
 
 use serde::Deserialize;
 
+use crate::calibration::Calibration;
+use crate::construction::{WallControl, WallEvent, WallShape};
 use crate::effects::EffectKind;
 use crate::grid::{CellPos, GridSize};
 use crate::light::{LightLevel, LightSource};
+use crate::menu::Command;
 use crate::pack::TexturePack;
 use crate::scene::{Cell, CellKind, Rotation, Scene, ThemeId};
+use crate::session::Session;
 use crate::store::scene_path;
+use crate::tools::Mode;
+use crate::viewport::{ScreenSize, Viewport};
 
 /// This order determines palette indices saved by the editor. Append new packs at the end.
 pub const PACKS: [&str; 8] = [
@@ -24,8 +30,8 @@ pub const PACKS: [&str; 8] = [
     "starter-volcanic",
 ];
 
-const MAPS: [&str; 9] = [
-    include_str!("starter_maps.ron"),
+const WATCHWELL: &str = include_str!("keeps/watchwell.ron");
+const MAPS: &[&str] = &[
     include_str!("biomes/city.ron"),
     include_str!("biomes/frost.ron"),
     include_str!("biomes/caves.ron"),
@@ -34,6 +40,11 @@ const MAPS: [&str; 9] = [
     include_str!("biomes/desert.ron"),
     include_str!("biomes/marsh.ron"),
     include_str!("biomes/volcanic.ron"),
+    WATCHWELL,
+    include_str!("keeps/oaks.ron"),
+    include_str!("keeps/tide.ron"),
+    include_str!("keeps/frostgate.ron"),
+    include_str!("keeps/lantern.ron"),
 ];
 
 /// Adds a pack after the existing palettes, preserving their theme and material slots.
@@ -66,17 +77,175 @@ struct Plan {
     name: String,
     name_en: String,
     floor: String,
-    ambient: LightLevel,
+    #[serde(default)]
+    collection: Option<Label>,
     rows: Vec<String>,
-    #[serde(default)]
     swatches: Vec<(char, String)>,
-    props: Vec<(String, u32, u32)>,
+    levels: Vec<Level>,
+}
+
+type Point = (i64, i64);
+type Label = (String, String);
+#[derive(Deserialize)]
+struct Level {
+    name: Label,
     #[serde(default)]
-    details: Vec<(String, u32, u32)>,
+    stair: Option<(bool, u32, u32)>,
+    ambient: LightLevel,
+    #[serde(default)]
+    revealed: bool,
+    #[serde(default)]
+    custom_lights: Vec<(u32, u32, u32, u32)>,
+    #[serde(default)]
+    extra_notes: Vec<(u32, u32, String, String)>,
+    build: Vec<Build>,
+    props: Vec<(String, u32, u32)>,
     lights: Vec<(u32, u32)>,
     effects: Vec<(EffectKind, u32, u32)>,
     areas: Vec<(String, String, u32, u32, u32, u32)>,
     note: (u32, u32, String, String),
+}
+
+#[derive(Deserialize)]
+enum Shape {
+    Hall,
+    Tower,
+    Vault,
+    Cave,
+    Polygon,
+}
+#[derive(Deserialize)]
+enum Opening {
+    Door,
+    Gate,
+    Window,
+    Secret,
+}
+#[derive(Deserialize)]
+enum Build {
+    Room(Shape, Point, Point, String, String),
+    Passage(Vec<Point>, u8, String, String),
+    Open(Opening, u32, u32),
+    Courtyard(u32, u32, u32, u32),
+    Pave(u32, u32, u32, u32, String),
+    Cover(u32, u32, crate::scene::RoofMaterial),
+    Balcony(u32, u32),
+}
+
+fn materials(gm: &mut Session, pack: &TexturePack, wall: &str, floor: &str) -> Result<(), String> {
+    let find = |kind, id: &str| {
+        pack.catalog(kind)
+            .into_iter()
+            .find(|(_, _, m)| m.id == id)
+            .map(|(theme, look, _)| (theme, look))
+            .ok_or_else(|| format!("unknown material {id}"))
+    };
+    let (theme, look) = find(CellKind::Wall, wall)?;
+    gm.wall_theme = Some(theme);
+    gm.wall_look = look;
+    let (theme, look) = find(CellKind::Floor, floor)?;
+    gm.set_room_floor(theme, look);
+    Ok(())
+}
+
+fn stroke(gm: &mut Session, a: Point, b: Point) -> Result<(), String> {
+    gm.wall_event(WallEvent::Press(a), None);
+    gm.wall_event(WallEvent::Release(b), None)
+        .ok_or_else(|| format!("cannot build {a:?} to {b:?} {}", gm.wall_label()))?;
+    Ok(())
+}
+
+// Use editor gestures to get the same curves, fitting, ownership and gameplay cells.
+fn build(gm: &mut Session, pack: &TexturePack, op: Build) -> Result<(), String> {
+    use crate::scene::{BalconyMark, GateSide, RoofEdit};
+    match op {
+        Build::Room(shape, a, b, wall, floor) => {
+            gm.wall_control(WallControl::Mode(Mode::WallRoom));
+            gm.set_wall_shape(match shape {
+                Shape::Hall => WallShape::Rectangle,
+                Shape::Tower => WallShape::Circle,
+                Shape::Vault => WallShape::Ellipse,
+                Shape::Polygon => WallShape::Polygon,
+                Shape::Cave => WallShape::Cave,
+            });
+            materials(gm, pack, &wall, &floor)?;
+            stroke(gm, a, b)?;
+            gm.cancel_wall_gesture();
+        }
+        Build::Passage(path, width, wall, floor) => {
+            gm.wall_control(WallControl::Mode(Mode::WallCorridor));
+            gm.wall_control(WallControl::Width(width));
+            materials(gm, pack, &wall, &floor)?;
+            let (&first, rest) = path.split_first().ok_or("empty passage")?;
+            gm.wall_event(WallEvent::Press(first), None);
+            gm.wall_event(WallEvent::Release(first), None);
+            for &next in rest {
+                stroke(gm, next, next)?;
+            }
+            gm.cancel_wall_gesture();
+        }
+        Build::Open(kind, x, y) => {
+            gm.apply(
+                None,
+                Command::SetMode(match kind {
+                    Opening::Door => Mode::Door,
+                    Opening::Gate => Mode::Gate,
+                    Opening::Window => Mode::Window,
+                    Opening::Secret => Mode::SecretDoor,
+                }),
+            );
+            let plan = gm
+                .opening_plan_with_pack(CellPos::new(x, y), Some(pack))
+                .map_err(|why| format!("opening at {x},{y}: {why}"))?;
+            gm.commit_opening_with_pack(&plan, None, Some(pack))
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        Build::Pave(x, y, u, v, id) => {
+            let (theme, look, _) = pack
+                .catalog(CellKind::Floor)
+                .into_iter()
+                .find(|(_, _, m)| m.id == id)
+                .ok_or_else(|| format!("unknown paving {id}"))?;
+            for row in y..=v {
+                for col in x..=u {
+                    gm.scene
+                        .set_cell(
+                            CellPos::new(col, row),
+                            Cell {
+                                kind: CellKind::Floor,
+                                theme,
+                                look,
+                            },
+                        )
+                        .map_err(|e| format!("{e:?}"))?;
+                }
+            }
+        }
+        Build::Courtyard(x, y, u, v) => {
+            let index = gm.scene.active_floor();
+            for row in y..=v {
+                for col in x..=u {
+                    gm.scene
+                        .edit_roof(index, CellPos::new(col, row), RoofEdit::RemoveCell);
+                }
+            }
+        }
+        Build::Cover(x, y, material) => {
+            let index = gm.scene.active_floor();
+            gm.scene
+                .edit_roof(index, CellPos::new(x, y), RoofEdit::Finish(material));
+        }
+        Build::Balcony(x, y) => {
+            gm.scene
+                .set_balcony_mark(CellPos::new(x, y), BalconyMark::FloorOpening, true);
+            gm.scene.set_balcony_mark(
+                CellPos::new(x, y + 1),
+                BalconyMark::IronRailing(GateSide::North),
+                true,
+            );
+        }
+    }
+    Ok(())
 }
 
 fn paint(plan: &Plan, scene: &mut Scene, pack: &TexturePack) -> Result<(), String> {
@@ -104,36 +273,10 @@ fn paint(plan: &Plan, scene: &mut Scene, pack: &TexturePack) -> Result<(), Strin
             let x = u32::try_from(index).map_err(|e| e.to_string())?;
             let y = u32::try_from(y).map_err(|e| e.to_string())?;
             let pos = CellPos::new(x, y);
-            if let Some(&cell) = swatches.get(&char::from(ch)) {
-                scene.set_cell(pos, cell).map_err(|e| format!("{e:?}"))?;
-                continue;
-            }
-            let (kind, look) = match ch {
-                b'.' => (CellKind::Void, 0),
-                b'~' => (CellKind::Void, 1),
-                b',' => (CellKind::Void, 2),
-                b'#' => (CellKind::Wall, 0),
-                b'f' => (CellKind::Floor, 0),
-                b'o' => (CellKind::Floor, 1),
-                b'+' => (
-                    CellKind::Door {
-                        open: false,
-                        secret: false,
-                    },
-                    0,
-                ),
-                _ => return Err(format!("unknown map symbol {}", char::from(ch))),
-            };
-            scene
-                .set_cell(
-                    pos,
-                    Cell {
-                        kind,
-                        theme: scene.theme,
-                        look,
-                    },
-                )
-                .map_err(|e| format!("{e:?}"))?;
+            let cell = *swatches
+                .get(&char::from(ch))
+                .ok_or_else(|| format!("invalid terrain symbol {ch}"))?;
+            scene.set_cell(pos, cell).map_err(|e| format!("{e:?}"))?;
         }
     }
     Ok(())
@@ -153,44 +296,99 @@ fn build_scene(plan: Plan, pack: &TexturePack) -> Result<Scene, String> {
     let grid = GridSize::new(width, height).map_err(|e| format!("{e:?}"))?;
     let name = crate::tr!(&plan.name, &plan.name_en);
     let mut scene = Scene::new(name, grid, theme);
-    scene.ambient = plan.ambient;
     paint(&plan, &mut scene, pack)?;
-    for (id, x, y) in plan.props {
-        let prop = pack.prop(&id).ok_or_else(|| format!("unknown prop {id}"))?;
-        scene
-            .add_object(prop.place(CellPos::new(x, y), Rotation::R0))
-            .map_err(|e| format!("{id} at {x}, {y}: {e:?}"))?;
+    let tag = match &plan.collection {
+        Some((ru, en)) => crate::tr!(ru.as_str(), en.as_str()),
+        None => pack.themes[usize::from(theme.0)].display_name(),
+    };
+    scene.tags.push(tag.to_owned());
+    let mut gm = Session::new(
+        scene,
+        Viewport::new(
+            ScreenSize {
+                width_px: 1920,
+                height_px: 1080,
+            },
+            Calibration::default(),
+        ),
+    );
+    gm.init_natural_materials(pack);
+    for (i, level) in plan.levels.into_iter().enumerate() {
+        let (ru, en) = &level.name;
+        let name = crate::tr!(ru, en);
+        if let Some((up, _, _)) = level.stair {
+            gm.scene.insert_floor(name, up).ok_or("invalid floor")?;
+        } else if i == 0 {
+            gm.scene.rename_floor(name);
+        } else {
+            return Err("missing stair".into());
+        }
+        gm.scene.ambient = level.ambient;
+        gm.scene.fog_mut().set_all(grid, level.revealed);
+        for op in level.build {
+            build(&mut gm, pack, op)?;
+        }
+        let scene = &mut gm.scene;
+        for (id, x, y) in level.props {
+            let prop = pack.prop(&id).ok_or_else(|| format!("unknown prop {id}"))?;
+            scene
+                .add_object(prop.place(CellPos::new(x, y), Rotation::R0))
+                .map_err(|e| format!("{id} at {x}, {y}: {e:?}"))?;
+        }
+        for (x, y) in level.lights {
+            scene
+                .add_light(LightSource::torch(CellPos::new(x, y)))
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        for (x, y, bright_ft, dim_ft) in level.custom_lights {
+            scene
+                .add_light(LightSource {
+                    pos: CellPos::new(x, y),
+                    bright_ft,
+                    dim_ft,
+                })
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        for (kind, x, y) in level.effects {
+            scene
+                .add_effect(kind, CellPos::new(x, y))
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        for (ru, en, x0, y0, x1, y1) in level.areas {
+            let cells = (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| CellPos::new(x, y)));
+            scene
+                .fog_mut()
+                .add_area(grid, crate::tr!(&ru, &en), cells)
+                .map_err(|e| e.to_string())?;
+        }
+        for (x, y, ru, en) in std::iter::once(level.note).chain(level.extra_notes) {
+            scene
+                .add_note(CellPos::new(x, y), crate::tr!(&ru, &en))
+                .map_err(|e| format!("{e:?}"))?;
+        }
+        gm.select_floor(0);
+        if let Some((up, x, y)) = level.stair {
+            gm.apply(None, Command::LinkStair(CellPos::new(x, y), up));
+            if gm.scene.stairs().len() != i {
+                return Err(format!("invalid stair at {x},{y}"));
+            }
+        }
     }
-    for (x, y) in plan.lights {
-        scene
-            .add_light(LightSource::torch(CellPos::new(x, y)))
-            .map_err(|e| format!("{e:?}"))?;
+    if gm.scene.grid() != grid {
+        return Err("construction outside plan".into());
     }
-    for (kind, x, y) in plan.effects {
-        scene
-            .add_effect(kind, CellPos::new(x, y))
-            .map_err(|e| format!("{e:?}"))?;
-    }
-    for (ru, en, x0, y0, x1, y1) in plan.areas {
-        let cells = (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| CellPos::new(x, y)));
-        scene
-            .fog_mut()
-            .add_area(grid, crate::tr!(&ru, &en), cells)
-            .map_err(|e| e.to_string())?;
-    }
-    let (x, y, ru, en) = plan.note;
-    scene
-        .add_note(CellPos::new(x, y), crate::tr!(&ru, &en))
-        .map_err(|e| format!("{e:?}"))?;
-    // New dressing follows every original entity in the scene's shared ID sequence.
-    for (id, x, y) in plan.details {
-        let prop = pack.prop(&id).ok_or_else(|| format!("unknown prop {id}"))?;
-        scene
-            .add_object(prop.place(CellPos::new(x, y), Rotation::R0))
-            .map_err(|e| format!("{id} at {x}, {y}: {e:?}"))?;
-    }
-    scene.validate().map_err(|e| format!("{e:?}"))?;
-    Ok(scene)
+    gm.scene.validate().map_err(|e| format!("{e:?}"))?;
+    Ok(gm.scene)
+}
+
+/// Build the same keep for geometry checks and the starting collection.
+///
+/// # Errors
+/// The plan or a required asset is invalid.
+pub fn watchwell(pack: &TexturePack) -> Result<Scene, String> {
+    let plans: Vec<Plan> = ron::from_str(WATCHWELL).map_err(|e| e.to_string())?;
+    let plan = plans.into_iter().next().ok_or("missing watchwell plan")?;
+    build_scene(plan, pack)
 }
 
 /// Builds independent, editable copies of the authored maps.
@@ -235,53 +433,10 @@ pub fn seed_library(dir: &Path, pack: &TexturePack) -> Result<bool, String> {
                 .try_exists()
                 .map_err(|e| e.to_string())?
             {
-                installed |= install_scene(dir, &id, &build_scene(plan, pack)?)?;
+                let scene = build_scene(plan, pack).map_err(|e| format!("{id}: {e}"))?;
+                installed |= install_scene(dir, &id, &scene)?;
             }
         }
-    }
-    Ok(installed)
-}
-
-/// Installs native scene files supplied with the client once per permanent catalog ID.
-///
-/// # Errors
-/// Returns the template path and error if a scene cannot be read or installed.
-pub fn install_atlas(dir: &Path, templates: &Path) -> Result<bool, String> {
-    let mut installed = false;
-    let catalog = templates.join("catalog.ron");
-    let source = fs::read_to_string(&catalog).map_err(|e| format!("{}: {e}", catalog.display()))?;
-    let entries: Vec<(String, String)> =
-        ron::from_str(&source).map_err(|e| format!("{}: {e}", catalog.display()))?;
-    let mut ids = std::collections::HashSet::new();
-    for (key, filename) in entries {
-        if key.is_empty()
-            || !key
-                .bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
-            || !ids.insert(key.clone())
-        {
-            return Err(format!("invalid or duplicate atlas ID: {key}"));
-        }
-        let asset = Path::new(&filename);
-        if asset.file_name() != Some(asset.as_os_str())
-            || asset.extension().is_none_or(|ext| ext != "ron")
-        {
-            return Err(format!("invalid atlas filename: {filename}"));
-        }
-        let path = templates.join(asset);
-        let id = format!("atlas-{key}");
-        if dir
-            .join(".starter-scenes")
-            .join(&id)
-            .try_exists()
-            .map_err(|e| e.to_string())?
-        {
-            continue;
-        }
-        let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let scene = crate::files::scene_from_ron(&source)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
-        installed |= install_scene(dir, &id, &scene)?;
     }
     Ok(installed)
 }

@@ -215,7 +215,7 @@ struct EffectFrame<'a> {
     art: &'a Art,
     now: f64,
     light: &'a LightCache,
-    lower_light: &'a mut HashMap<usize, LightMap>,
+    lower_light: &'a mut HashMap<(usize, bool), LightMap>,
 }
 
 impl EffectFrame<'_> {
@@ -226,7 +226,9 @@ impl EffectFrame<'_> {
         } else {
             self.table.session.table_floor()
         };
-        let view = table_core::render::TavernView::new(scene, selected);
+        let public = (!gm).then(|| self.table.session.table_scene());
+        let view =
+            table_core::render::TavernView::new(public.as_deref().unwrap_or(scene), selected);
         let t = effect_clock(self.now);
         let mut result = Vec::new();
         for surface in std::iter::once(view.active()).chain(view.lower_levels()) {
@@ -270,7 +272,7 @@ impl EffectFrame<'_> {
                 Some(
                     &*self
                         .lower_light
-                        .entry(floor)
+                        .entry((floor, gm))
                         .or_insert_with(|| super::draw::floors::floor_light(self.table, surface)),
                 )
             } else if gm {
@@ -312,14 +314,14 @@ pub(super) fn animate_effects(
     art: Option<Res<Art>>,
     light: Res<LightCache>,
     redraw: Res<super::draw::MapRedraw>,
-    mut lower_light: Local<HashMap<usize, LightMap>>,
+    mut lower_light: Local<HashMap<(usize, bool), LightMap>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     mut pool: Query<(&LivingSprite, &mut Sprite, &mut Transform, &mut Visibility)>,
 ) {
     let Some(art) = art else {
         return;
     };
-    if redraw.0.light || redraw.0.table_floors {
+    if redraw.0.light || redraw.0.table_light || redraw.0.table_floors {
         lower_light.clear();
     }
     let mut frame = EffectFrame {

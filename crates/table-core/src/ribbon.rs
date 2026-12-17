@@ -266,6 +266,13 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     }
     out.push(caption(crate::tr!("РЕЖИМ", "MODE")));
     for &mode in tools.tool().modes() {
+        // These modes live in the contextual row, including while removing walls.
+        if matches!(
+            mode,
+            Mode::WallFreehand | Mode::WallRoom | Mode::WallLine | Mode::WallCorridor
+        ) {
+            continue;
+        }
         out.push(button(
             Face::Icon(mode_icon(mode)),
             if mode == Mode::Hand { "H" } else { "" },
@@ -512,6 +519,15 @@ mod tests {
                 expected.extend(
                     tool.modes()
                         .iter()
+                        .filter(|m| {
+                            !matches!(
+                                m,
+                                Mode::WallRoom
+                                    | Mode::WallFreehand
+                                    | Mode::WallLine
+                                    | Mode::WallCorridor
+                            )
+                        })
                         .map(|&m| (Some(Command::SetMode(m)), Face::Icon(m.spec().icon))),
                 );
                 match mode {
@@ -660,13 +676,7 @@ mod tests {
                 .filter_map(|b| b.command)
                 .collect()
         };
-        assert_eq!(
-            lit(&info()),
-            [
-                Command::SetToolKind(ToolKind::Walls),
-                Command::SetMode(Mode::WallRoom),
-            ]
-        );
+        assert_eq!(lit(&info()), [Command::SetToolKind(ToolKind::Walls)]);
         let mut fog = MenuInfo {
             grid: true,
             table_frame: true,

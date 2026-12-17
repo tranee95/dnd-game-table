@@ -10,6 +10,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 mod balcony;
+mod geometry;
+pub use geometry::{Opening, WallDetail, WallPath};
 mod roofs;
 pub use roofs::{RoofEdit, RoofMaterial};
 mod stairs;
@@ -397,6 +399,14 @@ pub struct FloorMap {
     details: FloorDetails,
     /// Row by row, `grid.cols() * grid.rows()` cells.
     cells: Arc<Vec<Cell>>,
+    /// Missing in scene formats through 14, including all older campaign copies.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    wall_geometry: Arc<std::collections::BTreeMap<CellPos, WallDetail>>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    rounded_ground: Arc<std::collections::BTreeSet<CellPos>>,
+    /// Through scene 15 and campaign 20, openings did not relocate neighbours.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) seats: Arc<std::collections::BTreeMap<CellPos, crate::construction::Seat>>,
     objects: Vec<MapObject>,
     notes: Vec<Note>,
     next_id: u32,
@@ -421,7 +431,7 @@ pub struct FloorMap {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     roof_materials: std::collections::BTreeMap<CellPos, RoofMaterial>,
     #[serde(skip)]
-    roof_cache: roofs::RoofCache,
+    projection_cache: roofs::ProjectionCache,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     floor_positions: Vec<FloorPosition>,
 }
@@ -431,6 +441,9 @@ impl FloorMap {
         Self {
             details: FloorDetails::default(),
             cells: Arc::new(vec![Cell::default(); cell_count(grid)]),
+            wall_geometry: Arc::default(),
+            rounded_ground: Arc::default(),
+            seats: Arc::default(),
             objects: Vec::new(),
             notes: Vec::new(),
             next_id: 1,
@@ -442,7 +455,7 @@ impl FloorMap {
             balcony: std::collections::BTreeMap::new(),
             roof_edits: std::collections::BTreeMap::new(),
             roof_materials: std::collections::BTreeMap::new(),
-            roof_cache: roofs::RoofCache::default(),
+            projection_cache: roofs::ProjectionCache::default(),
             floor_positions: Vec::new(),
         }
     }
@@ -539,6 +552,9 @@ impl TryFrom<SceneIn> for Scene {
             None => vec![Arc::new(FloorMap {
                 details: FloorDetails::default(),
                 cells: Arc::new(data.cells.ok_or("missing scene cells")?),
+                wall_geometry: Arc::default(),
+                rounded_ground: Arc::default(),
+                seats: Arc::default(),
                 objects: data.objects.ok_or("missing scene objects")?,
                 notes: data.notes.ok_or("missing scene notes")?,
                 next_id: data.next_id.ok_or("missing scene ID counter")?,
@@ -550,7 +566,7 @@ impl TryFrom<SceneIn> for Scene {
                 balcony: std::collections::BTreeMap::new(),
                 roof_edits: std::collections::BTreeMap::new(),
                 roof_materials: std::collections::BTreeMap::new(),
-                roof_cache: roofs::RoofCache::default(),
+                projection_cache: roofs::ProjectionCache::default(),
                 floor_positions: Vec::new(),
             })],
         };
@@ -579,7 +595,7 @@ impl std::ops::Deref for Scene {
 impl std::ops::DerefMut for Scene {
     fn deref_mut(&mut self) -> &mut FloorMap {
         let floor = Arc::make_mut(&mut self.floors[self.active_floor]);
-        floor.roof_cache = roofs::RoofCache::default();
+        floor.projection_cache = roofs::ProjectionCache::default();
         floor
     }
 }
@@ -702,6 +718,8 @@ impl Scene {
                 Arc::ptr_eq(a, b)
                     || (a.details.elevation_ft == b.details.elevation_ft
                         && a.cells == b.cells
+                        && a.wall_geometry == b.wall_geometry
+                        && a.rounded_ground == b.rounded_ground
                         && a.objects == b.objects
                         && a.balcony == b.balcony
                         && a.roof_edits == b.roof_edits
@@ -772,7 +790,9 @@ impl Scene {
                 * 30
                 + offset;
             if self.floors[index].details.elevation_ft != height {
-                Arc::make_mut(&mut self.floors[index]).details.elevation_ft = height;
+                let floor = Arc::make_mut(&mut self.floors[index]);
+                floor.projection_cache = roofs::ProjectionCache::default();
+                floor.details.elevation_ft = height;
             }
         }
         for i in 0..self.stairs.len() {
@@ -883,6 +903,13 @@ impl Scene {
         self.index(pos).map(|i| self.cells[i])
     }
 
+    /// Drain only the scratch copy used to count compact RON for a proposed edit.
+    pub(crate) fn take_cell_grids(&mut self) -> impl Iterator<Item = Arc<Vec<Cell>>> {
+        self.floors
+            .iter_mut()
+            .map(|floor| std::mem::take(&mut Arc::make_mut(floor).cells))
+    }
+
     pub(crate) fn cells(&self) -> &[Cell] {
         &self.cells
     }
@@ -891,6 +918,9 @@ impl Scene {
     /// [`SceneError::OutOfBounds`] outside the grid.
     pub fn set_cell(&mut self, pos: CellPos, cell: Cell) -> Result<(), SceneError> {
         let i = self.index(pos).ok_or(SceneError::OutOfBounds(pos))?;
+        if !self.seats.is_empty() && self.cells[i].kind != cell.kind {
+            self.detach_replaced_opening(pos, cell.kind);
+        }
         if let CellKind::GateLeaf { toward, .. } = self.cells[i].kind
             && !matches!(cell.kind, CellKind::GateLeaf { toward: next, .. } if next == toward)
             && let Some(partner) = self.gate_partner(pos, toward)
@@ -899,6 +929,15 @@ impl Scene {
             Arc::make_mut(&mut self.cells)[partner].kind = CellKind::Gate { open };
         }
         let changed_kind = self.cells[i].kind != cell.kind;
+        if changed_kind && cell.kind == CellKind::Void && self.roof_material(pos).natural() {
+            self.roof_materials.remove(&pos);
+        }
+        if self.cells[i] != cell {
+            self.set_ground_corner(pos, false);
+        }
+        if changed_kind && !self.wall_geometry.is_empty() {
+            self.update_wall_detail(pos, self.cells[i], cell.kind);
+        }
         Arc::make_mut(&mut self.cells)[i] = cell;
         if changed_kind && !self.balcony().is_empty() {
             self.trim_railings(pos);
@@ -1180,8 +1219,42 @@ impl Scene {
     /// The scene as the table shows it: closed secret doors are walls.
     #[must_use]
     pub fn table_view(&self) -> Self {
-        let mut seen = self.clone();
-        for cell in Arc::make_mut(&mut seen.cells) {
+        self.table_at_floor(self.active_floor).into_owned()
+    }
+
+    pub(crate) fn table_at_floor(&self, index: usize) -> std::borrow::Cow<'_, Self> {
+        let mut seen = self.at_floor(index);
+        // Masks, roofs and effects can all see through to other storeys.
+        // Reuse unchanged floors even when the projection runs every frame.
+        for (i, floor) in self.floors.iter().enumerate() {
+            if let Some(public) = floor.projection_cache.concealed.get_or_init(|| {
+                if !floor.cells.iter().any(|cell| {
+                    matches!(
+                        cell.kind,
+                        CellKind::Door {
+                            open: false,
+                            secret: true
+                        }
+                    )
+                }) {
+                    return None;
+                }
+                let mut level = self.clone();
+                level.active_floor = i;
+                level.conceal_floor();
+                Some(Arc::clone(&level.floors[i]))
+            }) {
+                seen.to_mut().floors[i] = Arc::clone(public);
+            }
+        }
+        seen
+    }
+
+    fn conceal_floor(&mut self) {
+        self.conceal_openings();
+        let cols = self.grid.cols();
+        let floor = &mut **self;
+        for (index, cell) in Arc::make_mut(&mut floor.cells).iter_mut().enumerate() {
             if cell.kind
                 == (CellKind::Door {
                     open: false,
@@ -1189,10 +1262,19 @@ impl Scene {
                 })
             {
                 cell.kind = CellKind::Wall;
-                cell.look = 0;
+                #[allow(clippy::cast_possible_truncation)]
+                let i = index as u32;
+                let pos = CellPos::new(i % cols, i / cols);
+                cell.look = if floor.wall_geometry.contains_key(&pos) {
+                    Arc::make_mut(&mut floor.wall_geometry)
+                        .get_mut(&pos)
+                        .and_then(|detail| detail.opening.take())
+                        .map_or(0, |opening| opening.look)
+                } else {
+                    0
+                };
             }
         }
-        seen
     }
 
     /// The light painted on a cell, if any.
@@ -1418,7 +1500,7 @@ impl Scene {
 impl FloorMap {
     fn expand(&mut self, old_grid: GridSize, grid: GridSize, growth: Growth) {
         let Growth { shift_x, shift_y } = growth;
-        self.roof_cache = roofs::RoofCache::default();
+        self.projection_cache = roofs::ProjectionCache::default();
         Arc::make_mut(&mut self.fog).regrow(old_grid, grid, shift_x, shift_y);
         let mut cells = vec![Cell::default(); cell_count(grid)];
         let new_cols = grid.cols() as usize;
@@ -1427,6 +1509,7 @@ impl FloorMap {
             cells[start..start + line.len()].copy_from_slice(line);
         }
         self.cells = Arc::new(cells);
+        self.shift_geometry(growth);
         let shift = |p: &mut CellPos| *p = growth.translate(*p);
         self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
         self.notes.iter_mut().for_each(|n| shift(&mut n.pos));
@@ -1457,6 +1540,7 @@ impl FloorMap {
         if self.cells.len() != cell_count(grid) {
             return corrupt("cell count does not match the grid");
         }
+        self.validate_geometry(grid)?;
         if !self.objects.iter().all(|o| o.fits(grid)) {
             return corrupt("an object lies outside the scene");
         }

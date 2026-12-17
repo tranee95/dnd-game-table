@@ -29,7 +29,11 @@ use crate::scene::Scene;
 /// Format 12 uses uniform floor spacing and permits a named position on the final landing.
 /// Format 13 adds per-cell roof finishes and material-specific railing edges.
 /// Format 14 stores the automatic expansion setting. Older scenes expand by default.
-pub const SCENE_FORMAT: u32 = 14;
+/// Format 15 stores sparse wall geometry. Earlier floors default to plain cells.
+/// Format 16 preserves the local footprint of fitted openings.
+/// Format 17 stores oval paths and sparse terrain rounding. Earlier floors have no marks.
+/// Format 18 adds natural roof finishes. Absent styles retain the old tiled default.
+pub const SCENE_FORMAT: u32 = 18;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
 /// Format 6 stores the session plan and the previous location.
 /// Format 7 stores the audio library and scene assignments.
@@ -44,7 +48,11 @@ pub const SCENE_FORMAT: u32 = 14;
 /// Format 16 preserves roof and railing finishes in embedded scenes.
 /// Format 17 stores automatic expansion in embedded scenes.
 /// Format 19 stores a curtain library and its active selection.
-pub const CAMPAIGN_FORMAT: u32 = 19;
+/// Format 20 includes wall geometry in active and trashed scene copies.
+/// Format 21 preserves fitted openings on live and archived floors.
+/// Format 22 carries shape finishes on both live and archived floors.
+/// Format 23 keeps the same finish migration for live and archived maps.
+pub const CAMPAIGN_FORMAT: u32 = 23;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -111,6 +119,92 @@ fn serialize_error(error: ron::Error) -> FileError {
     FileError::Parse(error.to_string())
 }
 
+/// Check the compact representation used as the fallback on disk. A campaign
+/// must fit including all the other scene copies, handouts and trash.
+pub(crate) fn check_construction_size(
+    scene: &Scene,
+    target: Option<(&Campaign, crate::campaign::CampaignSceneId)>,
+) -> Result<(), FileError> {
+    let bytes = construction_bytes(scene, target)?;
+    if bytes > MAX_FILE_BYTES {
+        return Err(FileError::TooLarge { bytes });
+    }
+    Ok(())
+}
+
+// Count compact RON without allocating a second file on every mouse-up.
+// The normal writer still handles all metadata, including images and geometry.
+#[derive(Default)]
+struct ByteCount(usize);
+
+impl fmt::Write for ByteCount {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        self.0 = self.0.saturating_add(s.len());
+        Ok(())
+    }
+}
+
+fn construction_bytes(
+    scene: &Scene,
+    target: Option<(&Campaign, crate::campaign::CampaignSceneId)>,
+) -> Result<usize, FileError> {
+    let mut bytes = ByteCount::default();
+    if let Some((campaign, id)) = target {
+        let mut candidate = campaign.clone();
+        let copy = candidate
+            .scene_mut(id)
+            .ok_or_else(|| FileError::Invalid("missing campaign scene".into()))?;
+        copy.clone_from(scene);
+        for map in candidate.saved_scenes_mut() {
+            count_grids(map, &mut bytes)?;
+        }
+        ron::ser::to_writer(
+            &mut bytes,
+            &CampaignFileOut {
+                format: CAMPAIGN_FORMAT,
+                campaign: &candidate,
+            },
+        )
+    } else {
+        let mut candidate = scene.clone();
+        count_grids(&mut candidate, &mut bytes)?;
+        ron::ser::to_writer(
+            &mut bytes,
+            &SceneFileOut {
+                format: SCENE_FORMAT,
+                scene: &candidate,
+            },
+        )
+    }
+    .map_err(serialize_error)?;
+    Ok(bytes.0)
+}
+
+// Only on a disposable copy. Empty vectors still serialize as []. Count their
+// contents separately: compact RON inserts one comma between consecutive cells.
+fn count_grids(scene: &mut Scene, bytes: &mut ByteCount) -> Result<(), FileError> {
+    let mut sizes = std::collections::HashMap::new();
+    for cells in scene.take_cell_grids() {
+        bytes.0 = bytes.0.saturating_add(cells.len().saturating_sub(1));
+        for run in cells.chunk_by(PartialEq::eq) {
+            let cell = run[0];
+            let len = if let Some(&len) = sizes.get(&cell) {
+                len
+            } else {
+                let mut size = ByteCount::default();
+                ron::ser::to_writer(&mut size, &cell).map_err(serialize_error)?;
+                // Bound the cache even on a map with a different look at every cell.
+                if sizes.len() < 1024 {
+                    sizes.insert(cell, size.0);
+                }
+                size.0
+            };
+            bytes.0 = bytes.0.saturating_add(run.len().saturating_mul(len));
+        }
+    }
+    Ok(())
+}
+
 fn to_ron<T: Serialize>(value: &T) -> Result<String, FileError> {
     let mut text = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
         .map_err(serialize_error)?;
@@ -136,7 +230,7 @@ fn parse<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, FileError> {
 }
 
 /// Reads the format version, refusing oversized and newer files.
-fn read_format(text: &str, supported: u32) -> Result<u32, FileError> {
+pub(crate) fn read_format(text: &str, supported: u32) -> Result<u32, FileError> {
     if text.len() > MAX_FILE_BYTES {
         return Err(FileError::TooLarge { bytes: text.len() });
     }
@@ -358,10 +452,93 @@ mod tests {
     }
 
     #[test]
+    fn construction_size_matches_compact_ron_including_trash_and_every_floor() {
+        let mut scene = sample_scene();
+        let mut campaign = Campaign::new("Карта \"№1\"");
+        let target = campaign.add_scene_copy(&scene, None);
+        let other = campaign.add_scene_copy(&scene, None);
+        assert!(campaign.trash_scene(other));
+        campaign.add_scene_copy(&scene, None);
+        scene.add_floor_above("Верх").unwrap();
+        for x in [0, 1, 3, 5] {
+            scene
+                .set_cell(
+                    CellPos::new(x, 0),
+                    Cell {
+                        kind: CellKind::GateLeaf {
+                            open: false,
+                            toward: crate::scene::GateSide::West,
+                        },
+                        theme: ThemeId(u16::MAX),
+                        look: u8::MAX,
+                    },
+                )
+                .unwrap();
+        }
+        let expected = ron::to_string(&SceneFileOut {
+            format: SCENE_FORMAT,
+            scene: &scene,
+        })
+        .unwrap();
+        assert_eq!(construction_bytes(&scene, None).unwrap(), expected.len());
+        let mut replaced = campaign.clone();
+        replaced.scene_mut(target).unwrap().clone_from(&scene);
+        let expected = ron::to_string(&CampaignFileOut {
+            format: CAMPAIGN_FORMAT,
+            campaign: &replaced,
+        })
+        .unwrap();
+        assert_eq!(
+            construction_bytes(&scene, Some((&campaign, target))).unwrap(),
+            expected.len()
+        );
+        assert_eq!(campaign.scene(target), Some(&sample_scene()));
+    }
+
+    #[test]
+    fn construction_size_refuses_a_campaign_over_the_limit_before_installing() {
+        let mut campaign = Campaign::new("Large");
+        let scene = Scene::new("Limit", GridSize::new(1000, 1000).unwrap(), ThemeId(0));
+        let id = campaign.add_scene_copy(&scene, None);
+        campaign.add_scene_copy(&scene, None);
+        assert!(check_construction_size(&scene, Some((&campaign, id))).is_ok());
+        let removed = campaign.add_scene_copy(&scene, None);
+        assert!(campaign.trash_scene(removed));
+        assert!(matches!(
+            check_construction_size(&scene, Some((&campaign, id))),
+            Err(FileError::TooLarge { bytes }) if bytes > MAX_FILE_BYTES
+        ));
+    }
+
+    /// Relative performance check for the manual geometry acceptance run.
+    /// Keep wall-clock assertions out of concurrent CI jobs.
+    #[test]
+    #[ignore = "run separately on a quiet machine"]
+    fn large_grid_construction_preflight() {
+        use std::time::Instant;
+        let scene = Scene::new("Limit", GridSize::new(1000, 1000).unwrap(), ThemeId(0));
+        let start = Instant::now();
+        let reference = ron::to_string(&SceneFileOut {
+            format: SCENE_FORMAT,
+            scene: &scene,
+        })
+        .unwrap();
+        let full = start.elapsed();
+        assert!(reference.len() < MAX_FILE_BYTES);
+        let start = Instant::now();
+        check_construction_size(&scene, None).unwrap();
+        let preflight = start.elapsed();
+        assert!(
+            preflight < full / 2,
+            "preflight {preflight:?}, full {full:?}"
+        );
+    }
+
+    #[test]
     fn scene_round_trips() {
         let scene = sample_scene();
         let text = scene_to_ron(&scene).unwrap();
-        assert!(text.contains("format: 14"), "{text}");
+        assert!(text.contains("format: 18"), "{text}");
         assert_eq!(scene_from_ron(&text).unwrap(), scene);
     }
 
@@ -416,11 +593,11 @@ mod tests {
     fn refuses_newer_format() {
         let text = scene_to_ron(&sample_scene())
             .unwrap()
-            .replace("format: 14", "format: 15");
+            .replace("format: 18", "format: 19");
         assert_eq!(
             scene_from_ron(&text),
             Err(FileError::Newer {
-                found: 15,
+                found: 19,
                 supported: SCENE_FORMAT
             })
         );
@@ -513,8 +690,8 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 19", "format: 20")),
-            Err(FileError::Newer { found: 20, .. })
+            campaign_from_ron(&text.replace("format: 23", "format: 24")),
+            Err(FileError::Newer { found: 24, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
@@ -548,9 +725,9 @@ mod tests {
     fn campaigns_are_written_as_format_18_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 19"), "{text}");
+        assert!(text.contains("format: 23"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 19", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 23", "format: 1")).unwrap(),
             c
         );
     }

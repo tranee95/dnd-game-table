@@ -34,10 +34,13 @@ use crate::textures::{Pack, Tile, load_pack};
 
 mod aids;
 mod audio;
+mod building;
 mod campaign_panel;
 mod draw;
 mod editor;
 mod generator;
+#[cfg(debug_assertions)]
+mod geometry_pilot;
 mod gm_bar;
 mod gm_menu;
 mod handouts;
@@ -60,6 +63,10 @@ mod status;
 mod terrain;
 #[cfg(test)]
 mod tests;
+#[cfg(debug_assertions)]
+mod wall_capture;
+#[cfg(debug_assertions)]
+mod watchwell;
 mod window;
 
 use self::draw::{
@@ -117,6 +124,14 @@ pub struct TablePlugin;
 impl Plugin for TablePlugin {
     #[expect(clippy::too_many_lines, reason = "Lists systems in execution order.")]
     fn build(&self, app: &mut App) {
+        #[cfg(debug_assertions)]
+        if std::env::args_os().any(|arg| arg == "--geometry-pilot") {
+            geometry_pilot::install(app);
+        } else if std::env::args_os().any(|arg| arg == "--wall-editor-capture") {
+            wall_capture::install(app);
+        } else if std::env::args_os().any(|arg| arg == "--watchwell-capture") {
+            watchwell::install(app);
+        }
         // Reuse a system font's identity while live labels still hold its data.
         // Bevy keys glyph atlas textures by that identity.
         app.world_mut()
@@ -251,6 +266,7 @@ impl Plugin for TablePlugin {
                     rulers::redraw_rulers,
                     gm_menu::redraw_menu,
                     pointer::show_pointer.run_if(in_edit),
+                    building::draw.run_if(in_edit),
                     map_view::show_ghost.run_if(in_edit),
                     map_view::show_refusals,
                     living::animate_effects,
@@ -355,10 +371,15 @@ fn finish_edit(mouse: Res<ButtonInput<MouseButton>>, mut table: ResMut<Table>) {
 
 /// The click that opens the scene belongs to the previous screen.
 fn in_edit(
+    #[cfg(debug_assertions)] pilot: Option<Res<geometry_pilot::Pilot>>,
     screen: Res<Screen>,
     table: Option<Res<Table>>,
     library: Option<Res<library::Library>>,
 ) -> bool {
+    #[cfg(debug_assertions)]
+    if pilot.is_some() {
+        return false;
+    }
     *screen == Screen::Edit
         && !screen.is_changed()
         && table.is_some_and(|table| !table.session.showing_image)

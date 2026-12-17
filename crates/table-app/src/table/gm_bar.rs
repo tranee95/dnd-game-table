@@ -10,6 +10,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
+use table_core::construction::WallControl;
 use table_core::menu::{Command, MenuInfo};
 use table_core::ribbon::{
     Face, ICON_PACK, Icon, RibbonButton, icon_file, ribbon, ribbon_layout, slider_part, slider_size,
@@ -50,6 +51,7 @@ const EYE_ICON_PX: f32 = 18.0;
 const ICON_RENDER: u32 = 64;
 /// Space between the menu bar and the buttons, and under the buttons.
 const ROW_GAP: f32 = 6.0;
+const CONTEXT_HEIGHT: f32 = 32.0;
 
 /// Where the menu titles and the buttons lie in a GM window this wide. The first place of
 /// the menu row is the way back, the menu titles follow it.
@@ -93,7 +95,7 @@ pub(super) fn bars_bottom(window_width: f32) -> f32 {
             highest = highest.max(tools.height());
         }
     }
-    let bottom = ROW_GAP + menus_height + ROW_GAP + highest + ROW_GAP;
+    let bottom = ROW_GAP + menus_height + ROW_GAP + highest + ROW_GAP + CONTEXT_HEIGHT;
     LAST.set(Some((window_width.to_bits(), lang, bottom)));
     bottom
 }
@@ -104,6 +106,7 @@ enum Hover {
     Floor(Command),
     Title(usize),
     Button(usize),
+    Wall(WallControl),
 }
 
 #[derive(Resource, Default)]
@@ -184,7 +187,7 @@ fn render_svg(path: &std::path::Path, side: u32) -> Result<Vec<u8>, String> {
 pub(super) struct BarPart;
 
 /// A click on a menu title opens its list; a click on a button does its command.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn handle_bar(
     gm_view: Res<GmView>,
     mouse: Res<ButtonInput<MouseButton>>,
@@ -230,6 +233,14 @@ pub(super) fn handle_bar(
         .map(|i| i.checked_sub(1).map_or(Hover::Back, Hover::Title))
         .or_else(|| tools.at(cursor.x, cursor.y).map(Hover::Button));
     let hover = hover.or_else(|| {
+        table
+            .session
+            .wall_controls(window.width(), bars_bottom(window.width()) - CONTEXT_HEIGHT)
+            .iter()
+            .find(|b| b.rect.contains(cursor.x, cursor.y))
+            .map(|b| Hover::Wall(b.action))
+    });
+    let hover = hover.or_else(|| {
         table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y).map(Hover::Floor)
     });
     if hover != bar.hover {
@@ -240,6 +251,15 @@ pub(super) fn handle_bar(
         return;
     }
     match hover {
+        Some(Hover::Wall(action)) => {
+            table.session.wall_control(action);
+            if table.session.room_kind() == table_core::construction::RoomKind::Natural
+                && let Some(pack) = pack.as_deref()
+            {
+                table.session.init_natural_materials(&pack.def);
+            }
+            menu.swallow_click();
+        }
         Some(Hover::Floor(Command::CycleFloor)) => {
             menu.open_floor_popup(&table.session.scene, false, window);
             menu.swallow_click();
@@ -342,12 +362,14 @@ pub(super) fn redraw_bar(
         (true, true) => crate::tr!("Контуры стен: оба этажа", "Wall outlines: both floors"),
     };
     // Everything drawn goes into the key: the buttons, the swatches' textures, the hover.
+    let context_y = bars_bottom(window.width()) - CONTEXT_HEIGHT;
+    let controls = table.session.wall_controls(window.width(), context_y);
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let key = (
         window.width() as u32,
         window.height() as u32,
         format!(
-            "{buttons:?}{:?}{}{:?}{line}{floor_line}{contour_hint}",
+            "{buttons:?}{controls:?}{:?}{}{:?}{line}{floor_line}{contour_hint}",
             bar.hover, table.session.look, table.session.paint
         ),
     );
@@ -386,6 +408,146 @@ pub(super) fn redraw_bar(
             Transform::from_xyz(at.x, at.y, Z_BAR + 0.3),
         ));
     };
+    rect(
+        &mut commands,
+        Rect {
+            x: 0.0,
+            y: context_y,
+            w: window.width(),
+            h: CONTEXT_HEIGHT,
+        },
+        MENU_BACK,
+        Z_BAR,
+    );
+    let mut next = GM_MARGIN;
+    for b in controls {
+        let r = b.rect;
+        let hovered = bar.hover == Some(Hover::Wall(b.action));
+        let checkbox = matches!(b.action, WallControl::Round | WallControl::Floor);
+        let color = if b.selected && !checkbox {
+            BUTTON_ON
+        } else if hovered {
+            BUTTON_HOVER
+        } else {
+            BUTTON
+        };
+        rect(&mut commands, r, color, Z_BAR + 0.1);
+        if checkbox {
+            rect(
+                &mut commands,
+                Rect {
+                    x: r.x + 7.0,
+                    y: r.y + 6.0,
+                    w: 14.0,
+                    h: 14.0,
+                },
+                if b.selected { LIT } else { KEY },
+                Z_BAR + 0.15,
+            );
+            rect(
+                &mut commands,
+                Rect {
+                    x: r.x + 8.0,
+                    y: r.y + 7.0,
+                    w: 12.0,
+                    h: 12.0,
+                },
+                MENU_BACK,
+                Z_BAR + 0.16,
+            );
+            if b.selected {
+                text(
+                    &mut commands,
+                    "✓",
+                    r.x + 14.0,
+                    r.y + 13.0,
+                    14.0,
+                    LIT,
+                    Anchor::CENTER,
+                );
+            }
+        }
+        let pad = if checkbox { 18.0 } else { 0.0 };
+        let font = (13.0 * (r.w - pad) / label_width(b.label, 13.0)).clamp(7.0, 13.0);
+        text(
+            &mut commands,
+            b.label,
+            r.x + r.w.midpoint(pad),
+            r.y + r.h / 2.0,
+            font,
+            LABEL,
+            Anchor::CENTER,
+        );
+        next = r.x + r.w + 16.0;
+    }
+    let hint = if table.session.tools.tool() == table_core::tools::ToolKind::Doors {
+        if table.session.tools.restore_opening {
+            crate::tr!(
+                "Выберите проём для восстановления стены",
+                "Choose an opening to restore the wall"
+            )
+        } else {
+            crate::tr!(
+                "Золотой — проём · серый — стена · зелёный — проход",
+                "Gold — opening · grey — wall · green — passage"
+            )
+        }
+    } else if !table.session.building_walls() {
+        table.session.tools.mode().hint()
+    } else if table.session.tools.mode() == table_core::tools::Mode::WallFreehand {
+        crate::tr!(
+            "Зажмите ЛКМ и ведите мышью  ·  Esc — отмена",
+            "Hold and drag to draw  ·  Esc to cancel"
+        )
+    } else if table.session.tools.mode() == table_core::tools::Mode::WallCorridor {
+        crate::tr!(
+            "Щелчок — точка · Esc — закончить",
+            "Click for next point · Esc to finish"
+        )
+    } else if table.session.tools.mode() == table_core::tools::Mode::WallLine {
+        crate::tr!(
+            "Щелчок — точка  ·  Esc — закончить",
+            "Click for next point  ·  Esc to finish"
+        )
+    } else if table.session.drawing_points() {
+        crate::tr!(
+            "Замкните на первой точке · ПКМ — назад · Esc — отмена",
+            "Close on first vertex · Right-click to undo · Esc to cancel"
+        )
+    } else if table.session.wall_shape() == table_core::construction::WallShape::Polygon {
+        crate::tr!(
+            "От центра к вершине · Esc — отмена",
+            "Center to vertex · Esc to cancel"
+        )
+    } else if table.session.wall_shape() == table_core::construction::WallShape::Circle
+        && !table.session.drawing_circle()
+    {
+        crate::tr!(
+            "От центра к краю · Esc — отмена",
+            "Center to rim · Esc to cancel"
+        )
+    } else if table.session.drawing_circle() {
+        crate::tr!(
+            "От центра к краю  ·  Shift — сдвиг  ·  Тяните за + для переноса  ·  Esc — отмена",
+            "Drag from center  ·  Shift to reposition  ·  Drag + to move  ·  Esc to cancel"
+        )
+    } else {
+        crate::tr!(
+            "От угла к углу  ·  Esc — отмена",
+            "Drag between corners  ·  Esc to cancel"
+        )
+    };
+    if next + label_width(hint, 13.0) < window.width() {
+        text(
+            &mut commands,
+            hint,
+            next,
+            context_y + 16.0,
+            13.0,
+            KEY,
+            Anchor::CENTER_LEFT,
+        );
+    }
     let menu_strip = Rect {
         x: 0.0,
         y: 0.0,

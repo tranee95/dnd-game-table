@@ -74,6 +74,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    #[cfg(debug_assertions)]
+    pub(super) fn geometry_pilot_dir(&self) -> PathBuf {
+        self.file.with_file_name("geometry-pilot")
+    }
+
     pub fn data_dir(&self) -> &Path {
         self.preferences
             .data_dir
@@ -355,7 +360,8 @@ mod tests {
 
         let library = app.world().resource::<Library>();
         assert_eq!(library.dir, data_scenes_dir(&root));
-        assert!(library.scenes.len() >= 51);
+        assert_eq!(library.scenes.len(), 37);
+        assert!(library.unavailable.is_empty());
         assert!(library.dir.join(".starter-scenes").is_dir());
         assert_eq!(*app.world().resource::<Screen>(), Screen::Start);
 

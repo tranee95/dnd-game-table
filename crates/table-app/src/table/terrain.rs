@@ -35,6 +35,8 @@ const NEIGHBORS: [[i8; 2]; 8] = [
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct EdgeKey {
+    masonry: Option<table_core::walls::Masonry>,
+    trim: Option<table_core::construction::WallTrim>,
     pos: CellPos,
     center: Cell,
     neighbors: [Option<Cell>; 8],
@@ -207,7 +209,11 @@ impl TerrainTransitions {
         self.visible_texture(images, pack, scene, pos, revealed_only, |_| true)
     }
 
-    #[allow(clippy::cast_precision_loss, clippy::too_many_arguments)]
+    #[allow(
+        clippy::cast_precision_loss,
+        clippy::too_many_arguments,
+        clippy::too_many_lines
+    )]
     fn visible_texture(
         &mut self,
         images: &mut Assets<Image>,
@@ -225,7 +231,11 @@ impl TerrainTransitions {
         }
         let center = scene.terrain_cell(pos)?;
         let (sample, turned) = table_core::walls::wall_sample(scene, pos, center.kind);
+        let trim = table_core::construction::WallTrim::at(scene, pos, revealed);
+        let masonry = table_core::walls::Masonry::at(scene, pos, revealed);
         let key = EdgeKey {
+            masonry,
+            trim,
             pos,
             center,
             sample: (sample, turned),
@@ -236,7 +246,9 @@ impl TerrainTransitions {
                 );
                 let neighbor = scene.terrain_cell(cell)?;
                 (revealed(cell)
-                    && (center.kind == CellKind::Wall) == (neighbor.kind == CellKind::Wall))
+                    && (trim.is_some()
+                        || masonry.is_some()
+                        || (center.kind == CellKind::Wall) == (neighbor.kind == CellKind::Wall)))
                     .then_some(neighbor)
             }),
         };
@@ -250,13 +262,27 @@ impl TerrainTransitions {
             return None;
         }
         let base = pack.def.material_for(center);
+        let grain = masonry.and_then(|m| {
+            let material = pack.def.material_for(scene.cell(m.source)?);
+            let tile = pack.tiles.get(&material.id)?;
+            Some(Grain {
+                pixels: pack.terrain_pixels.get(&material.id)?,
+                width: tile.width / src * side,
+                height: tile.height,
+            })
+        });
         let neighbors = key.neighbors.map(|neighbor| {
             let material = pack.def.material_for(neighbor?);
             if material.id == base.id || !base.flow && material.flow {
                 return None;
             }
             let tile = pack.tiles.get(&material.id)?;
-            let (x, y) = tile_offset(sample, src, tile.width, tile.height);
+            let (x, y) = tile_offset(
+                if masonry.is_some() { pos } else { sample },
+                src,
+                tile.width,
+                tile.height,
+            );
             Some(TerrainPixels {
                 pixels: pack.terrain_pixels.get(&material.id)?,
                 width: tile.width / src * side,
@@ -265,9 +291,12 @@ impl TerrainTransitions {
                 flowing: material.flow,
             })
         });
-        if neighbors.iter().all(Option::is_none) {
+        if masonry.is_none() && key.trim.is_none() && neighbors.iter().all(Option::is_none) {
             return None;
         }
+        let sides = masonry.map(|m| {
+            NEIGHBORS.map(|[dx, dy]| m.uv([0.5 + f32::from(dx), 0.5 + f32::from(dy)])[1] >= 0.5)
+        });
         let mut pixels = Vec::with_capacity((side * side * 4) as usize);
         for y in 0..side {
             for x in 0..side {
@@ -275,10 +304,79 @@ impl TerrainTransitions {
                     (x as f32 + 0.5) / side as f32,
                     (y as f32 + 0.5) / side as f32,
                 ];
-                pixels.extend_from_slice(&overlay(pos, uv, base.flow, |delta| {
+                let other = |i: usize| {
+                    key.neighbors[i].is_some_and(|n| {
+                        (n.kind == CellKind::Wall) != (center.kind == CellKind::Wall)
+                    })
+                };
+                if let (Some(m), Some(texture)) = (masonry, grain.as_ref()) {
+                    let distance = m.distance(uv);
+                    if distance <= 0.0 {
+                        let mut rgb = texture.at(m, uv, src, side)?;
+                        if distance > -0.044 {
+                            rgb = rgb.map(|c| c / 2);
+                        }
+                        pixels.extend_from_slice(&rgb);
+                        pixels.push(255);
+                        continue;
+                    }
+                }
+                let outside = masonry.is_some_and(|m| m.uv(uv)[1] >= 0.5);
+                if masonry.map_or_else(
+                    || key.trim.is_some_and(|trim| trim.cut(uv)),
+                    |_| center.kind == CellKind::Wall,
+                ) && let Some(sample) = NEIGHBORS
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, _)| {
+                        (other(*i)
+                            || matches!(
+                                trim,
+                                Some(table_core::construction::WallTrim::Corner { .. })
+                            ) && center.kind != CellKind::Wall)
+                            && neighbors[*i].is_some()
+                    })
+                    .min_by_key(|(index, offset)| {
+                        let dx = i64::from(offset[0]) * i64::from(side) + i64::from(side / 2)
+                            - i64::from(x);
+                        let dy = i64::from(offset[1]) * i64::from(side) + i64::from(side / 2)
+                            - i64::from(y);
+                        (
+                            sides.is_some_and(|v| v[*index] != outside),
+                            dx * dx + dy * dy,
+                        )
+                    })
+                    .and_then(|(i, _)| neighbors[i].as_ref()?.at(x, y, src, side, false))
+                {
+                    pixels.extend_from_slice(&sample.rgb);
+                    pixels.push(255);
+                    continue;
+                }
+                if center.kind == CellKind::Wall {
+                    pixels.extend_from_slice(&contact(
+                        &key,
+                        &neighbors,
+                        uv,
+                        [x, y],
+                        src,
+                        side,
+                        pack,
+                    ));
+                    continue;
+                }
+                let pixel = |delta| {
                     let index = NEIGHBORS.iter().position(|&offset| offset == delta)?;
+                    if other(index) {
+                        return None;
+                    }
                     neighbors[index].as_ref()?.at(x, y, src, side, turned)
-                }));
+                };
+                let blend = if center.kind == CellKind::Void && !base.flow {
+                    table_core::terrain_edges::landscape(pos, uv, pixel)
+                } else {
+                    overlay(pos, uv, base.flow, pixel)
+                };
+                pixels.extend_from_slice(&blend);
             }
         }
         atlas.insert(images, key, side, &pixels)
@@ -307,8 +405,8 @@ pub(super) fn redraw_table(
     }
     let Some(pack) = pack else { return };
     textures.begin_redraw(true);
-    let view =
-        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
+    let public = table.session.table_scene();
+    let view = table_core::render::TavernView::new(&public, table.session.table_floor());
     let active = view.active();
     let grid = active.grid();
     let (left, top, side) = map_corner(&table);
@@ -317,7 +415,6 @@ pub(super) fn redraw_table(
         .chain(view.lower_levels())
         .enumerate()
     {
-        let scene = floor.table_view();
         let source = floor.active_floor();
         let visible = |pos| view.source_floor(pos) == source && !view.roof_at(pos);
         let depth = index as f32 * super::draw::floors::LOWER_DEPTH;
@@ -325,7 +422,7 @@ pub(super) fn redraw_table(
             for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
                 let pos = CellPos::new(x, y);
                 let Some(region) =
-                    textures.visible_texture(&mut images, &pack, &scene, pos, true, visible)
+                    textures.visible_texture(&mut images, &pack, floor, pos, true, visible)
                 else {
                     continue;
                 };
@@ -347,6 +444,82 @@ pub(super) fn redraw_table(
             }
         }
     }
+}
+
+struct Grain<'a> {
+    pixels: &'a [u8],
+    width: u32,
+    height: u32,
+}
+
+impl Grain<'_> {
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    fn at(
+        &self,
+        masonry: table_core::walls::Masonry,
+        uv: [f32; 2],
+        src: u32,
+        side: u32,
+    ) -> Option<[u8; 3]> {
+        let [u, v] = masonry.grain(uv, (self.width / side) as f32);
+        let x = (u * side as f32).rem_euclid(self.width as f32) as u32 % self.width;
+        let y = (v * src as f32).rem_euclid(self.height as f32) as u32 % self.height;
+        let offset = ((y * self.width + x) * 3) as usize;
+        self.pixels.get(offset..offset + 3)?.try_into().ok()
+    }
+}
+
+// A timber end is straight, a rock face has a broken edge. Draw the contact
+// once, from the higher material id, without darkening the whole junction.
+fn contact(
+    key: &EdgeKey,
+    neighbors: &[Option<TerrainPixels<'_>>; 8],
+    uv: [f32; 2],
+    [x, y]: [u32; 2],
+    src: u32,
+    side: u32,
+    pack: &Pack,
+) -> [u8; 4] {
+    let [u, v] = uv;
+    let id = &pack.def.material_for(key.center).id;
+    for (i, distance, tangent) in [(1, v, u), (3, u, v), (4, 1.0 - u, v), (6, 1.0 - v, u)] {
+        if distance > 0.14 || neighbors[i].is_none() {
+            continue;
+        }
+        let Some(cell) = key.neighbors[i].filter(|c| c.kind == CellKind::Wall) else {
+            continue;
+        };
+        let next = &pack.def.material_for(cell).id;
+        if next >= id {
+            continue;
+        }
+        let rock = |s: &str| {
+            s.contains("cave")
+                || s.contains("volcanic")
+                || s.contains("marsh")
+                || s.contains("rock")
+        };
+        let edge = if rock(id) || rock(next) {
+            0.065 + 0.025 * (tangent * 21.0).sin() + 0.025 * (tangent * 49.0).sin()
+        } else {
+            0.0
+        };
+        if distance < edge
+            && let Some(sample) = neighbors[i]
+                .as_ref()
+                .and_then(|n| n.at(x, y, src, side, key.sample.1))
+        {
+            return [sample.rgb[0], sample.rgb[1], sample.rgb[2], 255];
+        }
+        if distance < edge + 0.033 {
+            return [28, 18, 10, 135];
+        }
+    }
+    [0; 4]
 }
 
 #[cfg(test)]
@@ -396,6 +569,8 @@ mod tests {
         let mut atlas = EdgeAtlas::default();
         let pixels = vec![255; (EDGE_PIXELS * EDGE_PIXELS * 4) as usize];
         let key = |n| EdgeKey {
+            masonry: None,
+            trim: None,
             pos: CellPos::new(n, 0),
             center: Cell::default(),
             neighbors: [None; 8],

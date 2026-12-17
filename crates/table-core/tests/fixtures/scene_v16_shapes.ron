@@ -1,0 +1,253 @@
+(
+    format: 16,
+    scene: (
+        name: "Old",
+        auto_expand: true,
+        theme: (0),
+        grid: (
+            cols: 5,
+            rows: 5,
+        ),
+        floors: [
+            (
+                details: (
+                    name: "1",
+                    elevation_ft: 0,
+                    ceiling: Feet(10),
+                ),
+                cells: [
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 2,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 2,
+                    ),
+                    (
+                        kind: Door(
+                            open: false,
+                            secret: true,
+                        ),
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 2,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 2,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                ],
+                wall_geometry: {
+                    (
+                        x: 0,
+                        y: 2,
+                    ): (
+                        path: Line(
+                            from: (
+                                x: 0,
+                                y: 2,
+                            ),
+                            to: (
+                                x: 4,
+                                y: 2,
+                            ),
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 1,
+                        y: 2,
+                    ): (
+                        path: Line(
+                            from: (
+                                x: 0,
+                                y: 2,
+                            ),
+                            to: (
+                                x: 4,
+                                y: 2,
+                            ),
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 2,
+                        y: 2,
+                    ): (
+                        path: Line(
+                            from: (
+                                x: 0,
+                                y: 2,
+                            ),
+                            to: (
+                                x: 4,
+                                y: 2,
+                            ),
+                        ),
+                        rounded: true,
+                        opening: Some((
+                            axis: Horizontal,
+                            look: 2,
+                        )),
+                    ),
+                    (
+                        x: 3,
+                        y: 2,
+                    ): (
+                        path: Line(
+                            from: (
+                                x: 0,
+                                y: 2,
+                            ),
+                            to: (
+                                x: 4,
+                                y: 2,
+                            ),
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 4,
+                        y: 2,
+                    ): (
+                        path: Line(
+                            from: (
+                                x: 0,
+                                y: 2,
+                            ),
+                            to: (
+                                x: 4,
+                                y: 2,
+                            ),
+                        ),
+                        rounded: true,
+                    ),
+                },
+                objects: [],
+                notes: [],
+                next_id: 1,
+                ambient: Dark,
+                lights: [],
+                light_zones: [],
+                fog: (
+                    revealed: (
+                        len: 0,
+                        runs: [],
+                    ),
+                    areas: [],
+                    next_area: 0,
+                ),
+                effects: [],
+            ),
+        ],
+        tags: [],
+    ),
+)

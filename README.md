@@ -16,12 +16,12 @@ Run in-person tabletop sessions with physical miniatures on a TV. The GM gets a 
 | --- | --- |
 | Открыть карту на отдельном экране и подогнать клетку под основание миниатюры. Поворачивать и перетаскивать рамку вида игроков. Настроить шторку с изображением кампании. | Run a separate player display calibrated to your miniature bases. Rotate and drag its viewport and use a custom campaign curtain. |
 | Строить этажи и подвалы с лестницами, крышами, проёмами и перилами. Мастер может осмотреть другой этаж, пока игроки остаются на своём. | Build floors and basements with stairs, roofs, openings and railings. The GM can explore a different floor while players stay on theirs. |
-| Нарисовать местность, комнаты и стены, поставить двери, двухклеточные ворота, окна и проломы. Использовать многотемную палитру полов, земли, воды, дорог и троп. | Build terrain, rooms and walls. Place doors, two-cell gates, windows and breaches. Choose floors, ground, water, roads and trails from the material palette. |
+| Рисовать местность, круглые башни и пещеры. Объединять комнаты, вырезать дворы, прокладывать коридоры. Ставить двери, окна и двухклеточные ворота на дугах и диагоналях. | Draw terrain, round towers and caves. Merge rooms, cut courtyards and connect them with corridors. Fit doors, windows and double gates to curved and diagonal walls. |
 | Разместить мебель, мосты, суда, декорации и растительность. Поворачивать и переносить предметы. Искать материалы, выбирать недавние и добавлять избранное. | Place and rotate props, bridges, boats, scenery and vegetation. Search the palette and reuse recent items and favorites. |
 | Управлять туманом войны по клеткам или комнатам, ставить источники света и световые зоны. Добавлять костры, камины, лампы, дым, мух, птиц и ветер. | Reveal fog by cell or room, position light sources and light zones, and add animated campfires, fireplaces, lamps, smoke, flies, birds and wind. |
 | Применять 14 шаблонов заклинаний, показывать клетки указателем, считать маршрут в обход препятствий и прикреплять закрытые от игроков заметки. | Aim 14 spell templates, point out visible cells, measure obstacle-aware routes and leave private GM notes. |
 | Подготовить кампанию со списком игроков и сценами «На сегодня». Назначить сценам музыку и фоновые звуки. Просмотреть раздаточный PNG или JPEG у мастера, затем показать игрокам и поставить маркеры. | Prepare a roster and a Today scene queue, assign music and ambience, and preview PNG or JPEG handouts privately before sharing them with numbered markers. |
-| Выбрать одну из 51 стартовой карты или сгенерировать свою. Искать сцены по названию, тегам и теме, сортировать и раскладывать по папкам, импортировать RON и продолжать работу с последней сцены. | Choose from 51 editable starter maps or generate your own. Search by name, tags or theme, sort and organize scenes into folders, import RON and resume editing the last scene. |
+| Выбрать одну из 37 стартовых карт, включая пять трёхуровневых крепостей, или сгенерировать свою. Искать сцены по названию, тегам и теме, сортировать и раскладывать по папкам, импортировать RON и продолжать работу с последней сцены. | Choose from 37 editable starter maps, including five three-level keeps, or generate your own. Search by name, tags or theme, sort and organize scenes into folders, import RON and resume editing the last scene. |
 
 ![Реестр сцен с папками, сортировкой и миниатюрами / Scene library with folders, sorting and map previews](docs/media/scene-library.png)
 
@@ -33,10 +33,10 @@ Run in-person tabletop sessions with physical miniatures on a TV. The GM gets a 
 
 1. Установите видеодрайвер с поддержкой Vulkan. Скачайте `dnd-table-setup-windows-x64.exe` из [GitHub Releases](https://github.com/tranee95/dnd-game-table/releases/latest), запустите установщик и откройте **D&D Game Table** из меню «Пуск». Для переносного запуска распакуйте `dnd-table-windows-x64.zip` целиком и запустите `dnd-table.exe` в его корне.
 2. Подключите телевизор и выберите **Расширить** в меню `Win+P`. Если подключён один монитор, стол откроется отдельным обычным окном.
-3. Откройте **Редактор сцен** и выберите **Таверна (демо)** или создайте сцену. Подберите размер клетки по основанию миниатюры клавишами `+` и `−` или кнопками у мини-карты.
-4. Откройте шторку пробелом. В демонстрационной таверне раскройте комнаты через меню **Карта** или выберите **Туман войны** (`F`) и нажмите `1` или `2`.
+3. Откройте **Редактор сцен** и выберите **Таверна «Медный колокол»** или создайте сцену. Подберите размер клетки по основанию миниатюры клавишами `+` и `−` или кнопками у мини-карты.
+4. Откройте шторку пробелом. В таверне «Медный колокол» раскройте комнаты через меню **Карта** или выберите **Туман войны** (`F`) и нажмите `1` или `2`.
 
-Install a Vulkan-capable graphics driver and run the Windows x64 setup. Connect the TV in **Extend** mode and open the sample tavern from **Scene Editor**. Set the table grid size to match a miniature base, press `Space` to lift the curtain and select **Fog of War** (`F`) to reveal rooms with `1` and `2`.
+Install a Vulkan-capable graphics driver and run the Windows x64 setup. Connect the TV in **Extend** mode and open **Copper Bell Tavern** from **Scene Editor**. Set the table grid size to match a miniature base, press `Space` to lift the curtain and select **Fog of War** (`F`) to reveal rooms with `1` and `2`.
 
 В главном меню игра автоматически проверяет и загружает стабильное обновление. После проверки пакета игра перезапускается из главного меню. Можно продолжить работу и вернуться в меню позже. [Все способы установки и обновления / Full setup and update instructions](docs/USER_GUIDE.md)
 

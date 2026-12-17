@@ -160,6 +160,13 @@ impl Campaign {
         self.scenes.iter().find(|s| s.id == id).map(|s| &s.scene)
     }
 
+    pub(crate) fn saved_scenes_mut(&mut self) -> impl Iterator<Item = &mut Scene> {
+        self.scenes
+            .iter_mut()
+            .chain(&mut self.trash)
+            .map(|entry| &mut entry.scene)
+    }
+
     pub fn scene_mut(&mut self, id: CampaignSceneId) -> Option<&mut Scene> {
         self.scenes
             .iter_mut()

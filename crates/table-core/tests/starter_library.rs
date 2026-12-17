@@ -41,7 +41,7 @@ fn catalog() -> (TexturePack, TexturePack) {
 }
 
 #[test]
-fn forty_editable_scenes_across_eight_biomes_preserve_the_old_palette() {
+fn four_new_maps_per_biome_include_playable_linked_floors() {
     let (base, pack) = catalog();
     assert_eq!(
         base.themes.len(),
@@ -50,15 +50,35 @@ fn forty_editable_scenes_across_eight_biomes_preserve_the_old_palette() {
     );
     assert_eq!(&pack.themes[..base.themes.len()], &base.themes);
     let scenes = starter_scenes(&pack).unwrap();
-    assert_eq!(scenes.len(), 40);
+    let scenes: Vec<_> = scenes
+        .into_iter()
+        .filter(|scene| scene.theme.0 >= 3)
+        .collect();
+    assert_eq!(scenes.len(), 32);
+    assert!(scenes.iter().any(|s| s.adjacent_floor(false).is_some()));
+    assert!(scenes.iter().any(|s| s.adjacent_floor(true).is_some()));
     assert_eq!(PACKS.len(), 8);
     let names: HashSet<_> = scenes.iter().map(|scene| &scene.name).collect();
     assert_eq!(names.len(), scenes.len());
     let mut layouts = HashSet::new();
-    for (i, biome) in scenes.as_chunks::<5>().0.iter().enumerate() {
+    for (i, biome) in scenes.as_chunks::<4>().0.iter().enumerate() {
+        assert!(biome.iter().any(|s| s.floors().len() > 1), "biome {i}");
         let theme = ThemeId(u16::try_from(base.themes.len() + i).unwrap());
         for scene in biome {
             assert_eq!(scene.theme, theme);
+            assert_eq!(scene.active_floor(), 0);
+            assert_eq!(scene.stairs().len() + 1, scene.floors().len());
+            for index in 0..scene.floors().len() {
+                let map = scene.at_floor(index);
+                assert!(
+                    misplaced(&map, &pack.props).is_empty(),
+                    "{} floor {index}",
+                    scene.name
+                );
+                assert!(!map.notes().is_empty() && !map.lights().is_empty());
+            }
+            let saved = table_core::files::scene_to_ron(scene).unwrap();
+            assert_eq!(&table_core::files::scene_from_ron(&saved).unwrap(), scene);
             assert!(scene.validate().is_ok());
             let grid = scene.grid();
             let kinds = || {
@@ -102,6 +122,54 @@ fn forty_editable_scenes_across_eight_biomes_preserve_the_old_palette() {
 }
 
 #[test]
+fn watchwell_and_four_larger_keeps_extend_the_existing_library() {
+    let (_, pack) = catalog();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    assert!(seed_library(dir, &pack).unwrap());
+    let (scenes, errors) = load_registry(dir);
+    assert!(errors.is_empty());
+    assert_eq!(scenes.len(), 37);
+    let keeps: Vec<_> = scenes
+        .iter()
+        .map(|(_, s)| s)
+        .filter(|s| s.tags.iter().any(|tag| tag == "Крепости" || tag == "Keeps"))
+        .collect();
+    assert_eq!(keeps.len(), 5);
+    let mut grids = HashSet::new();
+    for scene in keeps {
+        let (w, h) = (scene.grid().cols(), scene.grid().rows());
+        assert!(grids.insert((w, h)));
+        assert!(scene.adjacent_floor(true).is_some() && scene.adjacent_floor(false).is_some());
+        assert_eq!(scene.stairs().len(), 2);
+        if (w, h) == (38, 22) {
+            assert_eq!(scene, &table_core::demo::starter::watchwell(&pack).unwrap());
+            assert!(scene.fog().is_revealed(scene.grid(), CellPos::new(15, 11)));
+            assert!(
+                scene
+                    .objects()
+                    .iter()
+                    .any(|o| o.prop == "well" && o.pos == CellPos::new(15, 11))
+            );
+        } else {
+            assert!(w > 38 && h > 22, "{}", scene.name);
+            assert!(scene.fog().areas().len() >= 5);
+            assert!(scene.objects().len() >= 40);
+        }
+        for i in 0..3 {
+            let floor = scene.at_floor(i);
+            assert!(
+                misplaced(&floor, &pack.props).is_empty(),
+                "{} floor {i}",
+                scene.name
+            );
+            assert_ne!(floor.notes(), []);
+        }
+    }
+    assert!(grids.contains(&(38, 22)));
+}
+
+#[test]
 fn a_fresh_library_gets_the_scenes_only_once() {
     let (_, pack) = catalog();
     let temp = tempfile::tempdir().unwrap();
@@ -109,8 +177,14 @@ fn a_fresh_library_gets_the_scenes_only_once() {
     assert!(seed_library(&dir, &pack).unwrap());
     let (scenes, errors) = load_registry(&dir);
     assert!(errors.is_empty());
-    assert_eq!(scenes.len(), 40);
-    assert!(scenes.iter().all(|(_, scene)| scene.effects().len() >= 2));
+    assert_eq!(scenes.len(), 37);
+    assert_eq!(
+        scenes
+            .iter()
+            .filter(|(_, scene)| scene.effects().len() >= 2)
+            .count(),
+        36
+    );
     let edited = dir.join(format!("{}.ron", scenes[0].0.file));
     fs::write(&edited, "user data").unwrap();
     assert!(!seed_library(&dir, &pack).unwrap());
@@ -119,14 +193,14 @@ fn a_fresh_library_gets_the_scenes_only_once() {
     fs::create_dir(&existing).unwrap();
     fs::write(existing.join("personal.txt"), "keep").unwrap();
     assert!(seed_library(&existing, &pack).unwrap());
-    assert_eq!(load_registry(&existing).0.len(), 40);
+    assert_eq!(load_registry(&existing).0.len(), 37);
     assert_eq!(
         fs::read_to_string(existing.join("personal.txt")).unwrap(),
         "keep"
     );
     fs::remove_file(existing.join(format!("{}.ron", scenes[0].0.file))).unwrap();
     assert!(!seed_library(&existing, &pack).unwrap());
-    assert_eq!(load_registry(&existing).0.len(), 39);
+    assert_eq!(load_registry(&existing).0.len(), 36);
 }
 
 #[test]
@@ -143,15 +217,15 @@ fn missing_object_blocks_only_scenes_using_it() {
             .map(|p| p.id.clone())
             .collect(),
     );
-    assert!(
-        scenes
-            .iter()
-            .any(|s| s.objects().iter().all(|o| o.prop != id))
-    );
+    let mut affected_count = 0;
+    let count = scenes.len();
     for scene in scenes {
-        let affected = scene.objects().iter().any(|o| o.prop == id);
+        let affected = (0..scene.floors().len())
+            .any(|i| scene.at_floor(i).objects().iter().any(|o| o.prop == id));
+        affected_count += usize::from(affected);
         assert_eq!(inventory.missing(&scene).contains(id), affected);
     }
+    assert!((1..count).contains(&affected_count));
 }
 
 #[test]
@@ -216,23 +290,139 @@ fn floor_symbols_allow_tokens_light_and_spell_areas_to_cross() {
 }
 
 #[test]
-fn lodge_undergrowth_preserves_established_landmark_ids() {
+fn woodland_ground_cover_does_not_block_gameplay() {
     let (_, pack) = catalog();
-    let scenes = starter_scenes(&pack).unwrap();
-    let lodge = scenes
-        .iter()
-        .find(|s| s.notes().iter().any(|n| n.text.contains("Зарубки")))
-        .unwrap();
-    assert_eq!(lodge.notes()[0].id.0, 34);
-    let added: Vec<_> = lodge.objects().iter().filter(|o| o.id.0 >= 35).collect();
-    assert!(added.len() >= 2);
-    for plant in added {
-        assert!(matches!(
-            plant.prop.as_str(),
-            "woodland_fern" | "russet_mushrooms"
-        ));
-        assert!(!plant.blocks.movement && !plant.blocks.light && !plant.blocks.areas);
-        assert_eq!(lodge.cell(plant.pos).unwrap().kind, CellKind::Void);
+    let mut count = 0;
+    for scene in starter_scenes(&pack).unwrap() {
+        for plant in scene
+            .objects()
+            .iter()
+            .filter(|p| matches!(p.prop.as_str(), "woodland_fern" | "russet_mushrooms"))
+        {
+            count += 1;
+            assert!(!plant.blocks.movement && !plant.blocks.light && !plant.blocks.areas);
+            assert!(!scene.cell(plant.pos).unwrap().kind.is_partition());
+        }
+    }
+    assert!(count >= 20);
+}
+
+fn forest_fork() -> table_core::scene::Scene {
+    starter_scenes(&catalog().1)
+        .unwrap_or_else(|error| panic!("{error}"))
+        .into_iter()
+        .find(|s| s.theme == ThemeId(7) && s.grid().rows() == 32)
+        .unwrap_or_else(|| panic!("missing forest fork"))
+}
+
+#[test]
+fn forest_wheel_tracks_form_one_connected_fork_with_clear_exits() {
+    use std::collections::HashSet;
+    use table_core::grid::CellPos;
+    use table_core::scene::{CellKind, ThemeId};
+    let scene = forest_fork();
+    let mut road = HashSet::new();
+    for y in 0..scene.grid().rows() {
+        for x in 0..scene.grid().cols() {
+            let p = CellPos::new(x, y);
+            let cell = scene.cell(p).unwrap();
+            if cell.kind == CellKind::Void && cell.theme == ThemeId(0) && cell.look == 4 {
+                assert!(
+                    scene.objects().iter().all(|o| !o.covers(p)),
+                    "obstructed road at {x},{y}"
+                );
+                road.insert((i32::try_from(x).unwrap(), i32::try_from(y).unwrap()));
+            }
+        }
+    }
+    for exit in [(2, 0), (5, 0), (20, 0), (11, 31), (13, 31)] {
+        assert!(road.contains(&exit), "missing track at {exit:?}");
+    }
+    let mut queue = vec![(11, 31)];
+    while let Some((x, y)) = queue.pop() {
+        if road.remove(&(x, y)) {
+            queue.extend([(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]);
+        }
+    }
+    assert!(road.is_empty(), "disconnected track cells: {}", road.len());
+}
+
+#[test]
+fn woodland_track_carries_spell_areas_and_allows_a_caster() {
+    use table_core::grid::CellPos;
+    use table_core::spells::{Area, Point, Reach, Shape, covered};
+
+    let scene = forest_fork();
+    let road = CellPos::new(11, 31);
+    for reach in Reach::ALL {
+        let area = Area {
+            shape: Shape::Sphere { radius_ft: 20 },
+            origin: Point::center(road),
+            angle: 0.0,
+            reach,
+        };
+        let cells = covered(&scene, &area);
+        assert!(cells.contains(&road), "{reach:?}");
+        assert!(cells.contains(&CellPos::new(13, 31)), "{reach:?}");
+    }
+}
+
+#[test]
+fn the_fork_has_lit_landmarks_and_dark_approaches() {
+    use table_core::light::{LightLevel, compute_scene_lightmap};
+    let scene = forest_fork();
+    let light = compute_scene_lightmap(&scene, scene.ambient, &scene.light_sources());
+    for level in [LightLevel::Bright, LightLevel::Dim, LightLevel::Dark] {
+        assert!(light.levels().contains(&level));
+    }
+    assert_eq!(light.get(CellPos::new(0, 0)), LightLevel::Dark);
+}
+
+#[test]
+fn stairs_are_usable_in_both_directions_and_props_stay_on_dry_land() {
+    use table_core::{
+        calibration::Calibration,
+        menu::Command,
+        session::Session,
+        viewport::{ScreenSize, Viewport},
+    };
+    let (_, pack) = catalog();
+    for scene in starter_scenes(&pack).unwrap() {
+        for index in 0..scene.floors().len() {
+            let map = scene.at_floor(index);
+            for o in map.objects() {
+                let (w, h) = o.footprint();
+                let wet = (0..w)
+                    .flat_map(|x| (0..h).map(move |y| CellPos::new(o.pos.x + x, o.pos.y + y)))
+                    .filter(|p| pack.material_for(map.cell(*p).unwrap()).flow)
+                    .count();
+                match o.prop.as_str() {
+                    "rowboat" | "sailing_ship" => assert_eq!(wet, (w * h) as usize),
+                    p if p.ends_with("_bridge") => assert!(wet > 0),
+                    _ => assert_eq!(wet, 0, "{} {}", scene.name, o.prop),
+                }
+            }
+        }
+        for stair in scene.stairs() {
+            for k in 0..2 {
+                let [a, b] = [stair.ends[k], stair.ends[1 - k]];
+                let mut gm = Session::new(
+                    scene.clone(),
+                    Viewport::new(
+                        ScreenSize {
+                            width_px: 1920,
+                            height_px: 1080,
+                        },
+                        Calibration::default(),
+                    ),
+                );
+                gm.select_floor(a.floor);
+                gm.apply(Some(&pack), Command::RoutePoint(a.cell));
+                gm.select_floor(b.floor);
+                gm.apply(Some(&pack), Command::RoutePoint(b.cell));
+                assert_eq!(gm.route_feet(), 30, "{}", scene.name);
+            }
+        }
     }
 }
 
