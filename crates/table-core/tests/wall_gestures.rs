@@ -309,3 +309,121 @@ fn preview_texture_source_matches_the_final_floor_without_changing_the_original(
     s.wall_event(WallEvent::Release((11, 6)), None);
     assert_eq!(preview, s.scene);
 }
+
+#[test]
+fn shift_moves_the_whole_preview_then_resumes_sizing_from_the_new_center() {
+    for mode in [Mode::WallRoom, Mode::WallRect] {
+        let mut s = game(mode);
+        s.set_wall_shape(WallShape::Circle);
+        let original = s.scene.clone();
+        s.wall_event(WallEvent::Press((5, 6)), None);
+        s.wall_event(WallEvent::Move((8, 6)), None);
+        s.wall_event(WallEvent::Translate((12, 7)), None);
+        assert_eq!(s.wall_center(), Some((9, 7)));
+        assert!(s.wall_label().contains("Ø 7"));
+        assert_eq!(s.scene, original);
+        s.wall_event(WallEvent::Release((13, 7)), None);
+        assert_eq!(
+            s.scene.wall_geometry()[&P(13, 7)].path,
+            WallPath::Circle {
+                center: P(9, 7),
+                radius: 4
+            }
+        );
+        s.apply(None, Command::Undo);
+        assert_eq!(s.scene, original);
+    }
+}
+
+#[test]
+fn move_a_placed_room_repeatedly_restores_terrain_and_undo_one_step_at_a_time() {
+    let mut s = game(Mode::WallRoom);
+    s.set_wall_shape(WallShape::Circle);
+    s.scene
+        .set_cell(
+            P(3, 5),
+            Cell {
+                kind: CellKind::Floor,
+                theme: ThemeId(1),
+                look: 2,
+            },
+        )
+        .unwrap();
+    let original = s.scene.clone();
+    drag(&mut s, (5, 5), (8, 5));
+    let first = s.scene.clone();
+    assert!(s.circle_handle(P(5, 5)));
+    s.wall_look = 4;
+    s.wall_event(WallEvent::Press((5, 5)), None);
+    s.wall_event(WallEvent::Move((8, 6)), None);
+    assert_eq!(s.wall_center(), Some((8, 6)));
+    assert_eq!(s.scene, first);
+    assert_eq!(
+        s.construction_preview()
+            .unwrap()
+            .texture_scene()
+            .unwrap()
+            .cell(P(3, 5)),
+        original.cell(P(3, 5))
+    );
+    s.wall_event(WallEvent::Release((8, 6)), None);
+    assert_eq!(s.scene.cell(P(3, 5)), original.cell(P(3, 5)));
+    assert_eq!(s.scene.cell(P(11, 6)), first.cell(P(8, 5)));
+    let second = s.scene.clone();
+    drag(&mut s, (8, 6), (15, 6));
+    assert_eq!(s.scene.cell(P(8, 6)), original.cell(P(8, 6)));
+    assert_eq!(
+        s.scene.wall_geometry()[&P(18, 6)].path,
+        WallPath::Circle {
+            center: P(15, 6),
+            radius: 3
+        }
+    );
+    for before in [second, first, original] {
+        s.apply(None, Command::Undo);
+        assert_eq!(s.scene, before);
+    }
+}
+
+#[test]
+fn moving_an_outline_leaves_contents_and_cancel_or_blocked_move_is_a_noop() {
+    let mut s = game(Mode::WallRect);
+    s.set_wall_shape(WallShape::Circle);
+    s.scene
+        .set_cell(
+            P(5, 5),
+            Cell {
+                kind: CellKind::Floor,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    s.scene
+        .set_cell(
+            P(15, 8),
+            Cell {
+                kind: CellKind::Window,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    drag(&mut s, (5, 5), (8, 5));
+    let placed = s.scene.clone();
+    s.wall_event(WallEvent::Press((5, 5)), None);
+    s.wall_event(WallEvent::Move((0, 1)), None);
+    assert_eq!(s.construction_preview().unwrap().grid.cols(), 23);
+    assert_eq!(s.escape(), None);
+    s.wall_event(WallEvent::Release((0, 1)), None);
+    assert_eq!(s.scene, placed);
+    drag(&mut s, (5, 5), (12, 8));
+    assert_eq!(s.scene, placed);
+    drag(&mut s, (5, 5), (0, 1));
+    assert_eq!(s.scene.grid().cols(), 23);
+    assert_eq!(s.scene.cell(P(8, 7)).unwrap().kind, CellKind::Floor);
+    assert!(s.circle_handle(P(3, 3)));
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, placed);
+    assert!(s.circle_handle(P(5, 5)));
+    table_core::edit::remove_walls(&mut s.scene, &[P(8, 5)]);
+    assert!(!s.circle_handle(P(5, 5)));
+}
