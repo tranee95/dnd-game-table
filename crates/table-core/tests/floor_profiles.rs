@@ -6,7 +6,7 @@ use table_core::{
     grid::{CellPos, GridSize},
     menu::Command,
     render::{FloorProfile, RoofTile, TavernView},
-    scene::{RoofEdit, Scene, ThemeId},
+    scene::{Cell, CellKind, RoofEdit, Scene, ThemeId},
     session::Session,
     tools::Mode,
     viewport::{ScreenSize, Viewport},
@@ -122,12 +122,28 @@ fn rounded_and_sharp_rectangle_use_the_selected_corner_style() {
 #[test]
 fn diagonal_roof_fills_the_room_side_and_clips_the_exterior() {
     let mut s = game();
+    for y in 3..12 {
+        for x in 3..y {
+            s.scene
+                .set_cell(
+                    P(x, y),
+                    Cell {
+                        kind: CellKind::Floor,
+                        ..Cell::default()
+                    },
+                )
+                .unwrap();
+        }
+    }
     for (a, b) in [((2, 2), (12, 12)), ((12, 12), (2, 12)), ((2, 12), (2, 2))] {
         drag(&mut s, Mode::WallLine, a, b);
     }
     let scene = &s.scene;
     let roof = scene.roof_cells();
     assert!(roof.contains(&P(5, 9)));
+    for corner in [P(2, 2), P(2, 3), P(3, 3), P(11, 11), P(11, 12), P(12, 12)] {
+        assert!(roof.contains(&corner), "uncovered tip {corner:?}");
+    }
     for (p, uv, covered) in [
         (P(6, 6), [0.96, 0.04], false),
         (P(6, 6), [0.04, 0.96], true),
@@ -145,4 +161,56 @@ fn diagonal_roof_fills_the_room_side_and_clips_the_exterior() {
             .profile
             .contains([0.04, 0.96])
     );
+}
+
+#[test]
+fn neighbouring_roof_does_not_flatten_the_tower_eave() {
+    let mut s = game();
+    s.set_wall_shape(WallShape::Circle);
+    drag(&mut s, Mode::WallRoom, (5, 5), (9, 5));
+    s.set_wall_shape(WallShape::Rectangle);
+    drag(&mut s, Mode::WallRoom, (1, 10), (9, 12));
+    let p = P(6, 9);
+    let t = RoofTile::at(&s.scene, s.scene.roof_cells(), p, |_| true).unwrap();
+    assert!(!t.profile.contains([0.98, 0.98]));
+    assert!(t.profile.contains([0.5, 0.5]));
+}
+
+#[test]
+fn overlay_follows_both_radii_across_the_viewport_and_retains_upper_dashes() {
+    use table_core::render::floor_outline;
+    let mut scene = tower();
+    scene.add_floor_above("Upper").unwrap();
+    let pixels = floor_outline(&scene, false, [3.0, 3.0, 16.0, 16.0], [260, 260]);
+    let mut solid = 0;
+    let mut translucent = 0;
+    for (i, rgba) in pixels.chunks_exact(4).enumerate() {
+        if rgba[3] == 0 {
+            continue;
+        }
+        let x = f32::from(u16::try_from(i % 260).unwrap()) + 0.5 - 130.;
+        let y = f32::from(u16::try_from(i / 260).unwrap()) + 0.5 - 130.;
+        let r = x.hypot(y);
+        assert!(
+            ((r - 100.).abs() - 10.).abs() < 1.6,
+            "unexpected edge at {x} {y}"
+        );
+        assert_eq!(&rgba[..3], &[158, 212, 255]);
+        solid += 1;
+        translucent += usize::from(rgba[3] < 200);
+    }
+    assert!(solid > 1000 && translucent > 100);
+    let clipped = floor_outline(&scene, false, [9.0, 9.0, 16.0, 16.0], [140, 140]);
+    for (y, line) in clipped.chunks_exact(140 * 4).enumerate() {
+        let start = ((y + 120) * 260 + 120) * 4;
+        assert_eq!(line, &pixels[start..start + 140 * 4]);
+    }
+    scene.select_floor(0);
+    scene.insert_floor("Basement", false).unwrap();
+    let dashed = floor_outline(&scene, true, [3.0, 3.0, 16.0, 16.0], [260, 260]);
+    let amber = dashed
+        .chunks_exact(4)
+        .filter(|c| c[3] != 0 && c[..3] == [255, 177, 80])
+        .count();
+    assert!(amber > solid / 3 && amber < solid * 2 / 3);
 }
