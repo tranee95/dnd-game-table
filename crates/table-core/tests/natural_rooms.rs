@@ -350,13 +350,25 @@ fn cave_lip_breaks_up_the_visible_corridor_eave_without_opening_the_roof() {
     assert!(paint(&s.scene, |q| q.x < 14).1.is_none());
     for material in [RoofMaterial::Rock, RoofMaterial::Earth, RoofMaterial::Grass] {
         s.scene.edit_roof(0, edge, RoofEdit::Finish(material));
+        // The clipped cave outline meets both corners of the corridor.
+        // There must be no transparent strip between the lip and the hill.
+        for y in [7, 10] {
+            let (corner, slope) =
+                RoofTile::paint_at(&s.scene, s.scene.roof_cells(), P(14, y), |_| true).unwrap();
+            let mut pixels = vec![128; 32 * 32 * 4];
+            slope.unwrap().paint(&mut pixels, 32);
+            for row in 8..24 {
+                let alpha = pixels[row * 32 * 4 + 3];
+                assert!(alpha > 245, "{corner:?} {material:?} {row} {alpha}");
+            }
+        }
         let (tile, patch) = paint(&s.scene, |_| true);
         assert_eq!(tile.source, pos);
         let clay = [197, 86, 42, 255];
         let mut pixels = clay.repeat(64 * 64);
         patch.unwrap().paint(&mut pixels, 64);
         let mut widths = Vec::new();
-        for row in pixels.chunks_exact(64 * 4) {
+        for row in pixels.as_chunks::<256>().0 {
             let line = row.as_chunks::<4>().0;
             assert!(line.iter().all(|px| px[3] == 255));
             assert_eq!(line[0], clay);
