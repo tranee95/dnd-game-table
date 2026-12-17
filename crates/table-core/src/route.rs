@@ -10,14 +10,14 @@ use crate::scene::{CellKind, Landing, Scene};
 /// Terrain is queried only for visited cells. Index prop footprints once per visited floor.
 struct Obstacles<'a> {
     floor: std::borrow::Cow<'a, Scene>,
-    upper: bool,
+    has_lower: bool,
     props: HashMap<CellPos, bool>,
 }
 
 impl<'a> Obstacles<'a> {
     fn new(scene: &'a Scene, index: usize, pack: Option<&TexturePack>) -> Self {
         let floor = scene.at_floor(index);
-        let upper = floor.adjacent_floor(false).is_some();
+        let has_lower = floor.adjacent_floor(false).is_some();
         let mut props = HashMap::new();
         for object in floor.objects() {
             let blocks = object.blocks.movement;
@@ -37,19 +37,18 @@ impl<'a> Obstacles<'a> {
         }
         Self {
             floor,
-            upper,
+            has_lower,
             props,
         }
     }
 
     fn blocked(&self, pos: CellPos, pack: Option<&TexturePack>) -> bool {
-        let Some(cell) = self.floor.cell(pos) else {
+        // A basement does not turn outdoor ground into a hole. Empty
+        // underground cells and gaps in upper storeys have no walking surface.
+        let Some(cell) = self.floor.terrain_cell(pos) else {
             return true;
         };
-        if self.upper
-            && (cell.kind == CellKind::Void
-                || self.floor.balcony().get(&pos).is_some_and(|m| m.opening))
-        {
+        if !self.floor.active_surface_at(pos, self.has_lower) {
             return true;
         }
         if let Some(&blocks) = self.props.get(&pos)
