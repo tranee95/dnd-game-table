@@ -309,3 +309,19 @@ fn adjacent_storey_and_masonry_agree_at_an_oblique_vertex() {
     }
     assert!(different);
 }
+
+#[test]
+fn nearby_ellipse_does_not_cut_a_notch_in_a_polygon() {
+    use table_core::{render::FloorProfile, walls::Masonry};
+    let mut s = game(Mode::WallRoom, Shape::Ellipse);
+    drag(&mut s, (1, 2), (11, 9));
+    s.set_wall_shape(Shape::Polygon);
+    drag(&mut s, (16, 6), (20, 7));
+    assert!(FloorProfile::wall(&s.scene, P(12, 6)).contains([0.85, 0.5]));
+    let stone = Masonry::at(&s.scene, P(15, 2), |_| true).unwrap();
+    let ground = Masonry::at(&s.scene, P(15, 3), |_| true).unwrap();
+    for i in 1..20u8 {
+        let u = f32::from(i) / 20.;
+        assert!((stone.distance([u, 1.]) - ground.distance([u, 0.])).abs() < 0.01);
+    }
+}
