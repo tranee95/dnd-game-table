@@ -233,3 +233,24 @@ fn rounded_corner_trims_only_the_exposed_wall_edge() {
     assert!(WallTrim::at(&s.scene, P(1, 1), |_| false).is_none());
     assert!(WallTrim::at(&s.scene, P(3, 1), |_| true).is_none());
 }
+
+#[test]
+fn changing_only_the_finish_redraws_both_maps_without_relighting() {
+    let mut s = game(Mode::WallRoom);
+    let mut redraw = table_core::render::RedrawState::default();
+    drag(&mut s, (2, 2), (7, 7));
+    redraw.update(&s);
+    s.toggle_wall_rounding();
+    s.wall_event(WallEvent::Press((2, 2)), None);
+    s.wall_event(WallEvent::Move((7, 7)), None);
+    let preview = redraw.update(&s);
+    assert!(!preview.tiles && !preview.gm_map);
+    s.wall_event(WallEvent::Release((7, 7)), None);
+    let applied = redraw.update(&s);
+    assert!(applied.tiles && applied.gm_map);
+    assert!(!applied.light);
+    s.apply(None, Command::Undo);
+    let undo = redraw.update(&s);
+    assert!(undo.tiles && undo.gm_map);
+    assert!(!s.scene.wall_geometry()[&P(2, 2)].rounded);
+}
