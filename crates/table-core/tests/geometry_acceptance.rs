@@ -1,4 +1,4 @@
-//! 8.5.0 A13–A15. Compare a real editor gesture with a hand-cellulated tower,
+//! Geometry A13–A15. Compare a real editor gesture with a hand-cellulated tower,
 //! then exercise the exported adventure with the actual terrain and props.
 #![allow(clippy::unwrap_used)]
 #[path = "../examples/geometry_demo/keep.rs"]

@@ -18,18 +18,22 @@
 ### Два экрана и калибровка
 
 1. Подключите телевизор и в меню `Win+P` выберите **Расширить**. На дополнительном экране откроется полноэкранный стол. При одном дисплее стол открывается обычным окном, поэтому сцену можно подготовить и без телевизора.
-2. В окне мастера откройте **Редактор сцен** и выберите **Таверна (демо)**. Она добавляется автоматически, когда реестр пуст. На столе сначала видна шторка с логотипом. Она закрывается при каждом открытии сцены.
+2. В окне мастера откройте **Редактор сцен** и выберите в стандартной библиотеке **Таверна «Медный колокол»**. На столе сначала видна шторка с логотипом. Она закрывается при каждом открытии сцены.
 3. Положите миниатюру на экран и подберите сторону клетки клавишами `+` и `−` или соответствующими кнопками у мини-карты. Одна клетка равна 5 футам, размер меняется шагами по 16 физических пикселей. Начальный размер — 64 пикселя. Колесо над картой мастера меняет масштаб только у мастера.
 4. Стрелками сдвигайте вид стола, клавишами `,` и `.` поворачивайте его на 90°. На мини-карте перетаскивание левой кнопкой двигает вид стола, правой — вид мастера. Включите **Рамку**, чтобы двигать вид стола и с основной карты. Для этого перетащите подпись рамки левой кнопкой.
 5. Нажмите `Space` или **Шторка**, когда будете готовы показать карту. Игроки увидят клетки, которые мастер открыл, и их содержимое. Закрытие шторки сохраняет текущую маску тумана.
 
 ### Реестр сцен
 
+При первом запуске 8.2.0a в стандартную библиотеку добавляются 37 карт. Среди них 32 карты восьми биомов и пять трёхуровневых крепостей. Ищите последние по тегу `#Крепости`. В «Крепости у старого колодца» все этажи уже раскрыты игрокам. Закройте шторку перед открытием, если хотите сначала настроить туман.
+
+Обновление сохраняет ваши сцены и прежние стартовые карты. Вручную выбранная папка данных не пополняется автоматически. Чтобы перенести туда карту, в настройках выберите **Папка по умолчанию**, перезапустите игру и скопируйте нужный файл `.ron` из папки `Сцены`. Затем вернитесь в свою библиотеку и нажмите **Импорт…**.
+
 - Кнопка **Продолжить** над списком открывает последнюю сцену, с которой вы работали в редакторе. Справа от поиска можно выбрать название или дату создания и направление сортировки. При первом запуске новые сцены идут первыми. Реестр запоминает выбор.
 - Нажмите **Папки +**, чтобы создать папку. Перетащите карточку на папку слева или выберите **Переместить в…** правой кнопкой и выберите папку в меню карточки. **Без папки** убирает сцену из папки. В **Все сцены** видна вся коллекция. Щёлкните правой кнопкой по своей папке, чтобы переименовать или удалить её. После подтверждения удаления её сцены появятся в **Без папки**.
 
 - В окне **Новая сцена** введите название, ширину и высоту в отдельных полях. Пустая ширина означает 30 клеток, пустая высота — 20. Галочка **Авторасширение сцены** разрешает карте расти при строительстве у края. Её можно изменить позже в меню **Сцена**. Допустимо от 1 до 1000 клеток по каждой стороне. Новая сцена начинается с открытой маской тумана и дневным уличным светом. Перед игрой настройте туман и проверьте вид на столе.
-- По карточке щёлкните, чтобы открыть сцену. Правая кнопка показывает действия **Открыть**, **Переименовать**, **Теги** и **Удалить**. Указывайте несколько тегов через запятую. В поиск можно вводить название или тему. Запрос вида `#таверна` ищет точный тег.
+- По карточке щёлкните, чтобы открыть сцену. Правая кнопка показывает действия **Открыть**, **Переименовать**, **Теги** и **Удалить**. Указывайте несколько тегов через запятую. В поиск можно вводить название или тему. Запрос вида `#Крепости` ищет точный тег.
 - Кнопка **Импорт…** в реестре и в окне выбора сцены для кампании добавляет локальные файлы `.ron`. Чтобы передать свою сцену другому мастеру, скопируйте её `.ron` из каталога сцен. Показанное игрокам изображение и его маркеры входят в файл сцены.
 - Удалённая сцена перемещается в **Корзину**. Откройте её, вызовите меню карточки и выберите **Восстановить**. `Esc` закрывает открытый диалог или меню и помогает вернуться на предыдущий экран.
 
@@ -40,9 +44,9 @@
 | Инструмент | Режимы и применение |
 | --- | --- |
 | **Выбор** (`S`) | Щёлкните предмет, эффект или источник света, затем клетку назначения. **Указатель** отмечает открытую клетку на столе, **Рука** перетаскивает GM-карту, **Маршрут** измеряет путь. |
-| **Местность** (`M`) | **Кисть** рисует при удержании кнопки, **Прямоугольник** заполняет выделение, **Залить комнату** заполняет область до стен и дверей, **Стереть** возвращает базовую местность. |
-| **Стены** (`W`) | **Прямоугольник** ставит стены по периметру, **Комната** добавляет пол внутри, **Линия по точкам** соединяет щелчки. Правая кнопка или `Esc` заканчивает линию. **Убрать стену** превращает стены и проёмы под кистью в пол. |
-| **Двери** (`O`) | Выберите дверь во вкладке палитры **Двери**. Обычная и тайная двери, ворота и окна ставятся в стены. Для новых ворот нужны две соседние клетки стены. Оба крыла ворот открываются вместе. |
+| **Местность** (`M`) | Рисуйте кистью или выберите фигуру под лентой. **Залить комнату** заполняет область до стен и дверей, **Стереть** возвращает базовую местность. |
+| **Стены** (`W`) | В режиме **Произвольная стена** ведите мышью с зажатой левой кнопкой. **Линия** соединяет выбранные точки. **Комната** строит замкнутую фигуру, **Коридор** соединяет помещения. **Убрать стену** превращает стены и проёмы под кистью в пол. |
+| **Двери** (`O`) | Выберите обычную или тайную дверь, ворота или окно в палитре. Наведите на стену, проверьте посадку и поставьте проём. **Снять проём** восстанавливает стену. |
 | **Предметы** (`P`) | **Поставить предмет** размещает плитку палитры, **Подлесок** рассыпает растительность, **Убрать кистью** снимает предметы в области кисти. |
 | **Эффекты** (`E`) | Поставьте выбранный эффект щелчком или уберите эффекты кистью. |
 | **Свет** (`L`) | Поставьте источник, нарисуйте зону яркого, слабого света или темноты. **Убрать свет** очищает источники и зоны под кистью. |
@@ -53,13 +57,25 @@
 
 **Палитра.** Вкладки содержат местность, стены, двери, предметы, эффекты и источники света. Ищите по названию, используйте фильтры вкладки и возвращайтесь к недавно выбранным плиткам. Правая кнопка на плитке переключает отметку **Избранное**. Цифровые клавиши `1`–`9` выбирают первые видимые плитки. В режимах кисти её размер изменяют ползунком, клавишами `[` и `]` или `Alt` с колесом над картой.
 
-**Подготовка карты с нуля.** Выберите материал пола, нарисуйте **Комнату** и залейте её отдельным материалом. Соедините помещения дверями. Для протяжённой стены используйте **Линия по точкам**. Через меню клетки стены можно сделать проходной **Пролом**. Окно пропускает свет и перекрывает проход. Тайная дверь выглядит для игроков как стена, пока её не откроют.
+#### Как соединить башню с пещерой
+
+1. Нажмите `W` и выберите **Комната → Круг**. Для каменной башни выберите **Строение** и материал стены. Оставьте **Создать пол** включённым. Нажмите левую кнопку в центре и тяните к краю. Размер виден во время движения. Удерживайте `Shift`, чтобы сдвинуть круг без изменения радиуса. Отпустите кнопку мыши для постройки. Пока доступен знак **+** в центре неизменённого круга, его можно потянуть для переноса.
+2. Рядом выберите **Пещера**. По умолчанию у неё тип **Природное**. Настройте неровность и растяните область от угла до угла. Для грота с ровным контуром можно выбрать другую форму и включить **Природное**. Если строите только стены без пола, автоматическая крыша не появится.
+3. Выберите **Коридор**, задайте ширину от 1 до 5 клеток и щёлкните внутри башни. Добавьте точки поворота, затем щёлкните внутри пещеры. Нажмите `Esc`, чтобы закончить. Для обходного пути можно проложить ещё один коридор.
+4. Нажмите `O`, выберите дверь и наведите её на дугу. В режиме **Авто** редактор подбирает направление и показывает, какие соседние клетки изменятся. При необходимости выберите **По горизонтали** или **По вертикали**. Воротам нужны две соседние клетки и свободные подходы. Нажмите `D` над любой створкой, чтобы переключить обе. Закрытая тайная дверь выглядит для игроков как стена. Окно пропускает свет и перекрывает движение.
+5. Для удаления двери выберите **Снять проём** и щёлкните по ней. Если после установки меняли соседние клетки, проверьте подсказку о конфликте. Для прохода без двери используйте **Пролом** в меню стены.
+
+**Другие формы.** Прямоугольник и эллипс растягивайте от угла до угла. Для правильного многоугольника выберите число сторон и тяните от центра к вершине. В режиме **По точкам** отмечайте вершины по порядку, затем щёлкните первую. Правая кнопка убирает последнюю точку. Эти формы доступны и для местности. Флажок **Скруглять углы** включён по умолчанию и меняет рисунок углов, сохраняя игровые клетки.
+
+**Пересечение помещений.** Выберите **Построить**, чтобы сохранить разделяющую стену, **Объединить**, чтобы соединить помещения, или **Вычесть**, чтобы вырезать двор. Вырез в перекрытии между этажами выполняется отдельно. Для комнаты без пола снимите **Создать пол** в режиме **Построить**.
+
+**Предпросмотр и отмена.** Черновик виден только мастеру. При конфликте с предметом, лестницей или существующим проёмом измените границы по подсказке. `Esc` отменяет черновик, а в режиме линии или коридора завершает цепочку. Уже построенные участки отменяются через `Ctrl+Z`. Чтобы сменить покрытие со стороны верхнего этажа, щёлкните правой кнопкой по видимой крыше и выберите материал. Для природных укрытий доступны **Скала**, **Земля** и **Трава**.
 
 **Мебель и растительность.** Выберите предмет в палитре, проверьте предварительный вид и щёлкните клетку назначения. `R` или колесо меняют поворот при установке и переносе. Дважды щёлкните существующий объект, чтобы поднять его, затем укажите место. `Esc` отменяет перенос. `Shift` + правая кнопка удаляет предмет под курсором. В режиме **Подлесок** кнопка плотности переключает четыре уровня. Растения могут перекрываться. Мосты и некоторые суда позволяют маршруту проходить над водой.
 
 ### Ведение игры
 
-**Туман и двери.** Выберите **Туман войны** (`F`) и оставьте шторку закрытой, пока готовите первые открытые клетки. Левой кнопкой открывайте туман, с `Shift` скрывайте. В режиме **Показать комнату** щёлкните внутри ограждённой области. В сценах с именованными областями, например в демонстрационной таверне, раздел **Карта** открывает и закрывает их по названию. `1`–`3` управляют первыми тремя такими областями при выбранном инструменте **Туман войны**. Подведите курсор к двери или воротам и нажмите `D`, чтобы открыть или закрыть их. У проёма есть и контекстное меню.
+**Туман и двери.** Выберите **Туман войны** (`F`) и оставьте шторку закрытой, пока готовите первые открытые клетки. Левой кнопкой открывайте туман, с `Shift` скрывайте. В режиме **Показать комнату** щёлкните внутри ограждённой области. В сценах с именованными областями, например в таверне «Медный колокол», раздел **Карта** открывает и закрывает их по названию. `1`–`3` управляют первыми тремя такими областями при выбранном инструменте **Туман войны**. Подведите курсор к двери или воротам и нажмите `D`, чтобы открыть или закрыть их. У проёма есть и контекстное меню.
 
 **Свет и эффекты.** `N` переключает уличное освещение между днём, сумерками и темнотой. Свет от источника идёт вокруг препятствий в пределах своей дальности. Наружный свет попадает внутрь через окна, открытые двери, ворота и проломы. Костры, камины и лампы дают свет. Дым, мухи, птицы и ветер добавляют анимацию. Для явного переопределения освещённости нарисуйте световую зону.
 
@@ -87,6 +103,8 @@
 
 ### Сохранения и диагностика
 
+Перед обновлением закройте игру и скопируйте всю выбранную папку данных. Версия 8.2.0a читает сцены и кампании 8.1.0a. При сохранении, включая автосохранение, используются формат 18 для сцен и 23 для кампаний. Чтобы вернуться к 8.1.0a, используйте копию данных, сделанную до обновления.
+
 - `Ctrl+S` или **Файл → Сохранить сцену** сохраняет изменения. Приложение автосохраняет правки и пытается сохранить сцену при выходе. `Ctrl+Z` отменяет до 30 завершённых правок текущей сцены. Движение кисти с зажатой кнопкой считается одной правкой.
 - В папке **Документы → DnD Table** каталог `Сцены` хранит сцены RON, `Сцены/trash` — удалённые сцены, `Сцены/palette-favorites.txt` — избранное, `Кампании` — кампании. Для переноса или резервной копии закройте приложение и скопируйте папку `DnD Table`.
 - Если стол открылся не на телевизоре, проверьте режим **Расширить** и подключение дисплея, затем перезапустите программу. Если игроки видят шторку или пустую карту, проверьте шторку и маску тумана отдельно.
@@ -110,18 +128,22 @@ The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 ### Two displays and calibration
 
 1. Connect the TV and select **Extend** with `Win+P`. The player table opens fullscreen on the extra display. With one display, it opens in a regular window so the GM can prepare a scene without the TV.
-2. In the GM window open **Редактор сцен** (Scene Editor) and choose **Таверна (демо)** (Sample Tavern). An empty library gets this scene automatically. The table shows the curtain with the logo whenever you open a scene.
+2. In the GM window open **Редактор сцен** (Scene Editor) and choose **Copper Bell Tavern** in the default library. The table shows the curtain with the logo whenever you open a scene.
 3. Place a miniature on the TV. Adjust grid size with `+` and `−` or the minimap buttons. One cell represents 5 feet. Grid size starts at 64 physical pixels and changes in 16-pixel steps. Scrolling over the GM map changes the GM zoom.
 4. Use arrow keys to pan the table and `,` or `.` to rotate it in quarter turns. Drag the minimap with the left button to move the table view and with the right button to move the GM view. Enable **Рамка** (Frame) to move the table view from the main map by dragging the frame label with the left button.
 5. Press `Space` or **Шторка** (Curtain) to show the scene. The player screen shows revealed cells and their contents. Closing the curtain preserves the fog mask.
 
 ### Scene library
 
+The first launch of 8.2.0a adds 37 maps to the default library. You get 32 maps across eight biomes and five three-level keeps. Search for `#Keeps` to find the latter. Old Well Keep starts with all floors revealed. Close the curtain before opening it if you want to set up fog first.
+
+Updating preserves your scenes and earlier starter maps. Custom data folders do not receive the collection automatically. To transfer a map, select **Default folder** in settings, restart the game and copy its `.ron` file from the `Сцены` directory. Switch back to your library and choose **Import…**.
+
 - **Continue** opens the last scene used in the registry editor. Use the controls beside search to sort by name or creation date in either direction. The initial order is newest first. The library remembers your choice.
 - Click **Folders +** to create a folder. Drag a card onto a folder or right-click it, select **Move to…**, and choose a destination in the card menu. Choose **Unfiled** to remove the folder assignment. **All scenes** shows the entire collection. Right-click a custom folder to rename or delete it. Confirming deletion moves its scenes to **Unfiled**.
 
 - **Новая сцена** (New Scene) asks for a name and the map dimensions in cells. Enter width and height separately. A blank width defaults to 30 cells and a blank height to 20. **Auto-expand scene** allows building tools to grow the map at its edges. You can change this later in the **Scene** menu. Each side can be 1 to 1000 cells. A new scene starts with its fog mask revealed and ambient outdoor lighting set to daylight. Set up fog before showing the map.
-- Click a scene tile to open it. Right-click for Open, Rename, Tags and Delete. Separate tags with commas. Search by name, theme or tag. A query such as `#tavern` matches an exact tag.
+- Click a scene tile to open it. Right-click for Open, Rename, Tags and Delete. Separate tags with commas. Search by name, theme or tag. A query such as `#Keeps` matches an exact tag.
 - **Импорт…** (Import) in the scene library or campaign scene picker adds local `.ron` files. To share a scene, copy its `.ron` file from the scene directory. The file includes any player image and its markers.
 - Deleted scenes move to **Корзина** (Trash). Open it and choose **Восстановить** (Restore) from a tile menu. `Esc` dismisses a dialog or menu and can take you back from a library screen.
 
@@ -132,9 +154,9 @@ Pick a tool on the ribbon, then choose its mode. The side panel contains the min
 | Tool | Modes and controls |
 | --- | --- |
 | **Выбор** / Select (`S`) | Click a prop, effect or light and then its destination. Pointer marks a revealed cell, Hand pans the GM view, and Route measures a path. |
-| **Местность** / Terrain (`M`) | Brush paints while held, Rectangle fills a drag selection, Fill Room fills up to walls and doors, and Erase restores the default terrain. |
-| **Стены** / Walls (`W`) | Rectangle builds the perimeter, Room adds a floor, and Line connects successive clicks. Right-click or press `Esc` to end a line. Remove Walls turns walls and openings under the brush into floor. |
-| **Двери** / Doors (`O`) | Select a tile in the **Doors** palette tab. Place standard or secret doors, gates and windows in walls. New gates need two adjacent wall cells and both leaves toggle together. |
+| **Местность** / Terrain (`M`) | Paint with the brush or choose a shape below the ribbon. Fill Room fills up to walls and doors. Erase restores the default terrain. |
+| **Стены** / Walls (`W`) | Hold the left button and drag to draw a **Freehand wall**. **Line** joins points. **Room** encloses an area. **Corridor** connects rooms. Remove Wall replaces walls and openings under the brush with floor. |
+| **Двери** / Doors (`O`) | Choose a standard or secret door, gate or window from the palette. Hover over a wall to check the fit, then place the opening. **Restore wall** removes the opening. |
 | **Предметы** / Props (`P`) | Place a palette item, scatter vegetation with Undergrowth or remove objects within a brush area. |
 | **Эффекты** / Effects (`E`) | Click to place the selected effect or use the brush to remove effects. |
 | **Свет** / Light (`L`) | Place a source, paint bright light, dim light or darkness, or clear sources and zones with Remove Light. |
@@ -145,13 +167,25 @@ In the **Light** tool, the Scene button shows the current ambient light level. C
 
 **Palette.** Tabs hold terrain, walls, doors, props, effects and light sources. Search by name, narrow the list with filters and revisit recent items. Right-click a tile to toggle its favorite flag. `1`–`9` pick the first visible palette tiles. In brush modes, use the slider, `[` and `]`, or `Alt` + wheel to change brush size.
 
-**Build a map.** Choose a floor material and create a room with Wall Room. Use terrain fill to give the room a different floor. Connect rooms with doors and draw longer walls with Line. The wall context menu can open a walkable breach. Windows let light through and block movement. A closed secret door looks like a wall to players.
+#### Connect a tower to a cave
+
+1. Press `W` and choose **Room → Circle**. Select **Building**, pick a stone wall and leave **Add floor** checked. Hold the left mouse button at the center and drag to the rim. Watch the size as you drag. Hold `Shift` to move the circle without changing its radius. Release the mouse button to build. While the **+** handle remains visible on an unmodified circle, drag it to reposition the circle.
+2. Choose **Cave** nearby. It defaults to **Natural**. Set the roughness and drag between opposite corners. For a regular outline, choose another shape and select **Natural**. Walls built without a floor do not generate a roof.
+3. Select **Corridor**, choose a width of 1 to 5 cells and click inside the tower. Click at each bend and end inside the cave. Press `Esc` to finish. Add a second corridor for an alternate route.
+4. Press `O`, choose a door and hover over the curved wall. **Auto** chooses the axis and previews adjustments to nearby cells. Switch to **Horizontal** or **Vertical** to set the axis yourself. Gates need two neighboring cells with clear approaches. Press `D` over either leaf to toggle both. A closed secret door looks like a wall to players. A window lets light through and blocks movement.
+5. To remove a door, choose **Restore wall** and click it. If you have edited adjacent cells since placing it, check for a conflict message. For an open passage, choose **Breach** in the wall menu.
+
+**Other shapes.** Drag between opposite corners for rectangles and ellipses. For a regular polygon, choose the number of sides and drag from the center to a vertex. With **By points**, click the vertices in order and click the first one again to close the outline. Right-click to undo the last point. Terrain supports these shapes too. **Round corners** is on by default. It changes how corners look while keeping the same gameplay cells.
+
+**Overlapping rooms.** Choose **Build** to keep the dividing wall, **Merge** to connect the rooms or **Subtract** to cut out a courtyard. Use a separate floor opening to see through to the level below. To build only the perimeter, clear **Add floor** in **Build** mode.
+
+**Preview and undo.** Only the GM sees the draft. If a prop, stair or opening conflicts with the plan, use the hint to adjust its outline. `Esc` cancels a draft or ends a line or corridor chain. Undo completed sections with `Ctrl+Z`. To change a roof finish, right-click the visible roof from the floor above and choose a material. Natural finishes include **Rock**, **Earth** and **Grass**.
 
 **Props and vegetation.** Select a prop, check the placement preview and click its destination. Press `R` or scroll to rotate a prop during placement or a move. Double-click an existing object to pick it up, then click where it should go. `Esc` cancels a carried object. `Shift` + right-click removes the prop under the cursor. The Undergrowth density button cycles four levels, and vegetation can overlap. Bridges and some boats let routes cross water.
 
 ### Run a session
 
-**Fog and doors.** Select **Fog of war** (`F`) and keep the curtain closed while preparing the initial reveal. Left-click to reveal, or hold `Shift` to hide. In Room mode, click inside the enclosed area. For scenes with named fog areas, such as the sample tavern, open **Карта** (Map) to toggle them by name. With the fog tool selected `1`–`3` toggle the first three named areas. Press `D` with the cursor over a door or gate, or use its context menu.
+**Fog and doors.** Select **Fog of war** (`F`) and keep the curtain closed while preparing the initial reveal. Left-click to reveal, or hold `Shift` to hide. In Room mode, click inside the enclosed area. For scenes with named fog areas, such as Copper Bell Tavern, open **Карта** (Map) to toggle them by name. With the fog tool selected `1`–`3` toggle the first three named areas. Press `D` with the cursor over a door or gate, or use its context menu.
 
 **Lighting and effects.** `N` cycles daylight, dusk and darkness outdoors. Light from a source reaches around obstacles within its radius. Outdoor light enters through windows, open doors, open gates and breaches. Campfires, fireplaces and lamps give off light. Smoke, flies, birds and wind add animation. Paint a light zone where you need to set the light level explicitly.
 
@@ -178,6 +212,8 @@ Templates include Fireball, Darkness, Fog Cloud, Stinking Cloud, Spirit Guardian
 4. **Продолжить игру** (Continue Game) reopens the last scene. The campaign automatically records the session date and scenes visited in the campaign file.
 
 ### Saves and diagnostics
+
+Before updating, close the game and back up the entire data folder selected in settings. Version 8.2.0a reads scenes and campaigns from 8.1.0a. Saving, including autosave, writes scene format 18 and campaign format 23. To go back to 8.1.0a, use the backup made before updating.
 
 - Save with `Ctrl+S` or **Файл → Сохранить сцену** (File → Save Scene). The editor autosaves and attempts to save on exit. `Ctrl+Z` undoes up to 30 completed edits in the current scene. One held-button brush stroke counts as one edit.
 - The **Documents → DnD Table** folder contains `Сцены` (RON scenes), `Сцены/trash` (deleted scenes), `Сцены/palette-favorites.txt` (favorites) and `Кампании` (campaigns). Close the app and copy the `DnD Table` folder to back up or move all of this data.

@@ -41,7 +41,7 @@ fn begin(table: &mut Table, screen: &mut Screen, view: &mut GmView) {
     let Ok(grid) = GridSize::new(22, 13) else {
         return;
     };
-    let mut scene = Scene::new("8.5.0 · Геометрия", grid, ThemeId(0));
+    let mut scene = Scene::new("Геометрия", grid, ThemeId(0));
     scene.fog_mut().set_all(grid, true);
     scene.ambient = table_core::light::LightLevel::Bright;
     open_scene(table, scene);

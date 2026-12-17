@@ -81,7 +81,7 @@ impl Tower {
     #[allow(clippy::missing_panics_doc, clippy::expect_used)] // All positions are bounded by drag and the fixed layout.
     pub fn build(self) -> Scene {
         let grid = GridSize::new(24, 13).expect("fixed pilot grid");
-        let mut scene = Scene::new("8.5.0 · Геометрия", grid, ThemeId(1));
+        let mut scene = Scene::new("Геометрия", grid, ThemeId(1));
         let all = crate::edit::rect_cells(grid, CellPos::new(0, 0), CellPos::new(23, 12));
         crate::edit::paint_material(&mut scene, &all, Paint::Void, Some(ThemeId(1)), 0);
         let mut wall = Vec::new();

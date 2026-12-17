@@ -510,7 +510,7 @@ mod tests {
         ));
     }
 
-    /// Relative performance check for the manual 8.5.0 acceptance run.
+    /// Relative performance check for the manual geometry acceptance run.
     /// Keep wall-clock assertions out of concurrent CI jobs.
     #[test]
     #[ignore = "run separately on a quiet machine"]
