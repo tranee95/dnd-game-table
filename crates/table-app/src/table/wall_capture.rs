@@ -74,12 +74,14 @@ fn gesture(
         begin(&mut table, &mut screen, &mut view);
     }
     if *frame >= 456 {
-        if matches!(*frame, 456 | 502 | 558 | 620 | 720 | 820) {
+        if matches!(*frame, 456 | 502 | 558 | 620 | 720 | 820 | 846) {
             begin(&mut table, &mut screen, &mut view);
             view.grid = false;
             script.0 = None;
         }
-        if *frame >= 620 {
+        if *frame >= 846 {
+            paved_passage(*frame, &mut table, &mut script, &window);
+        } else if *frame >= 620 {
             operations(*frame, &mut table, pack.as_deref());
         } else {
             areas(*frame, &mut table);
@@ -231,7 +233,10 @@ fn capture(
         795 => "cave-grass",
         811 => "cave-earth",
         832 => "landscape",
-        846.. if pending.is_empty() => {
+        857 => "room-icons",
+        874 => "paved-preview",
+        890 => "paved-corridor",
+        902.. if pending.is_empty() => {
             if s.scene.at_floor(0).wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
@@ -254,6 +259,57 @@ fn capture(
         commands
             .spawn(camera)
             .observe(save_to_disk(format!("target/qa/editor-{label}-{name}.png")));
+    }
+}
+
+fn paved_passage(frame: u32, table: &mut Table, script: &mut Capture, window: &Window) {
+    use table_core::construction::{
+        RoomOperation, WallControl,
+        WallEvent::{Move, Press, Release},
+    };
+    let s = &mut table.session;
+    let draw = |s: &mut table_core::session::Session, a, b| {
+        s.wall_event(Press(a), None);
+        s.wall_event(Release(b), None);
+    };
+    match frame {
+        846 => {
+            s.wall_control(WallControl::Mode(Mode::TerrainRect));
+            s.set_wall_shape(WallShape::Rectangle);
+            s.set_room_floor(ThemeId(2), 0);
+            draw(s, (0, 0), (21, 12));
+            s.wall_control(WallControl::Mode(Mode::WallRoom));
+            s.set_wall_shape(WallShape::Rectangle);
+            s.wall_control(WallControl::Operation(RoomOperation::Build));
+            if !s.creating_room_floor() {
+                s.wall_control(WallControl::Floor);
+            }
+            draw(s, (3, 0), (16, 4));
+            draw(s, (4, 8), (17, 12));
+        }
+        862 => {
+            s.wall_control(WallControl::Mode(Mode::WallCorridor));
+            s.wall_control(WallControl::Width(4));
+            s.wall_event(Press((9, 8)), None);
+            s.wall_event(Move((9, 4)), None);
+        }
+        879 => {
+            s.wall_event(Release((9, 4)), None);
+        }
+        _ => {}
+    }
+    if frame == 846 {
+        script.0 = table
+            .session
+            .wall_controls(
+                window.width(),
+                super::gm_bar::bars_bottom(window.width()) - 32.,
+            )
+            .iter()
+            .find(|b| b.action == table_core::construction::WallControl::Mode(Mode::WallCorridor))
+            .map(|b| Vec2::new(b.rect.x + 12., b.rect.y + 10.));
+    } else if frame == 862 {
+        script.0 = None;
     }
 }
 
