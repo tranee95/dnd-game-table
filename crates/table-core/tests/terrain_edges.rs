@@ -46,3 +46,26 @@ fn the_sand_tint_is_a_narrow_band_inside_the_shore() {
     }));
     assert_eq!(overlay(cell, [0.5, 0.5], true, land), [0; 4]);
 }
+
+#[test]
+fn dry_ground_has_a_wide_irregular_shoulder_without_obscuring_the_center() {
+    let cell = CellPos::new(7, 3);
+    let east = |[x, _]: [i8; 2]| (x == 1).then_some(GRASS);
+    let weights: Vec<_> = (0u8..64)
+        .map(|i| overlay(cell, [0.69, f32::from(i) / 64.], false, east)[3])
+        .collect();
+    assert!(weights.iter().filter(|&&a| a > 0).count() > 16);
+    assert!(
+        weights.iter().copied().max().unwrap_or_default()
+            - weights.iter().copied().min().unwrap_or_default()
+            > 15
+    );
+    assert_eq!(overlay(cell, [0.5, 0.5], false, east), [0; 4]);
+    for i in 0u8..64 {
+        let y = f32::from(i) / 64.;
+        let west = |[x, _]: [i8; 2]| (x == -1).then_some(DIRT);
+        let a = overlay(cell, [1., y], false, east)[3];
+        let b = overlay(CellPos::new(8, 3), [0., y], false, west)[3];
+        assert!((254..=256).contains(&(u16::from(a) + u16::from(b))));
+    }
+}

@@ -181,3 +181,23 @@ fn curved_overhangs_continue_the_terrain_in_world_coordinates() {
     }
     assert!(clipped > 0);
 }
+
+fn natural_rectangle() -> Scene {
+    let mut s = game();
+    s.wall_control(C::Kind(RoomKind::Natural));
+    draw(&mut s, (4, 2), (16, 11));
+    s.scene
+}
+
+#[test]
+fn a_natural_edge_has_a_ground_backing_only_where_terrain_is_visible() {
+    use table_core::render::RoofTile;
+    let scene = natural_rectangle();
+    let p = P(4, 6);
+    let tile = RoofTile::at(&scene, scene.roof_cells(), p, |_| true).unwrap();
+    assert_eq!(tile.ground, scene.terrain_cell(P(3, 6)));
+    let masked = RoofTile::at(&scene, scene.roof_cells(), p, |q| q.x >= 4).unwrap();
+    assert_eq!(masked.ground, None);
+    let inside = RoofTile::at(&scene, scene.roof_cells(), P(9, 6), |_| true).unwrap();
+    assert_eq!(inside.ground, None);
+}
