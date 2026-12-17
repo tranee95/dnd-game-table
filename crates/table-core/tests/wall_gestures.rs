@@ -265,10 +265,16 @@ fn wall_remove_and_railings_still_offer_a_way_back_to_drawing() {
     ] {
         let mut s = game(mode);
         let buttons = s.wall_controls(860.0, 0.0);
-        assert_eq!(buttons.len(), 3);
+        assert_eq!(buttons.len(), 4);
         assert_eq!(
             buttons.iter().map(|b| b.action).collect::<Vec<_>>(),
-            [Mode::WallFreehand, Mode::WallLine, Mode::WallRoom].map(WallControl::Mode)
+            [
+                Mode::WallFreehand,
+                Mode::WallLine,
+                Mode::WallRoom,
+                Mode::WallCorridor
+            ]
+            .map(WallControl::Mode)
         );
         s.wall_control(WallControl::Mode(Mode::WallRoom));
         assert_eq!(s.tools.mode(), Mode::WallRoom);
