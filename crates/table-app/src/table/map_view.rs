@@ -552,20 +552,31 @@ pub(super) fn redraw_gm_map(
                         top + (y as f32 + 0.5) * cell,
                     );
                     if let Some(roof) = roof.as_ref()
-                        && projection.roof_at(pos)
+                        && let Some(tile) =
+                            table_core::render::RoofTile::at(scene, roof, pos, |p| {
+                                projection.source_floor(p) == scene.active_floor()
+                            })
                     {
+                        if let Some(ground) = super::roof::ground(tile, pack, cell, tint) {
+                            commands.spawn((
+                                GmTile,
+                                ground,
+                                Transform::from_xyz(at.x, at.y, Z_TILES + z),
+                            ));
+                        }
                         commands.spawn((
                             GmTile,
                             state.roof.sprite(
                                 &mut images,
-                                scene.roof_material(pos),
-                                roof,
-                                pos,
+                                scene.roof_material(tile.source),
+                                tile,
                                 cell,
                             ),
                             Transform::from_xyz(at.x, at.y, Z_DOORS + z + 0.08),
                         ));
-                        continue;
+                        if tile.source == pos {
+                            continue;
+                        }
                     }
                     if scene.terrain_cell(pos).is_some() && ((wall && walls) || (!wall && floor)) {
                         let material = pack.def.material_for(c);
@@ -842,43 +853,7 @@ fn draw_floor_outline(
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let texture_extent = |pixels: f32| pixels.ceil().clamp(1.0, 4096.0) as u32;
     let (width, height) = (texture_extent(size.x), texture_extent(size.y));
-    let pitch = width as usize;
-    let mut pixels = vec![0; pitch * height as usize * 4];
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let axis = |start: f32, end: f32, pixels: u32, value: f32| {
-        let t = ((value - start) / (end - start)).clamp(0.0, 1.0);
-        #[allow(clippy::cast_precision_loss)]
-        let index = (t * pixels as f32) as u32;
-        index.min(pixels - 1) as usize
-    };
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let edges = table_core::render::adjacent_wall_edges(
-        scene,
-        above,
-        (x0 as u32).saturating_sub(1)..x1.ceil() as u32,
-        (y0 as u32).saturating_sub(1)..y1.ceil() as u32,
-    );
-    for (start, end) in edges {
-        #[allow(clippy::cast_precision_loss)]
-        let (x, y, right, bottom) = (start.x as f32, start.y as f32, end.x as f32, end.y as f32);
-        if right < x0 || bottom < y0 || x > x1 || y > y1 {
-            continue;
-        }
-        let first = axis(y0, y1, height, y) * pitch + axis(x0, x1, width, x);
-        let last = axis(y0, y1, height, bottom) * pitch + axis(x0, x1, width, right);
-        let stride = if start.x == end.x { pitch } else { 1 };
-        for (offset, index) in (first..=last).step_by(stride).enumerate() {
-            if above && offset % 8 >= 4 {
-                continue;
-            }
-            let color = if above {
-                [255, 177, 80, 225]
-            } else {
-                [158, 212, 255, 200]
-            };
-            pixels[index * 4..index * 4 + 4].copy_from_slice(&color);
-        }
-    }
+    let pixels = table_core::render::floor_outline(scene, above, [x0, y0, x1, y1], [width, height]);
     let mut image = Image::new(
         Extent3d {
             width,

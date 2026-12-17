@@ -1,53 +1,90 @@
-//! Texture atlas for clay roof slopes and ridge caps, shared by both map windows.
-use std::collections::{BTreeSet, HashMap};
+//! Roof slopes, ridge caps and clipped eaves shared by both map windows.
+use std::collections::HashMap;
 
 use bevy::asset::RenderAssetUsages;
 use bevy::image::ImageSampler;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
-use table_core::grid::CellPos;
 
+use table_core::pack::tile_offset;
+use table_core::render::{FloorProfile, RoofTile};
 use table_core::scene::RoofMaterial;
 
+use crate::textures::Pack;
+
 const SIDE: i32 = 64;
-const FACE: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
 
 #[derive(Default)]
-pub(super) struct Tiles(HashMap<(RoofMaterial, [u8; 4]), Handle<Image>>);
+pub(super) struct Tiles {
+    solid: HashMap<(RoofMaterial, [u8; 4]), Handle<Image>>,
+    edges: HashMap<(RoofMaterial, [u8; 4], FloorProfile), Handle<Image>>,
+}
+
+/// Fill the transparent part of a cut wall with the neighbouring outdoor
+/// material, sampled at the original map coordinates.
+#[allow(clippy::cast_precision_loss)]
+pub(super) fn ground(tile: RoofTile, pack: &Pack, cell: f32, tint: Color) -> Option<Sprite> {
+    let material = pack.def.material_for(tile.ground?);
+    let texture = pack.tiles.get(&material.id)?;
+    let side = pack.def.cell_px;
+    let (x, y) = tile_offset(tile.source, side, texture.width, texture.height);
+    Some(Sprite {
+        image: texture.image.clone(),
+        rect: Some(Rect::new(
+            x as f32,
+            y as f32,
+            (x + side) as f32,
+            (y + side) as f32,
+        )),
+        color: tint,
+        custom_size: Some(Vec2::splat(cell)),
+        ..default()
+    })
+}
 
 impl Tiles {
     pub(super) fn sprite(
         &mut self,
         images: &mut Assets<Image>,
         material: RoofMaterial,
-        roof: &BTreeSet<CellPos>,
-        pos: CellPos,
+        tile: RoofTile,
         cell: f32,
     ) -> Sprite {
-        // Distances to the four eaves decide where neighbouring slopes meet.
-        let distances = FACE.map(|(dx, dy)| {
-            let mut p = pos;
-            let mut run = 0u32;
-            while let (Some(x), Some(y)) = (p.x.checked_add_signed(dx), p.y.checked_add_signed(dy))
-            {
-                p = CellPos::new(x, y);
-                if !roof.contains(&p) {
-                    break;
-                }
-                run += 1;
+        let key = tile.slopes;
+        let base = self
+            .solid
+            .entry((material, key))
+            .or_insert_with(|| images.add(tile_image(material, key)))
+            .clone();
+        let image = if tile.profile == FloorProfile::Full {
+            base
+        } else {
+            // Moving or resizing a tower creates new paths. Don't retain all
+            // historical masks after the corresponding sprites are retired.
+            if self.edges.len() >= 1024 {
+                self.edges.clear();
             }
-            run
-        });
-        let nearest = distances.into_iter().min().unwrap_or_default();
-
-        // Only eaves within one cell of the closest can contribute to this tile.
-        let key = distances.map(|d| u8::try_from((d - nearest).min(2)).unwrap_or(2));
+            self.edges
+                .entry((material, key, tile.profile))
+                .or_insert_with(|| {
+                    let Some(mut image) = images.get(&base).cloned() else {
+                        return base;
+                    };
+                    if let Some(data) = image.data.as_mut() {
+                        for (i, pixel) in data.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                            pixel[3] = tile.profile.coverage(
+                                i % SIDE as usize,
+                                i / SIDE as usize,
+                                SIDE as usize,
+                            );
+                        }
+                    }
+                    images.add(image)
+                })
+                .clone()
+        };
         Sprite {
-            image: self
-                .0
-                .entry((material, key))
-                .or_insert_with(|| images.add(tile_image(material, key)))
-                .clone(),
+            image,
             custom_size: Some(Vec2::splat(cell)),
             ..default()
         }

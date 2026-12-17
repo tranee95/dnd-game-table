@@ -72,6 +72,14 @@ fn gesture(
     if *frame == 1 {
         begin(&mut table, &mut screen, &mut view);
     }
+    if *frame >= 384 {
+        if *frame == 384 {
+            begin(&mut table, &mut screen, &mut view);
+            script.0 = None;
+        }
+        roof_study(*frame, &mut table);
+        return;
+    }
     if *frame >= 246 {
         if *frame == 246 {
             begin(&mut table, &mut screen, &mut view);
@@ -180,8 +188,12 @@ fn capture(
         346 => "unlined",
         362 => "partial",
         378 => "partial-secret",
-        392.. if pending.is_empty() => {
-            if s.scene.wall_geometry().is_empty() {
+        398 => "eaves",
+        414 => "lower-outline",
+        430 => "roof-cut",
+        446 => "upper-outline",
+        460.. if pending.is_empty() => {
+            if s.scene.at_floor(0).wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
             } else {
@@ -203,6 +215,64 @@ fn capture(
         commands
             .spawn(camera)
             .observe(save_to_disk(format!("target/qa/editor-{label}-{name}.png")));
+    }
+}
+
+fn roof_study(frame: u32, table: &mut Table) {
+    use table_core::{
+        construction::WallEvent,
+        grid::CellPos,
+        scene::{Cell, CellKind, RoofEdit, RoofMaterial},
+    };
+    let s = &mut table.session;
+    match frame {
+        384 => {
+            for y in 2..11 {
+                for x in 12..(y + 10) {
+                    let _ = s.scene.set_cell(
+                        CellPos::new(x, y),
+                        Cell {
+                            kind: CellKind::Floor,
+                            ..Cell::default()
+                        },
+                    );
+                }
+            }
+            for (mode, a, b) in [
+                (Mode::WallRoom, (5, 5), (9, 5)),
+                (Mode::WallRoom, (1, 10), (9, 12)),
+                (Mode::WallLine, (11, 1), (20, 10)),
+                (Mode::WallLine, (20, 10), (11, 10)),
+                (Mode::WallLine, (11, 10), (11, 1)),
+            ] {
+                s.apply(None, Command::SetMode(mode));
+                s.wall_event(WallEvent::Press(a), None);
+                s.wall_event(WallEvent::Release(b), None);
+                s.cancel_wall_gesture();
+                s.set_wall_shape(WallShape::Rectangle);
+            }
+            s.scene.edit_roof(
+                0,
+                CellPos::new(13, 8),
+                RoofEdit::Finish(RoofMaterial::Slate),
+            );
+            s.apply(None, Command::SetMode(Mode::Select));
+            let _ = s.try_add_floor_above("Upper", |_| Ok::<(), ()>(()));
+            s.show_selected_floor();
+            s.show_lower_floor = false;
+        }
+        404 => s.show_lower_floor = true,
+        420 => {
+            s.scene
+                .edit_roof(0, CellPos::new(5, 5), RoofEdit::RemoveCell);
+            s.show_lower_floor = false;
+        }
+        436 => {
+            s.select_floor(0);
+            let _ = s.try_insert_floor("Basement", false, |_| Ok::<(), ()>(()));
+            s.show_upper_floor = true;
+        }
+        _ => {}
     }
 }
 

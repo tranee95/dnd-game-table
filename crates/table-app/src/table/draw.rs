@@ -594,7 +594,7 @@ pub(super) fn redraw_tiles(
         );
         floors::spawn_lower_shade(&mut commands, &mut images, &table, lower, &view, depth);
     }
-    spawn_roofs(&mut commands, &mut images, &mut roofs, &table, &view);
+    spawn_roofs(&mut commands, &mut images, &mut roofs, &table, &view, &pack);
     draw_floor_tiles(
         &mut commands,
         &table,
@@ -614,6 +614,7 @@ fn spawn_roofs(
     roofs: &mut super::roof::Tiles,
     table: &Table,
     view: &table_core::render::TavernView<'_>,
+    pack: &Pack,
 ) {
     let scene = view.active();
     let grid = scene.grid();
@@ -631,7 +632,7 @@ fn spawn_roofs(
     for y in shown.first.y..(shown.first.y + shown.rows).min(grid.rows()) {
         for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
             let pos = CellPos::new(x, y);
-            if !view.roof_at(pos) || !view.lower_revealed(pos) {
+            if !view.lower_revealed(pos) {
                 continue;
             }
             let Some(source) = view
@@ -640,20 +641,31 @@ fn spawn_roofs(
             else {
                 continue;
             };
+            let floor = source.active_floor();
+            let roof = &footprints[&floor];
+            let Some(tile) = table_core::render::RoofTile::at(source, roof, pos, |p| {
+                view.source_floor(p) == floor && view.lower_revealed(p)
+            }) else {
+                continue;
+            };
+            let x = left + (x as f32 + 0.5) * cell;
+            let y = -(top + (y as f32 + 0.5) * cell);
+            let z = Z_FOG + floors::LOWER_DEPTH + 0.001;
+            let factor = view.brightness(floor);
+            if let Some(ground) =
+                super::roof::ground(tile, pack, cell, Color::srgb_u8(factor, factor, factor))
+            {
+                commands.spawn((
+                    TileSprite,
+                    ground,
+                    Transform::from_xyz(x, y, z - 0.0005),
+                    RenderLayers::layer(TABLE_LAYER),
+                ));
+            }
             commands.spawn((
                 TileSprite,
-                roofs.sprite(
-                    images,
-                    source.roof_material(pos),
-                    &footprints[&source.active_floor()],
-                    pos,
-                    cell,
-                ),
-                Transform::from_xyz(
-                    left + (x as f32 + 0.5) * cell,
-                    -(top + (y as f32 + 0.5) * cell),
-                    Z_FOG + floors::LOWER_DEPTH + 0.001,
-                ),
+                roofs.sprite(images, source.roof_material(tile.source), tile, cell),
+                Transform::from_xyz(x, y, z),
                 RenderLayers::layer(TABLE_LAYER),
             ));
         }

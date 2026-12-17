@@ -1,6 +1,6 @@
 //! Inferred roofs and sparse corrections on their owning floor.
-use super::{CellKind, CellPos, Scene};
-use std::collections::BTreeSet;
+use super::{CellKind, CellPos, Scene, WallPath};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The roof pattern chosen by the map author.
 #[derive(
@@ -54,6 +54,10 @@ impl Scene {
 
     pub(crate) fn explicit_roof(&self, pos: CellPos) -> bool {
         self.roof_edits.get(&pos) == Some(&true)
+    }
+
+    pub(crate) fn cut_roof(&self, pos: CellPos) -> bool {
+        self.roof_edits.get(&pos) == Some(&false)
     }
 
     fn infer_roofs(&self) -> BTreeSet<CellPos> {
@@ -137,6 +141,7 @@ impl Scene {
                 }
             }
         }
+        self.close_tips(&mut eaves, wall);
         roofs.extend(eaves);
         for (&p, &v) in &self.roof_edits {
             if v {
@@ -146,6 +151,53 @@ impl Scene {
             }
         }
         roofs
+    }
+
+    // At an acute corner two walls can touch for several cells before the
+    // first walkable cell fits between them. Both runs must already belong
+    // to the eaves and meet at an authored endpoint. Never span a breach.
+    fn close_tips(&self, eaves: &mut BTreeSet<CellPos>, wall: impl Fn(CellPos) -> bool) {
+        if self.wall_geometry().is_empty() {
+            return;
+        }
+        let mut ends = BTreeMap::<_, BTreeSet<_>>::new();
+        for p in &*eaves {
+            if let Some(WallPath::Line { from, to }) = self.wall_geometry().get(p).map(|d| d.path) {
+                for (tip, end) in [(from, to), (to, from)] {
+                    if !eaves.contains(&tip) && wall(tip) {
+                        ends.entry(tip).or_default().insert(end);
+                    }
+                }
+            }
+        }
+        for (tip, runs) in ends {
+            if runs.len() != 2 {
+                continue;
+            }
+            let mut sides = runs.into_iter().map(|end| {
+                let mut run = crate::edit::line_cells(tip.min(end), tip.max(end));
+                if tip > end {
+                    run.reverse();
+                }
+                let stop = run.iter().position(|p| eaves.contains(p))?;
+                run.truncate(stop);
+                run.iter().all(|&p| wall(p)).then_some(run)
+            });
+            let (Some(Some(a)), Some(Some(b))) = (sides.next(), sides.next()) else {
+                continue;
+            };
+            let touches = |a: &[CellPos], b: &[CellPos]| {
+                let other: BTreeSet<_> = b.iter().copied().collect();
+                a.iter().all(|p| {
+                    other.contains(p)
+                        || neighbors(*p).any(|q| other.contains(&q) || eaves.contains(&q))
+                })
+            };
+            if touches(&a, &b) && touches(&b, &a) {
+                eaves.extend(a);
+                eaves.extend(b);
+            }
+        }
     }
 
     #[must_use]

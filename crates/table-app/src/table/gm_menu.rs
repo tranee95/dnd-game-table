@@ -464,8 +464,12 @@ pub(super) fn redraw_menu(
             && let Some(images) = images.as_deref_mut()
         {
             let pos = CellPos::new(0, 0);
-            let sample = std::collections::BTreeSet::from([pos]);
-            let sprite = roof_tiles.sprite(images, material, &sample, pos, ROW_HEIGHT - 4.0);
+            let sprite = roof_tiles.sprite(
+                images,
+                material,
+                table_core::render::RoofTile::full(pos),
+                ROW_HEIGHT - 4.0,
+            );
             let at = to_world(row_left + layout.column_width - ROW_HEIGHT, middle);
             commands.spawn((
                 MenuPart,

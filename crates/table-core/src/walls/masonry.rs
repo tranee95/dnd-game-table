@@ -113,13 +113,17 @@ impl Masonry {
     /// repeats at a whole number of material periods.
     #[must_use]
     pub fn uv(self, [x, y]: [f32; 2]) -> [f32; 2] {
+        Self::path_uv(self.path, self.pos, [x, y])
+    }
+
+    pub(crate) fn path_uv(path: WallPath, pos: CellPos, [x, y]: [f32; 2]) -> [f32; 2] {
         let local = |p: CellPos| {
             (
-                self.pos.x as f32 - p.x as f32 + x - 0.5,
-                self.pos.y as f32 - p.y as f32 + y - 0.5,
+                pos.x as f32 - p.x as f32 + x - 0.5,
+                pos.y as f32 - p.y as f32 + y - 0.5,
             )
         };
-        match self.path {
+        match path {
             WallPath::Circle { center, radius } => {
                 let (x, y) = local(center);
                 let r = radius as f32;
