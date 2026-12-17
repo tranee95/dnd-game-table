@@ -163,7 +163,7 @@ fn watchwell_and_four_larger_keeps_extend_the_existing_library() {
                 "{} floor {i}",
                 scene.name
             );
-            assert!(!floor.notes().is_empty());
+            assert_ne!(floor.notes(), []);
         }
     }
     assert!(grids.contains(&(38, 22)));

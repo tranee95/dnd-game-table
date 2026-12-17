@@ -273,7 +273,7 @@ fn painting_points_skips_the_entire_obstacle_and_empty_edits_have_no_history() {
     s.wall_event(Move((10, 4)), None);
     let draft = s.construction_preview().unwrap();
     assert_eq!(draft.skipped.len(), 7);
-    assert!(draft.changes.is_empty());
+    assert_eq!(draft.changes.as_slice(), []);
     s.wall_event(Release((10, 4)), None);
     assert_eq!(s.scene, before);
     s.apply(None, Command::Undo);

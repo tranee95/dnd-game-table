@@ -167,7 +167,7 @@ fn diagonal_openings_clear_approaches_and_restore_the_exact_original() {
             let plan = s.opening_plan(p).unwrap();
             assert_eq!(plan.axis, axis);
             assert_eq!(plan.leaves.len(), if mode == Mode::Gate { 2 } else { 1 });
-            assert!(!plan.adjustments.is_empty());
+            assert_ne!(plan.adjustments.as_slice(), []);
             assert_eq!(s.scene, before);
             s.commit_opening(&plan, None).unwrap();
             if mode == Mode::SecretDoor {
@@ -212,7 +212,7 @@ fn circular_openings_use_the_tangent_and_both_gate_leaves() {
             s.apply(None, Command::SetMode(mode));
             let plan = s.opening_plan(p).unwrap();
             assert_eq!(plan.axis, axis);
-            assert!(plan.adjustments.is_empty());
+            assert_eq!(plan.adjustments.as_slice(), []);
             s.commit_opening(&plan, None).unwrap();
             if mode == Mode::SecretDoor {
                 assert_eq!(s.scene.table_view(), original);
