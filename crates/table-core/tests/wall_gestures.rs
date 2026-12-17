@@ -184,7 +184,7 @@ fn invalid_endpoint_cannot_commit_last_good_preview() {
     s.wall_event(WallEvent::Move((5, 5)), None);
     s.wall_event(WallEvent::Release((-1, 6)), None);
     assert_eq!(s.scene, original);
-    assert!(!s.wall_label().is_empty());
+    assert_ne!(s.wall_label(), "");
     drag(&mut s, (2, 2), (2, 6));
     assert_eq!(s.scene.cell(P(2, 4)).unwrap().kind, CellKind::Wall);
 }
