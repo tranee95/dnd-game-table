@@ -214,3 +214,23 @@ fn overlay_follows_both_radii_across_the_viewport_and_retains_upper_dashes() {
         .count();
     assert!(amber > solid / 3 && amber < solid * 2 / 3);
 }
+
+#[test]
+fn tower_slopes_converge_once_even_with_a_touching_roof() {
+    let mut s = game();
+    s.set_wall_shape(WallShape::Circle);
+    drag(&mut s, Mode::WallRoom, (5, 5), (9, 5));
+    s.set_wall_shape(WallShape::Rectangle);
+    drag(&mut s, Mode::WallRoom, (1, 10), (9, 12));
+    let roof = s.scene.roof_cells();
+    for (p, expected) in [
+        (P(5, 5), [0; 4]),
+        (P(5, 8), [2, 2, 0, 2]),
+        (P(7, 3), [0, 0, 2, 2]),
+    ] {
+        assert_eq!(
+            RoofTile::at(&s.scene, roof, p, |_| true).unwrap().slopes,
+            expected
+        );
+    }
+}
