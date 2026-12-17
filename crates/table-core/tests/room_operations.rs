@@ -43,10 +43,8 @@ fn draw(s: &mut Session, a: Point, b: Point) {
     let expected = s.construction_preview().unwrap().texture_scene().unwrap();
     s.wall_event(Release(b), None).unwrap();
     assert_eq!(s.scene, expected);
-    assert_eq!(
-        scene_from_ron(&scene_to_ron(&s.scene).unwrap()).unwrap(),
-        s.scene
-    );
+    let loaded = scene_from_ron(&scene_to_ron(&s.scene).unwrap()).unwrap();
+    assert!(s.scene.same_content(&loaded));
 }
 fn corridor(s: &mut Session, w: u8) {
     s.wall_control(C::Mode(Mode::WallCorridor));
@@ -257,4 +255,57 @@ fn corridor_growth_includes_both_walls_and_keeps_the_next_anchor_aligned() {
     s.wall_event(Release((14, 0)), None);
     assert!(s.construction_preview().is_none());
     assert_eq!(s.scene.grid(), old.grid());
+}
+
+#[test]
+fn diagonal_passage_reuses_diagonal_masonry_and_leaves_clear_lanes() {
+    use table_core::scene::WallPath;
+    let mut s = game();
+    corridor(&mut s, 2);
+    draw(&mut s, (4, 4), (24, 19));
+    for x in 5..24 {
+        assert_eq!((0..32).filter(|&y| kind(&s, x, y) == Floor).count(), 2);
+    }
+    assert!(
+        s.scene
+            .wall_geometry()
+            .values()
+            .any(|d| matches!(d.path,WallPath::Line{from,to} if from.x!=to.x && from.y!=to.y))
+    );
+}
+
+#[test]
+fn a_turn_has_the_same_cells_in_reverse_and_does_not_narrow() {
+    for w in 1..=5 {
+        for b in [(24, 6), (23, 17)] {
+            let build = |a, c| {
+                let mut s = game();
+                corridor(&mut s, w);
+                draw(&mut s, a, b);
+                draw(&mut s, c, c);
+                s.scene
+            };
+            let forward = build((6, 6), (24, 25));
+            let reverse = build((24, 25), (6, 6));
+            for x in 0..40 {
+                for y in 0..32 {
+                    assert_eq!(
+                        forward.cell(P(x, y)),
+                        reverse.cell(P(x, y)),
+                        "{b:?} {w} at {x} {y}"
+                    );
+                }
+            }
+            let left = (w - 1) / 2;
+            for x in 0..w {
+                for y in 0..w {
+                    let p = P(
+                        u32::try_from(b.0).unwrap() + u32::from(x) - u32::from(left),
+                        u32::try_from(b.1).unwrap() + u32::from(y) - u32::from(left),
+                    );
+                    assert_eq!(forward.cell(p).unwrap().kind, Floor);
+                }
+            }
+        }
+    }
 }
