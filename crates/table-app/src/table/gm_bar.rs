@@ -475,7 +475,19 @@ pub(super) fn redraw_bar(
         );
         next = r.x + r.w + 16.0;
     }
-    let hint = if !table.session.building_walls() {
+    let hint = if table.session.tools.tool() == table_core::tools::ToolKind::Doors {
+        if table.session.tools.restore_opening {
+            crate::tr!(
+                "Выберите проём для восстановления стены",
+                "Choose an opening to restore the wall"
+            )
+        } else {
+            crate::tr!(
+                "Золотой — проём · серый — стена · зелёный — проход",
+                "Gold — opening · grey — wall · green — passage"
+            )
+        }
+    } else if !table.session.building_walls() {
         table.session.tools.mode().hint()
     } else if table.session.tools.mode() == table_core::tools::Mode::WallFreehand {
         crate::tr!(

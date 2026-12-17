@@ -30,7 +30,8 @@ use crate::scene::Scene;
 /// Format 13 adds per-cell roof finishes and material-specific railing edges.
 /// Format 14 stores the automatic expansion setting. Older scenes expand by default.
 /// Format 15 stores sparse wall geometry. Earlier floors default to plain cells.
-pub const SCENE_FORMAT: u32 = 15;
+/// Format 16 preserves the local footprint of fitted openings.
+pub const SCENE_FORMAT: u32 = 16;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
 /// Format 6 stores the session plan and the previous location.
 /// Format 7 stores the audio library and scene assignments.
@@ -46,7 +47,8 @@ pub const SCENE_FORMAT: u32 = 15;
 /// Format 17 stores automatic expansion in embedded scenes.
 /// Format 19 stores a curtain library and its active selection.
 /// Format 20 includes wall geometry in active and trashed scene copies.
-pub const CAMPAIGN_FORMAT: u32 = 20;
+/// Format 21 preserves fitted openings on live and archived floors.
+pub const CAMPAIGN_FORMAT: u32 = 21;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 

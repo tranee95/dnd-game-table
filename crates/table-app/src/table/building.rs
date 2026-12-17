@@ -8,6 +8,58 @@ use crate::textures::Pack;
 use bevy::{prelude::*, window::PrimaryWindow};
 use table_core::{construction::WallEvent, pack::tile_offset, scene::CellKind, viewport::GmZoom};
 
+fn campaign_target(
+    library: Option<&Library>,
+) -> Option<(
+    &table_core::campaign::Campaign,
+    table_core::campaign::CampaignSceneId,
+)> {
+    let lib = library?;
+    let Opened::Campaign { file, id } = lib.open.as_ref()? else {
+        return None;
+    };
+    let (_, campaign) = lib.campaigns.iter().find(|(name, _)| name == file)?;
+    Some((campaign, *id))
+}
+
+pub(super) fn opening_input(
+    table: &mut ResMut<Table>,
+    mouse: &ButtonInput<MouseButton>,
+    pending: &mut Option<table_core::construction::OpeningPlan>,
+    cell: Option<table_core::grid::CellPos>,
+    library: Option<&Library>,
+) {
+    let left = MouseButton::Left;
+    let session = &mut table.bypass_change_detection().session;
+    if session.stroke_start.is_none() {
+        *pending = None;
+    }
+    let Some(pos) = cell.filter(|_| session.editing && session.placing.is_none()) else {
+        session.stroke_start = None;
+        *pending = None;
+        return;
+    };
+    if mouse.just_pressed(left)
+        || (mouse.pressed(left) && session.stroke_start.is_some_and(|p| p != pos))
+    {
+        session.stroke_start = Some(pos);
+        *pending = session.opening_plan(pos).ok();
+    }
+    if mouse.just_released(left) {
+        if session.stroke_start.take() == Some(pos)
+            && let Some(plan) = pending.take()
+            && session
+                .commit_opening(&plan, campaign_target(library))
+                .is_ok()
+        {
+            table.set_changed();
+        }
+    } else if !mouse.pressed(left) {
+        session.stroke_start = None;
+        *pending = None;
+    }
+}
+
 pub(super) fn input(
     window: &Window,
     mouse: &ButtonInput<MouseButton>,
@@ -48,13 +100,7 @@ pub(super) fn input(
         table.session.wall_event(WallEvent::Translate(p), None);
     }
     if released {
-        let target = library.and_then(|lib| {
-            let Opened::Campaign { file, id } = lib.open.as_ref()? else {
-                return None;
-            };
-            let (_, campaign) = lib.campaigns.iter().find(|(name, _)| name == file)?;
-            Some((campaign, *id))
-        });
+        let target = campaign_target(library);
         if let Some(by) = table.session.wall_event(WallEvent::Release(p), target) {
             let new = table.session.scene.grid();
             if grid != new && gm.zoom.zoom > GmZoom::FIT.zoom {

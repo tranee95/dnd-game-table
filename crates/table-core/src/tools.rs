@@ -644,6 +644,8 @@ pub struct ToolState {
     modes: [Mode; ToolKind::ALL.len()],
     brushes: [u32; ToolKind::ALL.len()],
     pub vegetation_density: VegetationDensity,
+    pub opening_axis: Option<crate::walls::WallAxis>,
+    pub restore_opening: bool,
 }
 
 impl Default for ToolState {
@@ -653,6 +655,8 @@ impl Default for ToolState {
             modes: ToolKind::ALL.map(|t| t.modes()[0]),
             brushes: [3; ToolKind::ALL.len()],
             vegetation_density: VegetationDensity::default(),
+            opening_axis: None,
+            restore_opening: false,
         }
     }
 }
@@ -681,6 +685,7 @@ impl ToolState {
 
     /// Chooses a mode and its tool.
     pub const fn set_mode(&mut self, mode: Mode) {
+        self.restore_opening = false;
         self.set_tool(mode.tool());
         self.modes[mode.tool().index()] = mode;
     }

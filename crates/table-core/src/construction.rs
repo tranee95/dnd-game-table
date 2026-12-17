@@ -2,6 +2,9 @@
 //! all floor buffers and the player viewport still belong to the original scene.
 mod controls;
 mod gesture;
+mod openings;
+pub use openings::OpeningPlan;
+pub(crate) use openings::Seat;
 mod reposition;
 pub(crate) use reposition::PlacedCircle;
 mod trim;
@@ -26,7 +29,7 @@ pub enum ConstructionError {
     Save(FileError),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Change {
     /// Local coordinates in a construction and final coordinates in a draft.
     pub pos: CellPos,

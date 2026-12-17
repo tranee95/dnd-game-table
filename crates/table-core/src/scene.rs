@@ -402,6 +402,9 @@ pub struct FloorMap {
     /// Missing in scene formats through 14, including all older campaign copies.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     wall_geometry: Arc<std::collections::BTreeMap<CellPos, WallDetail>>,
+    /// Through scene 15 and campaign 20, openings did not relocate neighbours.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub(crate) seats: Arc<std::collections::BTreeMap<CellPos, crate::construction::Seat>>,
     objects: Vec<MapObject>,
     notes: Vec<Note>,
     next_id: u32,
@@ -437,6 +440,7 @@ impl FloorMap {
             details: FloorDetails::default(),
             cells: Arc::new(vec![Cell::default(); cell_count(grid)]),
             wall_geometry: Arc::default(),
+            seats: Arc::default(),
             objects: Vec::new(),
             notes: Vec::new(),
             next_id: 1,
@@ -546,6 +550,7 @@ impl TryFrom<SceneIn> for Scene {
                 details: FloorDetails::default(),
                 cells: Arc::new(data.cells.ok_or("missing scene cells")?),
                 wall_geometry: Arc::default(),
+                seats: Arc::default(),
                 objects: data.objects.ok_or("missing scene objects")?,
                 notes: data.notes.ok_or("missing scene notes")?,
                 next_id: data.next_id.ok_or("missing scene ID counter")?,
@@ -1192,6 +1197,7 @@ impl Scene {
     #[must_use]
     pub fn table_view(&self) -> Self {
         let mut seen = self.clone();
+        seen.conceal_openings();
         let cols = self.grid.cols();
         let floor = &mut *seen;
         for (index, cell) in Arc::make_mut(&mut floor.cells).iter_mut().enumerate() {

@@ -4,7 +4,7 @@ use crate::walls::{WallAxis, wall_axis};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum WallPath {
     Circle { center: CellPos, radius: u32 },
     Line { from: CellPos, to: CellPos },
@@ -63,6 +63,14 @@ pub struct WallDetail {
 
 impl FloorMap {
     pub(super) fn shift_geometry(&mut self, shift: Growth) {
+        if shift != Growth::default() && !self.seats.is_empty() {
+            self.seats = Arc::new(
+                self.seats
+                    .iter()
+                    .map(|(&p, s)| (shift.translate(p), s.shifted(shift)))
+                    .collect(),
+            );
+        }
         if shift == Growth::default() || self.wall_geometry.is_empty() {
             return;
         }
@@ -83,6 +91,9 @@ impl FloorMap {
     }
 
     pub(super) fn validate_geometry(&self, grid: GridSize) -> Result<(), SceneError> {
+        if self.seats.iter().any(|(&p, s)| !s.valid(grid, p)) {
+            return Err(SceneError::Corrupt("invalid opening footprint".into()));
+        }
         for (&pos, detail) in self.wall_geometry.iter() {
             if !grid.contains(pos) || !detail.path.valid(grid, pos) {
                 return Err(SceneError::Corrupt("invalid wall path".into()));
@@ -172,6 +183,9 @@ impl Scene {
     /// Restore only a recorded opening, never overwrite an unrelated manual edit.
     /// A double gate needs both original wall samples.
     pub fn restore_wall(&mut self, pos: CellPos) -> bool {
+        if let Some(result) = self.restore_seat(pos) {
+            return result;
+        }
         let Some(cell) = self.cell(pos) else {
             return false;
         };

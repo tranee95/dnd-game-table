@@ -72,6 +72,13 @@ fn gesture(
     if *frame == 1 {
         begin(&mut table, &mut screen, &mut view);
     }
+    if *frame >= 246 {
+        if *frame == 246 {
+            begin(&mut table, &mut screen, &mut view);
+        }
+        opening_study(*frame, &mut table, &mut script, &window, &view);
+        return;
+    }
     let (px, x, y) = gm_map_view(&window, &view).fit(table.session.scene.grid());
     let (col, row): (u16, u16) = match *frame {
         16 | 137..=152 => (5, 5),
@@ -161,7 +168,13 @@ fn capture(
         196 => "stroke",
         214 => "freehand",
         239 => "outline",
-        250.. if pending.is_empty() => {
+        255 => "masonry",
+        270 => "secret",
+        285 => "gate-preview",
+        300 => "gates",
+        315 => "open",
+        330 => "restored",
+        345.. if pending.is_empty() => {
             if s.scene.wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
@@ -184,5 +197,75 @@ fn capture(
         commands
             .spawn(camera)
             .observe(save_to_disk(format!("target/qa/editor-{label}-{name}.png")));
+    }
+}
+
+fn opening_study(
+    frame: u32,
+    table: &mut Table,
+    script: &mut Capture,
+    window: &Window,
+    view: &GmView,
+) {
+    use table_core::{construction::WallEvent, grid::CellPos};
+    let s = &mut table.session;
+    let gate = CellPos::new(15, 5);
+    let secret = CellPos::new(6, 1);
+    let point = if frame < 277 { secret } else { gate };
+    let (px, x, y) = gm_map_view(window, view).fit(s.scene.grid());
+    #[allow(clippy::cast_precision_loss)]
+    {
+        script.0 = Some(Vec2::new(
+            x + px * (point.x as f32 + 0.5),
+            y + px * (point.y as f32 + 0.5),
+        ));
+    }
+    let fit = |s: &mut table_core::session::Session, mode, p| {
+        s.apply(None, Command::SetMode(mode));
+        if let Ok(plan) = s.opening_plan(p)
+            && s.commit_opening(&plan, None).is_ok()
+        {
+            return;
+        }
+        error!("Opening failed at {p:?}");
+    };
+    match frame {
+        246 => {
+            for (mode, a, b, theme) in [
+                (Mode::WallRoom, (6, 6), (11, 6), 0),
+                (Mode::WallLine, (11, 6), (13, 6), 0),
+                (Mode::WallLine, (12, 2), (20, 10), 1),
+                (Mode::WallLine, (13, 11), (20, 4), 2),
+            ] {
+                s.wall_theme = Some(ThemeId(theme));
+                s.apply(None, Command::SetMode(mode));
+                s.wall_event(WallEvent::Press(a), None);
+                s.wall_event(WallEvent::Release(b), None);
+                s.cancel_wall_gesture();
+            }
+            s.apply(None, Command::SetMode(Mode::SecretDoor));
+        }
+        261 => fit(s, Mode::SecretDoor, secret),
+        277 => s.apply(None, Command::SetMode(Mode::Gate)),
+        291 => {
+            fit(s, Mode::Window, CellPos::new(1, 6));
+            fit(s, Mode::Door, CellPos::new(6, 11));
+            fit(s, Mode::Gate, gate);
+        }
+        306 => {
+            s.apply(None, Command::ToggleDoor(gate));
+            s.apply(None, Command::ToggleDoor(CellPos::new(6, 11)));
+            s.apply(None, Command::SetMode(Mode::WallLine));
+        }
+        321 => {
+            s.apply(None, Command::SetMode(Mode::Gate));
+            s.wall_control(table_core::construction::WallControl::Restore);
+            for pos in [gate, secret, CellPos::new(6, 11), CellPos::new(1, 6)] {
+                if let Ok(plan) = s.opening_plan(pos) {
+                    let _ = s.commit_opening(&plan, None);
+                }
+            }
+        }
+        _ => {}
     }
 }

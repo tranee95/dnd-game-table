@@ -154,15 +154,15 @@ fn junctions_and_isolated_gate_leave_no_partial_openings() {
 }
 #[test]
 fn diagonals_keep_a_continuous_grain_and_never_cover_a_free_base() {
-    let s = diagonal();
-    let a = Masonry::at(&s.scene, P(7, 7), |_| true).unwrap();
-    let b = Masonry::at(&s.scene, P(8, 8), |_| true).unwrap();
-    let [x, y] = a.uv([0.5, 0.5]);
-    let [u, v] = b.uv([0.5, 0.5]);
+    let game = diagonal();
+    let first = Masonry::at(&game.scene, P(7, 7), |_| true).unwrap();
+    let second = Masonry::at(&game.scene, P(8, 8), |_| true).unwrap();
+    let [x, y] = first.uv([0.5, 0.5]);
+    let [u, v] = second.uv([0.5, 0.5]);
     assert!((y - v).abs() < 0.001);
     assert!((u - x - 2.0_f32.sqrt()).abs() < 0.001);
-    for p in [P(7, 6), P(8, 7), P(6, 8)] {
-        if let Some(m) = Masonry::at(&s.scene, p, |_| true) {
+    for cell in [P(7, 6), P(8, 7), P(6, 8)] {
+        if let Some(m) = Masonry::at(&game.scene, cell, |_| true) {
             for uv in [[0.5, 0.5], [0.8, 0.8], [0.1, 0.7]] {
                 assert!(!m.stone(uv));
             }

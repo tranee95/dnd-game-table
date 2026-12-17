@@ -2,9 +2,11 @@
 //! the same way props do. Walls that touch share one contour: the line runs only where a wall
 //! meets something that is not a wall.
 
+mod masonry;
 use crate::grid::CellPos;
 use crate::scene::GateSide;
 use crate::scene::{CellKind, Scene};
+pub use masonry::Masonry;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WallAxis {
@@ -147,8 +149,9 @@ fn wall_outline_in(
                     .ok()
                     .zip(u32::try_from(y).ok())
                     .is_some_and(|(x, y)| {
-                        crate::construction::WallTrim::at(scene, CellPos::new(x, y), &visible)
-                            .is_none()
+                        let p = CellPos::new(x, y);
+                        crate::construction::WallTrim::at(scene, p, &visible).is_none()
+                            && Masonry::at(scene, p, &visible).is_none()
                     }))
     };
     let t = thickness;

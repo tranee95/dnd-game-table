@@ -40,6 +40,7 @@ pub(super) struct GmPointer {
     marks_for: Option<MarksKey>,
     tag_for: Option<String>,
     railing: Option<(CellPos, GateSide, bool)>,
+    opening: Option<table_core::construction::OpeningPlan>,
 }
 
 /// A tinted cell under the pointer.
@@ -129,7 +130,8 @@ pub(super) fn show_pointer(
     let seen = Some((cell, shift, size));
     let fresh =
         table.is_changed() || gm_view.is_changed() || pack.as_ref().is_some_and(Res::is_changed);
-    if fresh || state.seen != seen || state.look.is_none() {
+    let refresh = fresh || state.seen != seen || state.look.is_none();
+    if refresh {
         let info = menu_info(&table, pack.as_deref());
         let prop_size = pack
             .as_ref()
@@ -216,6 +218,44 @@ pub(super) fn show_pointer(
         }
         state.seen = seen;
     }
+    let mut update_opening = false;
+    if refresh {
+        let mut opening = None;
+        if table.session.tools.tool() == table_core::tools::ToolKind::Doors
+            && let Some(p) = cell
+            && let Some(look) = state.look.as_mut()
+        {
+            look.blocked.clear();
+            look.cells.clear();
+            match table.session.opening_plan(p) {
+                Ok(plan) => {
+                    let axis = match plan.axis {
+                        table_core::walls::WallAxis::Horizontal => {
+                            crate::tr!("горизонталь", "horizontal")
+                        }
+                        table_core::walls::WallAxis::Vertical => {
+                            crate::tr!("вертикаль", "vertical")
+                        }
+                    };
+                    let name = if plan.restore {
+                        crate::tr!("Снять проём", "Restore wall")
+                    } else {
+                        table.session.tools.mode().name()
+                    };
+                    look.tag = format!("{name} · {axis}");
+                    look.pointer = Pointer::Crosshair;
+                    opening = Some(plan);
+                }
+                Err(reason) => {
+                    reason.clone_into(&mut look.tag);
+                    look.pointer = Pointer::NotAllowed;
+                    look.blocked.push(p);
+                }
+            }
+        }
+        update_opening = opening != state.opening;
+        state.opening = opening;
+    }
     let Some(look) = state.look.clone() else {
         return;
     };
@@ -258,7 +298,11 @@ pub(super) fn show_pointer(
         table.session.tools.mode().rail(edge)?;
         Some((pos, edge, table.session.scene.supports_railing(pos, edge)))
     });
-    if state.marks_for != marks_for || gm_view.is_changed() || state.railing != railing {
+    if update_opening
+        || state.marks_for != marks_for
+        || gm_view.is_changed()
+        || state.railing != railing
+    {
         state.railing = railing;
         state.marks_for = marks_for;
         for entity in &marks {
@@ -294,6 +338,8 @@ pub(super) fn show_pointer(
                 ),
                 Transform::from_xyz(at.x, at.y, Z_MARK),
             ));
+        } else if let Some(plan) = &state.opening {
+            draw_opening(&mut commands, plan, window, view.fit(grid));
         } else {
             draw_marks(&mut commands, &look, window, view.fit(grid));
         }
@@ -384,6 +430,42 @@ fn where_it_goes(placement: Placement) -> &'static str {
             "нужно свободное место над землёй или водой",
             "requires clear space over ground or water"
         ),
+    }
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn draw_opening(
+    commands: &mut Commands,
+    plan: &table_core::construction::OpeningPlan,
+    window: &Window,
+    (px, left, top): (f32, f32, f32),
+) {
+    let mut mark = |p: CellPos, color, size| {
+        let x = left + (p.x as f32 + 0.5) * px - window.width() / 2.0;
+        let y = window.height() / 2.0 - top - (p.y as f32 + 0.5) * px;
+        commands.spawn((
+            PointerMark,
+            Sprite::from_color(color, size),
+            Transform::from_xyz(x, y, Z_MARK),
+        ));
+    };
+    for c in &plan.adjustments {
+        let color = if c.cell.kind == table_core::scene::CellKind::Wall {
+            tint(Mark::Paint(Paint::Wall))
+        } else {
+            tint(Mark::Place)
+        };
+        mark(c.pos, color, Vec2::splat(px));
+    }
+    let size = if plan.restore {
+        Vec2::splat(px)
+    } else if plan.axis == table_core::walls::WallAxis::Vertical {
+        Vec2::new(px * 0.26, px)
+    } else {
+        Vec2::new(px, px * 0.26)
+    };
+    for &p in &plan.leaves {
+        mark(p, Color::srgba(1.0, 0.76, 0.15, 0.9), size);
     }
 }
 

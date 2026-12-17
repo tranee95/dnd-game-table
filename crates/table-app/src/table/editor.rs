@@ -1,21 +1,19 @@
 //! Drawing the scene with the left mouse button on the GM map: the brush paints while the
-//! button is held (walls and doors one cell at a time), a rectangle or a room goes from where
+//! button is held (walls one cell at a time), a rectangle or a room goes from where
 //! the button went down to where it came up, a line joins points clicked one after another,
 //! the fill paints the clicked region at once. The pointer shows each stroke before it lands.
 
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 use table_core::edit::{
-    Paint, Tool, brush_radius, drag_cells, paint_material, paint_room_materials, place_door,
-    place_gate, place_window, remove_walls, room_cells, stroke_cells,
+    Paint, Tool, brush_radius, drag_cells, paint_material, paint_room_materials, remove_walls,
+    room_cells, stroke_cells,
 };
 use table_core::grid::{CellPos, GridSize};
 use table_core::menu::Command;
 use table_core::scene::Growth;
 use table_core::tools::ModeAction;
 use table_core::viewport::{GmMapView, GmZoom};
-
-use table_core::placement::refuse_walls;
 
 use super::gm_menu::GmMenu;
 use super::{GmView, Table, gm_map_view};
@@ -72,7 +70,6 @@ pub(super) fn grow_map(
             (held, true)
         }
         ModeAction::Terrain(_)
-        | ModeAction::Door { .. }
         | ModeAction::PlaceProp
         | ModeAction::PlaceEffect
         | ModeAction::PlaceLight => (pressed, false),
@@ -147,8 +144,7 @@ pub(super) fn draw_scene(
     mouse: Res<ButtonInput<MouseButton>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     menu: Res<GmMenu>,
-    pack: Option<Res<Pack>>,
-    time: Res<Time>,
+    mut opening: Local<Option<table_core::construction::OpeningPlan>>,
     mut cut_stroke: Local<table_core::edit::CutStroke>,
     mut table: ResMut<Table>,
 ) {
@@ -181,6 +177,17 @@ pub(super) fn draw_scene(
     if !held || mouse.just_pressed(MouseButton::Left) {
         cut_stroke.reset();
     }
+    if table.session.tools.tool() == table_core::tools::ToolKind::Doors {
+        super::building::opening_input(
+            &mut table,
+            &mouse,
+            &mut opening,
+            cell.filter(|_| window.focused && !menu.blocks_mouse()),
+            library.as_deref(),
+        );
+        return;
+    }
+    *opening = None;
     // A brush stroke that leaves the map starts afresh when it comes back, so no stray line
     // joins where it left and where it came in.
     if (!held || cell.is_none()) && table.session.brush_last.is_some() {
@@ -219,43 +226,13 @@ pub(super) fn draw_scene(
         }
         return;
     }
-    // Walls never go through props that stand on the floor: a stroke is checked against
-    // the scene as it was, and the cells it could not take flash red.
-    let checks_wall = matches!(
-        table.session.tools.mode().spec().action,
-        ModeAction::Door { .. } | ModeAction::Gate | ModeAction::Window
-    );
-    let before = (checks_wall
-        && pack.is_some()
-        && (held || mouse.just_released(MouseButton::Left))
-        && !table.session.scene.objects().is_empty())
-    .then(|| table.session.scene.clone());
-    'draw: {
-        if draw_by_mode(
-            &mut table,
-            cell,
-            mouse.just_pressed(MouseButton::Left),
-            held,
-        ) {
-            break 'draw;
-        }
+    if !draw_by_mode(
+        &mut table,
+        cell,
+        mouse.just_pressed(MouseButton::Left),
+        held,
+    ) {
         draw_with_tool(&mut table, &mouse, cell, cursor, &view, &mut cut_stroke);
-    }
-    if let (Some(before), Some(pack)) = (before, pack.as_deref()) {
-        let refused = refuse_walls(
-            &before,
-            &mut table.bypass_change_detection().session.scene,
-            &pack.def.props,
-        );
-        if !refused.is_empty() {
-            let now = time.elapsed_secs_f64();
-            let flash = &mut table.session.refused;
-            if now - flash.1 > REFUSED_FLASH {
-                flash.0.clear();
-            }
-            flash.0.extend(refused);
-            flash.1 = now;
-        }
     }
 }
 
@@ -355,20 +332,6 @@ fn draw_by_mode(
     let action = table.session.tools.mode().spec().action;
     let grid = table.session.scene.grid();
     match (action, cell) {
-        (ModeAction::Door { secret }, Some(cell)) if pressed => {
-            // Anything but a wall is left alone: a door only goes into a wall.
-            place_door(&mut table.session.scene, cell, secret);
-            return true;
-        }
-        (ModeAction::Gate | ModeAction::Window, Some(cell)) if pressed => {
-            let place = if action == ModeAction::Gate {
-                place_gate
-            } else {
-                place_window
-            };
-            place(&mut table.session.scene, cell);
-            return true;
-        }
         (ModeAction::RemoveSpell, Some(cell)) if pressed => {
             super::apply(table, None, Command::RemoveSpellAt(cell));
             return true;
@@ -390,15 +353,9 @@ fn draw_by_mode(
             }
             return true;
         }
-        (
-            ModeAction::Door { .. }
-            | ModeAction::Gate
-            | ModeAction::Window
-            | ModeAction::RemoveSpell
-            | ModeAction::RemoveWalls
-            | ModeAction::LightZone(_),
-            _,
-        ) => return true,
+        (ModeAction::RemoveSpell | ModeAction::RemoveWalls | ModeAction::LightZone(_), _) => {
+            return true;
+        }
         _ => {}
     }
     false
