@@ -254,3 +254,21 @@ fn changing_only_the_finish_redraws_both_maps_without_relighting() {
     assert!(undo.tiles && undo.gm_map);
     assert!(!s.scene.wall_geometry()[&P(2, 2)].rounded);
 }
+
+#[test]
+fn visible_ring_continues_between_diagonal_stones_without_covering_a_base() {
+    use table_core::construction::WallTrim;
+    let mut s = game(Mode::WallRoom);
+    s.set_wall_shape(WallShape::Circle);
+    drag(&mut s, (7, 7), (12, 7));
+    // A diagonal pinch between (9,2) and (10,3).
+    let p = P(10, 2);
+    assert_eq!(s.scene.cell(p).unwrap().kind, CellKind::Void);
+    let arc = WallTrim::at(&s.scene, p, |_| true).unwrap();
+    assert!(arc.cut([0.01, 0.99]));
+    assert!(!arc.cut([0.2, 0.8]));
+    assert!(WallTrim::at(&s.scene, p, |cell| cell == p).is_none());
+    let gap = P(9, 2);
+    table_core::edit::remove_walls(&mut s.scene, &[gap]);
+    assert!(WallTrim::at(&s.scene, gap, |_| true).is_none());
+}
