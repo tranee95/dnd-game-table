@@ -309,3 +309,27 @@ fn a_turn_has_the_same_cells_in_reverse_and_does_not_narrow() {
         }
     }
 }
+
+#[test]
+fn joined_tower_roof_does_not_expose_ground_inside_the_passage() {
+    use table_core::render::RoofTile;
+    let mut s = game();
+    s.set_wall_shape(WallShape::Circle);
+    draw(&mut s, (4, 4), (8, 4));
+    corridor(&mut s, 2);
+    draw(&mut s, (5, 4), (11, 8));
+    draw(&mut s, (17, 8), (17, 8));
+    s.cancel_wall_gesture();
+    s.set_wall_shape(WallShape::Rectangle);
+    s.apply(None, Command::SetMode(Mode::WallRoom));
+    draw(&mut s, (17, 6), (21, 11));
+    let roof = s.scene.roof_cells();
+    for p in [P(7, 7), P(9, 6)] {
+        let tile = RoofTile::at(&s.scene, roof, p, |_| true).unwrap();
+        for u in [0.02, 0.98] {
+            for v in [0.02, 0.98] {
+                assert!(tile.profile.contains([u, v]), "{p:?} {u} {v}");
+            }
+        }
+    }
+}
