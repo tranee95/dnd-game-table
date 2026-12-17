@@ -169,3 +169,77 @@ fn diagonals_keep_a_continuous_grain_and_never_cover_a_free_base() {
         }
     }
 }
+
+#[test]
+fn straight_run_meeting_a_tower_keeps_the_arc_and_visible_joint_only() {
+    let mut s = game();
+    s.set_wall_shape(WallShape::Circle);
+    draw(&mut s, Mode::WallRoom, (8, 8), (13, 8));
+    let original = s.scene.clone();
+    let contact = P(13, 8);
+    draw(&mut s, Mode::WallLine, (13, 8), (18, 8));
+    assert_eq!(
+        s.scene.wall_geometry()[&contact],
+        original.wall_geometry()[&contact]
+    );
+    let before = Masonry::at(&original, contact, |_| true).unwrap();
+    assert_eq!(Masonry::at(&s.scene, contact, |p| p.x <= 13), Some(before));
+    assert_ne!(Masonry::at(&s.scene, contact, |_| true), Some(before));
+    s.apply(None, Command::SetMode(Mode::Door));
+    assert!(s.opening_plan(contact).is_err());
+}
+
+#[test]
+fn fitted_gate_tracks_growth_survives_a_campaign_roundtrip_and_preserves_a_nearby_edit() {
+    use table_core::campaign::Campaign;
+    let mut s = diagonal();
+    s.apply(None, Command::SetMode(Mode::Gate));
+    let plan = s.opening_plan(P(7, 7)).unwrap();
+    s.commit_opening(&plan, None).unwrap();
+    draw(&mut s, Mode::WallLine, (0, 0), (-2, -1));
+    let changed = Cell {
+        kind: CellKind::Floor,
+        look: 3,
+        ..Cell::default()
+    };
+    s.scene.set_cell(P(11, 7), changed).unwrap();
+    let mut campaign = Campaign::new("Gates");
+    let id = campaign.add_scene_copy(&s.scene, None);
+    let mut loaded = campaign_from_ron(&campaign_to_ron(&campaign).unwrap()).unwrap();
+    let scene = loaded.scene_mut(id).unwrap();
+    assert!(scene.restore_wall(P(9, 8)));
+    assert_eq!(scene.cell(P(11, 7)), Some(changed));
+    assert_eq!(scene.cell(P(9, 8)).unwrap().look, 3);
+}
+
+#[test]
+fn deleting_a_fitted_opening_does_not_serialize_orphaned_restore_data() {
+    let mut s = diagonal();
+    let p = P(7, 7);
+    s.apply(None, Command::SetMode(Mode::Door));
+    let plan = s.opening_plan(p).unwrap();
+    s.commit_opening(&plan, None).unwrap();
+    table_core::edit::remove_walls(&mut s.scene, &[p]);
+    assert!(!scene_to_ron(&s.scene).unwrap().contains("seats:"));
+}
+
+#[test]
+fn any_available_gate_on_a_round_wall_keeps_the_closed_room_sealed() {
+    use table_core::edit::room_cells;
+    let mut s = game();
+    s.set_wall_shape(WallShape::Circle);
+    draw(&mut s, Mode::WallRoom, (9, 9), (14, 9));
+    s.apply(None, Command::SetMode(Mode::Gate));
+    let original = s.scene.clone();
+    let mut tested = 0;
+    for &p in original.wall_geometry().keys() {
+        if let Ok(plan) = s.opening_plan(p) {
+            s.commit_opening(&plan, None).unwrap();
+            let room = room_cells(&s.scene, P(9, 9), false);
+            assert!(!room.contains(&P(0, 0)), "{p:?}");
+            s.apply(None, Command::Undo);
+            tested += 1;
+        }
+    }
+    assert!(tested >= 8);
+}

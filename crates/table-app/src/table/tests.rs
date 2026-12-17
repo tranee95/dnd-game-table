@@ -2842,3 +2842,73 @@ fn regular_editor_builds_only_on_release_and_discards_unfocused_drags() {
         }
     }
 }
+
+#[test]
+fn gate_mouse_release_places_both_leaves_once_and_escape_cancels() {
+    let (mut app, window) = editor();
+    app.init_resource::<Time>().add_systems(
+        Update,
+        (
+            super::begin_edit,
+            super::editor::grow_map,
+            super::editor::draw_scene,
+            super::finish_edit,
+        )
+            .chain()
+            .after(input::place_on_click),
+    );
+    let mut original = Scene::new("Gate", GridSize::new(18, 16).unwrap(), ThemeId(0));
+    for x in 1..12 {
+        original
+            .set_cell(
+                CellPos::new(x, 6),
+                Cell {
+                    kind: CellKind::Wall,
+                    ..Cell::default()
+                },
+            )
+            .unwrap();
+    }
+    let mut table = app.world_mut().resource_mut::<Table>();
+    super::open_scene(&mut table, original.clone());
+    table.session.apply(None, Command::SetMode(Mode::Gate));
+    let view = super::gm_map_view(
+        app.world().get::<Window>(window).unwrap(),
+        app.world().resource::<GmView>(),
+    );
+    let (pitch, x, y) = view.fit(original.grid());
+    let mut w = app.world_mut().get_mut::<Window>(window).unwrap();
+    w.focused = true;
+    w.set_cursor_position(Some(Vec2::new(x + 5.5 * pitch, y + 6.5 * pitch)));
+    for cancel in [true, false] {
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        assert_eq!(app.world().resource::<Table>().session.scene, original);
+        if cancel {
+            let _ = app.world_mut().resource_mut::<Table>().session.escape();
+        }
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        let mut table = app.world_mut().resource_mut::<Table>();
+        if !cancel {
+            for col in [5, 6] {
+                assert!(matches!(
+                    table.session.scene.cell(CellPos::new(col, 6)).unwrap().kind,
+                    CellKind::GateLeaf { .. }
+                ));
+            }
+            table.session.apply(None, Command::Undo);
+        }
+        assert_eq!(table.session.scene, original);
+    }
+}
