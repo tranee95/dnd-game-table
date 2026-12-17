@@ -140,7 +140,14 @@ pub fn surface(tower: Tower, scene: &Scene, x: f32, y: f32) -> Surface {
     let fy = y.fract() - 0.5;
     let local = (fx * fx + fy * fy).sqrt();
     let door = tower.door();
-    let arc = dx < r - 0.5 || (dx < r + 0.5 && dy.abs() > 1.5);
+    // With a solid entrance (also a secret door in the public projection),
+    // keep the circular course through the junction. The approach meets its outside.
+    let arc = dx < r - 0.5
+        || (dx < r + 0.5 && dy.abs() > 1.5)
+        || (radial <= 0.48
+            && scene
+                .cell(door)
+                .is_some_and(|cell| cell.kind == CellKind::Wall));
     let (mut depth, uv) = if arc {
         let mut depth = 0.48 - radial.abs();
         // A removed stone must leave an actual hole at that grid position.
