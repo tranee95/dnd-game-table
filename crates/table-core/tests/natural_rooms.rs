@@ -201,3 +201,90 @@ fn a_natural_edge_has_a_ground_backing_only_where_terrain_is_visible() {
     let inside = RoofTile::at(&scene, scene.roof_cells(), P(9, 6), |_| true).unwrap();
     assert_eq!(inside.ground, None);
 }
+
+#[test]
+fn rim_and_shadow_follow_visible_exterior_without_leaking_across_fog_or_cuts() {
+    use table_core::render::RoofTile;
+    let mut scene = natural_rectangle();
+    let p = P(4, 6);
+    let outside = P(3, 6);
+    let paint = |q, visible: fn(CellPos) -> bool| {
+        let (_, patch) = RoofTile::paint_at(&scene, scene.roof_cells(), q, visible)?;
+        let mut pixels = vec![156; 32 * 32 * 4];
+        patch?.paint(&mut pixels, 32);
+        Some(pixels)
+    };
+    let rim = paint(p, |_| true).unwrap();
+    assert_eq!(paint(p, |_| true).unwrap(), rim);
+    assert!(
+        rim.as_chunks::<4>()
+            .0
+            .iter()
+            .any(|px| px[3] > 0 && px[3] < 245)
+    );
+    assert!(rim.as_chunks::<4>().0.iter().any(|px| px[3] == 255));
+    let shadow = paint(outside, |_| true).unwrap();
+    assert!(
+        shadow
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|px| px[3] > 0 && px[3] < 255)
+    );
+    assert!(shadow.as_chunks::<4>().0.iter().any(|px| px[3] == 0));
+    assert!(paint(outside, |q| q.x < 4).is_none());
+    assert!(
+        paint(p, |q| q.x >= 4)
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|px| px[3] == 255)
+    );
+    assert!(
+        paint(P(9, 6), |_| true)
+            .unwrap()
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|px| px[3] == 255)
+    );
+    assert!(!scene.roof_cells().contains(&outside));
+    scene.edit_roof(0, p, RoofEdit::RemoveCell);
+    assert!(RoofTile::paint_at(&scene, scene.roof_cells(), p, |_| true).is_none());
+    scene.edit_roof(0, P(9, 6), RoofEdit::Finish(RoofMaterial::Slate));
+    assert!(
+        RoofTile::paint_at(&scene, scene.roof_cells(), P(6, 6), |_| true)
+            .unwrap()
+            .1
+            .is_none()
+    );
+}
+
+#[test]
+fn different_natural_surfaces_mix_only_along_the_visible_join() {
+    use table_core::render::RoofTile;
+    let mut s = game();
+    s.wall_control(C::Kind(RoomKind::Natural));
+    draw(&mut s, (2, 2), (11, 11));
+    s.scene
+        .edit_roof(0, P(6, 6), RoofEdit::Finish(RoofMaterial::Grass));
+    draw(&mut s, (12, 2), (21, 11));
+    let render = |scene: &Scene, visible: fn(CellPos) -> bool| {
+        let (_, patch) = RoofTile::paint_at(scene, scene.roof_cells(), P(12, 6), visible).unwrap();
+        let mut pixels = vec![150; 32 * 32 * 4];
+        patch.unwrap().paint(&mut pixels, 32);
+        pixels
+    };
+    let joined = render(&s.scene, |_| true);
+    let hidden = render(&s.scene, |p| p.x >= 12);
+    s.scene
+        .edit_roof(0, P(6, 6), RoofEdit::Finish(RoofMaterial::Rock));
+    let uniform = render(&s.scene, |_| true);
+    assert_eq!(hidden, render(&s.scene, |p| p.x >= 12));
+    assert!(joined != uniform);
+    for row in 0..32 {
+        let mid = (row * 32 + 16) * 4;
+        assert_eq!(&joined[mid..mid + 4], &uniform[mid..mid + 4]);
+    }
+}
