@@ -766,7 +766,7 @@ mod tests {
     }
 
     #[test]
-    fn walls_draw_freehand_lines_rooms_and_remove() {
+    fn walls_draw_freehand_lines_rooms_corridors_and_remove() {
         let names: Vec<&str> = ToolKind::Walls.modes().iter().map(|m| m.name()).collect();
         assert_eq!(
             names,
@@ -774,6 +774,7 @@ mod tests {
                 "Произвольная стена",
                 "Линия по точкам",
                 "Комната",
+                "Коридор",
                 "Убрать стену"
             ]
         );
