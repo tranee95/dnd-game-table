@@ -25,7 +25,7 @@
 
 ### Реестр сцен
 
-При первом запуске 8.2.0a в стандартную библиотеку добавляются 37 карт. Среди них 32 карты восьми биомов и пять трёхуровневых крепостей. Ищите последние по тегу `#Крепости`. В «Крепости у старого колодца» все этажи уже раскрыты игрокам. Закройте шторку перед открытием, если хотите сначала настроить туман.
+При первом запуске 8.2.1a в стандартную библиотеку добавляются 37 карт. Среди них 32 карты восьми биомов и пять трёхуровневых крепостей. Ищите последние по тегу `#Крепости`. В «Крепости у старого колодца» все этажи уже раскрыты игрокам. Закройте шторку перед открытием, если хотите сначала настроить туман.
 
 Обновление сохраняет ваши сцены и прежние стартовые карты. Вручную выбранная папка данных не пополняется автоматически. Чтобы перенести туда карту, в настройках выберите **Папка по умолчанию**, перезапустите игру и скопируйте нужный файл `.ron` из папки `Сцены`. Затем вернитесь в свою библиотеку и нажмите **Импорт…**.
 
@@ -69,7 +69,7 @@
 
 **Пересечение помещений.** Наведите указатель на значок, чтобы увидеть подсказку. В режиме **Комната** по умолчанию включена галочка **Убирать стены при пересечении**. Нарисуйте вторую комнату поверх части первой, чтобы получить общее помещение. Чтобы оставить перегородку, снимите галочку перед рисованием. Для комнаты без пола отключите **Создать пол**.
 
-**Проходы.** Для соединения раздельных комнат выберите **Коридор**, укажите ширину и проведите проход от одной комнаты до другой. На замощённой местности боковые стены достраиваются автоматически. Для проёма на этаж ниже используйте **Убрать пол**.
+**Проходы.** Для соединения раздельных комнат выберите **Коридор**, укажите ширину и проведите проход от одной комнаты до другой. Мастер видит всю ширину прохода до отпускания кнопки мыши. Снаружи коридор получает пол и боковые стены даже на мощении. Внутри комнат сохраняется имеющийся пол, боковые стены не добавляются. Продолжайте от последней точки или нажмите `Esc`, чтобы закончить. Для проёма на этаж ниже используйте **Убрать пол**.
 
 **Предпросмотр и отмена.** Черновик виден только мастеру. При конфликте с предметом, лестницей или существующим проёмом измените границы по подсказке. `Esc` отменяет черновик, а в режиме линии или коридора завершает цепочку. Уже построенные участки отменяются через `Ctrl+Z`. Чтобы сменить покрытие со стороны верхнего этажа, щёлкните правой кнопкой по видимой крыше и выберите материал. Для природных укрытий доступны **Скала**, **Земля** и **Трава**.
 
@@ -105,7 +105,7 @@
 
 ### Сохранения и диагностика
 
-Перед обновлением закройте игру и скопируйте всю выбранную папку данных. Версия 8.2.0a читает сцены и кампании 8.1.0a. При сохранении, включая автосохранение, используются формат 18 для сцен и 23 для кампаний. Чтобы вернуться к 8.1.0a, используйте копию данных, сделанную до обновления.
+Перед обновлением закройте игру и скопируйте всю выбранную папку данных. Версия 8.2.1a читает сцены и кампании 8.1.0a и 8.2.0a. При сохранении, включая автосохранение, используются формат 18 для сцен и 23 для кампаний. Чтобы вернуться к 8.1.0a, используйте копию данных, сделанную до обновления.
 
 - `Ctrl+S` или **Файл → Сохранить сцену** сохраняет изменения. Приложение автосохраняет правки и пытается сохранить сцену при выходе. `Ctrl+Z` отменяет до 30 завершённых правок текущей сцены. Движение кисти с зажатой кнопкой считается одной правкой.
 - В папке **Документы → DnD Table** каталог `Сцены` хранит сцены RON, `Сцены/trash` — удалённые сцены, `Сцены/palette-favorites.txt` — избранное, `Кампании` — кампании. Для переноса или резервной копии закройте приложение и скопируйте папку `DnD Table`.
@@ -137,7 +137,7 @@ The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 
 ### Scene library
 
-The first launch of 8.2.0a adds 37 maps to the default library. You get 32 maps across eight biomes and five three-level keeps. Search for `#Keeps` to find the latter. Old Well Keep starts with all floors revealed. Close the curtain before opening it if you want to set up fog first.
+The first launch of 8.2.1a adds 37 maps to the default library. You get 32 maps across eight biomes and five three-level keeps. Search for `#Keeps` to find the latter. Old Well Keep starts with all floors revealed. Close the curtain before opening it if you want to set up fog first.
 
 Updating preserves your scenes and earlier starter maps. Custom data folders do not receive the collection automatically. To transfer a map, select **Default folder** in settings, restart the game and copy its `.ron` file from the `Сцены` directory. Switch back to your library and choose **Import…**.
 
@@ -181,7 +181,7 @@ In the **Light** tool, the Scene button shows the current ambient light level. C
 
 **Overlapping rooms.** Hover over an icon for a description. In **Room** mode, **Remove walls where rooms overlap** is on by default. Draw a room over part of another to join them. Clear the checkbox before drawing to keep the partition. Turn off **Add floor** to draw just the walls.
 
-**Passages.** Choose **Corridor**, set the width and draw from one room to another. Side walls are added automatically even over paving. Use **Cut floor** for an opening to the level below.
+**Passages.** Choose **Corridor**, set the width and draw from one room to another. The GM sees the full width before releasing the mouse button. Outside, corridors get a floor and side walls even over paving. Inside rooms, existing floors stay in place and no side walls are added. Continue from the last point or press `Esc` to finish. Use **Cut floor** for an opening to the level below.
 
 **Preview and undo.** Only the GM sees the draft. If a prop, stair or opening conflicts with the plan, use the hint to adjust its outline. `Esc` cancels a draft or ends a line or corridor chain. Undo completed sections with `Ctrl+Z`. To change a roof finish, right-click the visible roof from the floor above and choose a material. Natural finishes include **Rock**, **Earth** and **Grass**.
 
@@ -217,7 +217,7 @@ Templates include Fireball, Darkness, Fog Cloud, Stinking Cloud, Spirit Guardian
 
 ### Saves and diagnostics
 
-Before updating, close the game and back up the entire data folder selected in settings. Version 8.2.0a reads scenes and campaigns from 8.1.0a. Saving, including autosave, writes scene format 18 and campaign format 23. To go back to 8.1.0a, use the backup made before updating.
+Before updating, close the game and back up the entire data folder selected in settings. Version 8.2.1a reads scenes and campaigns from 8.1.0a and 8.2.0a. Saving, including autosave, writes scene format 18 and campaign format 23. To go back to 8.1.0a, use the backup made before updating.
 
 - Save with `Ctrl+S` or **Файл → Сохранить сцену** (File → Save Scene). The editor autosaves and attempts to save on exit. `Ctrl+Z` undoes up to 30 completed edits in the current scene. One held-button brush stroke counts as one edit.
 - The **Documents → DnD Table** folder contains `Сцены` (RON scenes), `Сцены/trash` (deleted scenes), `Сцены/palette-favorites.txt` (favorites) and `Кампании` (campaigns). Close the app and copy the `DnD Table` folder to back up or move all of this data.
