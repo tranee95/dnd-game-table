@@ -67,6 +67,28 @@ fn paved() -> Session {
 }
 
 #[test]
+fn drawing_buttons_have_compact_hit_targets_and_descriptive_hover_text() {
+    let mut s = game();
+    for mode in [
+        Mode::WallRoom,
+        Mode::WallCorridor,
+        Mode::Door,
+        Mode::TerrainRect,
+    ] {
+        s.wall_control(C::Mode(mode));
+        for shape in [WallShape::Rectangle, WallShape::Cave, WallShape::Polygon] {
+            s.set_wall_shape(shape);
+            let row = s.wall_controls(960., 25.);
+            assert!(row.iter().any(|b| b.selected));
+            for b in row {
+                assert!((26.0..=36.0).contains(&b.rect.w), "{b:?}");
+                assert!(b.label.chars().count() >= 12, "{b:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn room_toolbar_keeps_the_floor_switch_and_leaves_connections_to_corridors() {
     let mut s = game();
     for shape in [
