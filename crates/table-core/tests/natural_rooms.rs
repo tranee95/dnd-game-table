@@ -288,3 +288,39 @@ fn different_natural_surfaces_mix_only_along_the_visible_join() {
         assert_eq!(&joined[mid..mid + 4], &uniform[mid..mid + 4]);
     }
 }
+
+fn light_samples(material: RoofMaterial, positions: &[CellPos]) -> Vec<u8> {
+    use table_core::render::RoofTile;
+    let mut scene = natural_rectangle();
+    scene.edit_roof(0, P(9, 6), RoofEdit::Finish(material));
+    let mut samples = Vec::new();
+    for &pos in positions {
+        let (_, patch) = RoofTile::paint_at(&scene, scene.roof_cells(), pos, |_| true).unwrap();
+        let mut pixels = vec![128; 32 * 32 * 4];
+        patch.unwrap().paint(&mut pixels, 32);
+        samples.extend(pixels.as_chunks::<4>().0.iter().map(|px| px[1]));
+    }
+    samples
+}
+
+#[test]
+fn rock_and_sand_have_lit_and_shaded_slopes_beyond_the_outer_rim() {
+    let sum = |m, points: &[CellPos]| {
+        light_samples(m, points)
+            .into_iter()
+            .map(u32::from)
+            .sum::<u32>()
+    };
+    for m in [RoofMaterial::Rock, RoofMaterial::Earth] {
+        let lit = sum(m, &[P(5, 6), P(6, 6), P(9, 3), P(9, 4)]);
+        let dark = sum(m, &[P(15, 6), P(14, 6), P(9, 10), P(9, 9)]);
+        assert!(lit > dark + 18 * 4096, "{m:?} {lit} {dark}");
+    }
+}
+
+#[test]
+fn crowns_cast_shadows_between_sunlit_foliage_even_far_inside_a_forest() {
+    let mut green = light_samples(RoofMaterial::Grass, &[P(8, 6), P(9, 6), P(10, 6), P(11, 6)]);
+    green.sort_unstable();
+    assert!(green[3800] > green[300] + 55);
+}

@@ -324,6 +324,19 @@ fn joined_tower_roof_does_not_expose_ground_inside_the_passage() {
     s.apply(None, Command::SetMode(Mode::WallRoom));
     draw(&mut s, (17, 6), (21, 11));
     let roof = s.scene.roof_cells();
+    let seam = |visible: fn(CellPos) -> bool| {
+        RoofTile::at(&s.scene, roof, P(8, 5), visible)
+            .unwrap()
+            .profile
+    };
+    let join = seam(|_| true);
+    assert!(
+        join.contains([0.98, 0.9]),
+        "{join:?} {:?}",
+        RoofTile::at(&s.scene, roof, P(9, 5), |_| true)
+    );
+    assert!(!join.contains([0.999, 0.05]));
+    assert!(!seam(|q| q != P(9, 5)).contains([0.98, 0.9]));
     for p in [P(7, 7), P(9, 6)] {
         let tile = RoofTile::at(&s.scene, roof, p, |_| true).unwrap();
         for u in [0.02, 0.98] {
