@@ -65,6 +65,8 @@ mod terrain;
 mod tests;
 #[cfg(debug_assertions)]
 mod wall_capture;
+#[cfg(debug_assertions)]
+mod watchwell;
 mod window;
 
 use self::draw::{
@@ -127,6 +129,8 @@ impl Plugin for TablePlugin {
             geometry_pilot::install(app);
         } else if std::env::args_os().any(|arg| arg == "--wall-editor-capture") {
             wall_capture::install(app);
+        } else if std::env::args_os().any(|arg| arg == "--watchwell-capture") {
+            watchwell::install(app);
         }
         // Reuse a system font's identity while live labels still hold its data.
         // Bevy keys glyph atlas textures by that identity.

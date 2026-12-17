@@ -260,3 +260,104 @@ fn reopening_an_outdoor_entrance_still_works_after_adding_a_basement() {
             .unwrap();
     }
 }
+
+#[test]
+fn keep_routes_respect_gates_props_and_the_bend_into_the_mine() {
+    let pack = keep::catalog();
+    let mut gm = keep::session(loaded(&keep::build(&pack)));
+    let (road, court) = (P(16, 20), P(16, 11));
+    assert_eq!(route(&mut gm, Some(&pack), road, court), 0);
+    for leaf in [GATE, P(17, 16)] {
+        assert!(gm.scene.toggle_door(leaf).unwrap());
+        assert!(route(&mut gm, Some(&pack), road, court) > 0);
+        assert!(gm.route.contains(&GATE) || gm.route.contains(&P(17, 16)));
+        assert!(!gm.scene.toggle_door(leaf).unwrap());
+    }
+    for end in [P(6, 6), P(29, 6)] {
+        assert!(route(&mut gm, Some(&pack), court, end) > 0);
+        assert_eq!(gm.route.last(), Some(&end));
+        assert!(!gm.route.contains(&P(15, 11)));
+    }
+    for (entry, end) in [(P(6, 14), P(6, 17)), (P(26, 19), P(29, 16))] {
+        assert_eq!(route(&mut gm, Some(&pack), road, end), 0);
+        assert!(gm.scene.toggle_door(entry).unwrap());
+        assert!(route(&mut gm, Some(&pack), road, end) > 0);
+        assert!(gm.route.contains(&entry));
+    }
+}
+
+#[test]
+fn stair_routes_light_and_floor_projection_survive_reload() {
+    use table_core::scene::BalconyEdge;
+    let pack = keep::catalog();
+    let mut gm = keep::session(loaded(&keep::build(&pack)));
+    for (floor, p) in [(1, P(19, 6)), (2, P(19, 13))] {
+        gm.apply(None, Command::ClearRoute);
+        gm.select_floor(0);
+        gm.apply(Some(&pack), Command::RoutePoint(p));
+        gm.select_floor(floor);
+        gm.apply(Some(&pack), Command::RoutePoint(p));
+        assert_eq!(gm.route_feet(), 30);
+        assert_eq!(gm.table_floor(), 0);
+    }
+    let landing = P(19, 13);
+    assert!(route(&mut gm, Some(&pack), landing, P(6, 6)) > 0);
+    assert!(TavernView::new(&gm.scene, 2).active_surface(P(6, 6)));
+    assert!(TavernView::new(&gm.scene, 0).active_surface(P(6, 6)));
+    assert_eq!(
+        light_with_casts(&gm.scene, &[]).get(landing),
+        LightLevel::Dim
+    );
+    gm.apply(None, Command::ToggleStair(landing));
+    assert_eq!(
+        light_with_casts(&gm.scene, &[]).get(landing),
+        LightLevel::Dark
+    );
+    gm.select_floor(1);
+    gm.show_selected_floor();
+    assert_eq!(gm.table_floor(), 1);
+    let view = TavernView::new(&gm.scene, gm.table_floor());
+    for pos in [P(6, 6), P(6, 17), P(29, 6), P(29, 16)] {
+        assert!(view.roof_at(pos), "{pos:?}");
+    }
+    for pos in [P(15, 6), P(16, 6), P(15, 11), P(16, 19)] {
+        assert_eq!(view.source_floor(pos), 0);
+        assert!(!view.roof_at(pos));
+        assert!(view.lower_revealed(pos));
+    }
+    for x in 15..=16 {
+        let rail = P(x, 7);
+        assert!(view.active_surface(rail));
+        assert_eq!(
+            view.active().balcony()[&rail].edges[0],
+            Some(BalconyEdge::IronRailing)
+        );
+    }
+}
+
+#[test]
+fn secret_in_a_curve_restores_the_whole_player_view_even_in_partial_fog() {
+    let pack = keep::catalog();
+    let mut gm = keep::session(loaded(&keep::build(&pack)));
+    for pos in [SECRET, P(26, 19)] {
+        assert!(gm.scene.restore_wall(pos));
+        let mut wall = gm.scene.clone();
+        gm.apply(Some(&pack), Command::SetMode(Mode::SecretDoor));
+        let plan = gm.opening_plan_with_pack(pos, Some(&pack)).unwrap();
+        gm.commit_opening_with_pack(&plan, None, Some(&pack))
+            .unwrap();
+        gm.scene = loaded(&gm.scene);
+        assert_eq!(wall.table_view(), gm.scene.table_view());
+        let grid = wall.grid();
+        for scene in [&mut wall, &mut gm.scene] {
+            scene
+                .fog_mut()
+                .set_revealed(grid, P(pos.x, pos.y - 1), false);
+        }
+        assert_eq!(wall.table_view(), gm.scene.table_view());
+        assert!(gm.scene.toggle_door(pos).unwrap());
+        assert_ne!(wall.table_view(), gm.scene.table_view());
+        assert!(gm.scene.restore_wall(pos));
+        assert_eq!(gm.scene, wall);
+    }
+}
