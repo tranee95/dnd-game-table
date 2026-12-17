@@ -73,12 +73,16 @@ fn gesture(
         begin(&mut table, &mut screen, &mut view);
     }
     if *frame >= 456 {
-        if matches!(*frame, 456 | 502 | 558) {
+        if matches!(*frame, 456 | 502 | 558 | 620 | 720) {
             begin(&mut table, &mut screen, &mut view);
             view.grid = false;
             script.0 = None;
         }
-        areas(*frame, &mut table);
+        if *frame >= 620 {
+            operations(*frame, &mut table);
+        } else {
+            areas(*frame, &mut table);
+        }
         return;
     }
     if *frame >= 384 {
@@ -212,7 +216,18 @@ fn capture(
         584 => "points",
         598 => "terrain-preview",
         612 => "terrain",
-        628.. if pending.is_empty() => {
+        630 => "base-room",
+        644 => "build-overlap",
+        660 => "merge-preview",
+        672 => "merged",
+        688 => "subtract-preview",
+        700 => "courtyard",
+        714 => "courtyard-roof",
+        734 => "before-corridor",
+        748 => "corridor-preview",
+        762 => "corridor",
+        778 => "corridor-roof",
+        792.. if pending.is_empty() => {
             if s.scene.at_floor(0).wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
@@ -235,6 +250,82 @@ fn capture(
         commands
             .spawn(camera)
             .observe(save_to_disk(format!("target/qa/editor-{label}-{name}.png")));
+    }
+}
+
+fn operations(frame: u32, table: &mut Table) {
+    use table_core::construction::{
+        RoomOperation, WallControl,
+        WallEvent::{Move, Press, Release},
+    };
+    let s = &mut table.session;
+    let draw = |s: &mut table_core::session::Session, a, b| {
+        s.wall_event(Press(a), None);
+        s.wall_event(Release(b), None);
+    };
+    match frame {
+        620 => {
+            s.set_wall_shape(WallShape::Rectangle);
+            s.wall_control(WallControl::Operation(RoomOperation::Build));
+            if !s.creating_room_floor() {
+                s.wall_control(WallControl::Floor);
+            }
+            s.wall_theme = Some(ThemeId(0));
+            s.wall_look = 0;
+            s.set_room_floor(ThemeId(0), 0);
+            draw(s, (1, 1), (12, 11));
+        }
+        636 => {
+            s.set_room_floor(ThemeId(2), 0);
+            draw(s, (8, 3), (20, 9));
+        }
+        650 => {
+            s.apply(None, Command::Undo);
+            s.wall_control(WallControl::Operation(RoomOperation::Merge));
+            s.wall_event(Press((8, 3)), None);
+            s.wall_event(Move((20, 9)), None);
+        }
+        666 => {
+            s.wall_event(Release((20, 9)), None);
+        }
+        678 => {
+            s.wall_control(WallControl::Operation(RoomOperation::Subtract));
+            s.wall_event(Press((4, 4)), None);
+            s.wall_event(Move((9, 8)), None);
+        }
+        694 => {
+            s.wall_event(Release((9, 8)), None);
+        }
+        705 | 769 => {
+            let _ = s.try_add_floor_above("Upper", |_| Ok::<(), ()>(()));
+            s.show_selected_floor();
+            s.show_lower_floor = false;
+        }
+        720 => {
+            s.wall_control(WallControl::Operation(RoomOperation::Build));
+            if !s.creating_room_floor() {
+                s.wall_control(WallControl::Floor);
+            }
+            s.set_room_floor(ThemeId(0), 0);
+            s.set_wall_shape(WallShape::Circle);
+            draw(s, (4, 4), (8, 4));
+            s.set_wall_shape(WallShape::Cave);
+            s.wall_theme = Some(ThemeId(5));
+            draw(s, (13, 4), (21, 12));
+            s.wall_control(WallControl::Mode(Mode::WallCorridor));
+            s.wall_control(WallControl::Width(2));
+            s.wall_theme = Some(ThemeId(0));
+        }
+        740 => {
+            draw(s, (5, 4), (5, 4));
+            s.wall_event(Move((11, 8)), None);
+        }
+        754 => {
+            draw(s, (11, 8), (11, 8));
+            draw(s, (17, 8), (17, 8));
+            s.cancel_wall_gesture();
+        }
+        _ => {}
     }
 }
 

@@ -1,0 +1,141 @@
+//! Combine a local footprint with the original storey before checking conflicts.
+//! Decisions always see the same input, including when a draft grows the grid.
+use super::{Cell, CellKind, CellPos, Construction, ConstructionError, Draft, Scene};
+use std::collections::HashSet;
+
+type Point = (i64, i64);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoomOperation {
+    #[default]
+    Build,
+    Merge,
+    Subtract,
+}
+
+pub(super) fn position((x, y): Point) -> Option<CellPos> {
+    Some(CellPos::new(u32::try_from(x).ok()?, u32::try_from(y).ok()?))
+}
+
+pub(super) fn world(origin: Point, pos: CellPos) -> Point {
+    (origin.0 + i64::from(pos.x), origin.1 + i64::from(pos.y))
+}
+
+struct Overlap<'a> {
+    scene: &'a Scene,
+    inside: HashSet<Point>,
+    edge: HashSet<Point>,
+}
+impl Overlap<'_> {
+    // Require an existing room on one side and proposed interior on the
+    // opposite side. Preserve exposed corners and isolated pillars.
+    fn divider(&self, (x, y): Point) -> bool {
+        let around = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)];
+        let kind = |p| {
+            position(p)
+                .and_then(|q| self.scene.cell(q))
+                .unwrap_or_default()
+                .kind
+        };
+        let exposed = around.iter().any(|&p| {
+            !self.inside.contains(&p) && !self.edge.contains(&p) && kind(p) == CellKind::Void
+        });
+        !exposed
+            && around.iter().any(|&p| kind(p).is_partition())
+            && around
+                .iter()
+                .enumerate()
+                .any(|(i, &p)| kind(p) == CellKind::Floor && self.inside.contains(&around[i ^ 1]))
+    }
+}
+
+impl Construction {
+    pub(super) fn room_draft(
+        mut self,
+        scene: &Scene,
+        origin: Point,
+        op: RoomOperation,
+        floor: Cell,
+    ) -> Result<Draft, ConstructionError> {
+        let overlap = (op == RoomOperation::Merge).then(|| {
+            let (mut inside, mut edge) = (HashSet::new(), HashSet::new());
+            for c in &self.changes {
+                let set = if c.cell.kind == CellKind::Floor {
+                    &mut inside
+                } else {
+                    &mut edge
+                };
+                set.insert(world(origin, c.pos));
+            }
+            Overlap {
+                scene,
+                inside,
+                edge,
+            }
+        });
+        let mut kept = Vec::new();
+        self.changes.retain_mut(|change| {
+            let point = world(origin, change.pos);
+            let Some((p, old)) = position(point).and_then(|p| Some((p, scene.cell(p)?))) else {
+                return op != RoomOperation::Subtract;
+            };
+            let rim = change.cell.kind == CellKind::Wall;
+            match (op, old.kind) {
+                // Keep an existing wall's path and material. A deliberate
+                // change to its corner style on the same path is allowed.
+                (RoomOperation::Build, CellKind::Wall) => {
+                    rim && change.cell == old
+                        && change
+                            .detail
+                            .zip(scene.wall_geometry().get(&p))
+                            .is_some_and(|(local, existing)| {
+                                local.rounded != existing.rounded
+                                    && same_edge(local.path, existing.path, origin)
+                            })
+                }
+                (RoomOperation::Build, CellKind::Floor) => rim,
+                (RoomOperation::Merge, CellKind::Floor)
+                | (RoomOperation::Subtract, CellKind::Void | CellKind::Wall) => false,
+                (RoomOperation::Merge, CellKind::Wall) => {
+                    if overlap.as_ref().is_some_and(|area| area.divider(point)) {
+                        change.cell = floor;
+                        change.detail = None;
+                        return true;
+                    }
+                    if !rim {
+                        kept.push(p);
+                    }
+                    false
+                }
+
+                (RoomOperation::Subtract, CellKind::Floor) => {
+                    if !rim {
+                        change.cell = Cell::default();
+                    }
+                    true
+                }
+                // Leave protected cells in the plan for the common validator.
+                _ => true,
+            }
+        });
+        let mut draft = self.draft(scene, origin)?;
+        draft.skipped = kept
+            .into_iter()
+            .map(|p| draft.growth.translate(p))
+            .collect();
+        Ok(draft)
+    }
+}
+
+fn same_edge(local: super::WallPath, existing: super::WallPath, origin: Point) -> bool {
+    use super::WallPath;
+    match (local, existing) {
+        (WallPath::Line { from, to }, WallPath::Line { from: a, to: b }) => {
+            world(origin, from) == world((0, 0), a) && world(origin, to) == world((0, 0), b)
+        }
+        (WallPath::Facet { vertices: a, .. }, WallPath::Facet { vertices: b, .. }) => {
+            a.map(|p| world(origin, p)) == b.map(|p| world((0, 0), p))
+        }
+        _ => false,
+    }
+}

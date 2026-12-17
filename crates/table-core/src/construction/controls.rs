@@ -1,5 +1,5 @@
 //! One row for wall tools. The same rectangles drive picking and drawing.
-use super::{Session, WallShape};
+use super::{RoomOperation, Session, WallShape};
 use crate::{
     menu::Command,
     toolbar::{Rect, label_width},
@@ -12,6 +12,8 @@ pub enum WallControl {
     Restore,
     Mode(Mode),
     Shape(WallShape),
+    Operation(RoomOperation),
+    Width(u8),
     Sides(u8),
     Roughness(u8),
     Floor,
@@ -45,6 +47,14 @@ impl Session {
                 }
                 self.set_wall_shape(shape);
             }
+            WallControl::Operation(op) => {
+                self.cancel_wall_gesture();
+                self.wall_gesture.operation = op;
+            }
+            WallControl::Width(n) => {
+                self.cancel_wall_gesture();
+                self.wall_gesture.width = n.clamp(1, 5);
+            }
             WallControl::Sides(n) => {
                 self.cancel_wall_gesture();
                 self.wall_gesture.sides = n.clamp(3, 12);
@@ -67,7 +77,7 @@ impl Session {
             return Vec::new();
         }
         let mode = self.tools.mode();
-        let compact = width < 1190.0;
+        let compact = width < 1190.0 || mode == Mode::WallRoom && width < 1750.;
         let mut x = 10.0;
         let mut buttons = Vec::new();
         let mut button = |action, label: &'static str, selected, gap: f32| {
@@ -114,11 +124,36 @@ impl Session {
         } else {
             if !terrain {
                 for (m, name) in [
-                    (Mode::WallFreehand, Mode::WallFreehand.name()),
+                    (
+                        Mode::WallFreehand,
+                        if width < 1200. {
+                            crate::tr!("От руки", "Freehand")
+                        } else {
+                            Mode::WallFreehand.name()
+                        },
+                    ),
                     (Mode::WallLine, crate::tr!("Линия", "Line")),
                     (Mode::WallRoom, Mode::WallRoom.name()),
+                    (Mode::WallCorridor, Mode::WallCorridor.name()),
                 ] {
                     button(WallControl::Mode(m), name, mode == m, 0.0);
+                }
+            }
+            if mode == Mode::WallCorridor {
+                let w = self.wall_gesture.width;
+                for (n, label) in [
+                    (1, crate::tr!("Ширина 1", "Width 1")),
+                    (2, "2"),
+                    (3, "3"),
+                    (4, "4"),
+                    (5, "5"),
+                ] {
+                    button(
+                        WallControl::Width(n),
+                        label,
+                        w == n,
+                        if n == 1 { 12. } else { 0. },
+                    );
                 }
             }
             if mode == Mode::WallRoom || terrain {
@@ -181,6 +216,20 @@ impl Session {
                 }
             }
             if mode == Mode::WallRoom {
+                for (op, label) in [
+                    (RoomOperation::Build, crate::tr!("Построить", "Build")),
+                    (RoomOperation::Merge, crate::tr!("Объединить", "Merge")),
+                    (RoomOperation::Subtract, crate::tr!("Вычесть", "Subtract")),
+                ] {
+                    button(
+                        WallControl::Operation(op),
+                        label,
+                        self.room_operation() == op,
+                        if op == RoomOperation::Build { 12. } else { 0. },
+                    );
+                }
+            }
+            if mode == Mode::WallRoom && self.room_operation() == RoomOperation::Build {
                 button(
                     WallControl::Floor,
                     if compact {

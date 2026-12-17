@@ -202,6 +202,9 @@ pub(super) fn left_button(table: &Table, pack: Option<&Pack>) -> String {
             .armed_spell
             .map(|a| a.status())
             .unwrap_or_default(),
+        ModeAction::Wall(Tool::Line) if mode == table_core::tools::Mode::WallCorridor => {
+            crate::tr!("коридор (Esc — закончить)", "Corridor (Esc to finish)").to_owned()
+        }
         ModeAction::Wall(Tool::Line) => crate::tr!(
             "линия по точкам (правая кнопка или Esc — конец)",
             "Connect points (right click or Esc to finish)"

@@ -188,6 +188,9 @@ pub(super) fn show_pointer(
                     {
                         Pointer::Hand
                     } else if table.session.construction_preview().is_some()
+                        || (table.session.corridor_anchor().is_some()
+                            && table.session.wall_conflict().is_none()
+                            && table.session.wall_endpoint() == table.session.corridor_anchor())
                         || (table.session.drawing_points()
                             && table.session.wall_conflict().is_none())
                     {
@@ -211,7 +214,17 @@ pub(super) fn show_pointer(
                 && table.session.tools.mode() == table_core::tools::Mode::WallRoom
                 && !table.session.creating_room_floor()
             {
-                crate::tr!("Только стены", "Walls only").clone_into(&mut look.tag);
+                if table.session.room_operation()
+                    == table_core::construction::RoomOperation::Subtract
+                {
+                    crate::tr!(
+                        "Вычесть · убрать пол внутри",
+                        "Subtract · clear interior floor"
+                    )
+                } else {
+                    crate::tr!("Только стены", "Walls only")
+                }
+                .clone_into(&mut look.tag);
             } else if let Some(pos) = cell
                 && table.session.tools.mode() == table_core::tools::Mode::WallFreehand
             {

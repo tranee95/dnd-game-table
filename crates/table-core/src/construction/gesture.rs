@@ -1,4 +1,5 @@
 //! Signed pointer positions are relative to the unchanged grid until mouse-up.
+use super::RoomOperation;
 use super::{
     Campaign, CampaignSceneId, Cell, CellKind, CellPos, Change, Construction, ConstructionError,
     Growth, MAX_SIDE, Session, WallDetail, WallPath,
@@ -35,6 +36,9 @@ pub(crate) struct WallGesture {
     pub(super) sides: u8,
     pub(super) roughness: u8,
     floor: bool,
+    pub(super) operation: RoomOperation,
+    pub(super) width: u8,
+    previous: Option<Point>,
     rounded: bool,
     trail: Vec<Point>,
     start: Option<Point>,
@@ -52,6 +56,9 @@ impl Default for WallGesture {
             sides: 6,
             roughness: 3,
             floor: true,
+            operation: RoomOperation::Build,
+            width: 1,
+            previous: None,
             rounded: true,
             trail: Vec::new(),
             moving: None,
@@ -75,7 +82,11 @@ impl Session {
     pub fn building_walls(&self) -> bool {
         matches!(
             self.tools.mode(),
-            Mode::WallFreehand | Mode::WallRoom | Mode::WallLine | Mode::TerrainRect
+            Mode::WallFreehand
+                | Mode::WallRoom
+                | Mode::WallLine
+                | Mode::WallCorridor
+                | Mode::TerrainRect
         )
     }
     #[must_use]
@@ -89,6 +100,12 @@ impl Session {
     #[must_use]
     pub const fn wall_rounded(&self) -> bool {
         self.wall_gesture.rounded
+    }
+    #[must_use]
+    pub fn corridor_anchor(&self) -> Option<Point> {
+        (self.tools.mode() == Mode::WallCorridor)
+            .then_some(self.wall_gesture.start)
+            .flatten()
     }
     #[must_use]
     pub const fn wall_active(&self) -> bool {
@@ -117,7 +134,18 @@ impl Session {
 
     #[must_use]
     pub fn creating_room_floor(&self) -> bool {
-        self.tools.mode() == Mode::WallRoom && self.wall_gesture.floor
+        self.tools.mode() == Mode::WallCorridor
+            || self.tools.mode() == Mode::WallRoom
+                && match self.room_operation() {
+                    RoomOperation::Build => self.wall_gesture.floor,
+                    RoomOperation::Merge => true,
+                    RoomOperation::Subtract => false,
+                }
+    }
+
+    #[must_use]
+    pub const fn room_operation(&self) -> RoomOperation {
+        self.wall_gesture.operation
     }
 
     pub(super) fn toggle_room_floor(&mut self) {
@@ -164,6 +192,8 @@ impl Session {
             sides: self.wall_gesture.sides,
             roughness: self.wall_gesture.roughness,
             floor: self.wall_gesture.floor,
+            operation: self.wall_gesture.operation,
+            width: self.wall_gesture.width,
             rounded: self.wall_rounded(),
             ..WallGesture::default()
         };
@@ -334,7 +364,8 @@ impl Session {
         if self.drawing_points() {
             return self.point_event(event, target);
         }
-        let line = self.tools.mode() == Mode::WallLine;
+        let passage = self.tools.mode() == Mode::WallCorridor;
+        let line = self.tools.mode() == Mode::WallLine || passage;
         let end = match event {
             WallEvent::Press(p) => {
                 if !line || self.wall_gesture.start.is_none() {
@@ -366,6 +397,20 @@ impl Session {
             WallEvent::Release(_) => return None,
         };
         let start = self.wall_gesture.start?;
+        if passage && start == end {
+            self.construction = None;
+            self.wall_gesture.conflict = None;
+            self.wall_gesture.end = Some(end);
+            self.wall_gesture.label = crate::tr!(
+                "Коридор · укажите следующую точку",
+                "Corridor · choose next point"
+            )
+            .into();
+            if matches!(event, WallEvent::Release(_)) {
+                self.wall_gesture.held = false;
+            }
+            return None;
+        }
         if self.wall_gesture.end != Some(end) {
             if self.tools.mode() == Mode::WallFreehand {
                 self.wall_gesture.trail.push(end);
@@ -399,6 +444,10 @@ impl Session {
         }
         self.cancel_wall_gesture();
         if line {
+            self.wall_gesture.previous = passage.then_some((
+                start.0 + i64::from(growth.shift_x),
+                start.1 + i64::from(growth.shift_y),
+            ));
             self.wall_gesture.start = Some((
                 end.0 + i64::from(growth.shift_x),
                 end.1 + i64::from(growth.shift_y),
@@ -473,14 +522,24 @@ impl Session {
             .iter()
             .filter(|c| c.cell.kind == CellKind::Floor)
             .count();
-        self.wall_gesture.label = if mode == Mode::WallFreehand {
+        self.wall_gesture.label = if mode == Mode::WallCorridor {
+            let w = self.wall_gesture.width;
+            let len = start.0.abs_diff(end.0).max(start.1.abs_diff(end.1)) + 1;
+            format!(
+                "{} {w} · {} {len} {}",
+                crate::tr!("Ширина", "Width"),
+                crate::tr!("длина", "length"),
+                crate::tr!("кл.", "cells")
+            )
+        } else if mode == Mode::WallFreehand {
             format!("{} {}", plan.changes.len(), crate::tr!("кл.", "cells"))
         } else {
             dimensions(&plan, room, self.drawing_circle(), inside)
         };
-        plan.changes
-            .retain(|c| terrain || room || c.cell.kind == CellKind::Wall);
-        self.finish_plan(plan, origin, terrain)
+        if mode == Mode::WallRoom && self.room_operation() == RoomOperation::Build && !room {
+            plan.changes.retain(|c| c.cell.kind == CellKind::Wall);
+        }
+        self.finish_plan(plan, origin, terrain, floor)
     }
 
     fn finish_plan(
@@ -488,6 +547,7 @@ impl Session {
         mut plan: Construction,
         origin: Point,
         terrain: bool,
+        floor: Cell,
     ) -> Result<(), ConstructionError> {
         // Keep the existing palette behaviour when no explicit material was chosen.
         for change in &mut plan.changes {
@@ -529,6 +589,30 @@ impl Session {
                     self.wall_gesture.label,
                     " · {} {}",
                     crate::tr!("пропуск", "skipped"),
+                    draft.skipped.len()
+                );
+            }
+            self.construction = Some(draft);
+        } else if matches!(self.tools.mode(), Mode::WallRoom | Mode::WallCorridor) {
+            use std::fmt::Write;
+            let draft = if self.tools.mode() == Mode::WallCorridor {
+                plan.passage(&self.scene, origin)?
+            } else {
+                plan.room_draft(&self.scene, origin, self.room_operation(), floor)?
+            };
+            if !draft.removed.is_empty() {
+                let _ = write!(
+                    self.wall_gesture.label,
+                    " · {} {}",
+                    crate::tr!("убрать", "remove"),
+                    draft.removed.len()
+                );
+            }
+            if !draft.skipped.is_empty() {
+                let _ = write!(
+                    self.wall_gesture.label,
+                    " · {} {}",
+                    crate::tr!("оставить стен", "kept walls"),
                     draft.skipped.len()
                 );
             }
@@ -586,15 +670,17 @@ impl WallGesture {
         if mode == Mode::WallFreehand {
             return freehand(&self.trail, wall, self.rounded);
         }
-        let dx = u32::try_from(a.0.abs_diff(b.0)).ok()?;
-        let dy = u32::try_from(a.1.abs_diff(b.1)).ok()?;
-        if dx >= MAX_SIDE
-            || dy >= MAX_SIDE
-            || [a.0, a.1, b.0, b.1]
-                .iter()
-                .any(|v| v.unsigned_abs() >= u64::from(MAX_SIDE))
-        {
-            return None;
+        let (dx, dy) = extents(a, b)?;
+        if mode == Mode::WallCorridor {
+            return super::corridor::segment(
+                a,
+                b,
+                self.width,
+                self.previous,
+                self.rounded,
+                wall,
+                floor,
+            );
         }
         let origin = (a.0.min(b.0), a.1.min(b.1));
         if mode == Mode::WallLine && a != b {
@@ -671,11 +757,24 @@ impl WallGesture {
                 wall,
                 floor,
                 self.rounded,
-                terrain || self.floor && mode == Mode::WallRoom,
+                terrain
+                    || mode == Mode::WallRoom
+                        && (self.floor || self.operation != RoomOperation::Build),
             ),
             origin,
         ))
     }
+}
+
+fn extents(a: Point, b: Point) -> Option<(u32, u32)> {
+    let dx = u32::try_from(a.0.abs_diff(b.0)).ok()?;
+    let dy = u32::try_from(a.1.abs_diff(b.1)).ok()?;
+    (dx < MAX_SIDE
+        && dy < MAX_SIDE
+        && [a.0, a.1, b.0, b.1]
+            .iter()
+            .all(|v| v.unsigned_abs() < u64::from(MAX_SIDE)))
+    .then_some((dx, dy))
 }
 
 /// Keep the complete stroke in the original grid, including excursions left

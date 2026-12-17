@@ -226,6 +226,23 @@ pub(super) fn draw(
             ));
         }
     }
+    if let Some((col, row)) = s.corridor_anchor() {
+        let at = center(col as f32, row as f32);
+        if at.x + size.x / 2. >= v.left
+            && at.x + size.x / 2. < v.left + v.width
+            && size.y / 2. - at.y >= v.top
+            && size.y / 2. - at.y < v.top + v.height
+        {
+            commands.spawn((
+                Ghost,
+                Sprite::from_color(
+                    Color::srgb(0.25, 1., 0.76),
+                    Vec2::splat(pitch.clamp(5., 12.)),
+                ),
+                Transform::from_xyz(at.x, at.y, 4.14),
+            ));
+        }
+    }
     if let Some(p) = s.wall_conflict() {
         let at = center(p.x as f32, p.y as f32);
         commands.spawn((
@@ -233,26 +250,53 @@ pub(super) fn draw(
             Sprite::from_color(Color::srgba(1.0, 0.1, 0.06, 0.68), Vec2::splat(pitch)),
             Transform::from_xyz(at.x, at.y, 4.1),
         ));
+        for angle in [-1., 1.] {
+            commands.spawn((
+                Ghost,
+                Sprite::from_color(Color::WHITE, Vec2::new(pitch * 0.8, 2.)),
+                Transform::from_xyz(at.x, at.y, 4.13)
+                    .with_rotation(Quat::from_rotation_z(angle * std::f32::consts::FRAC_PI_4)),
+            ));
+        }
     }
     let Some(draft) = s.construction_preview() else {
         return;
     };
     let shift = draft.growth;
-    for p in &draft.skipped {
+    for p in draft.skipped.iter().chain(&draft.removed) {
         let at = center(
             p.x as f32 - shift.shift_x as f32,
             p.y as f32 - shift.shift_y as f32,
         );
         let (cx, cy) = (at.x + size.x / 2., size.y / 2. - at.y);
         if cx >= v.left && cy >= v.top && cx < v.left + v.width && cy < v.top + v.height {
-            commands.spawn((
-                Ghost,
-                Sprite::from_color(
-                    Color::srgba(0.94, 0.28, 0.16, 0.6),
-                    Vec2::splat(pitch * 0.8),
-                ),
-                Transform::from_xyz(at.x, at.y, 4.12),
-            ));
+            if draft.removed.contains(p) {
+                for (thickness, depth, color) in [
+                    (0.19, 4.11, Color::srgb(0.31, 0.05, 0.02)),
+                    (0.10, 4.12, Color::srgb(1., 0.46, 0.26)),
+                ] {
+                    commands.spawn((
+                        Ghost,
+                        Sprite::from_color(
+                            color,
+                            Vec2::new(pitch * 0.85, (pitch * thickness).max(1.)),
+                        ),
+                        Transform::from_xyz(at.x, at.y, depth)
+                            .with_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_4)),
+                    ));
+                }
+            } else {
+                let ink = if s.tools.mode() == table_core::tools::Mode::WallRoom {
+                    Color::srgba(0.15, 0.65, 1., 0.65)
+                } else {
+                    Color::srgba(0.94, 0.28, 0.16, 0.6)
+                };
+                commands.spawn((
+                    Ghost,
+                    Sprite::from_color(ink, Vec2::splat(pitch * 0.8)),
+                    Transform::from_xyz(at.x, at.y, 4.12),
+                ));
+            }
         }
     }
     let detailed = draft.changes.len() <= 8192;

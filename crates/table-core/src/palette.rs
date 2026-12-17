@@ -171,8 +171,10 @@ pub fn palette(
             tool == ToolKind::Terrain && mode != Mode::TerrainErase && info.paint == paint
         }
         Paint::Wall => {
-            matches!(mode, Mode::WallFreehand | Mode::WallRoom | Mode::WallLine)
-                && info.paint == paint
+            matches!(
+                mode,
+                Mode::WallFreehand | Mode::WallRoom | Mode::WallLine | Mode::WallCorridor
+            ) && info.paint == paint
         }
         Paint::Door => false,
     };

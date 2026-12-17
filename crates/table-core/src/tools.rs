@@ -94,6 +94,7 @@ impl ToolKind {
                 Mode::WallFreehand,
                 Mode::WallLine,
                 Mode::WallRoom,
+                Mode::WallCorridor,
                 Mode::WallRemove,
             ],
             Self::Props => &[Mode::PropPlace, Mode::PropScatter, Mode::PropRemove],
@@ -134,6 +135,8 @@ pub enum Mode {
     WallRoom,
     /// A wall through points clicked one after another.
     WallLine,
+    /// Connected segments with a walkable centre and two side walls.
+    WallCorridor,
     /// A closed door, only into a wall.
     Door,
     /// A door the table shows as wall until it is opened.
@@ -377,6 +380,13 @@ impl Mode {
                 english_hint: "Drag to draw a room with an optional floor.",
                 icon: Icon::Room,
                 preview: ModePreview::Default,
+            },
+            Self::WallCorridor => ModeSpec {
+                name: "Коридор",
+                english_name: "Corridor",
+                hint: "Щёлкните начало и следующую точку. Esc завершает коридор.",
+                english_hint: "Click the start and the next point. Esc ends the corridor.",
+                ..Self::WallLine.spec()
             },
             Self::WallLine => ModeSpec {
                 action: ModeAction::Wall(Tool::Line),

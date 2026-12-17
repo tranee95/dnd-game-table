@@ -494,6 +494,11 @@ pub(super) fn redraw_bar(
             "Зажмите ЛКМ и ведите мышью  ·  Esc — отмена",
             "Hold and drag to draw  ·  Esc to cancel"
         )
+    } else if table.session.tools.mode() == table_core::tools::Mode::WallCorridor {
+        crate::tr!(
+            "Щелчок — точка · Esc — закончить",
+            "Click for next point · Esc to finish"
+        )
     } else if table.session.tools.mode() == table_core::tools::Mode::WallLine {
         crate::tr!(
             "Щелчок — точка  ·  Esc — закончить",

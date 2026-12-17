@@ -1,6 +1,9 @@
 //! Construction is prepared in signed map coordinates. Until commit the grid,
 //! all floor buffers and the player viewport still belong to the original scene.
 mod area;
+mod corridor;
+mod rooms;
+pub use rooms::RoomOperation;
 mod controls;
 mod gesture;
 mod openings;
@@ -37,6 +40,21 @@ pub struct Change {
     pub pos: CellPos,
     pub cell: Cell,
     pub detail: Option<WallDetail>,
+}
+
+impl Change {
+    // A straight run meeting an arc preserves its centre and radius.
+    fn keep_arc(&mut self, cell: Cell, existing: Option<WallDetail>) {
+        if cell.kind == CellKind::Wall
+            && existing
+                .is_some_and(|d| matches!(d.path, WallPath::Circle { .. } | WallPath::Oval { .. }))
+            && self
+                .detail
+                .is_some_and(|d| matches!(d.path, WallPath::Line { .. }))
+        {
+            self.detail = existing;
+        }
+    }
 }
 
 /// Shape coordinates start at the upper left of the bounding box.
@@ -169,6 +187,7 @@ impl Construction {
             })
             .collect();
         let (mut skipped, mut corners) = (Vec::new(), std::collections::BTreeSet::new());
+        let mut removed = std::collections::BTreeSet::new();
         for mut change in self.placed(offset) {
             if let Some(round) = terrain {
                 let old = growth.untranslate(change.pos);
@@ -202,17 +221,11 @@ impl Construction {
                     path: d.path.shifted(growth),
                     ..d
                 });
-                // A straight run meeting an arc must not replace its centre
-                // and radius. The material stays under the GM's control.
-                if cell.kind == CellKind::Wall
-                    && existing.is_some_and(|d| {
-                        matches!(d.path, WallPath::Circle { .. } | WallPath::Oval { .. })
-                    })
-                    && change
-                        .detail
-                        .is_some_and(|d| matches!(d.path, WallPath::Line { .. }))
+                change.keep_arc(cell, existing);
+                if (cell.kind == CellKind::Wall && change.cell.kind == CellKind::Floor)
+                    || (cell.kind == CellKind::Floor && change.cell.kind == CellKind::Void)
                 {
-                    change.detail = existing;
+                    removed.insert(change.pos);
                 }
                 if cell == change.cell && existing == change.detail {
                     continue;
@@ -236,6 +249,7 @@ impl Construction {
         Ok(Draft {
             source: scene.clone(),
             skipped,
+            removed,
             corners,
             grid,
             growth,
@@ -294,6 +308,7 @@ pub struct Draft {
     pub growth: Growth,
     pub changes: Vec<Change>,
     pub skipped: Vec<CellPos>,
+    pub removed: std::collections::BTreeSet<CellPos>,
     corners: std::collections::BTreeSet<CellPos>,
 }
 

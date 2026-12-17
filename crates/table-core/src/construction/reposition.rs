@@ -49,6 +49,9 @@ fn origin(center: CellPos, r: u32) -> Growth {
 
 impl Session {
     pub(super) fn record_circle(&self, scene: &Scene, draft: &Draft) -> Option<PlacedCircle> {
+        if self.room_operation() != super::RoomOperation::Build {
+            return None;
+        }
         let (cx, cy) = self.wall_center()?;
         let center = CellPos::new(
             u32::try_from(cx + i64::from(draft.growth.shift_x)).ok()?,
@@ -87,7 +90,7 @@ impl Session {
     }
 
     fn placement(&self, center: CellPos) -> Option<&PlacedCircle> {
-        if !self.drawing_circle() {
+        if !self.drawing_circle() || self.room_operation() != super::RoomOperation::Build {
             return None;
         }
         let room = self.creating_room_floor();

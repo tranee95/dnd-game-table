@@ -288,7 +288,9 @@ impl RoofTile {
                 ..full
             });
         }
-        if profile == FloorProfile::Full {
+        // Where an entrance cuts an arc, its outside face can now point
+        // into a covered passage. Clip only genuinely exposed eaves.
+        if profile == FloorProfile::Full || joined_interior(scene, roof, pos, profile, &visible) {
             return Some(full);
         }
         // Only trim the sides facing out. The interior of the roof continues
@@ -361,6 +363,32 @@ impl RoofTile {
             ..full
         })
     }
+}
+
+fn joined_interior(
+    scene: &Scene,
+    roof: &BTreeSet<CellPos>,
+    pos: CellPos,
+    profile: FloorProfile,
+    visible: &impl Fn(CellPos) -> bool,
+) -> bool {
+    let mut opening = false;
+    for side in crate::scene::BalconyCell::SIDES {
+        let Some(q) = side.neighbor(pos) else {
+            return false;
+        };
+        if !visible(q) || !roof.contains(&q) {
+            return false;
+        }
+        if !partition(scene, q) {
+            opening |= match profile {
+                FloorProfile::Band { path, .. } => normal(path, q, [0.5; 2]) > 0.5,
+                FloorProfile::Corner(_) => true,
+                _ => false,
+            };
+        }
+    }
+    opening
 }
 
 // A round tower has a single apex. Measure its four hips from the centre,

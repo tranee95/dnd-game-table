@@ -608,7 +608,10 @@ impl Session {
                 }
                 Paint::Wall => {
                     let mode = self.tools.mode_of(ToolKind::Walls);
-                    if matches!(mode, Mode::WallFreehand | Mode::WallRoom | Mode::WallLine) {
+                    if matches!(
+                        mode,
+                        Mode::WallFreehand | Mode::WallRoom | Mode::WallLine | Mode::WallCorridor
+                    ) {
                         self.tools.set_tool(ToolKind::Walls);
                     } else {
                         self.tools.set_mode(Mode::WallFreehand);
