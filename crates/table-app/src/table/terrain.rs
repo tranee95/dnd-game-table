@@ -405,8 +405,8 @@ pub(super) fn redraw_table(
     }
     let Some(pack) = pack else { return };
     textures.begin_redraw(true);
-    let view =
-        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
+    let public = table.session.scene.table_view();
+    let view = table_core::render::TavernView::new(&public, table.session.table_floor());
     let active = view.active();
     let grid = active.grid();
     let (left, top, side) = map_corner(&table);
@@ -415,7 +415,6 @@ pub(super) fn redraw_table(
         .chain(view.lower_levels())
         .enumerate()
     {
-        let scene = floor.table_view();
         let source = floor.active_floor();
         let visible = |pos| view.source_floor(pos) == source && !view.roof_at(pos);
         let depth = index as f32 * super::draw::floors::LOWER_DEPTH;
@@ -423,7 +422,7 @@ pub(super) fn redraw_table(
             for x in shown.first.x..(shown.first.x + shown.cols).min(grid.cols()) {
                 let pos = CellPos::new(x, y);
                 let Some(region) =
-                    textures.visible_texture(&mut images, &pack, &scene, pos, true, visible)
+                    textures.visible_texture(&mut images, &pack, floor, pos, true, visible)
                 else {
                     continue;
                 };

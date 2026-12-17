@@ -431,7 +431,7 @@ pub struct FloorMap {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     roof_materials: std::collections::BTreeMap<CellPos, RoofMaterial>,
     #[serde(skip)]
-    roof_cache: roofs::RoofCache,
+    projection_cache: roofs::ProjectionCache,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     floor_positions: Vec<FloorPosition>,
 }
@@ -455,7 +455,7 @@ impl FloorMap {
             balcony: std::collections::BTreeMap::new(),
             roof_edits: std::collections::BTreeMap::new(),
             roof_materials: std::collections::BTreeMap::new(),
-            roof_cache: roofs::RoofCache::default(),
+            projection_cache: roofs::ProjectionCache::default(),
             floor_positions: Vec::new(),
         }
     }
@@ -566,7 +566,7 @@ impl TryFrom<SceneIn> for Scene {
                 balcony: std::collections::BTreeMap::new(),
                 roof_edits: std::collections::BTreeMap::new(),
                 roof_materials: std::collections::BTreeMap::new(),
-                roof_cache: roofs::RoofCache::default(),
+                projection_cache: roofs::ProjectionCache::default(),
                 floor_positions: Vec::new(),
             })],
         };
@@ -595,7 +595,7 @@ impl std::ops::Deref for Scene {
 impl std::ops::DerefMut for Scene {
     fn deref_mut(&mut self) -> &mut FloorMap {
         let floor = Arc::make_mut(&mut self.floors[self.active_floor]);
-        floor.roof_cache = roofs::RoofCache::default();
+        floor.projection_cache = roofs::ProjectionCache::default();
         floor
     }
 }
@@ -790,7 +790,9 @@ impl Scene {
                 * 30
                 + offset;
             if self.floors[index].details.elevation_ft != height {
-                Arc::make_mut(&mut self.floors[index]).details.elevation_ft = height;
+                let floor = Arc::make_mut(&mut self.floors[index]);
+                floor.projection_cache = roofs::ProjectionCache::default();
+                floor.details.elevation_ft = height;
             }
         }
         for i in 0..self.stairs.len() {
@@ -1218,9 +1220,36 @@ impl Scene {
     #[must_use]
     pub fn table_view(&self) -> Self {
         let mut seen = self.clone();
-        seen.conceal_openings();
+        // Masks, roofs and effects can all see through to other storeys.
+        // Reuse unchanged floors even when the projection runs every frame.
+        for (i, floor) in self.floors.iter().enumerate() {
+            if let Some(public) = floor.projection_cache.concealed.get_or_init(|| {
+                if !floor.cells.iter().any(|cell| {
+                    matches!(
+                        cell.kind,
+                        CellKind::Door {
+                            open: false,
+                            secret: true
+                        }
+                    )
+                }) {
+                    return None;
+                }
+                let mut level = self.clone();
+                level.active_floor = i;
+                level.conceal_floor();
+                Some(Arc::clone(&level.floors[i]))
+            }) {
+                seen.floors[i] = Arc::clone(public);
+            }
+        }
+        seen
+    }
+
+    fn conceal_floor(&mut self) {
+        self.conceal_openings();
         let cols = self.grid.cols();
-        let floor = &mut *seen;
+        let floor = &mut **self;
         for (index, cell) in Arc::make_mut(&mut floor.cells).iter_mut().enumerate() {
             if cell.kind
                 == (CellKind::Door {
@@ -1242,7 +1271,6 @@ impl Scene {
                 };
             }
         }
-        seen
     }
 
     /// The light painted on a cell, if any.
@@ -1468,7 +1496,7 @@ impl Scene {
 impl FloorMap {
     fn expand(&mut self, old_grid: GridSize, grid: GridSize, growth: Growth) {
         let Growth { shift_x, shift_y } = growth;
-        self.roof_cache = roofs::RoofCache::default();
+        self.projection_cache = roofs::ProjectionCache::default();
         Arc::make_mut(&mut self.fog).regrow(old_grid, grid, shift_x, shift_y);
         let mut cells = vec![Cell::default(); cell_count(grid)];
         let new_cols = grid.cols() as usize;

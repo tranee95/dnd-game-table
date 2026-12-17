@@ -252,8 +252,8 @@ pub(super) fn draw_spells(
             draw(placed, n, pos, true);
         }
     }
-    let view =
-        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
+    let public = table.session.scene.table_view();
+    let view = table_core::render::TavernView::new(&public, table.session.table_floor());
     for surface in std::iter::once(view.active()).chain(view.lower_levels()) {
         let floor = surface.active_floor();
         for (n, placed) in table.session.spells_on_floor(floor).iter().enumerate() {

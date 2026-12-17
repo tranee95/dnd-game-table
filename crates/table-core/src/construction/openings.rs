@@ -398,7 +398,7 @@ fn reconnect(
     along: GateSide,
     cross: GateSide,
     adjustments: &mut Vec<Change>,
-) -> Option<()> {
+) -> Option<Cell> {
     let p = neighbor.pos;
     let path = c.detail?.path;
     if neighbor.detail?.path != path {
@@ -432,7 +432,11 @@ fn reconnect(
             }
             continue;
         }
-        if !matches!(old.cell.kind, CellKind::Floor | CellKind::Void) || protected(s, at) {
+        // A temporary post cannot restore a terrain corner from a wall seat.
+        if !matches!(old.cell.kind, CellKind::Floor | CellKind::Void)
+            || s.rounded_ground(at)
+            || protected(s, at)
+        {
             return None;
         }
         if !adjustments.iter().any(|a: &Change| a.pos == at) {
@@ -486,7 +490,7 @@ fn reconnect(
         cell: floor,
         detail: None,
     });
-    Some(())
+    Some(floor)
 }
 
 fn leaf(c: Change, mode: Mode, axis: WallAxis, toward: GateSide) -> Option<Change> {
@@ -567,13 +571,9 @@ fn fit(
             if protected(s, p) {
                 return None;
             }
-            if mode != Mode::Window && pack.is_some_and(|def| def.material_for(neighbor.cell).flow)
-            {
-                return None;
-            }
-            match neighbor.cell.kind {
+            let approach = match neighbor.cell.kind {
                 CellKind::Wall => {
-                    reconnect(s, *c, neighbor, &leaves, along, cross, &mut adjustments)?;
+                    reconnect(s, *c, neighbor, &leaves, along, cross, &mut adjustments)?
                 }
                 CellKind::Floor | CellKind::Void | CellKind::Breach => {
                     if neighbor.cell.kind == CellKind::Void
@@ -582,8 +582,12 @@ fn fit(
                     {
                         return None;
                     }
+                    neighbor.cell
                 }
                 _ => return None,
+            };
+            if mode != Mode::Window && pack.is_some_and(|def| def.material_for(approach).flow) {
+                return None;
             }
         }
     }

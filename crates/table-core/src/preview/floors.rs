@@ -25,6 +25,8 @@ pub(super) fn projected_frame<'a>(
     mini: impl Fn(CellPos, Cell) -> Option<&'a [Rgba]>,
     prop: impl Fn(&str) -> Option<PropPicture<'a>>,
 ) -> Picture {
+    let public = (!private).then(|| scene.table_view());
+    let scene = public.as_ref().unwrap_or(scene);
     let view = TavernView::new(scene, scene.active_floor());
     let render = |level: &Scene, with_props: bool| {
         let objects = |id: &str| if with_props { prop(id) } else { None };

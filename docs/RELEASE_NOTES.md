@@ -25,7 +25,8 @@ D&D Game Table превращает телевизор в игровой сто�
 
 - Подвал больше не перекрывает уличные маршруты и не мешает установить дверь с выходом наружу. Пустые клетки за стенами подвала остаются недоступными.
 - При изменении входа в пещеру сохраняется природное покрытие. Устранены просветы на стыках крыш башен и коридоров.
-- Закрытая потайная дверь на дуге не выдаёт себя изменением рисунка стены на экране игроков, в том числе при частично раскрытом тумане.
+- Закрытая потайная дверь не выдаёт себя на экране игроков ни рисунком стены, ни силуэтом крыши при взгляде с верхнего этажа.
+- При подгонке проёма редактор проверяет, что проход не перекроет вода, а стойка не сотрёт скруглённый угол местности.
 
 #### Установка и обновление
 
@@ -58,7 +59,8 @@ D&D Game Table turns a TV into a battle map for in-person tabletop sessions. The
 
 - Basements no longer block outdoor routes or prevent placing doors leading outside at ground level. Empty space beyond basement walls stays impassable.
 - Editing a cave entrance preserves its natural covering. Roofs meet without gaps where towers join corridors.
-- A closed secret door on a curve preserves the wall pattern on the player display, even under partial fog.
+- Closed secret doors preserve both the wall pattern and the roof silhouette seen from above on the player display.
+- When fitting an opening, the editor checks that water will not block the approach and that a post will not erase a rounded terrain corner.
 
 #### Installing and updating
 

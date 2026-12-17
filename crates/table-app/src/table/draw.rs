@@ -572,8 +572,8 @@ pub(super) fn redraw_tiles(
     let Some(pack) = pack else {
         return;
     };
-    let view =
-        table_core::render::TavernView::new(&table.session.scene, table.session.table_floor());
+    let public = table.session.scene.table_view();
+    let view = table_core::render::TavernView::new(&public, table.session.table_floor());
     #[allow(clippy::cast_precision_loss)]
     for (index, lower) in view.lower_levels().enumerate() {
         let depth = floors::LOWER_DEPTH * (1 + index) as f32;
@@ -692,8 +692,6 @@ fn draw_floor_tiles(
     clip: Option<&dyn Fn(CellPos) -> bool>,
     depth: f32,
 ) {
-    let seen = scene.table_view();
-    let scene = &seen;
     let grid = scene.grid();
     let (left, top, cell) = map_corner(table);
     let shown = table.session.viewport.shown(grid);

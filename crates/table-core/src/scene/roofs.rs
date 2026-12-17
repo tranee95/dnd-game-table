@@ -54,21 +54,24 @@ fn neighbors(p: CellPos) -> impl Iterator<Item = CellPos> {
 
 // Derived data is shared by read-only floor snapshots and excluded from scene equality.
 #[derive(Debug, Default, Clone)]
-pub(super) struct RoofCache(std::sync::OnceLock<std::sync::Arc<BTreeSet<CellPos>>>);
+pub(super) struct ProjectionCache {
+    roofs: std::sync::OnceLock<std::sync::Arc<BTreeSet<CellPos>>>,
+    pub(super) concealed: std::sync::OnceLock<Option<std::sync::Arc<super::FloorMap>>>,
+}
 
-impl PartialEq for RoofCache {
+impl PartialEq for ProjectionCache {
     fn eq(&self, _: &Self) -> bool {
         true
     }
 }
-impl Eq for RoofCache {}
+impl Eq for ProjectionCache {}
 
 impl Scene {
     /// Enclosed floor cells carry roofing. Courtyards and marked openings stay open.
     #[must_use]
     pub fn roof_cells(&self) -> &BTreeSet<CellPos> {
-        self.roof_cache
-            .0
+        self.projection_cache
+            .roofs
             .get_or_init(|| std::sync::Arc::new(self.infer_roofs()))
     }
 

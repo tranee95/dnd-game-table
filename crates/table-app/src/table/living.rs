@@ -226,7 +226,8 @@ impl EffectFrame<'_> {
         } else {
             self.table.session.table_floor()
         };
-        let view = table_core::render::TavernView::new(scene, selected);
+        let public = (!gm).then(|| scene.table_view());
+        let view = table_core::render::TavernView::new(public.as_ref().unwrap_or(scene), selected);
         let t = effect_clock(self.now);
         let mut result = Vec::new();
         for surface in std::iter::once(view.active()).chain(view.lower_levels()) {

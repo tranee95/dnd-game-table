@@ -31,7 +31,8 @@ pub(super) fn update_table_pixels(
     light: &LightMap,
     (shade_changed, fog_changed): (bool, bool),
 ) {
-    let view = TavernView::new(&table.session.scene, table.session.table_floor());
+    let public = table.session.scene.table_view();
+    let view = TavernView::new(&public, table.session.table_floor());
     let active = view.active();
     let palette = Palette::default();
     if textured {
@@ -64,14 +65,10 @@ pub(super) fn update_table_pixels(
             image.data = Some(pixels(data));
         }
     } else if let Some(mut image) = images.get_mut(&table.map_image) {
-        let mut colors = cell_colors(&active.table_view(), light, &palette, View::Table);
+        let mut colors = cell_colors(active, light, &palette, View::Table);
         for lower in view.lower_levels() {
-            let lower_colors = cell_colors(
-                &lower.table_view(),
-                &floor_light(table, lower),
-                &palette,
-                View::Table,
-            );
+            let lower_colors =
+                cell_colors(lower, &floor_light(table, lower), &palette, View::Table);
             view.compose_lower(lower, &mut colors, &lower_colors, palette.fog);
         }
         image.data = Some(pixels(colors));
@@ -249,7 +246,8 @@ pub(in crate::table) fn redraw_annotations(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    let view = TavernView::new(&table.session.scene, table.session.table_floor());
+    let public = table.session.scene.table_view();
+    let view = TavernView::new(&public, table.session.table_floor());
     let active = view.active();
     let (left, top, side) = map_corner(&table);
     let shown = table.session.viewport.shown(active.grid());
