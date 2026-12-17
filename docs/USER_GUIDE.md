@@ -25,9 +25,9 @@
 
 ### Реестр сцен
 
-При первом запуске 8.2.1a в стандартную библиотеку добавляются 37 карт. Среди них 32 карты восьми биомов и пять трёхуровневых крепостей. Ищите последние по тегу `#Крепости`. В «Крепости у старого колодца» все этажи уже раскрыты игрокам. Закройте шторку перед открытием, если хотите сначала настроить туман.
+Новая стандартная библиотека содержит 37 карт. Среди них 32 карты восьми биомов и пять трёхуровневых крепостей. Ищите последние по тегу `#Крепости`. В «Крепости у старого колодца» все этажи уже раскрыты игрокам. Закройте шторку перед открытием, если хотите сначала настроить туман.
 
-Обновление сохраняет ваши сцены и прежние стартовые карты. Вручную выбранная папка данных не пополняется автоматически. Чтобы перенести туда карту, в настройках выберите **Папка по умолчанию**, перезапустите игру и скопируйте нужный файл `.ron` из папки `Сцены`. Затем вернитесь в свою библиотеку и нажмите **Импорт…**.
+Обновление сохраняет ваши сцены и прежние стартовые карты. При переходе с 8.2.0a игра не дублирует стартовые карты и не восстанавливает удалённые. Вручную выбранная папка данных не пополняется автоматически. Чтобы перенести туда карту, в настройках выберите **Папка по умолчанию**, перезапустите игру и скопируйте нужный файл `.ron` из папки `Сцены`. Затем вернитесь в свою библиотеку и нажмите **Импорт…**.
 
 - Кнопка **Продолжить** над списком открывает последнюю сцену, с которой вы работали в редакторе. Справа от поиска можно выбрать название или дату создания и направление сортировки. При первом запуске новые сцены идут первыми. Реестр запоминает выбор.
 - Нажмите **Папки +**, чтобы создать папку. Перетащите карточку на папку слева или выберите **Переместить в…** правой кнопкой и выберите папку в меню карточки. **Без папки** убирает сцену из папки. В **Все сцены** видна вся коллекция. Щёлкните правой кнопкой по своей папке, чтобы переименовать или удалить её. После подтверждения удаления её сцены появятся в **Без папки**.
@@ -137,9 +137,9 @@ The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 
 ### Scene library
 
-The first launch of 8.2.1a adds 37 maps to the default library. You get 32 maps across eight biomes and five three-level keeps. Search for `#Keeps` to find the latter. Old Well Keep starts with all floors revealed. Close the curtain before opening it if you want to set up fog first.
+A new default library includes 37 maps. You get 32 maps across eight biomes and five three-level keeps. Search for `#Keeps` to find the latter. Old Well Keep starts with all floors revealed. Close the curtain before opening it if you want to set up fog first.
 
-Updating preserves your scenes and earlier starter maps. Custom data folders do not receive the collection automatically. To transfer a map, select **Default folder** in settings, restart the game and copy its `.ron` file from the `Сцены` directory. Switch back to your library and choose **Import…**.
+Updating preserves your scenes and earlier starter maps. Upgrading from 8.2.0a does not duplicate starter maps or restore deleted ones. Custom data folders do not receive the collection automatically. To transfer a map, select **Default folder** in settings, restart the game and copy its `.ron` file from the `Сцены` directory. Switch back to your library and choose **Import…**.
 
 - **Continue** opens the last scene used in the registry editor. Use the controls beside search to sort by name or creation date in either direction. The initial order is newest first. The library remembers your choice.
 - Click **Folders +** to create a folder. Drag a card onto a folder or right-click it, select **Move to…**, and choose a destination in the card menu. Choose **Unfiled** to remove the folder assignment. **All scenes** shows the entire collection. Right-click a custom folder to rename or delete it. Confirming deletion moves its scenes to **Unfiled**.
