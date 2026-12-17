@@ -131,7 +131,20 @@ impl Construction {
             shift_y: top,
         };
         let mut changes = Vec::new();
-        let stairs: Vec<_> = scene.projected_stair_pictures().collect();
+        let stairs: Vec<_> = scene
+            .stairs()
+            .iter()
+            .filter_map(|stair| {
+                let &end = stair
+                    .ends
+                    .iter()
+                    .find(|end| end.floor == scene.active_floor())?;
+                Some((
+                    end.cell,
+                    stair.projected_picture_on(scene, end, grid, growth)?,
+                ))
+            })
+            .collect();
         for change in self.placed(offset) {
             if let Some(anchor) = adjacent_railing(scene, change.pos, growth) {
                 return Err(ConstructionError::Conflict(anchor));
@@ -149,11 +162,16 @@ impl Construction {
                 if !matches!(cell.kind, CellKind::Void | CellKind::Floor | CellKind::Wall)
                     || scene.object_at(pos).is_some()
                     || scene.stair_at(scene.landing(pos)).is_some()
-                    || stairs.iter().any(|object| object.covers(pos))
                     || scene.balcony().contains_key(&pos)
                 {
                     return Err(ConstructionError::Conflict(pos));
                 }
+            }
+            if let Some((anchor, _)) = stairs
+                .iter()
+                .find(|(_, picture)| picture.covers(change.pos))
+            {
+                return Err(ConstructionError::Conflict(*anchor));
             }
             changes.push(change);
         }

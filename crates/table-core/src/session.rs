@@ -651,6 +651,7 @@ impl Session {
 
     pub(crate) fn install_construction(&mut self, scene: Scene, growth: Growth) -> bool {
         self.begin_edit();
+        self.route_preview = None;
         self.scene = scene;
         if growth != Growth::default() {
             self.shift_after_growth(growth);

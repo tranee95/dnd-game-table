@@ -1,5 +1,5 @@
 //! Two landings share one persistent flight. Its straight length follows the floor elevations.
-use super::{CellPos, Scene};
+use super::{CellPos, GridSize, Growth, Scene};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -34,6 +34,16 @@ impl Stair {
     /// A local stair prop is already drawn by the ordinary object renderer.
     #[must_use]
     pub fn projected_picture(&self, scene: &Scene, end: Landing) -> Option<super::MapObject> {
+        self.projected_picture_on(scene, end, scene.grid(), Growth::default())
+    }
+
+    pub(crate) fn projected_picture_on(
+        &self,
+        scene: &Scene,
+        end: Landing,
+        grid: GridSize,
+        growth: Growth,
+    ) -> Option<super::MapObject> {
         use super::{Blocks, MapObject, ObjectId, Rotation};
         let other = self.other(end)?;
         let art = |landing: Landing| {
@@ -52,17 +62,16 @@ impl Stair {
         if art(end).is_some() {
             return None;
         }
-        let grid = scene.grid();
+        // Find art in the original scene, but clamp the picture on the proposed grid.
+        let cell = growth.translate(end.cell);
         if let Some(source) = art(other) {
             let mut picture = source.clone();
             let (w, h) = picture.footprint();
             picture.pos = CellPos::new(
-                end.cell
-                    .x
+                cell.x
                     .saturating_sub(other.cell.x - source.pos.x)
                     .min(grid.cols() - w),
-                end.cell
-                    .y
+                cell.y
                     .saturating_sub(other.cell.y - source.pos.y)
                     .min(grid.rows() - h),
             );
@@ -73,11 +82,8 @@ impl Stair {
             id: ObjectId(0),
             prop: "timber_stairs".into(),
             pos: CellPos::new(
-                end.cell.x,
-                end.cell
-                    .y
-                    .saturating_sub(height / 2)
-                    .min(grid.rows() - height),
+                cell.x,
+                cell.y.saturating_sub(height / 2).min(grid.rows() - height),
             ),
             width: 1,
             height,
