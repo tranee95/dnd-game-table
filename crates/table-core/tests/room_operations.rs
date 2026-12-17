@@ -129,6 +129,25 @@ fn intersecting_rooms_remove_internal_corners_by_default_for_all_shapes() {
 }
 
 #[test]
+fn engulfed_towers_leave_no_diagonal_wall_fragments() {
+    for radius in 2..=7 {
+        let mut s = game();
+        s.set_wall_shape(WallShape::Circle);
+        draw(&mut s, (10, 10), (10 + radius, 10));
+        let old = s.scene.clone();
+        s.set_wall_shape(WallShape::Rectangle);
+        draw(&mut s, (1, 1), (19, 19));
+        for y in 2..19 {
+            for x in 2..19 {
+                assert_eq!(kind(&s, x, y), Floor, "radius {radius}, {x} {y}");
+            }
+        }
+        s.apply(None, Command::Undo);
+        assert_eq!(s.scene, old);
+    }
+}
+
+#[test]
 fn merging_outlines_keeps_the_floor_switch_off() {
     let mut s = game();
     s.wall_control(C::Floor);
