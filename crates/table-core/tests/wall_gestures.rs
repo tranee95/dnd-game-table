@@ -156,7 +156,8 @@ fn chained_lines_include_the_first_cell_and_escape_finishes_the_chain() {
 #[test]
 fn rounded_is_visual_only_and_hidden_on_circles() {
     let mut s = game(Mode::WallRoom);
-    assert!(!s.wall_rounded());
+    assert!(s.wall_rounded());
+    s.toggle_wall_rounding();
     drag(&mut s, (1, 1), (5, 5));
     s.toggle_wall_rounding();
     drag(&mut s, (8, 1), (12, 5));
@@ -200,7 +201,7 @@ fn context_row_and_floor_choice_follow_room_mode() {
     assert!(
         buttons
             .iter()
-            .any(|b| b.action == WallControl::Round && !b.selected)
+            .any(|b| b.action == WallControl::Round && b.selected)
     );
     s.wall_control(WallControl::Shape(WallShape::Circle));
     assert!(
@@ -224,7 +225,6 @@ fn context_row_and_floor_choice_follow_room_mode() {
 fn rounded_corner_trims_only_the_exposed_wall_edge() {
     use table_core::construction::WallTrim;
     let mut s = game(Mode::WallRoom);
-    s.toggle_wall_rounding();
     drag(&mut s, (1, 1), (6, 6));
     let trim = WallTrim::at(&s.scene, P(1, 1), |_| true).unwrap();
     assert!(trim.cut([0.01, 0.01]));
@@ -252,7 +252,27 @@ fn changing_only_the_finish_redraws_both_maps_without_relighting() {
     s.apply(None, Command::Undo);
     let undo = redraw.update(&s);
     assert!(undo.tiles && undo.gm_map);
-    assert!(!s.scene.wall_geometry()[&P(2, 2)].rounded);
+    assert!(s.scene.wall_geometry()[&P(2, 2)].rounded);
+}
+
+#[test]
+fn wall_remove_and_railings_still_offer_a_way_back_to_drawing() {
+    use table_core::construction::WallControl;
+    for mode in [
+        Mode::WallRemove,
+        Mode::WoodRail,
+        Mode::StoneRail,
+        Mode::IronRail,
+    ] {
+        let mut s = game(mode);
+        let buttons = s.wall_controls(860.0, 0.0);
+        assert_eq!(buttons.len(), 3);
+        for m in [Mode::WallRoom, Mode::WallRect, Mode::WallLine] {
+            assert!(buttons.iter().any(|b| b.action == WallControl::Mode(m)));
+        }
+        s.wall_control(WallControl::Mode(Mode::WallRoom));
+        assert_eq!(s.tools.mode(), Mode::WallRoom);
+    }
 }
 
 #[test]

@@ -512,6 +512,7 @@ mod tests {
                 expected.extend(
                     tool.modes()
                         .iter()
+                        .filter(|m| !matches!(m, Mode::WallRoom | Mode::WallRect | Mode::WallLine))
                         .map(|&m| (Some(Command::SetMode(m)), Face::Icon(m.spec().icon))),
                 );
                 match mode {
@@ -660,13 +661,7 @@ mod tests {
                 .filter_map(|b| b.command)
                 .collect()
         };
-        assert_eq!(
-            lit(&info()),
-            [
-                Command::SetToolKind(ToolKind::Walls),
-                Command::SetMode(Mode::WallRoom),
-            ]
-        );
+        assert_eq!(lit(&info()), [Command::SetToolKind(ToolKind::Walls)]);
         let mut fog = MenuInfo {
             grid: true,
             table_frame: true,
