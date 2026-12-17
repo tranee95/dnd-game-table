@@ -204,6 +204,59 @@ fn room_toolbar_keeps_the_floor_switch_and_leaves_connections_to_corridors() {
 }
 
 #[test]
+fn diagonal_corridor_replaces_outdoor_paving_but_keeps_every_room_open() {
+    let mut s = paved();
+    for (a, b) in [((1, 1), (9, 9)), ((12, 12), (20, 20)), ((23, 23), (31, 31))] {
+        draw(&mut s, a, b);
+    }
+    let old = s.scene.clone();
+    corridor(&mut s, 3);
+    s.set_room_floor(ThemeId(2), 1);
+    draw(&mut s, (5, 5), (27, 27));
+    for i in [5, 6, 16, 17, 26, 27] {
+        for x in i - 3..=i + 2 {
+            assert_eq!(s.scene.cell(P(x, i)), old.cell(P(x, i)), "room at {x}, {i}");
+        }
+    }
+    for i in [10, 11, 21, 22] {
+        for x in i - 1..=i + 1 {
+            assert_eq!(
+                s.scene.cell(P(x, i)),
+                Some(Cell {
+                    kind: Floor,
+                    theme: ThemeId(2),
+                    look: 1
+                }),
+                "paved gap {x}, {i}"
+            );
+        }
+        assert_eq!(kind(&s, i - 2, i), Wall);
+        assert_eq!(kind(&s, i + 2, i), Wall);
+    }
+    s.cancel_wall_gesture();
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, old);
+}
+
+#[test]
+fn a_passage_across_an_unfloored_chamber_does_not_add_partitions() {
+    let mut s = game();
+    s.wall_control(C::Floor);
+    draw(&mut s, (8, 4), (18, 14));
+    corridor(&mut s, 3);
+    draw(&mut s, (4, 9), (24, 9));
+    for x in 9..18 {
+        assert_eq!(kind(&s, x, 7), Void);
+        assert_eq!(kind(&s, x, 11), Void);
+        assert_eq!(kind(&s, x, 9), Floor);
+    }
+    for x in [6, 20] {
+        assert_eq!(kind(&s, x, 7), Wall);
+        assert_eq!(kind(&s, x, 11), Wall);
+    }
+}
+
+#[test]
 fn corridor_builds_both_flanks_between_rooms_on_paving() {
     for width in 1..=5 {
         let mut s = paved();
