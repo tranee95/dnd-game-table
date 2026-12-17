@@ -230,3 +230,93 @@ fn sparse_undo_and_opening_restore_keep_the_original_material() {
     game.apply(None, Command::Undo);
     assert_eq!(game.scene, empty());
 }
+
+#[test]
+fn newer_scene_and_campaign_files_survive_an_attempted_save() {
+    use table_core::store::{save_campaign, save_scene, scene_path};
+    let dir = tempfile::tempdir().unwrap();
+    let path = scene_path(dir.path(), "future");
+    let future_scene = scene_to_ron(&empty())
+        .unwrap()
+        .replacen("format: 15", "format: 16", 1);
+    std::fs::write(&path, &future_scene).unwrap();
+    assert!(save_scene(dir.path(), "future", &empty()).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), future_scene);
+    let campaign = Campaign::new("future");
+    let future_campaign =
+        campaign_to_ron(&campaign)
+            .unwrap()
+            .replacen("format: 20", "format: 21", 1);
+    std::fs::write(&path, &future_campaign).unwrap();
+    assert!(save_campaign(dir.path(), "future", &campaign).is_err());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), future_campaign);
+}
+
+#[test]
+fn a_paired_gate_restores_both_textures_and_its_axis_in_one_operation() {
+    let mut game = session(empty());
+    let line = Construction::line(P(0, 0), P(4, 0), wall(), true).unwrap();
+    game.preview_construction(&line, (2, 2)).unwrap();
+    game.commit_construction(None).unwrap();
+    let original = game.scene.clone();
+    assert!(edit::place_gate(&mut game.scene, P(3, 2)));
+    let mut loaded = scene_from_ron(&scene_to_ron(&game.scene).unwrap()).unwrap();
+    for pos in [P(3, 2), P(4, 2)] {
+        assert_eq!(
+            loaded.wall_geometry()[&pos].opening.unwrap().axis,
+            WallAxis::Horizontal
+        );
+    }
+    assert!(loaded.restore_wall(P(4, 2)));
+    assert_eq!(loaded, original);
+}
+
+#[test]
+fn stairs_and_their_projected_footprint_and_neighbouring_railings_are_protected() {
+    let mut scene = empty();
+    let landing = P(4, 4);
+    edit::paint(&mut scene, &[landing], Paint::Floor);
+    scene.add_floor_above("Upper").unwrap();
+    edit::paint(&mut scene, &[landing, P(8, 8)], Paint::Floor);
+    let mut game = session(scene);
+    game.apply(None, Command::LinkStair(landing, false));
+    assert_eq!(game.scene.stairs().len(), 1);
+    assert!(game.scene.set_balcony_mark(
+        P(8, 8),
+        BalconyMark::Railing(table_core::scene::GateSide::East),
+        true
+    ));
+    let original = game.scene.clone();
+    let line = Construction::line(P(0, 0), P(1, 0), wall(), false).unwrap();
+    for origin in [(4, 4), (4, 3), (9, 8)] {
+        assert!(matches!(
+            game.preview_construction(&line, origin),
+            Err(ConstructionError::Conflict(_))
+        ));
+    }
+    assert_eq!(game.scene, original);
+    game.preview_construction(&line, (0, 0)).unwrap();
+    game.select_floor(0);
+    assert!(game.construction_preview().is_none());
+}
+
+#[test]
+fn pilot_disk_checkpoint_survives_a_new_session_and_rejects_an_unrelated_scene() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut game = session(Tower::default().build());
+    let mut study = Study::default();
+    let small = Tower::drag(P(5, 5), P(8, 5)).unwrap();
+    study.apply(&mut game, Action::Build(small));
+    study.apply(&mut game, Action::Break);
+    study.apply(&mut game, Action::Secret);
+    let saved = game.scene.clone();
+    study.save(&game, dir.path()).unwrap();
+    let mut reopened = session(Tower::default().build());
+    let mut fresh = Study::default();
+    fresh.load(&mut reopened, dir.path()).unwrap();
+    assert_eq!(reopened.scene, saved);
+    assert_eq!(fresh.tower, small);
+    table_core::store::save_scene(dir.path(), "geometry-pilot", &empty()).unwrap();
+    assert!(fresh.load(&mut reopened, dir.path()).is_err());
+    assert_eq!(reopened.scene, saved);
+}
