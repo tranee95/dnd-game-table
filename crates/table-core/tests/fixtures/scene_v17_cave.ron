@@ -1,0 +1,2180 @@
+(
+    format: 17,
+    scene: (
+        name: "Cave",
+        auto_expand: true,
+        theme: (0),
+        grid: (
+            cols: 24,
+            rows: 14,
+        ),
+        floors: [
+            (
+                details: (
+                    name: "1",
+                    elevation_ft: 0,
+                    ceiling: Feet(10),
+                ),
+                cells: [
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Floor,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Wall,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                    (
+                        kind: Void,
+                        theme: (0),
+                        look: 0,
+                    ),
+                ],
+                wall_geometry: {
+                    (
+                        x: 2,
+                        y: 3,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 2,
+                        y: 4,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 2,
+                        y: 5,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 2,
+                        y: 6,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 2,
+                        y: 7,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 2,
+                        y: 8,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 2,
+                        y: 9,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 3,
+                        y: 2,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 3,
+                        y: 9,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 4,
+                        y: 2,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 4,
+                        y: 10,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 5,
+                        y: 2,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 5,
+                        y: 10,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 6,
+                        y: 2,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 6,
+                        y: 11,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 7,
+                        y: 2,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 7,
+                        y: 11,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 8,
+                        y: 2,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 8,
+                        y: 10,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 9,
+                        y: 2,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 9,
+                        y: 3,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 9,
+                        y: 4,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 9,
+                        y: 9,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 10,
+                        y: 5,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 10,
+                        y: 8,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 11,
+                        y: 6,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                    (
+                        x: 11,
+                        y: 7,
+                    ): (
+                        path: Oval(
+                            min: (
+                                x: 1,
+                                y: 1,
+                            ),
+                            max: (
+                                x: 11,
+                                y: 11,
+                            ),
+                            roughness: 3,
+                        ),
+                        rounded: true,
+                    ),
+                },
+                objects: [],
+                notes: [],
+                next_id: 1,
+                ambient: Dark,
+                lights: [],
+                light_zones: [],
+                fog: (
+                    revealed: (
+                        len: 0,
+                        runs: [],
+                    ),
+                    areas: [],
+                    next_area: 0,
+                ),
+                effects: [],
+            ),
+        ],
+        tags: [],
+    ),
+)
