@@ -89,6 +89,60 @@ fn drawing_buttons_have_compact_hit_targets_and_descriptive_hover_text() {
 }
 
 #[test]
+fn intersecting_rooms_remove_internal_corners_by_default_for_all_shapes() {
+    for shape in [
+        WallShape::Rectangle,
+        WallShape::Circle,
+        WallShape::Ellipse,
+        WallShape::Polygon,
+        WallShape::Points,
+        WallShape::Cave,
+    ] {
+        let mut s = paved();
+        draw(&mut s, (2, 2), (14, 12));
+        let old = s.scene.clone();
+        s.set_wall_shape(shape);
+        if shape == WallShape::Points {
+            for p in [(8, 6), (24, 6), (24, 20), (8, 20), (8, 6)] {
+                s.wall_event(Press(p), None);
+                s.wall_event(Release(p), None);
+            }
+        } else if matches!(shape, WallShape::Circle | WallShape::Polygon) {
+            draw(&mut s, (16, 13), (24, 13));
+        } else {
+            draw(&mut s, (8, 6), (24, 20));
+        }
+        for x in 13..=15 {
+            for y in 11..=13 {
+                assert_eq!(kind(&s, x, y), Floor, "{shape:?} at {x} {y}");
+            }
+        }
+        assert!(
+            room_cells(&s.scene, P(4, 4), false).contains(&P(17, 14)),
+            "{shape:?}"
+        );
+        assert!(s.scene.roof_cells().contains(&P(17, 14)), "{shape:?}");
+        assert_eq!(kind(&s, 2, 4), Wall);
+        s.apply(None, Command::Undo);
+        assert_eq!(s.scene, old);
+    }
+}
+
+#[test]
+fn merging_outlines_keeps_the_floor_switch_off() {
+    let mut s = game();
+    s.wall_control(C::Floor);
+    draw(&mut s, (2, 2), (12, 12));
+    draw(&mut s, (7, 6), (18, 17));
+    for p in [P(7, 8), P(12, 8), P(12, 12), P(9, 12), P(16, 14)] {
+        assert_eq!(s.scene.cell(p).unwrap().kind, Void);
+    }
+    assert_eq!(kind(&s, 2, 4), Wall);
+    assert_eq!(kind(&s, 18, 9), Wall);
+    assert!(s.scene.roof_cells().is_empty());
+}
+
+#[test]
 fn room_toolbar_keeps_the_floor_switch_and_leaves_connections_to_corridors() {
     let mut s = game();
     for shape in [
@@ -112,6 +166,7 @@ fn room_toolbar_keeps_the_floor_switch_and_leaves_connections_to_corridors() {
         }
     }
     s.wall_control(C::Shape(WallShape::Rectangle));
+    s.wall_control(C::Operation(Op::Build));
     draw(&mut s, (2, 2), (10, 12));
     draw(&mut s, (10, 2), (18, 12));
     assert_eq!(kind(&s, 10, 7), Wall);
@@ -155,6 +210,7 @@ fn corridor_builds_both_flanks_between_rooms_on_paving() {
 fn merge_on_pavement_connects_rooms_and_keeps_the_outer_boundary() {
     use table_core::scene::RoofEdit;
     let mut s = paved();
+    s.wall_control(C::Operation(Op::Build));
     draw(&mut s, (2, 2), (10, 12));
     draw(&mut s, (16, 2), (24, 12));
     s.scene.edit_roof(0, P(8, 4), RoofEdit::RemoveCell);
@@ -204,6 +260,7 @@ fn corridor_turn_on_paving_has_the_same_walls_as_on_empty_ground() {
 #[test]
 fn build_preserves_dividers_and_merge_opens_only_the_overlap() {
     let mut s = game();
+    s.wall_control(C::Operation(Op::Build));
     s.set_room_floor(ThemeId(1), 2);
     draw(&mut s, (2, 2), (12, 12));
     let old = s.scene.clone();
