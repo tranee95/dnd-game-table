@@ -250,6 +250,35 @@ fn diagonal_corridor_replaces_outdoor_paving_but_keeps_every_room_open() {
 }
 
 #[test]
+fn continuing_a_corridor_preserves_the_room_opened_by_the_first_segment() {
+    for start in [4, -3] {
+        let mut s = paved();
+        s.scene.auto_expand = true;
+        draw(&mut s, (8, 4), (18, 14));
+        let original = s.scene.clone();
+        corridor(&mut s, 1);
+        s.set_room_floor(ThemeId(2), 1);
+        s.wall_event(Press((start, 9)), None);
+        let growth = s.wall_event(Release((13, 9)), None).unwrap();
+        let shift = growth.shift_x;
+        let end = (23 + i64::from(shift), 9);
+        s.wall_event(Move(end), None);
+        let preview = s.construction_preview().unwrap().texture_scene().unwrap();
+        s.wall_event(Press(end), None);
+        s.wall_event(Release(end), None).unwrap();
+        assert_eq!(s.scene, preview);
+        for x in 9..18 {
+            for y in 8..=10 {
+                assert_eq!(s.scene.cell(P(x + shift, y)), original.cell(P(x, y)));
+            }
+        }
+        assert_eq!(kind(&s, 18 + shift, 9), Floor);
+        assert_eq!(kind(&s, 20 + shift, 8), Wall);
+        assert_eq!(kind(&s, 20 + shift, 10), Wall);
+    }
+}
+
+#[test]
 fn a_passage_across_an_unfloored_chamber_does_not_add_partitions() {
     let mut s = game();
     s.wall_control(C::Floor);
