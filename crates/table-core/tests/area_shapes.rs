@@ -141,6 +141,7 @@ fn concave_points_close_on_first_vertex_only_and_handle_backtracking() {
     assert_eq!(s.scene, draft);
     enclosed(&s);
     assert_eq!(s.scene.cell(P(17, 15)).unwrap().kind, CellKind::Void);
+    assert_eq!(s.scene.cell(P(12, 10)).unwrap().kind, CellKind::Wall);
     s.apply(None, Command::Undo);
     assert_eq!(s.scene, before);
     for p in [(2, 2), (20, 20), (2, 20), (20, 2), (2, 2)] {
