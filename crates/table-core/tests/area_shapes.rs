@@ -325,3 +325,19 @@ fn nearby_ellipse_does_not_cut_a_notch_in_a_polygon() {
         assert!((stone.distance([u, 1.]) - ground.distance([u, 0.])).abs() < 0.01);
     }
 }
+
+#[test]
+fn rock_at_cave_bend_connects_to_wall_and_clears_the_next_base() {
+    use table_core::walls::Masonry;
+    let mut s = game(Mode::WallRoom, Shape::Cave);
+    s.wall_control(Control::Roughness(4));
+    drag(&mut s, (1, 0), (20, 12));
+    for col in [5, 6] {
+        let wall = Masonry::at(&s.scene, P(col, 2), |_| true).unwrap();
+        for t in 2..=10_u8 {
+            assert!(wall.stone([0.5, f32::from(t) * 0.05]));
+        }
+        let floor = Masonry::at(&s.scene, P(col, 3), |_| true).unwrap();
+        assert!(!floor.stone([0.5, 0.01]));
+    }
+}
