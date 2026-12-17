@@ -29,7 +29,8 @@ use crate::scene::Scene;
 /// Format 12 uses uniform floor spacing and permits a named position on the final landing.
 /// Format 13 adds per-cell roof finishes and material-specific railing edges.
 /// Format 14 stores the automatic expansion setting. Older scenes expand by default.
-pub const SCENE_FORMAT: u32 = 14;
+/// Format 15 stores sparse wall geometry. Earlier floors default to plain cells.
+pub const SCENE_FORMAT: u32 = 15;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
 /// Format 6 stores the session plan and the previous location.
 /// Format 7 stores the audio library and scene assignments.
@@ -44,7 +45,8 @@ pub const SCENE_FORMAT: u32 = 14;
 /// Format 16 preserves roof and railing finishes in embedded scenes.
 /// Format 17 stores automatic expansion in embedded scenes.
 /// Format 19 stores a curtain library and its active selection.
-pub const CAMPAIGN_FORMAT: u32 = 19;
+/// Format 20 includes wall geometry in active and trashed scene copies.
+pub const CAMPAIGN_FORMAT: u32 = 20;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -111,6 +113,32 @@ fn serialize_error(error: ron::Error) -> FileError {
     FileError::Parse(error.to_string())
 }
 
+/// Check the compact representation used as the fallback on disk. A campaign
+/// must fit including all the other scene copies, handouts and trash.
+pub(crate) fn check_construction_size(
+    scene: &Scene,
+    target: Option<(&Campaign, crate::campaign::CampaignSceneId)>,
+) -> Result<(), FileError> {
+    let compact = if let Some((campaign, id)) = target {
+        let mut candidate = campaign.clone();
+        let copy = candidate
+            .scene_mut(id)
+            .ok_or_else(|| FileError::Invalid("missing campaign scene".into()))?;
+        copy.clone_from(scene);
+        ron::to_string(&CampaignFileOut {
+            format: CAMPAIGN_FORMAT,
+            campaign: &candidate,
+        })
+    } else {
+        ron::to_string(&SceneFileOut {
+            format: SCENE_FORMAT,
+            scene,
+        })
+    }
+    .map_err(serialize_error)?;
+    guard_size(compact, MAX_FILE_BYTES).map(drop)
+}
+
 fn to_ron<T: Serialize>(value: &T) -> Result<String, FileError> {
     let mut text = ron::ser::to_string_pretty(value, ron::ser::PrettyConfig::default())
         .map_err(serialize_error)?;
@@ -136,7 +164,7 @@ fn parse<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, FileError> {
 }
 
 /// Reads the format version, refusing oversized and newer files.
-fn read_format(text: &str, supported: u32) -> Result<u32, FileError> {
+pub(crate) fn read_format(text: &str, supported: u32) -> Result<u32, FileError> {
     if text.len() > MAX_FILE_BYTES {
         return Err(FileError::TooLarge { bytes: text.len() });
     }

@@ -1,4 +1,4 @@
-//! Opt-in, unsaved geometry study. Reuse the real GM and table cameras,
+//! Opt-in geometry study with a private checkpoint. Reuse the real GM and table cameras,
 //! terrain, openings, light, fog and calibrated grid without activating library edits.
 #![allow(clippy::cast_precision_loss)]
 use super::{
@@ -25,6 +25,7 @@ pub(super) struct Pilot {
     start: Option<CellPos>,
     preview: Option<Tower>,
     original_tiles: bool,
+    checkpoint: Option<&'static str>,
 }
 
 pub(super) fn install(app: &mut App) {
@@ -69,6 +70,7 @@ fn begin(mut table: ResMut<Table>, mut screen: ResMut<Screen>, mut view: ResMut<
 }
 
 fn input(
+    settings: Res<super::Settings>,
     mut pilot: ResMut<Pilot>,
     mut table: ResMut<Table>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -87,6 +89,7 @@ fn input(
         return;
     }
     if mouse.just_pressed(MouseButton::Left) && !pilot.original_tiles {
+        pilot.checkpoint = None;
         pilot.start = cell;
     }
     if let Some(start) = pilot.start {
@@ -105,6 +108,28 @@ fn input(
     }
     if keys.just_pressed(KeyCode::Tab) {
         pilot.original_tiles = !pilot.original_tiles;
+    }
+    let save = keys.just_pressed(KeyCode::F5);
+    if save || keys.just_pressed(KeyCode::F9) {
+        let dir = settings.geometry_pilot_dir();
+        let result = if save {
+            pilot.study.save(&table.session, &dir)
+        } else {
+            pilot.study.load(&mut table.session, &dir)
+        };
+        pilot.checkpoint = Some(match result {
+            Ok(()) if save => crate::tr!("Сцена сохранена", "Scene saved"),
+            Ok(()) => crate::tr!("Сцена загружена", "Scene loaded"),
+            Err(error) => {
+                warn!(%error,"Geometry checkpoint failed");
+                if save {
+                    crate::tr!("Ошибка сохранения", "Save failed")
+                } else {
+                    crate::tr!("Ошибка загрузки", "Load failed")
+                }
+            }
+        });
+        return;
     }
     let undo = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight])
         && keys.just_pressed(KeyCode::KeyZ);
@@ -126,6 +151,7 @@ fn input(
         .find_map(|(key, action)| keys.just_pressed(key).then_some(action))
     };
     if let Some(action) = action {
+        pilot.checkpoint = None;
         pilot.study.apply(&mut table.session, action);
     }
 }
@@ -298,12 +324,16 @@ fn draw(
             ));
         }
     }
+    draw_help(&mut commands, &pilot, &table, cell, gm_origin);
+}
+
+fn draw_help(commands: &mut Commands, pilot: &Pilot, table: &Table, cell: f32, gm_origin: Vec2) {
     let title = if pilot.start.is_some() && pilot.preview.is_none() {
         "Вытяните башню слева".to_owned()
     } else if pilot.original_tiles {
         "Исходная сетка".to_owned()
     } else {
-        let d = pilot.preview.unwrap_or(tower).diameter();
+        let d = pilot.preview.unwrap_or(pilot.study.tower).diameter();
         format!("Башня  ·  {d} кл.  /  {} фт.", d * 5)
     };
     let route = if table.session.unreachable_target().is_some() {
@@ -322,9 +352,16 @@ fn draw(
         ),
         Transform::from_translation(center.extend(1.0)),
     ));
-    commands.spawn((Overlay,Text2d::new(format!("{title}\nЛКМ   От центра к краю\nD   Открыть / закрыть\nO   Дверь    S   Тайная\nDel   Снять    B   Разрыв\nF   Туман    N   Свет\n{route}\nTab   Сравнить    Ctrl+Z")),
-        ui_font((cell*0.47).min(17.0)),TextColor(Color::srgb(0.98,0.85,0.60)),
-        Transform::from_translation(center.extend(1.1))));
+    let checkpoint = pilot
+        .checkpoint
+        .unwrap_or(crate::tr!("F5 Запись   F9 Загрузка", "F5 Save   F9 Load"));
+    commands.spawn((
+        Overlay,
+        Text2d::new(format!("{title}\nЛКМ   От центра к краю\nD   Открыть / закрыть\nO   Дверь    S   Тайная\nDel   Снять    B   Разрыв\nF   Туман    N   Свет\n{route}\nTab   Сравнить    Ctrl+Z\n{checkpoint}")),
+        ui_font((cell*0.43).min(17.0)),
+        TextColor(Color::srgb(0.98,0.85,0.60)),
+        Transform::from_translation(center.extend(1.1)),
+    ));
 }
 
 fn capture(
@@ -337,6 +374,7 @@ fn capture(
     pending: Query<(), With<bevy::render::view::screenshot::Screenshot>>,
 ) {
     use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+    let dir = std::path::Path::new("target/qa/geometry-storage");
     *frame += 1;
     match *frame {
         1 => pilot.original_tiles = true,
@@ -359,7 +397,35 @@ fn capture(
             pilot.start = Some(CellPos::new(6, 6));
             pilot.preview = Tower::drag(CellPos::new(6, 6), CellPos::new(10, 6));
         }
-        260.. if pending.is_empty() => {
+        260 => {
+            pilot.start = None;
+            if let Some(tower) = pilot.preview.take() {
+                for action in [
+                    Action::Build(tower),
+                    Action::Fog,
+                    Action::Secret,
+                    Action::Break,
+                ] {
+                    pilot.study.apply(&mut table.session, action);
+                }
+                if let Err(error) = pilot.study.save(&table.session, dir) {
+                    error!(%error,"Pilot save failed");
+                    exit.write(AppExit::error());
+                }
+            }
+        }
+        275 => pilot
+            .study
+            .apply(&mut table.session, Action::Build(Tower::default())),
+        290 => {
+            if let Err(error) = pilot.study.load(&mut table.session, dir) {
+                error!(%error,"Pilot load failed");
+                exit.write(AppExit::error());
+            } else {
+                info!("Geometry checkpoint loaded");
+            }
+        }
+        315.. if pending.is_empty() => {
             exit.write(AppExit::Success);
         }
         _ => {}
@@ -372,6 +438,9 @@ fn capture(
         220 => "wall",
         235 => "fog",
         250 => "draft",
+        270 => "saved",
+        285 => "reset",
+        305 => "loaded",
         _ => return,
     };
     for (camera, name) in [

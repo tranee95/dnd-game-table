@@ -6,7 +6,7 @@ use crate::grid::CellPos;
 use crate::scene::GateSide;
 use crate::scene::{CellKind, Scene};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum WallAxis {
     Horizontal,
     Vertical,
@@ -15,6 +15,13 @@ pub enum WallAxis {
 /// Chooses the direction of the adjoining run. Junctions use the stronger axis.
 #[must_use]
 pub fn wall_axis(scene: &Scene, pos: CellPos) -> WallAxis {
+    if let Some(opening) = scene
+        .wall_geometry()
+        .get(&pos)
+        .and_then(|wall| wall.opening)
+    {
+        return opening.axis;
+    }
     let connected = |side: GateSide| {
         side.neighbor(pos)
             .and_then(|next| scene.cell(next))

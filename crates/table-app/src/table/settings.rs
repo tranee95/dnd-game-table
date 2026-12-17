@@ -74,6 +74,11 @@ impl Default for Settings {
 }
 
 impl Settings {
+    #[cfg(debug_assertions)]
+    pub(super) fn geometry_pilot_dir(&self) -> PathBuf {
+        self.file.with_file_name("geometry-pilot")
+    }
+
     pub fn data_dir(&self) -> &Path {
         self.preferences
             .data_dir

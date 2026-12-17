@@ -153,6 +153,21 @@ pub fn read_scene(path: &Path) -> Result<Scene, StoreError> {
     Ok(scene_from_ron(&read_checked(path)?)?)
 }
 
+// A path may have been replaced by another version of the editor since load.
+fn check_existing_format(path: &Path, supported: u32) -> Result<(), StoreError> {
+    match read_checked(path) {
+        Ok(text) => {
+            let version = crate::files::read_format(&text, supported)?;
+            if version == 0 || (supported == crate::files::SCENE_FORMAT && version == 6) {
+                return Err(FileError::Invalid("unsupported existing file".into()).into());
+            }
+            Ok(())
+        }
+        Err(StoreError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 /// Scenes read from a folder with their entries, and the files that failed with why.
 pub type Loaded = (Vec<(SceneEntry, Scene)>, Vec<(String, StoreError)>);
 
@@ -178,7 +193,9 @@ pub fn load_registry(dir: &Path) -> Loaded {
 pub fn save_scene(dir: &Path, file: &str, scene: &Scene) -> Result<(), StoreError> {
     std::fs::create_dir_all(dir)?;
     let text = scene_to_ron(scene)?;
-    atomic_write(&scene_path(dir, file), text.as_bytes())?;
+    let path = scene_path(dir, file);
+    check_existing_format(&path, crate::files::SCENE_FORMAT)?;
+    atomic_write(&path, text.as_bytes())?;
     Ok(())
 }
 
@@ -330,6 +347,7 @@ pub fn save_campaign(dir: &Path, file: &str, campaign: &Campaign) -> Result<(), 
     let _writer = campaign_entry::manifest_lock(dir, file)?;
     let path = scene_path(&dir.canonicalize()?, file);
     campaign.saved_revision.verify(&path)?;
+    check_existing_format(&path, crate::files::CAMPAIGN_FORMAT)?;
     let text = campaign_to_ron(campaign)?;
     atomic_write(&path, text.as_bytes())?;
     campaign

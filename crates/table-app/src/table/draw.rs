@@ -393,8 +393,17 @@ pub(super) fn opening_sprite(
         _ => return None,
     };
     let (x, y) = (pos.x, pos.y);
-    let vertical = is_wall(scene, i64::from(x), i64::from(y) - 1)
-        || is_wall(scene, i64::from(x), i64::from(y) + 1);
+    let vertical = scene
+        .wall_geometry()
+        .get(&pos)
+        .and_then(|detail| detail.opening)
+        .map_or_else(
+            || {
+                is_wall(scene, i64::from(x), i64::from(y) - 1)
+                    || is_wall(scene, i64::from(x), i64::from(y) + 1)
+            },
+            |opening| opening.axis == table_core::walls::WallAxis::Vertical,
+        );
     let (long, thick) = (cell, cell * fraction);
     let (size, offset) = match (vertical, open) {
         (true, false) => (Vec2::new(thick, long), Vec2::ZERO),

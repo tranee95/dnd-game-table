@@ -10,6 +10,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 mod balcony;
+mod geometry;
+pub use geometry::{Opening, WallDetail, WallPath};
 mod roofs;
 pub use roofs::{RoofEdit, RoofMaterial};
 mod stairs;
@@ -397,6 +399,9 @@ pub struct FloorMap {
     details: FloorDetails,
     /// Row by row, `grid.cols() * grid.rows()` cells.
     cells: Arc<Vec<Cell>>,
+    /// Missing in scene formats through 14, including all older campaign copies.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    wall_geometry: Arc<std::collections::BTreeMap<CellPos, WallDetail>>,
     objects: Vec<MapObject>,
     notes: Vec<Note>,
     next_id: u32,
@@ -431,6 +436,7 @@ impl FloorMap {
         Self {
             details: FloorDetails::default(),
             cells: Arc::new(vec![Cell::default(); cell_count(grid)]),
+            wall_geometry: Arc::default(),
             objects: Vec::new(),
             notes: Vec::new(),
             next_id: 1,
@@ -539,6 +545,7 @@ impl TryFrom<SceneIn> for Scene {
             None => vec![Arc::new(FloorMap {
                 details: FloorDetails::default(),
                 cells: Arc::new(data.cells.ok_or("missing scene cells")?),
+                wall_geometry: Arc::default(),
                 objects: data.objects.ok_or("missing scene objects")?,
                 notes: data.notes.ok_or("missing scene notes")?,
                 next_id: data.next_id.ok_or("missing scene ID counter")?,
@@ -702,6 +709,7 @@ impl Scene {
                 Arc::ptr_eq(a, b)
                     || (a.details.elevation_ft == b.details.elevation_ft
                         && a.cells == b.cells
+                        && a.wall_geometry == b.wall_geometry
                         && a.objects == b.objects
                         && a.balcony == b.balcony
                         && a.roof_edits == b.roof_edits
@@ -899,6 +907,9 @@ impl Scene {
             Arc::make_mut(&mut self.cells)[partner].kind = CellKind::Gate { open };
         }
         let changed_kind = self.cells[i].kind != cell.kind;
+        if changed_kind && !self.wall_geometry.is_empty() {
+            self.update_wall_detail(pos, self.cells[i], cell.kind);
+        }
         Arc::make_mut(&mut self.cells)[i] = cell;
         if changed_kind && !self.balcony().is_empty() {
             self.trim_railings(pos);
@@ -1181,7 +1192,9 @@ impl Scene {
     #[must_use]
     pub fn table_view(&self) -> Self {
         let mut seen = self.clone();
-        for cell in Arc::make_mut(&mut seen.cells) {
+        let cols = self.grid.cols();
+        let floor = &mut *seen;
+        for (index, cell) in Arc::make_mut(&mut floor.cells).iter_mut().enumerate() {
             if cell.kind
                 == (CellKind::Door {
                     open: false,
@@ -1189,7 +1202,17 @@ impl Scene {
                 })
             {
                 cell.kind = CellKind::Wall;
-                cell.look = 0;
+                #[allow(clippy::cast_possible_truncation)]
+                let i = index as u32;
+                let pos = CellPos::new(i % cols, i / cols);
+                cell.look = if floor.wall_geometry.contains_key(&pos) {
+                    Arc::make_mut(&mut floor.wall_geometry)
+                        .get_mut(&pos)
+                        .and_then(|detail| detail.opening.take())
+                        .map_or(0, |opening| opening.look)
+                } else {
+                    0
+                };
             }
         }
         seen
@@ -1427,6 +1450,7 @@ impl FloorMap {
             cells[start..start + line.len()].copy_from_slice(line);
         }
         self.cells = Arc::new(cells);
+        self.shift_geometry(growth);
         let shift = |p: &mut CellPos| *p = growth.translate(*p);
         self.objects.iter_mut().for_each(|o| shift(&mut o.pos));
         self.notes.iter_mut().for_each(|n| shift(&mut n.pos));
@@ -1457,6 +1481,7 @@ impl FloorMap {
         if self.cells.len() != cell_count(grid) {
             return corrupt("cell count does not match the grid");
         }
+        self.validate_geometry(grid)?;
         if !self.objects.iter().all(|o| o.fits(grid)) {
             return corrupt("an object lies outside the scene");
         }

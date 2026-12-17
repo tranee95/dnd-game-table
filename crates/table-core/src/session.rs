@@ -25,7 +25,7 @@ pub enum Carry {
 /// A drawing tool and the material and texture it draws with.
 type Stroke = (Tool, (Paint, u8));
 
-pub(crate) const UNDO_LIMIT: usize = 30;
+const UNDO_LIMIT: usize = 30;
 
 /// Adds a strip when the cursor or tool footprint reaches either end of an axis.
 fn extend_axis(size: u32, pos: i64, before: u32, after: u32) -> (u32, u32) {
@@ -79,6 +79,7 @@ pub struct Session {
     before_inactive: Option<FloorSpells>,
     history: std::collections::VecDeque<UndoStep>,
     before_edit: Option<(Scene, Vec<PlacedSpell>)>,
+    pub(crate) construction: Option<crate::construction::Draft>,
     edit_growth: Growth,
     pub route: Vec<CellPos>,
     pub measures: Vec<crate::route::Measure>,
@@ -158,6 +159,7 @@ impl Session {
             before_inactive: None,
             history: std::collections::VecDeque::new(),
             before_edit: None,
+            construction: None,
             edit_growth: Growth::default(),
             route: Vec::new(),
             measures: Vec::new(),
@@ -216,6 +218,7 @@ impl Session {
         self.route_unreachable = None;
         self.pointer = None;
         self.before_edit = None;
+        self.construction = None;
         self.before_inactive = None;
         self.edit_growth = Growth::default();
         self.carrying = None;
@@ -417,6 +420,7 @@ impl Session {
     }
 
     fn clear_floor_edit_state(&mut self) {
+        self.construction = None;
         self.history.clear();
         self.before_edit = None;
         self.before_inactive = None;
@@ -471,6 +475,9 @@ impl Session {
     /// then it drops what the select tool carries, and only then does it go back to the
     /// select tool. Returns the command to do, if any.
     pub fn escape(&mut self) -> Option<Command> {
+        if self.construction.take().is_some() {
+            return None;
+        }
         if self.pending_stair.take().is_some() {
             return None;
         }
@@ -547,6 +554,7 @@ impl Session {
 
     /// What the left button does from now on: which tool and mode, and what it draws with.
     pub fn set_mode(&mut self, command: Command) {
+        self.construction = None;
         // Whatever the select tool carried is dropped where it stood.
         self.carrying = None;
         let before = self.tools.mode();
@@ -637,6 +645,19 @@ impl Session {
         }
     }
 
+    pub(crate) fn installing_edit(&self) -> bool {
+        self.before_edit.is_some()
+    }
+
+    pub(crate) fn install_construction(&mut self, scene: Scene, growth: Growth) -> bool {
+        self.begin_edit();
+        self.scene = scene;
+        if growth != Growth::default() {
+            self.shift_after_growth(growth);
+        }
+        self.finish_edit()
+    }
+
     /// Makes room at the edge for a building tool and returns the old origin's new offset.
     /// The caller uses this offset to keep drawing in the same cell.
     pub fn expand_for_edit(
@@ -688,6 +709,12 @@ impl Session {
         let growth = Growth { shift_x, shift_y };
         self.begin_edit();
         self.scene.expand(grid, growth);
+        self.shift_after_growth(growth);
+        Some(growth)
+    }
+
+    fn shift_after_growth(&mut self, growth: Growth) {
+        let Growth { shift_x, shift_y } = growth;
         self.edit_growth.shift_x += shift_x;
         self.edit_growth.shift_y += shift_y;
         self.stroke_start = self.stroke_start.map(|p| growth.translate(p));
@@ -715,7 +742,6 @@ impl Session {
             }
         }
         self.pan_after_growth(growth, 1);
-        Some(growth)
     }
 
     #[allow(clippy::cast_precision_loss)]
@@ -1169,6 +1195,7 @@ impl Session {
         let props = pack.map_or(1, |p| p.props.len().max(1));
         match command {
             Command::Undo => {
+                self.construction = None;
                 self.finish_edit();
                 if let Some(edit) = self.history.pop_back() {
                     if self.resumed_stair.is_some() {

@@ -1,4 +1,4 @@
-//! Small, unsaved construction study. Only the pilot knows the tower parameters.
+//! Small construction study. Wall geometry belongs to the scene's active floor.
 //! Every game query runs against ordinary cells in the resulting scene.
 #![allow(clippy::cast_precision_loss)] // The study grid is 24 by 13.
 
@@ -6,7 +6,7 @@ use crate::{
     edit::{Paint, line_cells, paint, paint_room, place_door},
     grid::{CellPos, GridSize},
     light::{LightLevel, LightSource},
-    scene::{CellKind, Scene, ThemeId},
+    scene::{Cell, CellKind, Growth, Scene, ThemeId, WallDetail, WallPath},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,6 +25,21 @@ impl Default for Tower {
 }
 
 impl Tower {
+    /// Recover the pilot drawing from the surviving rim, including after local edits.
+    #[must_use]
+    pub fn from_scene(scene: &Scene) -> Option<Self> {
+        scene
+            .wall_geometry()
+            .values()
+            .find_map(|detail| match detail.path {
+                WallPath::Circle { center, radius } => Self::drag(
+                    center,
+                    CellPos::new(center.x.checked_add(radius)?, center.y),
+                ),
+                WallPath::Line { .. } => None,
+            })
+    }
+
     /// Only accept placements with room for the exterior and the fixed approach.
     #[must_use]
     pub fn drag(center: CellPos, end: CellPos) -> Option<Self> {
@@ -55,7 +70,7 @@ impl Tower {
     /// The east cardinal point has two free neighbours across the wall. None removes
     /// the opening and exposes the original continuous arc again.
     pub fn set_entrance(self, scene: &mut Scene, secret: Option<bool>) {
-        paint(scene, &[self.door()], Paint::Wall);
+        scene.restore_wall(self.door());
         if let Some(secret) = secret {
             place_door(scene, self.door(), secret);
         }
@@ -69,19 +84,22 @@ impl Tower {
         let mut scene = Scene::new("8.5.0 · Геометрия", grid, ThemeId(1));
         let all = crate::edit::rect_cells(grid, CellPos::new(0, 0), CellPos::new(23, 12));
         crate::edit::paint_material(&mut scene, &all, Paint::Void, Some(ThemeId(1)), 0);
-        let mut floor = Vec::new();
         let mut wall = Vec::new();
         let r = self.radius;
-        for y in self.center.y - r..=self.center.y + r {
-            for x in self.center.x - r..=self.center.x + r {
-                let d = 4 * (self.center.x.abs_diff(x).pow(2) + self.center.y.abs_diff(y).pow(2));
-                if d < (2 * r - 1).pow(2) {
-                    floor.push(CellPos::new(x, y));
-                } else if d <= (2 * r + 1).pow(2) {
-                    wall.push(CellPos::new(x, y));
-                }
-            }
-        }
+        let masonry = Cell {
+            kind: CellKind::Wall,
+            theme: ThemeId(1),
+            look: 0,
+        };
+        let ring = crate::construction::Construction::circle(
+            r,
+            masonry,
+            Cell {
+                kind: CellKind::Floor,
+                ..masonry
+            },
+        )
+        .expect("valid pilot radius");
         let door = self.door();
         let mut path = line_cells(CellPos::new(door.x + 1, door.y), CellPos::new(13, door.y));
         path.extend(line_cells(CellPos::new(13, door.y), CellPos::new(16, 9)));
@@ -94,7 +112,28 @@ impl Tower {
             }
         }
         paint(&mut scene, &wall, Paint::Wall);
-        paint(&mut scene, &floor, Paint::Floor);
+        let line = WallDetail {
+            path: WallPath::Line {
+                from: CellPos::new(13, door.y),
+                to: CellPos::new(16, 9),
+            },
+            rounded: false,
+            opening: None,
+        };
+        for p in wall {
+            if p.x < 17 {
+                scene.set_wall_detail(p, Some(line));
+            }
+        }
+        for change in ring.placed(Growth {
+            shift_x: self.center.x - r,
+            shift_y: self.center.y - r,
+        }) {
+            scene
+                .set_cell(change.pos, change.cell)
+                .expect("tower fits the pilot grid");
+            scene.set_wall_detail(change.pos, change.detail);
+        }
         paint_room(&mut scene, CellPos::new(17, 6), CellPos::new(22, 11));
         paint(&mut scene, &path, Paint::Floor);
         self.set_entrance(&mut scene, Some(false));
@@ -223,24 +262,49 @@ pub enum Action {
     Undo,
 }
 
-/// The test scene can be replaced by a drag. Keep its drawing instructions
-/// aligned with the session's undo stack without changing the file formats.
+/// Session undo owns the geometry along with the rest of the scene.
 #[derive(Default, Debug)]
 pub struct Study {
     pub tower: Tower,
-    previous: std::collections::VecDeque<Tower>,
 }
 
 impl Study {
+    /// # Errors
+    /// Returns the normal store error if this test profile cannot be written.
+    pub fn save(
+        &self,
+        session: &Session,
+        dir: &std::path::Path,
+    ) -> Result<(), crate::store::StoreError> {
+        crate::store::save_scene(dir, "geometry-pilot", &session.scene)
+    }
+
+    /// Read and verify a pilot checkpoint before replacing anything in memory.
+    /// # Errors
+    /// Leaves the current session intact on invalid or unrelated files.
+    pub fn load(
+        &mut self,
+        session: &mut Session,
+        dir: &std::path::Path,
+    ) -> Result<(), crate::store::StoreError> {
+        let scene = crate::store::read_scene(&crate::store::scene_path(dir, "geometry-pilot"))?;
+        let tower = Tower::from_scene(&scene)
+            .filter(|_| {
+                scene.grid().cols() == 24 && scene.grid().rows() == 13 && scene.floors().len() == 1
+            })
+            .ok_or_else(|| crate::files::FileError::Invalid("not a pilot scene".into()))?;
+        session.open_scene(scene, session.viewport);
+        self.tower = tower;
+        Ok(())
+    }
+
     pub fn apply(&mut self, session: &mut Session, action: Action) {
         session.apply(None, Command::ClearRoute);
         let old = self.tower;
         let door = old.door();
         if matches!(action, Action::Undo) {
-            if let Some(tower) = self.previous.pop_back() {
-                session.apply(None, Command::Undo);
-                self.tower = tower;
-            }
+            session.apply(None, Command::Undo);
+            self.tower = Tower::from_scene(&session.scene).unwrap_or(old);
             return;
         }
         if matches!(action, Action::Route) {
@@ -289,11 +353,6 @@ impl Study {
             }
             Action::Undo | Action::Route => return,
         }
-        if session.finish_edit() {
-            self.previous.push_back(old);
-            if self.previous.len() > crate::session::UNDO_LIMIT {
-                self.previous.pop_front();
-            }
-        }
+        session.finish_edit();
     }
 }
