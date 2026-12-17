@@ -508,7 +508,7 @@ impl Session {
         let action = self.tools.mode().spec().action;
         let (terrain, wall) = (
             (self.terrain, self.terrain_look),
-            (Paint::Wall, self.wall_look),
+            (Paint::Wall, self.room_wall_material().1),
         );
         // What the old drawing code does for each mode: a stroke, or placing something.
         let (stroke, placing): (Option<Stroke>, Option<Placing>) = match action {
@@ -625,8 +625,13 @@ impl Session {
                     _ => None,
                 };
                 if self.tools.tool() == ToolKind::Walls {
-                    self.wall_look = look;
-                    self.wall_theme = theme;
+                    if self.room_kind() == crate::construction::RoomKind::Natural {
+                        self.wall_gesture.natural_wall =
+                            Some((theme.unwrap_or(self.scene.theme), look));
+                    } else {
+                        self.wall_look = look;
+                        self.wall_theme = theme;
+                    }
                 } else {
                     self.terrain_look = look;
                     self.terrain_theme = theme;
@@ -798,7 +803,7 @@ impl Session {
     #[must_use]
     pub fn stroke_theme(&self) -> Option<ThemeId> {
         match self.tools.mode().spec().action {
-            ModeAction::Wall(_) => self.wall_theme,
+            ModeAction::Wall(_) => self.room_wall_material().0,
             ModeAction::Terrain(_) => self.terrain_theme,
             _ => None,
         }

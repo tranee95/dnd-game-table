@@ -32,7 +32,8 @@ use crate::scene::Scene;
 /// Format 15 stores sparse wall geometry. Earlier floors default to plain cells.
 /// Format 16 preserves the local footprint of fitted openings.
 /// Format 17 stores oval paths and sparse terrain rounding. Earlier floors have no marks.
-pub const SCENE_FORMAT: u32 = 17;
+/// Format 18 adds natural roof finishes. Absent styles retain the old tiled default.
+pub const SCENE_FORMAT: u32 = 18;
 /// Current version of the campaign file format; the same rule as [`SCENE_FORMAT`].
 /// Format 6 stores the session plan and the previous location.
 /// Format 7 stores the audio library and scene assignments.
@@ -50,7 +51,8 @@ pub const SCENE_FORMAT: u32 = 17;
 /// Format 20 includes wall geometry in active and trashed scene copies.
 /// Format 21 preserves fitted openings on live and archived floors.
 /// Format 22 carries shape finishes on both live and archived floors.
-pub const CAMPAIGN_FORMAT: u32 = 22;
+/// Format 23 keeps the same finish migration for live and archived maps.
+pub const CAMPAIGN_FORMAT: u32 = 23;
 /// Files bigger than this are refused before parsing.
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 
@@ -393,7 +395,7 @@ mod tests {
     fn scene_round_trips() {
         let scene = sample_scene();
         let text = scene_to_ron(&scene).unwrap();
-        assert!(text.contains("format: 17"), "{text}");
+        assert!(text.contains("format: 18"), "{text}");
         assert_eq!(scene_from_ron(&text).unwrap(), scene);
     }
 
@@ -448,11 +450,11 @@ mod tests {
     fn refuses_newer_format() {
         let text = scene_to_ron(&sample_scene())
             .unwrap()
-            .replace("format: 17", "format: 18");
+            .replace("format: 18", "format: 19");
         assert_eq!(
             scene_from_ron(&text),
             Err(FileError::Newer {
-                found: 18,
+                found: 19,
                 supported: SCENE_FORMAT
             })
         );
@@ -545,8 +547,8 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 22", "format: 23")),
-            Err(FileError::Newer { found: 23, .. })
+            campaign_from_ron(&text.replace("format: 23", "format: 24")),
+            Err(FileError::Newer { found: 24, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
@@ -580,9 +582,9 @@ mod tests {
     fn campaigns_are_written_as_format_18_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 22"), "{text}");
+        assert!(text.contains("format: 23"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 22", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 23", "format: 1")).unwrap(),
             c
         );
     }

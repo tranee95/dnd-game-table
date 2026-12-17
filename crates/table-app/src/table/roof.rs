@@ -14,10 +14,16 @@ use crate::textures::Pack;
 
 const SIDE: i32 = 64;
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Sample {
+    Built(RoofMaterial, [u8; 4]),
+    Terrain(AssetId<Image>, u32, u32),
+}
+
 #[derive(Default)]
 pub(super) struct Tiles {
-    solid: HashMap<(RoofMaterial, [u8; 4]), Handle<Image>>,
-    edges: HashMap<(RoofMaterial, [u8; 4], FloorProfile), Handle<Image>>,
+    solid: HashMap<Sample, Handle<Image>>,
+    edges: HashMap<(Sample, FloorProfile), Handle<Image>>,
 }
 
 /// Fill the transparent part of a cut wall with the neighbouring outdoor
@@ -46,15 +52,32 @@ impl Tiles {
     pub(super) fn sprite(
         &mut self,
         images: &mut Assets<Image>,
+        pack: &Pack,
         material: RoofMaterial,
         tile: RoofTile,
         cell: f32,
     ) -> Sprite {
-        let key = tile.slopes;
+        let sample = material
+            .terrain()
+            .and_then(|id| pack.tiles.get(id))
+            .map(|texture| {
+                let (x, y) =
+                    tile_offset(tile.source, pack.def.cell_px, texture.width, texture.height);
+                Sample::Terrain(texture.image.id(), x, y)
+            })
+            .unwrap_or(Sample::Built(material, tile.slopes));
         let base = self
             .solid
-            .entry((material, key))
-            .or_insert_with(|| images.add(tile_image(material, key)))
+            .entry(sample)
+            .or_insert_with(|| {
+                let terrain = match sample {
+                    Sample::Terrain(id, x, y) => images
+                        .get(id)
+                        .and_then(|img| terrain_image(img, x, y, pack.def.cell_px)),
+                    Sample::Built(..) => None,
+                };
+                images.add(terrain.unwrap_or_else(|| tile_image(material, tile.slopes)))
+            })
             .clone();
         let image = if tile.profile == FloorProfile::Full {
             base
@@ -65,7 +88,7 @@ impl Tiles {
                 self.edges.clear();
             }
             self.edges
-                .entry((material, key, tile.profile))
+                .entry((sample, tile.profile))
                 .or_insert_with(|| {
                     let Some(mut image) = images.get(&base).cloned() else {
                         return base;
@@ -89,6 +112,20 @@ impl Tiles {
             ..default()
         }
     }
+}
+
+fn terrain_image(image: &Image, x: u32, y: u32, side: u32) -> Option<Image> {
+    let data = image.data.as_ref()?;
+    let mut pixels = Vec::with_capacity((SIDE * SIDE * 4) as usize);
+    for row in 0..SIDE as u32 {
+        let py = y + row * side / SIDE as u32;
+        for col in 0..SIDE as u32 {
+            let px = x + col * side / SIDE as u32;
+            let start = (py * image.width() + px) as usize * 4;
+            pixels.extend_from_slice(data.get(start..start + 4)?);
+        }
+    }
+    Some(texture(pixels))
 }
 
 fn tile_image(material: RoofMaterial, slopes: [u8; 4]) -> Image {
@@ -151,6 +188,9 @@ fn tile_image(material: RoofMaterial, slopes: [u8; 4]) -> Image {
                         255,
                     ]
                 }
+                RoofMaterial::Rock => [114, 92, 73, 255],
+                RoofMaterial::Earth => [134, 100, 67, 255],
+                RoofMaterial::Grass => [88, 119, 53, 255],
                 RoofMaterial::Clay => [
                     channel(151 + tone),
                     channel(65 + tone * 3 / 4),
@@ -161,6 +201,10 @@ fn tile_image(material: RoofMaterial, slopes: [u8; 4]) -> Image {
             pixels.extend_from_slice(&rgba);
         }
     }
+    texture(pixels)
+}
+
+fn texture(pixels: Vec<u8>) -> Image {
     let mut image = Image::new(
         Extent3d {
             width: SIDE as u32,

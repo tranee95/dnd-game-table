@@ -252,7 +252,9 @@ impl RoofTile {
         visible: impl Fn(CellPos) -> bool,
     ) -> Option<Self> {
         let mut tile = Self::shape(scene, roof, pos, &visible)?;
-        tile.slopes = roof_slopes(scene, roof, tile.source, &visible);
+        if !scene.roof_material(tile.source).natural() {
+            tile.slopes = roof_slopes(scene, roof, tile.source, &visible);
+        }
         Some(tile)
     }
 
@@ -405,7 +407,7 @@ fn roof_slopes(
         let mut p = pos;
         while let (Some(x), Some(y)) = (p.x.checked_add_signed(dx), p.y.checked_add_signed(dy)) {
             let next = CellPos::new(x, y);
-            if !roof.contains(&next) || !visible(next) {
+            if !roof.contains(&next) || !visible(next) || scene.roof_material(next).natural() {
                 break;
             }
             distances[i] += 1;

@@ -192,13 +192,21 @@ fn load_tiles(
     let mut minis = HashMap::new();
     let mut terrain_pixels = HashMap::new();
     for material in &pack.materials {
-        let image = match load_tile(dir, pack, &material.file) {
+        let mut image = match load_tile(dir, pack, &material.file) {
             Ok(image) => image,
             Err(error) => {
                 errors.push(error);
                 continue;
             }
         };
+        // Keep terrain samples for clipping the edges of natural coverings.
+        use table_core::scene::RoofMaterial::{Earth, Grass, Rock};
+        if [Rock, Earth, Grass]
+            .iter()
+            .any(|m| m.terrain() == Some(material.id.as_str()))
+        {
+            image.asset_usage = RenderAssetUsages::default();
+        }
         let (width, height) = (image.width(), image.height());
         if let Some(data) = image.data.as_ref() {
             let side = pack.cell_px;

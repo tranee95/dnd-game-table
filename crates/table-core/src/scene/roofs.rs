@@ -11,6 +11,26 @@ pub enum RoofMaterial {
     Clay,
     Slate,
     Shingle,
+    Rock,
+    Earth,
+    Grass,
+}
+
+impl RoofMaterial {
+    #[must_use]
+    pub const fn terrain(self) -> Option<&'static str> {
+        match self {
+            Self::Rock => Some("rock_brown"),
+            Self::Grass => Some("grass"),
+            Self::Earth => Some("dirt"),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub const fn natural(self) -> bool {
+        self.terrain().is_some()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,6 +225,14 @@ impl Scene {
         self.roof_materials.get(&pos).copied().unwrap_or_default()
     }
 
+    pub(crate) fn set_cover(&mut self, p: CellPos, style: RoofMaterial) {
+        if style == RoofMaterial::Clay {
+            self.roof_materials.remove(&p);
+        } else {
+            self.roof_materials.insert(p, style);
+        }
+    }
+
     pub fn edit_roof(&mut self, floor: usize, p: CellPos, edit: RoofEdit) {
         if floor >= self.floors.len() || !self.grid().contains(p) {
             return;
@@ -212,19 +240,17 @@ impl Scene {
         let original = self.active_floor();
         self.select_floor(floor);
         if matches!(edit, RoofEdit::RemoveRoof | RoofEdit::Finish(_)) {
+            // A passage can connect two interiors without connecting their finishes.
+            let natural = self.roof_material(p).natural();
             let mut cells = self.roof_cells().clone();
             let mut stack = vec![p];
             while let Some(q) = stack.pop() {
-                if cells.remove(&q) {
-                    match edit {
-                        RoofEdit::Finish(RoofMaterial::Clay) => {
-                            self.roof_materials.remove(&q);
-                        }
-                        RoofEdit::Finish(style) => {
-                            self.roof_materials.insert(q, style);
-                        }
-                        _ => {
-                            self.roof_edits.insert(q, false);
+                if cells.remove(&q) && self.roof_material(q).natural() == natural {
+                    if let RoofEdit::Finish(style) = edit {
+                        self.set_cover(q, style);
+                    } else {
+                        self.roof_edits.insert(q, false);
+                        if !natural {
                             self.roof_materials.remove(&q);
                         }
                     }
@@ -233,7 +259,7 @@ impl Scene {
             }
         } else {
             self.roof_edits.insert(p, edit == RoofEdit::AddCell);
-            if edit == RoofEdit::RemoveCell {
+            if edit == RoofEdit::RemoveCell && !self.roof_material(p).natural() {
                 self.roof_materials.remove(&p);
             }
         }

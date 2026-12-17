@@ -3,7 +3,7 @@
 mod area;
 mod corridor;
 mod rooms;
-pub use rooms::RoomOperation;
+pub use rooms::{RoomKind, RoomOperation};
 mod controls;
 mod gesture;
 mod openings;
@@ -250,6 +250,7 @@ impl Construction {
             source: scene.clone(),
             skipped,
             removed,
+            covers: std::collections::BTreeMap::new(),
             corners,
             grid,
             growth,
@@ -310,6 +311,7 @@ pub struct Draft {
     pub skipped: Vec<CellPos>,
     pub removed: std::collections::BTreeSet<CellPos>,
     corners: std::collections::BTreeSet<CellPos>,
+    covers: std::collections::BTreeMap<CellPos, crate::scene::RoofMaterial>,
 }
 
 impl Draft {
@@ -336,6 +338,9 @@ impl Draft {
                 .map_err(|_| ConstructionError::Bounds)?;
             scene.set_wall_detail(pos, detail);
             scene.set_ground_corner(pos, self.corners.contains(&pos));
+        }
+        for (&p, &finish) in &self.covers {
+            scene.set_cover(p, finish);
         }
         Ok(())
     }

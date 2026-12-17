@@ -122,16 +122,9 @@ fn items(table: &Table, pack: Option<&Pack>, tab: Tab, info: &MenuInfo) -> Vec<P
             let mut floor = info.clone();
             floor.tools.set_mode(table_core::tools::Mode::TerrainBrush);
             floor.paint = table_core::edit::Paint::Floor;
-            floor.look = if table.session.terrain == floor.paint {
-                table.session.terrain_look
-            } else {
-                0
-            };
-            let theme = table
-                .session
-                .terrain_theme
-                .filter(|_| table.session.terrain == floor.paint)
-                .unwrap_or_else(|| scene_theme(table));
+            let (theme, look) = table.session.room_floor_material();
+            floor.look = look;
+            let theme = theme.unwrap_or_else(|| scene_theme(table));
             items.extend(
                 palette(Tab::Terrain, &p.def, theme, &floor, table.session.prop)
                     .into_iter()

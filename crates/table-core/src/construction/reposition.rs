@@ -4,6 +4,7 @@ use super::{
     Cell, CellKind, CellPos, Change, Construction, ConstructionError, Draft, Growth, Scene,
     Session, WallPath,
 };
+use crate::scene::RoofMaterial;
 
 #[derive(Debug)]
 pub(crate) struct PlacedCircle {
@@ -11,7 +12,16 @@ pub(crate) struct PlacedCircle {
     radius: u32,
     room: bool,
     // Local row order of Construction::circle. Keep only the covered cells.
-    cells: Vec<(Cell, Cell, bool)>,
+    cells: Vec<CircleCell>,
+}
+
+#[derive(Debug)]
+struct CircleCell {
+    before: Cell,
+    after: Cell,
+    rounded: bool,
+    underlying: RoofMaterial,
+    finish: RoofMaterial,
 }
 
 #[derive(Debug)]
@@ -20,6 +30,7 @@ pub(super) struct MovingCircle {
     original: Scene,
     cleared: Scene,
     restore: Vec<Change>,
+    finishes: Vec<RoofMaterial>,
 }
 
 fn footprint(radius: u32, room: bool) -> Option<Construction> {
@@ -79,7 +90,13 @@ impl Session {
             if after.kind != c.cell.kind {
                 return None;
             }
-            cells.push((before, after, old.is_some_and(|p| base.rounded_ground(p))));
+            cells.push(CircleCell {
+                before,
+                after,
+                rounded: old.is_some_and(|p| base.rounded_ground(p)),
+                underlying: old.map(|p| base.roof_material(p)).unwrap_or_default(),
+                finish: scene.roof_material(c.pos),
+            });
         }
         Some(PlacedCircle {
             center,
@@ -126,21 +143,22 @@ impl Session {
         let by = origin(center, placed.radius);
         let mut plan = footprint(placed.radius, placed.room)?;
         let mut removal = footprint(placed.radius, placed.room)?;
-        for ((c, r), &(before, after, _)) in plan
+        for ((c, r), original) in plan
             .changes
             .iter_mut()
             .zip(&mut removal.changes)
             .zip(&placed.cells)
         {
-            c.cell = after;
-            r.cell = before;
+            c.cell = original.after;
+            r.cell = original.before;
             r.detail = None;
         }
         let mut undo = removal
             .draft(&self.scene, (i64::from(by.shift_x), i64::from(by.shift_y)))
             .ok()?;
-        for (c, &(_, _, rounded)) in removal.placed(by).zip(&placed.cells) {
-            if rounded {
+        for (c, original) in removal.placed(by).zip(&placed.cells) {
+            undo.covers.insert(c.pos, original.underlying);
+            if original.rounded {
                 undo.corners.insert(c.pos);
             }
         }
@@ -151,6 +169,7 @@ impl Session {
             original: self.scene.clone(),
             cleared,
             restore: undo.changes,
+            finishes: placed.cells.iter().map(|c| c.finish).collect(),
         })
     }
 }
@@ -173,8 +192,9 @@ impl PlacedCircle {
         let stairs: Vec<_> = scene.projected_stair_pictures().collect();
         plan.placed(origin(center, self.radius))
             .zip(&self.cells)
-            .all(|(c, &(_, after, _))| {
-                scene.cell(c.pos) == Some(after)
+            .all(|(c, original)| {
+                scene.cell(c.pos) == Some(original.after)
+                    && scene.roof_material(c.pos) == original.finish
                     && scene.wall_geometry().get(&c.pos) == c.detail.as_ref()
                     && scene.object_at(c.pos).is_none()
                     && scene.stair_at(scene.landing(c.pos)).is_none()
@@ -199,6 +219,12 @@ impl MovingCircle {
             (x.saturating_sub(radius), y.saturating_sub(radius)),
         )?;
         let by = draft.growth;
+        let offset = Growth {
+            shift_x: u32::try_from(x - radius + i64::from(by.shift_x))
+                .map_err(|_| ConstructionError::Bounds)?,
+            shift_y: u32::try_from(y - radius + i64::from(by.shift_y))
+                .map_err(|_| ConstructionError::Bounds)?,
+        };
         let mut changed = std::collections::HashSet::with_capacity(draft.changes.len());
         for c in &draft.changes {
             if let Some(p) = by.untranslate(c.pos)
@@ -216,11 +242,17 @@ impl MovingCircle {
             if changed.contains(&pos) {
                 return None;
             }
+            draft.covers.insert(pos, self.cleared.roof_material(c.pos));
             if self.cleared.rounded_ground(c.pos) {
                 draft.corners.insert(pos);
             }
             Some(Change { pos, ..*c })
         }));
+        for (c, &finish) in self.plan.placed(offset).zip(&self.finishes) {
+            if changed.contains(&c.pos) {
+                draft.covers.insert(c.pos, finish);
+            }
+        }
         draft.source = scene.clone();
         Ok(draft)
     }

@@ -1,9 +1,9 @@
 //! Signed pointer positions are relative to the unchanged grid until mouse-up.
-use super::RoomOperation;
 use super::{
     Campaign, CampaignSceneId, Cell, CellKind, CellPos, Change, Construction, ConstructionError,
     Growth, MAX_SIDE, Session, WallDetail, WallPath,
 };
+use super::{RoomKind, RoomOperation};
 use crate::{edit::Paint, tools::Mode};
 
 type Point = (i64, i64);
@@ -32,6 +32,10 @@ pub enum WallEvent {
 pub(crate) struct WallGesture {
     pub(super) moving: Option<super::reposition::MovingCircle>,
     shape: WallShape,
+    pub(super) room_kind: Option<RoomKind>,
+    pub(super) corridor_kind: RoomKind,
+    pub(crate) natural_wall: Option<(crate::scene::ThemeId, u8)>,
+    pub(crate) natural_floor: Option<(crate::scene::ThemeId, u8)>,
     terrain_shape: WallShape,
     pub(super) sides: u8,
     pub(super) roughness: u8,
@@ -52,6 +56,10 @@ impl Default for WallGesture {
     fn default() -> Self {
         Self {
             shape: WallShape::Rectangle,
+            room_kind: None,
+            corridor_kind: RoomKind::Building,
+            natural_wall: None,
+            natural_floor: None,
             terrain_shape: WallShape::Rectangle,
             sides: 6,
             roughness: 3,
@@ -74,6 +82,10 @@ impl Default for WallGesture {
 impl Session {
     pub fn set_room_floor(&mut self, theme: crate::scene::ThemeId, look: u8) {
         self.cancel_wall_gesture();
+        if self.room_kind() == RoomKind::Natural {
+            self.wall_gesture.natural_floor = Some((theme, look));
+            return;
+        }
         self.terrain = Paint::Floor;
         self.terrain_theme = Some(theme);
         self.terrain_look = look;
@@ -175,7 +187,11 @@ impl Session {
         if self.tools.mode() == Mode::TerrainRect {
             self.wall_gesture.terrain_shape = shape;
         } else {
+            if shape == WallShape::Cave || self.wall_gesture.shape == WallShape::Cave {
+                self.wall_gesture.room_kind = None;
+            }
             self.wall_gesture.shape = shape;
+            self.sync_tools();
         }
     }
 
@@ -188,6 +204,10 @@ impl Session {
         self.construction = None;
         self.wall_gesture = WallGesture {
             shape: self.wall_gesture.shape,
+            room_kind: self.wall_gesture.room_kind,
+            corridor_kind: self.wall_gesture.corridor_kind,
+            natural_wall: self.wall_gesture.natural_wall,
+            natural_floor: self.wall_gesture.natural_floor,
             terrain_shape: self.wall_gesture.terrain_shape,
             sides: self.wall_gesture.sides,
             roughness: self.wall_gesture.roughness,
@@ -481,22 +501,17 @@ impl Session {
             self.construction = Some(moving.preview(&self.scene, end)?);
             return Ok(());
         }
+        let (theme, look) = self.room_wall_material();
         let wall = Cell {
             kind: CellKind::Wall,
-            theme: self.wall_theme.unwrap_or(self.scene.theme),
-            look: self.wall_look,
+            theme: theme.unwrap_or(self.scene.theme),
+            look,
         };
+        let (theme, look) = self.room_floor_material();
         let floor = Cell {
             kind: CellKind::Floor,
-            theme: self
-                .terrain_theme
-                .filter(|_| self.terrain == Paint::Floor)
-                .unwrap_or(self.scene.theme),
-            look: if self.terrain == Paint::Floor {
-                self.terrain_look
-            } else {
-                0
-            },
+            theme: theme.unwrap_or(self.scene.theme),
+            look,
         };
         let terrain = mode == Mode::TerrainRect;
         let (mut plan, origin) = self
@@ -565,9 +580,9 @@ impl Session {
             let theme = if terrain {
                 self.terrain_theme
             } else if change.cell.kind == CellKind::Wall {
-                self.wall_theme
+                self.room_wall_material().0
             } else {
-                self.terrain_theme.filter(|_| self.terrain == Paint::Floor)
+                self.room_floor_material().0
             };
             if theme.is_none()
                 && let Ok(x) = u32::try_from(origin.0 + i64::from(change.pos.x))
@@ -595,11 +610,12 @@ impl Session {
             self.construction = Some(draft);
         } else if matches!(self.tools.mode(), Mode::WallRoom | Mode::WallCorridor) {
             use std::fmt::Write;
-            let draft = if self.tools.mode() == Mode::WallCorridor {
+            let mut draft = if self.tools.mode() == Mode::WallCorridor {
                 plan.passage(&self.scene, origin)?
             } else {
                 plan.room_draft(&self.scene, origin, self.room_operation(), floor)?
             };
+            draft.cover_room(self.room_kind());
             if !draft.removed.is_empty() {
                 let _ = write!(
                     self.wall_gesture.label,

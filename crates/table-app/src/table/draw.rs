@@ -664,7 +664,7 @@ fn spawn_roofs(
             }
             commands.spawn((
                 TileSprite,
-                roofs.sprite(images, source.roof_material(tile.source), tile, cell),
+                roofs.sprite(images, pack, source.roof_material(tile.source), tile, cell),
                 Transform::from_xyz(x, y, z),
                 RenderLayers::layer(TABLE_LAYER),
             ));

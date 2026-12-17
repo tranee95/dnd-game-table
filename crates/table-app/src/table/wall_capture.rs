@@ -65,6 +65,7 @@ fn gesture(
     mut view: ResMut<GmView>,
     mut screen: ResMut<Screen>,
     mut script: ResMut<Capture>,
+    pack: Option<Res<crate::textures::Pack>>,
     window: Single<&Window, With<PrimaryWindow>>,
 ) {
     use table_core::construction::WallEvent;
@@ -79,6 +80,11 @@ fn gesture(
             script.0 = None;
         }
         if *frame >= 620 {
+            if *frame == 720
+                && let Some(pack) = pack.as_deref()
+            {
+                table.session.init_natural_materials(&pack.def);
+            }
             operations(*frame, &mut table);
         } else {
             areas(*frame, &mut table);
@@ -227,7 +233,9 @@ fn capture(
         748 => "corridor-preview",
         762 => "corridor",
         778 => "corridor-roof",
-        792.. if pending.is_empty() => {
+        795 => "cave-grass",
+        811 => "cave-earth",
+        825.. if pending.is_empty() => {
             if s.scene.at_floor(0).wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
@@ -310,11 +318,27 @@ fn operations(frame: u32, table: &mut Table) {
             s.set_wall_shape(WallShape::Circle);
             draw(s, (4, 4), (8, 4));
             s.set_wall_shape(WallShape::Cave);
-            s.wall_theme = Some(ThemeId(5));
             draw(s, (13, 4), (21, 12));
+        }
+        736 => {
             s.wall_control(WallControl::Mode(Mode::WallCorridor));
             s.wall_control(WallControl::Width(2));
             s.wall_theme = Some(ThemeId(0));
+        }
+        785 | 801 => {
+            use table_core::{
+                grid::CellPos,
+                scene::{RoofEdit, RoofMaterial},
+            };
+            let style = if frame == 785 {
+                RoofMaterial::Grass
+            } else {
+                RoofMaterial::Earth
+            };
+            s.scene
+                .edit_roof(0, CellPos::new(17, 8), RoofEdit::Finish(style));
+            s.scene
+                .edit_roof(0, CellPos::new(4, 4), RoofEdit::Finish(RoofMaterial::Slate));
         }
         740 => {
             draw(s, (5, 4), (5, 4));

@@ -416,6 +416,7 @@ pub(super) fn redraw_menu(
     mut menu: ResMut<GmMenu>,
     old: Query<Entity, With<MenuPart>>,
     mut roof_tiles: Local<super::roof::Tiles>,
+    pack: Option<Res<Pack>>,
     mut images: Option<ResMut<Assets<Image>>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
 ) {
@@ -480,10 +481,12 @@ pub(super) fn redraw_menu(
         if let Some(Command::EditRoof(_, _, table_core::scene::RoofEdit::Finish(material))) =
             entry.command
             && let Some(images) = images.as_deref_mut()
+            && let Some(pack) = pack.as_deref()
         {
             let pos = CellPos::new(0, 0);
             let sprite = roof_tiles.sprite(
                 images,
+                pack,
                 material,
                 table_core::render::RoofTile::full(pos),
                 ROW_HEIGHT - 4.0,

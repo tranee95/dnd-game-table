@@ -6,6 +6,105 @@ use std::collections::HashSet;
 type Point = (i64, i64);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RoomKind {
+    #[default]
+    Building,
+    Natural,
+}
+
+use crate::{edit::Paint, scene::ThemeId, session::Session, tools::Mode};
+
+impl Session {
+    #[must_use]
+    pub fn room_kind(&self) -> RoomKind {
+        match self.tools.mode() {
+            Mode::WallRoom => self.wall_gesture.room_kind.unwrap_or(
+                if self.wall_shape() == super::WallShape::Cave {
+                    RoomKind::Natural
+                } else {
+                    RoomKind::Building
+                },
+            ),
+            Mode::WallCorridor => self.wall_gesture.corridor_kind,
+            _ => RoomKind::Building,
+        }
+    }
+
+    // Resolve by catalog ID, never by theme index. A missing cave pack
+    // falls back to the user's current palette.
+    pub fn init_natural_materials(&mut self, pack: &crate::pack::TexturePack) {
+        let find = |kind, ids: &[&str]| {
+            let catalog = pack.catalog(kind);
+            ids.iter().find_map(|id| {
+                catalog
+                    .iter()
+                    .find(|(_, _, m)| m.id == *id)
+                    .map(|(theme, look, _)| (*theme, *look))
+            })
+        };
+        if self.wall_gesture.natural_wall.is_none() {
+            self.wall_gesture.natural_wall =
+                find(CellKind::Wall, &["cave_ochre_wall", "wall_moss"]);
+        }
+        if self.wall_gesture.natural_floor.is_none() {
+            self.wall_gesture.natural_floor = find(CellKind::Floor, &["cave_shale", "cave_floor"]);
+        }
+        self.sync_tools();
+    }
+
+    #[must_use]
+    pub fn room_floor_material(&self) -> (Option<ThemeId>, u8) {
+        if self.room_kind() == RoomKind::Natural
+            && let Some((theme, look)) = self.wall_gesture.natural_floor
+        {
+            return (Some(theme), look);
+        }
+        if self.terrain == Paint::Floor {
+            (self.terrain_theme, self.terrain_look)
+        } else {
+            (None, 0)
+        }
+    }
+
+    pub(crate) fn room_wall_material(&self) -> (Option<ThemeId>, u8) {
+        if self.room_kind() == RoomKind::Natural
+            && let Some((theme, look)) = self.wall_gesture.natural_wall
+        {
+            return (Some(theme), look);
+        }
+        (self.wall_theme, self.wall_look)
+    }
+}
+
+impl Draft {
+    // Tag only newly occupied cells. Existing rooms keep their finishes,
+    // even when the new perimeter cuts across the old one.
+    pub(super) fn cover_room(&mut self, kind: RoomKind) {
+        use crate::scene::RoofMaterial;
+        let natural = kind == RoomKind::Natural;
+        for c in &self.changes {
+            if c.cell.kind == CellKind::Void {
+                continue;
+            }
+            let old = self.growth.untranslate(c.pos);
+            let previous = old
+                .map(|p| self.source.roof_material(p))
+                .unwrap_or_default();
+            if previous.natural() != natural {
+                self.covers.insert(
+                    c.pos,
+                    if natural {
+                        RoofMaterial::Rock
+                    } else {
+                        RoofMaterial::Clay
+                    },
+                );
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RoomOperation {
     #[default]
     Build,

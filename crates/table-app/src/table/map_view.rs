@@ -568,6 +568,7 @@ pub(super) fn redraw_gm_map(
                             GmTile,
                             state.roof.sprite(
                                 &mut images,
+                                pack,
                                 scene.roof_material(tile.source),
                                 tile,
                                 cell,

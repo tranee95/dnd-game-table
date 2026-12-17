@@ -1,5 +1,5 @@
 //! One row for wall tools. The same rectangles drive picking and drawing.
-use super::{RoomOperation, Session, WallShape};
+use super::{RoomKind, RoomOperation, Session, WallShape};
 use crate::{
     menu::Command,
     toolbar::{Rect, label_width},
@@ -12,6 +12,7 @@ pub enum WallControl {
     Restore,
     Mode(Mode),
     Shape(WallShape),
+    Kind(RoomKind),
     Operation(RoomOperation),
     Width(u8),
     Sides(u8),
@@ -46,6 +47,15 @@ impl Session {
                     self.set_mode(Command::SetMode(Mode::TerrainRect));
                 }
                 self.set_wall_shape(shape);
+            }
+            WallControl::Kind(kind) => {
+                self.cancel_wall_gesture();
+                if self.tools.mode() == Mode::WallCorridor {
+                    self.wall_gesture.corridor_kind = kind;
+                } else {
+                    self.wall_gesture.room_kind = Some(kind);
+                }
+                self.sync_tools();
             }
             WallControl::Operation(op) => {
                 self.cancel_wall_gesture();
@@ -137,6 +147,19 @@ impl Session {
                     (Mode::WallCorridor, Mode::WallCorridor.name()),
                 ] {
                     button(WallControl::Mode(m), name, mode == m, 0.0);
+                }
+            }
+            if matches!(mode, Mode::WallRoom | Mode::WallCorridor) {
+                for (kind, label) in [
+                    (RoomKind::Building, crate::tr!("Строение", "Building")),
+                    (RoomKind::Natural, crate::tr!("Природное", "Natural")),
+                ] {
+                    button(
+                        WallControl::Kind(kind),
+                        label,
+                        kind == self.room_kind(),
+                        if kind == RoomKind::Building { 12. } else { 0. },
+                    );
                 }
             }
             if mode == Mode::WallCorridor {

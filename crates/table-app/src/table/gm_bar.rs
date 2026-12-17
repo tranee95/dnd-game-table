@@ -253,6 +253,11 @@ pub(super) fn handle_bar(
     match hover {
         Some(Hover::Wall(action)) => {
             table.session.wall_control(action);
+            if table.session.room_kind() == table_core::construction::RoomKind::Natural
+                && let Some(pack) = pack.as_deref()
+            {
+                table.session.init_natural_materials(&pack.def);
+            }
             menu.swallow_click();
         }
         Some(Hover::Floor(Command::CycleFloor)) => {

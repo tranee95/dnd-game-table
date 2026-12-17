@@ -920,6 +920,9 @@ impl Scene {
             Arc::make_mut(&mut self.cells)[partner].kind = CellKind::Gate { open };
         }
         let changed_kind = self.cells[i].kind != cell.kind;
+        if changed_kind && cell.kind == CellKind::Void && self.roof_material(pos).natural() {
+            self.roof_materials.remove(&pos);
+        }
         if self.cells[i] != cell {
             self.set_ground_corner(pos, false);
         }
