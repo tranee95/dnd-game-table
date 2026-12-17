@@ -1,0 +1,188 @@
+//! Wall tools in the regular editor.
+#![allow(clippy::unwrap_used)]
+use table_core::{
+    calibration::Calibration,
+    construction::{WallEvent, WallShape},
+    grid::{CellPos, GridSize},
+    menu::Command,
+    scene::{Cell, CellKind, Scene, ThemeId, WallPath},
+    session::Session,
+    tools::Mode,
+    viewport::{ScreenSize, Viewport},
+};
+const P: fn(u32, u32) -> CellPos = CellPos::new;
+
+fn game(mode: Mode) -> Session {
+    let mut s = Session::new(
+        Scene::new("Map", GridSize::new(20, 16).unwrap(), ThemeId(0)),
+        Viewport::new(
+            ScreenSize {
+                width_px: 1280,
+                height_px: 720,
+            },
+            Calibration::default(),
+        ),
+    );
+    s.apply(None, Command::SetMode(mode));
+    s
+}
+
+fn drag(s: &mut Session, a: (i64, i64), b: (i64, i64)) {
+    s.begin_edit();
+    s.wall_event(WallEvent::Press(a), None);
+    s.wall_event(WallEvent::Move(b), None);
+    s.wall_event(WallEvent::Release(b), None);
+    s.finish_edit();
+}
+
+#[test]
+fn room_preview_is_exact_and_release_makes_one_edit() {
+    let mut s = game(Mode::WallRoom);
+    s.wall_theme = Some(ThemeId(1));
+    s.wall_look = 3;
+    s.terrain_theme = Some(ThemeId(2));
+    s.terrain_look = 5;
+    let original = s.scene.clone();
+    s.begin_edit();
+    s.wall_event(WallEvent::Press((10, 8)), None);
+    s.wall_event(WallEvent::Move((1, 1)), None);
+    let draft = s.construction_preview().unwrap();
+    assert_eq!(draft.changes.len(), 80);
+    assert_eq!(
+        draft
+            .changes
+            .iter()
+            .filter(|c| c.cell.kind == CellKind::Wall)
+            .count(),
+        32
+    );
+    assert!(s.wall_label().contains("48"));
+    assert!(s.wall_label().contains("50 × 40"));
+    let changes = draft.changes.clone();
+    assert_eq!(s.scene, original);
+    s.wall_event(WallEvent::Release((1, 1)), None);
+    assert!(!s.finish_edit());
+    for c in changes {
+        assert_eq!(s.scene.cell(c.pos), Some(c.cell));
+    }
+    assert_eq!(
+        s.scene.cell(P(1, 1)).unwrap(),
+        Cell {
+            theme: ThemeId(1),
+            look: 3,
+            kind: CellKind::Wall
+        }
+    );
+    assert_eq!(
+        s.scene.cell(P(2, 2)).unwrap(),
+        Cell {
+            theme: ThemeId(2),
+            look: 5,
+            kind: CellKind::Floor
+        }
+    );
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, original);
+}
+
+#[test]
+fn round_room_and_outline_are_separate_and_keep_their_choices() {
+    let mut s = game(Mode::WallRect);
+    s.set_wall_shape(WallShape::Circle);
+    drag(&mut s, (7, 7), (10, 11));
+    assert_eq!(s.scene.cell(P(7, 7)).unwrap().kind, CellKind::Void);
+    assert_eq!(
+        s.scene.wall_geometry()[&P(12, 7)].path,
+        WallPath::Circle {
+            center: P(7, 7),
+            radius: 5
+        }
+    );
+    s.apply(None, Command::SetMode(Mode::WallRoom));
+    drag(&mut s, (7, 7), (12, 7));
+    assert_eq!(s.scene.cell(P(7, 7)).unwrap().kind, CellKind::Floor);
+    assert_eq!(s.scene.cell(P(2, 2)).unwrap().kind, CellKind::Void);
+}
+
+#[test]
+fn cancel_near_edge_and_lost_focus_do_not_grow_or_arm_release() {
+    let mut s = game(Mode::WallRoom);
+    s.set_wall_shape(WallShape::Circle);
+    let original = s.scene.clone();
+    for i in 0..4 {
+        s.apply(None, Command::SetMode(Mode::WallRoom));
+        s.wall_event(WallEvent::Press((1, 1)), None);
+        s.wall_event(WallEvent::Move((5, 1)), None);
+        assert_eq!(s.construction_preview().unwrap().grid.cols(), 23);
+        match i {
+            0 => {
+                assert_eq!(s.escape(), None);
+            }
+            1 => s.cancel_wall_gesture(),
+            2 => s.apply(None, Command::SetMode(Mode::WallLine)),
+            _ => s.open_scene(original.clone(), s.viewport),
+        }
+        s.wall_event(WallEvent::Release((5, 1)), None);
+        assert_eq!(s.scene, original);
+        assert!(s.construction_preview().is_none());
+    }
+    s.apply(None, Command::SetMode(Mode::WallRoom));
+    drag(&mut s, (1, 1), (5, 1));
+    assert_eq!(s.scene.grid().cols(), 23);
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, original);
+}
+
+#[test]
+fn chained_lines_include_the_first_cell_and_escape_finishes_the_chain() {
+    let mut s = game(Mode::WallLine);
+    drag(&mut s, (2, 2), (2, 2));
+    assert_eq!(s.scene.cell(P(2, 2)).unwrap().kind, CellKind::Wall);
+    s.wall_event(WallEvent::Move((5, 5)), None);
+    assert!(s.construction_preview().is_some());
+    drag(&mut s, (5, 5), (5, 5));
+    let first = s.scene.clone();
+    drag(&mut s, (8, 5), (8, 5));
+    assert_eq!(s.scene.cell(P(7, 5)).unwrap().kind, CellKind::Wall);
+    s.wall_event(WallEvent::Move((12, 5)), None);
+    assert_eq!(s.escape(), None);
+    assert_eq!(s.tools.mode(), Mode::WallLine);
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, first);
+    drag(&mut s, (15, 5), (15, 5));
+    assert_eq!(s.scene.cell(P(9, 5)).unwrap().kind, CellKind::Void);
+}
+
+#[test]
+fn rounded_is_visual_only_and_hidden_on_circles() {
+    let mut s = game(Mode::WallRoom);
+    assert!(!s.wall_rounded());
+    drag(&mut s, (1, 1), (5, 5));
+    s.toggle_wall_rounding();
+    drag(&mut s, (8, 1), (12, 5));
+    assert!(!s.scene.wall_geometry()[&P(1, 1)].rounded);
+    assert!(s.scene.wall_geometry()[&P(8, 1)].rounded);
+    for x in 1..=5 {
+        for y in 1..=5 {
+            assert_eq!(s.scene.cell(P(x, y)), s.scene.cell(P(x + 7, y)));
+        }
+    }
+    s.set_wall_shape(WallShape::Circle);
+    drag(&mut s, (8, 10), (11, 10));
+    assert!(!s.scene.wall_geometry()[&P(11, 10)].rounded);
+    assert!(s.wall_rounded());
+}
+
+#[test]
+fn invalid_endpoint_cannot_commit_last_good_preview() {
+    let mut s = game(Mode::WallRoom);
+    s.scene.auto_expand = false;
+    let original = s.scene.clone();
+    s.wall_event(WallEvent::Press((1, 1)), None);
+    s.wall_event(WallEvent::Move((5, 5)), None);
+    s.wall_event(WallEvent::Release((-1, 6)), None);
+    assert_eq!(s.scene, original);
+    assert!(!s.wall_label().is_empty());
+    drag(&mut s, (2, 2), (2, 6));
+    assert_eq!(s.scene.cell(P(2, 4)).unwrap().kind, CellKind::Wall);
+}
