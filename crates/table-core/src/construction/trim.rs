@@ -18,6 +18,23 @@ pub enum WallTrim {
 }
 impl WallTrim {
     pub fn at(scene: &Scene, pos: CellPos, visible: impl Fn(CellPos) -> bool) -> Option<Self> {
+        if scene.rounded_ground(pos) && visible(pos) {
+            let center = scene.cell(pos)?;
+            let mut same = [false; 4];
+            for (i, side) in [West, East, North, South].into_iter().enumerate() {
+                let q = side.neighbor(pos)?;
+                let c = scene.cell(q)?;
+                if !visible(q) || c.kind.is_partition() {
+                    return None;
+                }
+                same[i] = center == c;
+            }
+            let [left, right, up, down] = same;
+            return (left != right && up != down).then_some(Self::Corner {
+                right: left,
+                bottom: up,
+            });
+        }
         if scene.wall_geometry().is_empty() {
             return None;
         }

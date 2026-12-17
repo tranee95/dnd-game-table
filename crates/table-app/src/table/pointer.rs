@@ -187,7 +187,10 @@ pub(super) fn show_pointer(
                         && table.session.construction_preview().is_some()
                     {
                         Pointer::Hand
-                    } else if table.session.construction_preview().is_some() {
+                    } else if table.session.construction_preview().is_some()
+                        || (table.session.drawing_points()
+                            && table.session.wall_conflict().is_none())
+                    {
                         Pointer::Crosshair
                     } else {
                         Pointer::NotAllowed

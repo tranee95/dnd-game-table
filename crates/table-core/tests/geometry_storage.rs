@@ -238,7 +238,7 @@ fn newer_scene_and_campaign_files_survive_an_attempted_save() {
     let path = scene_path(dir.path(), "future");
     let future_scene = scene_to_ron(&empty())
         .unwrap()
-        .replacen("format: 16", "format: 17", 1);
+        .replacen("format: 17", "format: 18", 1);
     std::fs::write(&path, &future_scene).unwrap();
     assert!(save_scene(dir.path(), "future", &empty()).is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), future_scene);
@@ -246,7 +246,7 @@ fn newer_scene_and_campaign_files_survive_an_attempted_save() {
     let future_campaign =
         campaign_to_ron(&campaign)
             .unwrap()
-            .replacen("format: 21", "format: 22", 1);
+            .replacen("format: 22", "format: 23", 1);
     std::fs::write(&path, &future_campaign).unwrap();
     assert!(save_campaign(dir.path(), "future", &campaign).is_err());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), future_campaign);

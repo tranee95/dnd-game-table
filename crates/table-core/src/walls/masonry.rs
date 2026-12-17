@@ -16,17 +16,59 @@ pub struct Masonry {
     path: WallPath,
     pub source: CellPos,
     joins: u8,
+    clear: u16,
     crossing: Option<WallPath>,
 }
 
 fn curved(path: WallPath) -> bool {
     match path {
         WallPath::Line { from, to } => from.x != to.x && from.y != to.y,
-        WallPath::Circle { .. } => true,
+        WallPath::Facet { .. } | WallPath::Circle { .. } | WallPath::Oval { .. } => true,
     }
 }
 
 impl Masonry {
+    // Erasing a rim cell must leave a gap. Use the logical edge before
+    // rounding, since the cells chosen at a vertex do not change with style.
+    fn on_rim(path: WallPath, pos: CellPos) -> bool {
+        match path {
+            WallPath::Oval { .. } | WallPath::Facet { .. } => {
+                let threshold = if matches!(path, WallPath::Oval { .. }) {
+                    1.
+                } else {
+                    0.85
+                };
+                let path = match path {
+                    WallPath::Facet { vertices, .. } => WallPath::Facet {
+                        vertices,
+                        rounded: false,
+                    },
+                    other => other,
+                };
+                let inside = |p| Self::path_uv(path, p, [0.5; 2])[1] <= threshold + 0.0001;
+                inside(pos)
+                    && [West, East, North, South]
+                        .iter()
+                        .any(|side| side.neighbor(pos).is_none_or(|p| !inside(p)))
+            }
+            WallPath::Circle { center, radius } => {
+                let square =
+                    4 * (pos.x.abs_diff(center.x).pow(2) + pos.y.abs_diff(center.y).pow(2));
+                ((2 * radius - 1).pow(2)..=(2 * radius + 1).pow(2)).contains(&square)
+            }
+            WallPath::Line { from, to } => {
+                let dx = i64::from(to.x) - i64::from(from.x);
+                let dy = i64::from(to.y) - i64::from(from.y);
+                let x = i64::from(pos.x) - i64::from(from.x);
+                let y = i64::from(pos.y) - i64::from(from.y);
+                let cross = dx * y - dy * x;
+                cross.abs() * 2 < dx.abs() + dy.abs()
+                    || (cross * 2 == dx.abs() + dy.abs() && dy > 0)
+                    || (cross * 2 == -dx.abs() - dy.abs() && dy < 0)
+            }
+        }
+    }
+
     pub fn at(scene: &Scene, pos: CellPos, visible: impl Fn(CellPos) -> bool) -> Option<Self> {
         let geometry = scene.wall_geometry();
         if geometry.is_empty() || !visible(pos) {
@@ -41,35 +83,26 @@ impl Masonry {
         let source = if solid {
             pos
         } else {
-            sides.iter().find_map(|side| {
-                let q = side.neighbor(pos)?;
-                if !visible(q) {
-                    return None;
-                }
-                let d = geometry.get(&q)?;
-                if d.opening.is_some() || !curved(d.path) {
-                    return None;
-                }
-                // A deleted cell remains a gap even with surviving stones on either side.
-                let gap = match d.path {
-                    WallPath::Circle { center, radius } => {
-                        let square =
-                            4 * (pos.x.abs_diff(center.x).pow(2) + pos.y.abs_diff(center.y).pow(2));
-                        ((2 * radius - 1).pow(2)..=(2 * radius + 1).pow(2)).contains(&square)
+            sides
+                .iter()
+                .filter_map(|side| {
+                    let q = side.neighbor(pos)?;
+                    if !visible(q) {
+                        return None;
                     }
-                    WallPath::Line { from, to } => {
-                        let dx = i64::from(to.x) - i64::from(from.x);
-                        let dy = i64::from(to.y) - i64::from(from.y);
-                        let x = i64::from(pos.x) - i64::from(from.x);
-                        let y = i64::from(pos.y) - i64::from(from.y);
-                        let cross = dx * y - dy * x;
-                        cross.abs() * 2 < dx.abs() + dy.abs()
-                            || (cross * 2 == dx.abs() + dy.abs() && dy > 0)
-                            || (cross * 2 == -dx.abs() - dy.abs() && dy < 0)
+                    let d = geometry.get(&q)?;
+                    if d.opening.is_some() || !curved(d.path) {
+                        return None;
                     }
-                };
-                (!gap).then_some(q)
-            })?
+                    let gap = Self::on_rim(d.path, pos);
+                    (!gap).then_some(q)
+                })
+                .min_by(|a, b| {
+                    let distance = |q: &CellPos| {
+                        (Self::path_uv(geometry[q].path, pos, [0.5; 2])[1] - 0.5).abs()
+                    };
+                    distance(a).total_cmp(&distance(b))
+                })?
         };
         let d = geometry.get(&source)?;
         if !curved(d.path) || d.opening.is_some() {
@@ -93,15 +126,36 @@ impl Masonry {
                         && other.opening.is_none()
                         && curved(other.path)
                     {
-                        crossing = Some(other.path);
+                        if !matches!(d.path, WallPath::Facet { .. })
+                            || !matches!(other.path, WallPath::Facet { .. })
+                        {
+                            crossing = Some(other.path);
+                        }
                     } else {
                         joins |= 1 << i;
                     }
                 }
             }
         }
+        // Cache visible miniature bases once per tile. Both tiles at a seam
+        // must bend the stone around the same bases.
+        let mut clear = 0;
+        if matches!(d.path, WallPath::Oval { .. } | WallPath::Facet { .. }) {
+            for bit in 0..9 {
+                if let (Some(x), Some(y)) = (
+                    pos.x.checked_add_signed(bit % 3 - 1),
+                    pos.y.checked_add_signed(bit / 3 - 1),
+                ) {
+                    let p = CellPos::new(x, y);
+                    if scene.cell(p).is_some_and(|c| !c.kind.is_partition()) && visible(p) {
+                        clear |= 1 << bit;
+                    }
+                }
+            }
+        }
         Some(Self {
             pos,
+            clear,
             path: d.path,
             source,
             joins,
@@ -124,6 +178,31 @@ impl Masonry {
             )
         };
         match path {
+            WallPath::Facet { vertices, rounded } => Self::facet(vertices, rounded, pos, [x, y]),
+            WallPath::Oval {
+                min,
+                max,
+                roughness,
+            } => {
+                let (x, y) = local(min);
+                let a = (max.x - min.x + 1) as f32 * 0.5;
+                let b = (max.y - min.y + 1) as f32 * 0.5;
+                let (x, y) = ((x + 0.5 - a) / a, (y + 0.5 - b) / b);
+                let angle = y.atan2(x);
+                let noise = if roughness == 0 {
+                    0.
+                } else {
+                    f32::from(roughness)
+                        * 0.021
+                        * (1.65
+                            - (angle * 5. + 0.77).sin()
+                            - 0.5 * (angle * 8.).cos()
+                            - 0.15 * (angle * 13.).sin())
+                };
+                let (sin, cos) = angle.sin_cos();
+                let normal = (x.hypot(y) - 1. + noise) / (cos / a).hypot(sin / b);
+                [angle * (a + b) * 0.5, normal + 1.]
+            }
             WallPath::Circle { center, radius } => {
                 let (x, y) = local(center);
                 let r = radius as f32;
@@ -146,6 +225,54 @@ impl Masonry {
                 ]
             }
         }
+    }
+
+    // Each edge carries both adjacent directions. Convex joins intersect
+    // the two inside half-planes, re-entrant corners take their union.
+    fn facet(
+        [previous, from, to, next]: [CellPos; 4],
+        rounded: bool,
+        pos: CellPos,
+        uv: [f32; 2],
+    ) -> [f32; 2] {
+        let local = |p: CellPos| {
+            (
+                p.x as f32 - pos.x as f32 + 0.5 - uv[0],
+                p.y as f32 - pos.y as f32 + 0.5 - uv[1],
+            )
+        };
+        let segment = |a: CellPos, b: CellPos| {
+            let (ax, ay) = local(a);
+            let (bx, by) = local(b);
+            let (dx, dy) = (bx - ax, by - ay);
+            let length = dx.hypot(dy);
+            (
+                (dx * ay - dy * ax) / length,
+                -(ax * dx + ay * dy) / length,
+                dx,
+                dy,
+            )
+        };
+        let (mut distance, along, dx, dy) = segment(from, to);
+        let join = |a: f32, b: f32, turn: f32| {
+            let ease = if rounded {
+                (0.7 - (a - b).abs()).max(0.).powi(2) / 2.8
+            } else {
+                0.
+            };
+            if turn > 0. {
+                a.max(b) + ease
+            } else if turn < 0. {
+                a.min(b) - ease
+            } else {
+                a
+            }
+        };
+        let (prev, _, px, py) = segment(previous, from);
+        let (after, _, nx, ny) = segment(to, next);
+        distance = join(distance, prev, px * dy - py * dx);
+        distance = join(distance, after, dx * ny - dy * nx);
+        [along, 0.85 + distance]
     }
 
     #[must_use]
@@ -176,6 +303,14 @@ impl Masonry {
         } = self.path
         {
             dist = self.clear_bases(center, outer, point, dist);
+        }
+        let mut bases = self.clear;
+        while bases != 0 {
+            let bit = bases.trailing_zeros();
+            bases &= bases - 1;
+            let clearance = 0.5 - (x + 1. - (bit % 3) as f32).hypot(y + 1. - (bit / 3) as f32);
+            let blend = (0.48 - (dist - clearance).abs()).max(0.);
+            dist = dist.max(clearance) + blend * blend / 1.92;
         }
         if self.pos != self.source {
             return dist.max(0.5 - radius);

@@ -2912,3 +2912,68 @@ fn gate_mouse_release_places_both_leaves_once_and_escape_cancels() {
         assert_eq!(table.session.scene, original);
     }
 }
+
+#[test]
+fn terrain_point_events_keep_the_draft_private_until_the_closing_release() {
+    use table_core::construction::{WallControl, WallShape};
+    let (mut app, window) = editor();
+    app.init_resource::<Time>().add_systems(
+        Update,
+        (
+            super::begin_edit,
+            super::editor::grow_map,
+            super::editor::draw_scene,
+            super::finish_edit,
+        )
+            .chain()
+            .after(input::place_on_click),
+    );
+    let original = Scene::new("Ground", GridSize::new(18, 16).unwrap(), ThemeId(0));
+    let mut table = app.world_mut().resource_mut::<Table>();
+    super::open_scene(&mut table, original.clone());
+    table
+        .session
+        .apply(None, Command::SetMode(Mode::TerrainBrush));
+    table
+        .session
+        .wall_control(WallControl::Shape(WallShape::Points));
+    let view = super::gm_map_view(
+        app.world().get::<Window>(window).unwrap(),
+        app.world().resource::<GmView>(),
+    );
+    let (pitch, x, y) = view.fit(original.grid());
+    let mut click = |col: f32, row: f32, button: MouseButton| {
+        let mut w = app.world_mut().get_mut::<Window>(window).unwrap();
+        w.focused = true;
+        w.set_cursor_position(Some(Vec2::new(
+            x + pitch * (col + 0.5),
+            y + pitch * (row + 0.5),
+        )));
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(button);
+        app.update();
+        assert_eq!(app.world().resource::<Table>().session.scene, original);
+        let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+        mouse.clear();
+        mouse.release(button);
+        app.update();
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .clear();
+        app.world().resource::<Table>().session.wall_points().len()
+    };
+    assert_eq!(click(2., 2., MouseButton::Left), 1);
+    assert_eq!(click(13., 2., MouseButton::Left), 2);
+    assert_eq!(click(13., 10., MouseButton::Left), 3);
+    assert_eq!(click(13., 10., MouseButton::Right), 2);
+    assert_eq!(click(2., 10., MouseButton::Left), 3);
+    assert_eq!(click(2., 2., MouseButton::Left), 0);
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    assert_eq!(
+        s.scene.cell(CellPos::new(4, 4)).unwrap().kind,
+        CellKind::Floor
+    );
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, original);
+}

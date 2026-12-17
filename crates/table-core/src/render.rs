@@ -152,7 +152,9 @@ impl RedrawState {
         let contour_changed = self.update_contours(session);
         let cells = floor_changed
             || self.scene.as_ref().is_none_or(|old| {
-                old.cells() != scene.cells() || old.wall_geometry() != scene.wall_geometry()
+                old.cells() != scene.cells()
+                    || old.wall_geometry() != scene.wall_geometry()
+                    || old.rounded_ground_cells() != scene.rounded_ground_cells()
             });
         let kinds = floor_changed
             || grid

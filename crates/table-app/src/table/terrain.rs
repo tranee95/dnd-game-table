@@ -294,6 +294,9 @@ impl TerrainTransitions {
         if masonry.is_none() && key.trim.is_none() && neighbors.iter().all(Option::is_none) {
             return None;
         }
+        let sides = masonry.map(|m| {
+            NEIGHBORS.map(|[dx, dy]| m.uv([0.5 + f32::from(dx), 0.5 + f32::from(dy)])[1] >= 0.5)
+        });
         let mut pixels = Vec::with_capacity((side * side * 4) as usize);
         for y in 0..side {
             for x in 0..side {
@@ -318,19 +321,30 @@ impl TerrainTransitions {
                         continue;
                     }
                 }
+                let outside = masonry.is_some_and(|m| m.uv(uv)[1] >= 0.5);
                 if masonry.map_or_else(
                     || key.trim.is_some_and(|trim| trim.cut(uv)),
                     |_| center.kind == CellKind::Wall,
                 ) && let Some(sample) = NEIGHBORS
                     .iter()
                     .enumerate()
-                    .filter(|(i, _)| other(*i) && neighbors[*i].is_some())
-                    .min_by_key(|(_, offset)| {
+                    .filter(|(i, _)| {
+                        (other(*i)
+                            || matches!(
+                                trim,
+                                Some(table_core::construction::WallTrim::Corner { .. })
+                            ) && center.kind != CellKind::Wall)
+                            && neighbors[*i].is_some()
+                    })
+                    .min_by_key(|(index, offset)| {
                         let dx = i64::from(offset[0]) * i64::from(side) + i64::from(side / 2)
                             - i64::from(x);
                         let dy = i64::from(offset[1]) * i64::from(side) + i64::from(side / 2)
                             - i64::from(y);
-                        dx * dx + dy * dy
+                        (
+                            sides.is_some_and(|v| v[*index] != outside),
+                            dx * dx + dy * dy,
+                        )
                     })
                     .and_then(|(i, _)| neighbors[i].as_ref()?.at(x, y, src, side, false))
                 {

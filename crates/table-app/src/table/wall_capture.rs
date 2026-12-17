@@ -72,6 +72,15 @@ fn gesture(
     if *frame == 1 {
         begin(&mut table, &mut screen, &mut view);
     }
+    if *frame >= 456 {
+        if matches!(*frame, 456 | 502 | 558) {
+            begin(&mut table, &mut screen, &mut view);
+            view.grid = false;
+            script.0 = None;
+        }
+        areas(*frame, &mut table);
+        return;
+    }
     if *frame >= 384 {
         if *frame == 384 {
             begin(&mut table, &mut screen, &mut view);
@@ -192,7 +201,18 @@ fn capture(
         414 => "lower-outline",
         430 => "roof-cut",
         446 => "upper-outline",
-        460.. if pending.is_empty() => {
+        468 => "ellipse",
+        482 => "polygon",
+        496 => "shape-roofs",
+        512 => "before-cave",
+        528 => "cave-preview",
+        544 => "cave",
+        552 => "cave-loaded",
+        570 => "points-preview",
+        584 => "points",
+        598 => "terrain-preview",
+        612 => "terrain",
+        628.. if pending.is_empty() => {
             if s.scene.at_floor(0).wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
@@ -218,6 +238,77 @@ fn capture(
     }
 }
 
+fn areas(frame: u32, table: &mut Table) {
+    use table_core::construction::{
+        WallControl,
+        WallEvent::{Move, Press, Release},
+    };
+    let s = &mut table.session;
+    match frame {
+        456 => {
+            s.wall_theme = Some(ThemeId(0));
+            s.wall_look = 0;
+            s.set_wall_shape(WallShape::Ellipse);
+            s.wall_event(Press((1, 2)), None);
+            s.wall_event(Release((11, 9)), None);
+        }
+        474 => {
+            s.set_wall_shape(WallShape::Polygon);
+            s.wall_control(WallControl::Sides(6));
+            s.wall_event(Press((16, 6)), None);
+            s.wall_event(Release((20, 7)), None);
+        }
+        488 => {
+            let _ = s.try_add_floor_above("Upper", |_| Ok::<(), ()>(()));
+            s.show_selected_floor();
+            s.show_lower_floor = true;
+        }
+        502 => {
+            s.set_wall_shape(WallShape::Cave);
+            s.wall_control(WallControl::Roughness(4));
+            s.wall_theme = Some(ThemeId(5));
+        }
+        518 => {
+            s.wall_event(Press((1, 0)), None);
+            s.wall_event(Move((20, 12)), None);
+        }
+        534 => {
+            s.wall_event(Release((20, 12)), None);
+        }
+        548 => {
+            use table_core::files::{scene_from_ron, scene_to_ron};
+            if let Ok(scene) = scene_to_ron(&s.scene).and_then(|text| scene_from_ron(&text)) {
+                s.open_scene(scene, s.viewport);
+            } else {
+                error!("Cave round trip failed");
+            }
+        }
+        558 => {
+            s.wall_theme = Some(ThemeId(0));
+            s.set_wall_shape(WallShape::Points);
+            for p in [(2, 2), (16, 2), (16, 6), (9, 6), (9, 10), (2, 10)] {
+                s.wall_event(Press(p), None);
+                s.wall_event(Release(p), None);
+            }
+            s.wall_event(Move((2, 2)), None);
+        }
+        576 => {
+            s.wall_event(Press((2, 2)), None);
+            s.wall_event(Release((2, 2)), None);
+        }
+        590 => {
+            s.apply(None, Command::SetMode(Mode::TerrainRect));
+            s.set_wall_shape(WallShape::Ellipse);
+            s.apply(None, Command::SetMaterial(ThemeId(2), 0));
+            s.wall_event(Press((6, 4)), None);
+            s.wall_event(Move((20, 11)), None);
+        }
+        604 => {
+            s.wall_event(Release((20, 11)), None);
+        }
+        _ => {}
+    }
+}
 fn roof_study(frame: u32, table: &mut Table) {
     use table_core::{
         construction::WallEvent,

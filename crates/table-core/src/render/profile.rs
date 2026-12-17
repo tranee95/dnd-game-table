@@ -50,7 +50,9 @@ fn normal(path: WallPath, pos: CellPos, uv: [f32; 2]) -> f32 {
             let y = pos.y as f32 - center.y as f32 + uv[1] - 0.5;
             x.hypot(y) - radius as f32
         }
-        WallPath::Line { .. } => Masonry::path_uv(path, pos, uv)[1] - 0.5,
+        WallPath::Facet { .. } | WallPath::Line { .. } | WallPath::Oval { .. } => {
+            Masonry::path_uv(path, pos, uv)[1] - 0.5
+        }
     }
 }
 
@@ -115,27 +117,36 @@ impl FloorProfile {
         let source = if solid {
             pos
         } else {
-            let Some(source) = neighbours(pos).find(|&q| {
-                let Some(d) = geometry.get(&q) else {
-                    return false;
-                };
-                if !visible(q) || !eligible(q) {
-                    return false;
-                }
-                if let WallPath::Line { from, to } = d.path {
-                    if from.x == to.x || from.y == to.y {
+            let Some(source) = neighbours(pos)
+                .filter(|&q| {
+                    let Some(d) = geometry.get(&q) else {
+                        return false;
+                    };
+                    if !visible(q) || !eligible(q) {
                         return false;
                     }
-                    let u = Masonry::path_uv(d.path, pos, [0.5; 2])[0];
-                    if u < 0.0
-                        || u > (from.x.abs_diff(to.x) as f32).hypot(from.y.abs_diff(to.y) as f32)
-                    {
-                        return false;
+                    if let WallPath::Line { from, to } = d.path {
+                        if from.x == to.x || from.y == to.y {
+                            return false;
+                        }
+                        let u = Masonry::path_uv(d.path, pos, [0.5; 2])[0];
+                        if u < 0.0
+                            || u > (from.x.abs_diff(to.x) as f32)
+                                .hypot(from.y.abs_diff(to.y) as f32)
+                        {
+                            return false;
+                        }
                     }
-                }
-                let distance = normal(d.path, pos, [0.5; 2]).abs();
-                distance > 0.5 && distance < 1.21
-            }) else {
+                    let distance = normal(d.path, pos, [0.5; 2]).abs();
+                    distance < 1.21
+                        && (distance > 0.5
+                            || matches!(d.path, WallPath::Oval { .. } | WallPath::Facet { .. }))
+                })
+                .min_by(|a, b| {
+                    let distance = |q: &CellPos| normal(geometry[q].path, pos, [0.5; 2]).abs();
+                    distance(a).total_cmp(&distance(b))
+                })
+            else {
                 return (square, pos);
             };
             source
@@ -295,8 +306,13 @@ impl RoofTile {
             ground.get_or_insert(cell);
             if let FloorProfile::Band { path, .. } = profile {
                 let d = normal(path, q, [0.5; 2]);
-                negative |= d < -0.5;
-                positive |= d > 0.5;
+                let threshold = if matches!(path, WallPath::Oval { .. } | WallPath::Facet { .. }) {
+                    0.0
+                } else {
+                    0.5
+                };
+                negative |= d < -threshold;
+                positive |= d > threshold;
             }
         }
         // A neighbouring building can occupy all three cells just outside

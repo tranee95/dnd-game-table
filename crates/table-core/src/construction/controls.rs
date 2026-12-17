@@ -12,6 +12,8 @@ pub enum WallControl {
     Restore,
     Mode(Mode),
     Shape(WallShape),
+    Sides(u8),
+    Roughness(u8),
     Floor,
     Round,
 }
@@ -37,7 +39,20 @@ impl Session {
                 self.stroke_start = None;
             }
             WallControl::Mode(mode) => self.set_mode(Command::SetMode(mode)),
-            WallControl::Shape(shape) => self.set_wall_shape(shape),
+            WallControl::Shape(shape) => {
+                if self.tools.tool() == crate::tools::ToolKind::Terrain {
+                    self.set_mode(Command::SetMode(Mode::TerrainRect));
+                }
+                self.set_wall_shape(shape);
+            }
+            WallControl::Sides(n) => {
+                self.cancel_wall_gesture();
+                self.wall_gesture.sides = n.clamp(3, 12);
+            }
+            WallControl::Roughness(n) => {
+                self.cancel_wall_gesture();
+                self.wall_gesture.roughness = n.min(6);
+            }
             WallControl::Floor => self.toggle_room_floor(),
             WallControl::Round => self.toggle_wall_rounding(),
         }
@@ -47,11 +62,12 @@ impl Session {
     #[allow(clippy::too_many_lines)]
     pub fn wall_controls(&self, width: f32, top: f32) -> Vec<WallButton> {
         let doors = self.tools.tool() == crate::tools::ToolKind::Doors;
-        if !doors && self.tools.tool() != crate::tools::ToolKind::Walls {
+        let terrain = self.tools.tool() == crate::tools::ToolKind::Terrain;
+        if !doors && !terrain && self.tools.tool() != crate::tools::ToolKind::Walls {
             return Vec::new();
         }
         let mode = self.tools.mode();
-        let compact = width < 850.0;
+        let compact = width < 1190.0;
         let mut x = 10.0;
         let mut buttons = Vec::new();
         let mut button = |action, label: &'static str, selected, gap: f32| {
@@ -96,14 +112,16 @@ impl Session {
                 12.0,
             );
         } else {
-            for (m, name) in [
-                (Mode::WallFreehand, Mode::WallFreehand.name()),
-                (Mode::WallLine, crate::tr!("Линия", "Line")),
-                (Mode::WallRoom, Mode::WallRoom.name()),
-            ] {
-                button(WallControl::Mode(m), name, mode == m, 0.0);
+            if !terrain {
+                for (m, name) in [
+                    (Mode::WallFreehand, Mode::WallFreehand.name()),
+                    (Mode::WallLine, crate::tr!("Линия", "Line")),
+                    (Mode::WallRoom, Mode::WallRoom.name()),
+                ] {
+                    button(WallControl::Mode(m), name, mode == m, 0.0);
+                }
             }
-            if mode == Mode::WallRoom {
+            if mode == Mode::WallRoom || terrain {
                 for (shape, name, gap) in [
                     (
                         WallShape::Rectangle,
@@ -115,14 +133,54 @@ impl Session {
                         12.0,
                     ),
                     (WallShape::Circle, crate::tr!("Круг", "Circle"), 0.0),
+                    (WallShape::Ellipse, crate::tr!("Эллипс", "Ellipse"), 0.0),
+                    (
+                        WallShape::Polygon,
+                        if compact {
+                            crate::tr!("Многоуг.", "Polygon")
+                        } else {
+                            crate::tr!("Многоугольник", "Polygon")
+                        },
+                        0.0,
+                    ),
+                    (WallShape::Points, crate::tr!("По точкам", "By points"), 0.0),
+                    (WallShape::Cave, crate::tr!("Пещера", "Cave"), 0.0),
                 ] {
                     button(
                         WallControl::Shape(shape),
                         name,
-                        self.wall_shape() == shape,
+                        self.wall_shape() == shape && (!terrain || mode == Mode::TerrainRect),
                         gap,
                     );
                 }
+                if mode == Mode::WallRoom || mode == Mode::TerrainRect {
+                    let digits = [
+                        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+                    ];
+                    if self.wall_shape() == WallShape::Polygon {
+                        let n = self.wall_gesture.sides;
+                        button(
+                            WallControl::Sides(n - 1),
+                            crate::tr!("Сторон −", "Sides −"),
+                            false,
+                            10.,
+                        );
+                        button(WallControl::Sides(n), digits[n as usize], true, 0.);
+                        button(WallControl::Sides(n + 1), "+", false, 0.);
+                    } else if self.wall_shape() == WallShape::Cave {
+                        let n = self.wall_gesture.roughness;
+                        button(
+                            WallControl::Roughness(n.saturating_sub(1)),
+                            crate::tr!("Неровность −", "Roughness −"),
+                            false,
+                            10.,
+                        );
+                        button(WallControl::Roughness(n), digits[n as usize], true, 0.);
+                        button(WallControl::Roughness(n + 1), "+", false, 0.);
+                    }
+                }
+            }
+            if mode == Mode::WallRoom {
                 button(
                     WallControl::Floor,
                     if compact {
@@ -134,7 +192,13 @@ impl Session {
                     12.0,
                 );
             }
-            if self.building_walls() && !self.drawing_circle() {
+            if self.building_walls()
+                && (!matches!(mode, Mode::TerrainRect | Mode::WallRoom)
+                    || matches!(
+                        self.wall_shape(),
+                        WallShape::Rectangle | WallShape::Polygon | WallShape::Points
+                    ))
+            {
                 button(
                     WallControl::Round,
                     if compact {

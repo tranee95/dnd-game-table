@@ -402,6 +402,8 @@ pub struct FloorMap {
     /// Missing in scene formats through 14, including all older campaign copies.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     wall_geometry: Arc<std::collections::BTreeMap<CellPos, WallDetail>>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    rounded_ground: Arc<std::collections::BTreeSet<CellPos>>,
     /// Through scene 15 and campaign 20, openings did not relocate neighbours.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub(crate) seats: Arc<std::collections::BTreeMap<CellPos, crate::construction::Seat>>,
@@ -440,6 +442,7 @@ impl FloorMap {
             details: FloorDetails::default(),
             cells: Arc::new(vec![Cell::default(); cell_count(grid)]),
             wall_geometry: Arc::default(),
+            rounded_ground: Arc::default(),
             seats: Arc::default(),
             objects: Vec::new(),
             notes: Vec::new(),
@@ -550,6 +553,7 @@ impl TryFrom<SceneIn> for Scene {
                 details: FloorDetails::default(),
                 cells: Arc::new(data.cells.ok_or("missing scene cells")?),
                 wall_geometry: Arc::default(),
+                rounded_ground: Arc::default(),
                 seats: Arc::default(),
                 objects: data.objects.ok_or("missing scene objects")?,
                 notes: data.notes.ok_or("missing scene notes")?,
@@ -715,6 +719,7 @@ impl Scene {
                     || (a.details.elevation_ft == b.details.elevation_ft
                         && a.cells == b.cells
                         && a.wall_geometry == b.wall_geometry
+                        && a.rounded_ground == b.rounded_ground
                         && a.objects == b.objects
                         && a.balcony == b.balcony
                         && a.roof_edits == b.roof_edits
@@ -915,6 +920,9 @@ impl Scene {
             Arc::make_mut(&mut self.cells)[partner].kind = CellKind::Gate { open };
         }
         let changed_kind = self.cells[i].kind != cell.kind;
+        if self.cells[i] != cell {
+            self.set_ground_corner(pos, false);
+        }
         if changed_kind && !self.wall_geometry.is_empty() {
             self.update_wall_detail(pos, self.cells[i], cell.kind);
         }

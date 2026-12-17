@@ -277,6 +277,21 @@ fn open_cell_menu(
     menu.dirty = true;
 }
 
+fn backtrack(
+    table: &mut Table,
+    menu: &GmMenu,
+    window: &Window,
+    gm_view: &GmView,
+    cursor: Vec2,
+) -> bool {
+    table.session.drawing_points()
+        && !menu.is_open()
+        && super::gm_map_view(window, gm_view)
+            .cell_coordinate(cursor.x, cursor.y, table.session.scene.grid())
+            .is_some()
+        && table.session.pop_wall_point()
+}
+
 /// Right click opens the menu, a left click on a line does it, anything else closes it.
 pub(super) fn handle_menu(
     gm_view: Res<GmView>,
@@ -306,6 +321,9 @@ pub(super) fn handle_menu(
         return;
     };
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
+        if backtrack(&mut table, &menu, window, &gm_view, cursor) {
+            return;
+        }
         if table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y)
             == Some(Command::CycleFloor)
         {

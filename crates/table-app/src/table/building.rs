@@ -191,6 +191,41 @@ pub(super) fn draw(
             }
         }
     }
+    if s.drawing_points() {
+        let points = s.wall_points();
+        let error = s.wall_conflict().is_some();
+        let mark = |p: (i64, i64)| center(p.0 as f32, p.1 as f32);
+        let color = if error {
+            Color::srgb(1., 0.25, 0.16)
+        } else {
+            Color::srgb(1., 0.8, 0.33)
+        };
+        let next = points.iter().copied().skip(1).chain(s.wall_endpoint());
+        for (index, (&start, end)) in points.iter().zip(next).enumerate() {
+            let start_px = mark(start);
+            let end_px = mark(end);
+            let mid = (start_px + end_px) * 0.5;
+            let delta = end_px - start_px;
+            if delta.length() > 0. {
+                commands.spawn((
+                    Ghost,
+                    Sprite::from_color(color, Vec2::new(delta.length(), 2.)),
+                    Transform::from_xyz(mid.x, mid.y, 4.13)
+                        .with_rotation(Quat::from_rotation_z(delta.to_angle())),
+                ));
+            }
+            let (tint, extent) = if index == 0 {
+                (Color::srgb(0.3, 1., 0.72), 11.)
+            } else {
+                (color, 7.)
+            };
+            commands.spawn((
+                Ghost,
+                Sprite::from_color(tint, Vec2::splat(extent)),
+                Transform::from_xyz(start_px.x, start_px.y, 4.14),
+            ));
+        }
+    }
     if let Some(p) = s.wall_conflict() {
         let at = center(p.x as f32, p.y as f32);
         commands.spawn((
@@ -203,6 +238,23 @@ pub(super) fn draw(
         return;
     };
     let shift = draft.growth;
+    for p in &draft.skipped {
+        let at = center(
+            p.x as f32 - shift.shift_x as f32,
+            p.y as f32 - shift.shift_y as f32,
+        );
+        let (cx, cy) = (at.x + size.x / 2., size.y / 2. - at.y);
+        if cx >= v.left && cy >= v.top && cx < v.left + v.width && cy < v.top + v.height {
+            commands.spawn((
+                Ghost,
+                Sprite::from_color(
+                    Color::srgba(0.94, 0.28, 0.16, 0.6),
+                    Vec2::splat(pitch * 0.8),
+                ),
+                Transform::from_xyz(at.x, at.y, 4.12),
+            ));
+        }
+    }
     let detailed = draft.changes.len() <= 8192;
     let preview = if pitch >= 6.0 {
         draft.texture_scene()

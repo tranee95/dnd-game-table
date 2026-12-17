@@ -1,5 +1,6 @@
 //! Construction is prepared in signed map coordinates. Until commit the grid,
 //! all floor buffers and the player viewport still belong to the original scene.
+mod area;
 mod controls;
 mod gesture;
 mod openings;
@@ -22,6 +23,7 @@ pub use trim::WallTrim;
 
 #[derive(Debug)]
 pub enum ConstructionError {
+    InvalidShape,
     Bounds,
     FixedGrid,
     Conflict(CellPos),
@@ -129,7 +131,16 @@ impl Construction {
         })
     }
 
-    fn draft(&self, scene: &Scene, (x, y): (i64, i64)) -> Result<Draft, ConstructionError> {
+    fn draft(&self, scene: &Scene, origin: (i64, i64)) -> Result<Draft, ConstructionError> {
+        self.filtered_draft(scene, origin, None)
+    }
+
+    fn filtered_draft(
+        &self,
+        scene: &Scene,
+        (x, y): (i64, i64),
+        terrain: Option<bool>,
+    ) -> Result<Draft, ConstructionError> {
         let old = scene.grid();
         let (cols, shift_x, left) = axis(old.cols(), x, self.width)?;
         let (rows, shift_y, top) = axis(old.rows(), y, self.height)?;
@@ -157,7 +168,30 @@ impl Construction {
                 ))
             })
             .collect();
+        let (mut skipped, mut corners) = (Vec::new(), std::collections::BTreeSet::new());
         for mut change in self.placed(offset) {
+            if let Some(round) = terrain {
+                let old = growth.untranslate(change.pos);
+                let protected = old.is_some_and(|p| occupied_ground(scene, p))
+                    || adjacent_railing(scene, change.pos, growth).is_some()
+                    || stairs.iter().any(|(_, pic)| pic.covers(change.pos));
+                if protected {
+                    skipped.push(change.pos);
+                    continue;
+                }
+                let corner = round && change.detail.is_some();
+                change.detail = None;
+                if old.is_some_and(|p| {
+                    scene.cell(p) == Some(change.cell) && scene.rounded_ground(p) == corner
+                }) {
+                    continue;
+                }
+                if corner {
+                    corners.insert(change.pos);
+                }
+                changes.push(change);
+                continue;
+            }
             if let Some(anchor) = adjacent_railing(scene, change.pos, growth) {
                 return Err(ConstructionError::Conflict(anchor));
             }
@@ -171,7 +205,9 @@ impl Construction {
                 // A straight run meeting an arc must not replace its centre
                 // and radius. The material stays under the GM's control.
                 if cell.kind == CellKind::Wall
-                    && existing.is_some_and(|d| matches!(d.path, WallPath::Circle { .. }))
+                    && existing.is_some_and(|d| {
+                        matches!(d.path, WallPath::Circle { .. } | WallPath::Oval { .. })
+                    })
                     && change
                         .detail
                         .is_some_and(|d| matches!(d.path, WallPath::Line { .. }))
@@ -199,11 +235,20 @@ impl Construction {
         }
         Ok(Draft {
             source: scene.clone(),
+            skipped,
+            corners,
             grid,
             growth,
             changes,
         })
     }
+}
+
+fn occupied_ground(scene: &Scene, p: CellPos) -> bool {
+    scene.cell(p).is_some_and(|c| c.kind.is_partition())
+        || scene.object_at(p).is_some()
+        || scene.stair_at(scene.landing(p)).is_some()
+        || scene.balcony().contains_key(&p)
 }
 
 fn adjacent_railing(scene: &Scene, pos: CellPos, growth: Growth) -> Option<CellPos> {
@@ -248,6 +293,8 @@ pub struct Draft {
     pub grid: GridSize,
     pub growth: Growth,
     pub changes: Vec<Change>,
+    pub skipped: Vec<CellPos>,
+    corners: std::collections::BTreeSet<CellPos>,
 }
 
 impl Draft {
@@ -273,6 +320,7 @@ impl Draft {
                 .set_cell(pos, cell)
                 .map_err(|_| ConstructionError::Bounds)?;
             scene.set_wall_detail(pos, detail);
+            scene.set_ground_corner(pos, self.corners.contains(&pos));
         }
         Ok(())
     }

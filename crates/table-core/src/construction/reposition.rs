@@ -11,7 +11,7 @@ pub(crate) struct PlacedCircle {
     radius: u32,
     room: bool,
     // Local row order of Construction::circle. Keep only the covered cells.
-    cells: Vec<(Cell, Cell)>,
+    cells: Vec<(Cell, Cell, bool)>,
 }
 
 #[derive(Debug)]
@@ -76,7 +76,7 @@ impl Session {
             if after.kind != c.cell.kind {
                 return None;
             }
-            cells.push((before, after));
+            cells.push((before, after, old.is_some_and(|p| base.rounded_ground(p))));
         }
         Some(PlacedCircle {
             center,
@@ -123,7 +123,7 @@ impl Session {
         let by = origin(center, placed.radius);
         let mut plan = footprint(placed.radius, placed.room)?;
         let mut removal = footprint(placed.radius, placed.room)?;
-        for ((c, r), &(before, after)) in plan
+        for ((c, r), &(before, after, _)) in plan
             .changes
             .iter_mut()
             .zip(&mut removal.changes)
@@ -133,9 +133,14 @@ impl Session {
             r.cell = before;
             r.detail = None;
         }
-        let undo = removal
+        let mut undo = removal
             .draft(&self.scene, (i64::from(by.shift_x), i64::from(by.shift_y)))
             .ok()?;
+        for (c, &(_, _, rounded)) in removal.placed(by).zip(&placed.cells) {
+            if rounded {
+                undo.corners.insert(c.pos);
+            }
+        }
         let mut cleared = self.scene.clone();
         undo.apply_to(&mut cleared).ok()?;
         Some(MovingCircle {
@@ -165,7 +170,7 @@ impl PlacedCircle {
         let stairs: Vec<_> = scene.projected_stair_pictures().collect();
         plan.placed(origin(center, self.radius))
             .zip(&self.cells)
-            .all(|(c, &(_, after))| {
+            .all(|(c, &(_, after, _))| {
                 scene.cell(c.pos) == Some(after)
                     && scene.wall_geometry().get(&c.pos) == c.detail.as_ref()
                     && scene.object_at(c.pos).is_none()
@@ -205,7 +210,13 @@ impl MovingCircle {
         }
         draft.changes.extend(self.restore.iter().filter_map(|c| {
             let pos = by.translate(c.pos);
-            (!changed.contains(&pos)).then_some(Change { pos, ..*c })
+            if changed.contains(&pos) {
+                return None;
+            }
+            if self.cleared.rounded_ground(c.pos) {
+                draft.corners.insert(pos);
+            }
+            Some(Change { pos, ..*c })
         }));
         draft.source = scene.clone();
         Ok(draft)

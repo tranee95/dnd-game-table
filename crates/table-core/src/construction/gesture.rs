@@ -12,6 +12,10 @@ pub enum WallShape {
     #[default]
     Rectangle,
     Circle,
+    Ellipse,
+    Polygon,
+    Points,
+    Cave,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -27,6 +31,9 @@ pub enum WallEvent {
 pub(crate) struct WallGesture {
     pub(super) moving: Option<super::reposition::MovingCircle>,
     shape: WallShape,
+    terrain_shape: WallShape,
+    pub(super) sides: u8,
+    pub(super) roughness: u8,
     floor: bool,
     rounded: bool,
     trail: Vec<Point>,
@@ -41,6 +48,9 @@ impl Default for WallGesture {
     fn default() -> Self {
         Self {
             shape: WallShape::Rectangle,
+            terrain_shape: WallShape::Rectangle,
+            sides: 6,
+            roughness: 3,
             floor: true,
             rounded: true,
             trail: Vec::new(),
@@ -65,12 +75,16 @@ impl Session {
     pub fn building_walls(&self) -> bool {
         matches!(
             self.tools.mode(),
-            Mode::WallFreehand | Mode::WallRoom | Mode::WallLine
+            Mode::WallFreehand | Mode::WallRoom | Mode::WallLine | Mode::TerrainRect
         )
     }
     #[must_use]
-    pub const fn wall_shape(&self) -> WallShape {
-        self.wall_gesture.shape
+    pub fn wall_shape(&self) -> WallShape {
+        if self.tools.mode() == Mode::TerrainRect {
+            self.wall_gesture.terrain_shape
+        } else {
+            self.wall_gesture.shape
+        }
     }
     #[must_use]
     pub const fn wall_rounded(&self) -> bool {
@@ -130,7 +144,11 @@ impl Session {
 
     pub fn set_wall_shape(&mut self, shape: WallShape) {
         self.cancel_wall_gesture();
-        self.wall_gesture.shape = shape;
+        if self.tools.mode() == Mode::TerrainRect {
+            self.wall_gesture.terrain_shape = shape;
+        } else {
+            self.wall_gesture.shape = shape;
+        }
     }
 
     pub fn toggle_wall_rounding(&mut self) {
@@ -141,7 +159,10 @@ impl Session {
     pub fn cancel_wall_gesture(&mut self) {
         self.construction = None;
         self.wall_gesture = WallGesture {
-            shape: self.wall_shape(),
+            shape: self.wall_gesture.shape,
+            terrain_shape: self.wall_gesture.terrain_shape,
+            sides: self.wall_gesture.sides,
+            roughness: self.wall_gesture.roughness,
             floor: self.wall_gesture.floor,
             rounded: self.wall_rounded(),
             ..WallGesture::default()
@@ -151,6 +172,10 @@ impl Session {
     fn wall_error(&mut self, error: ConstructionError) {
         self.construction = None;
         match error {
+            ConstructionError::InvalidShape => crate::tr!(
+                "Нет связного пола · растяните фигуру",
+                "No connected floor · enlarge the shape"
+            ),
             ConstructionError::Bounds => crate::tr!(
                 "Растяните фигуру в пределах 1000 × 1000 клеток",
                 "Drag within the 1000 × 1000 cell limit"
@@ -195,6 +220,108 @@ impl Session {
         .clone_into(&mut self.wall_gesture.label);
     }
 
+    #[must_use]
+    pub fn drawing_points(&self) -> bool {
+        matches!(self.tools.mode(), Mode::WallRoom | Mode::TerrainRect)
+            && self.wall_shape() == WallShape::Points
+    }
+    #[must_use]
+    pub fn wall_points(&self) -> &[Point] {
+        if self.drawing_points() {
+            &self.wall_gesture.trail
+        } else {
+            &[]
+        }
+    }
+
+    pub fn pop_wall_point(&mut self) -> bool {
+        if !self.drawing_points() || self.wall_gesture.trail.pop().is_none() {
+            return false;
+        }
+        if self.wall_gesture.trail.is_empty() {
+            self.cancel_wall_gesture();
+        } else {
+            self.construction = None;
+            self.wall_gesture.end = None;
+            self.wall_gesture.held = false;
+            self.wall_gesture.conflict = None;
+            self.wall_gesture.label.clear();
+        }
+        true
+    }
+
+    fn point_event(
+        &mut self,
+        event: WallEvent,
+        target: Option<(&Campaign, CampaignSceneId)>,
+    ) -> Option<Growth> {
+        let p = match event {
+            WallEvent::Press(p) => {
+                if self.wall_gesture.start.is_none() {
+                    self.cancel_wall_gesture();
+                    self.wall_gesture.start = Some(p);
+                }
+                self.wall_gesture.held = true;
+                p
+            }
+            WallEvent::Release(p) if self.wall_held() => {
+                self.wall_gesture.held = false;
+                if self.wall_gesture.trail.is_empty() {
+                    self.wall_gesture.start = Some(p);
+                }
+                p
+            }
+            WallEvent::Move(p) if self.wall_active() => p,
+            _ => return None,
+        };
+        let first = self.wall_gesture.start?;
+        let close = p == first && !self.wall_gesture.trail.is_empty();
+        let release = matches!(event, WallEvent::Release(_));
+        if self.wall_gesture.end != Some(p) {
+            self.wall_gesture.end = Some(p);
+            self.wall_gesture.conflict = None;
+            let points = self.wall_gesture.vertices(p);
+            if points.len() < 3 || !super::area::valid(&points) {
+                self.construction = None;
+                self.wall_gesture.label = if points.len() < 3 {
+                    crate::tr!(
+                        "Поставьте ещё точку · ПКМ — назад",
+                        "Add a point · right-click to undo"
+                    )
+                } else {
+                    self.wall_gesture.conflict = u32::try_from(p.0)
+                        .ok()
+                        .zip(u32::try_from(p.1).ok())
+                        .map(|(x, y)| CellPos::new(x, y));
+                    crate::tr!(
+                        "Самопересечение или нулевая площадь · ПКМ — назад",
+                        "Crossing or zero area · right-click to undo"
+                    )
+                }
+                .into();
+            } else if let Err(e) = self.plan_drag(first, p) {
+                self.wall_error(e);
+            }
+        }
+        if !release {
+            return None;
+        }
+        if !close {
+            if self.wall_gesture.trail.last() != Some(&p) {
+                self.wall_gesture.trail.push(p);
+            }
+            return None;
+        }
+        let growth = self.construction_preview()?.growth;
+        let result = self.commit_construction(target);
+        self.cancel_wall_gesture();
+        if let Err(e) = result {
+            self.wall_error(e);
+            return None;
+        }
+        Some(growth)
+    }
+
     /// Returns the offset to apply to the GM camera after a successful release.
     pub fn wall_event(
         &mut self,
@@ -203,6 +330,9 @@ impl Session {
     ) -> Option<Growth> {
         if !self.building_walls() {
             return None;
+        }
+        if self.drawing_points() {
+            return self.point_event(event, target);
         }
         let line = self.tools.mode() == Mode::WallLine;
         let end = match event {
@@ -319,10 +449,25 @@ impl Session {
                 0
             },
         };
+        let terrain = mode == Mode::TerrainRect;
         let (mut plan, origin) = self
             .wall_gesture
             .build(start, end, wall, floor, mode)
-            .ok_or(ConstructionError::Bounds)?;
+            .ok_or_else(|| {
+                if matches!(mode, Mode::WallRoom | Mode::TerrainRect)
+                    && matches!(
+                        self.wall_shape(),
+                        WallShape::Ellipse
+                            | WallShape::Polygon
+                            | WallShape::Points
+                            | WallShape::Cave
+                    )
+                {
+                    ConstructionError::InvalidShape
+                } else {
+                    ConstructionError::Bounds
+                }
+            })?;
         let inside = plan
             .changes
             .iter()
@@ -334,10 +479,32 @@ impl Session {
             dimensions(&plan, room, self.drawing_circle(), inside)
         };
         plan.changes
-            .retain(|c| room || c.cell.kind == CellKind::Wall);
+            .retain(|c| terrain || room || c.cell.kind == CellKind::Wall);
+        self.finish_plan(plan, origin, terrain)
+    }
+
+    fn finish_plan(
+        &mut self,
+        mut plan: Construction,
+        origin: Point,
+        terrain: bool,
+    ) -> Result<(), ConstructionError> {
         // Keep the existing palette behaviour when no explicit material was chosen.
         for change in &mut plan.changes {
-            let theme = if change.cell.kind == CellKind::Wall {
+            if terrain {
+                change.cell = Cell {
+                    kind: if self.terrain == Paint::Void {
+                        CellKind::Void
+                    } else {
+                        CellKind::Floor
+                    },
+                    theme: self.terrain_theme.unwrap_or(self.scene.theme),
+                    look: self.terrain_look,
+                };
+            }
+            let theme = if terrain {
+                self.terrain_theme
+            } else if change.cell.kind == CellKind::Wall {
                 self.wall_theme
             } else {
                 self.terrain_theme.filter(|_| self.terrain == Paint::Floor)
@@ -350,7 +517,25 @@ impl Session {
                 change.cell.theme = cell.theme;
             }
         }
-        self.preview_construction(&plan, origin)?;
+        if terrain {
+            use std::fmt::Write;
+            let round = match self.wall_shape() {
+                WallShape::Ellipse | WallShape::Circle | WallShape::Cave => true,
+                _ => self.wall_rounded(),
+            };
+            let draft = plan.filtered_draft(&self.scene, origin, Some(round))?;
+            if !draft.skipped.is_empty() {
+                let _ = write!(
+                    self.wall_gesture.label,
+                    " · {} {}",
+                    crate::tr!("пропуск", "skipped"),
+                    draft.skipped.len()
+                );
+            }
+            self.construction = Some(draft);
+        } else {
+            self.preview_construction(&plan, origin)?;
+        }
         Ok(())
     }
 }
@@ -383,6 +568,13 @@ fn dimensions(plan: &Construction, room: bool, circle: bool, inside: usize) -> S
 }
 
 impl WallGesture {
+    fn vertices(&self, p: Point) -> Vec<Point> {
+        let mut points = self.trail.clone();
+        if points.first() != Some(&p) && points.last() != Some(&p) {
+            points.push(p);
+        }
+        points
+    }
     fn build(
         &self,
         a: Point,
@@ -417,7 +609,53 @@ impl WallGesture {
                 origin,
             ));
         }
-        if mode != Mode::WallLine && self.shape == WallShape::Circle {
+        let terrain = mode == Mode::TerrainRect;
+        let shape = if terrain {
+            self.terrain_shape
+        } else {
+            self.shape
+        };
+        if mode != Mode::WallLine {
+            match shape {
+                WallShape::Ellipse | WallShape::Cave => {
+                    return Some((
+                        super::area::oval(
+                            dx,
+                            dy,
+                            wall,
+                            floor,
+                            if shape == WallShape::Cave {
+                                self.roughness
+                            } else {
+                                0
+                            },
+                            terrain,
+                        )?,
+                        origin,
+                    ));
+                }
+                WallShape::Polygon => {
+                    return super::area::polygon(
+                        &super::area::regular(a, b, self.sides),
+                        wall,
+                        floor,
+                        self.rounded,
+                        terrain,
+                    );
+                }
+                WallShape::Points => {
+                    return super::area::polygon(
+                        &self.vertices(b),
+                        wall,
+                        floor,
+                        self.rounded,
+                        terrain,
+                    );
+                }
+                _ => {}
+            }
+        }
+        if mode != Mode::WallLine && shape == WallShape::Circle {
             let d = dx * dx + dy * dy;
             let r = (d + d.isqrt()).isqrt();
             let offset = i64::from(r);
@@ -433,7 +671,7 @@ impl WallGesture {
                 wall,
                 floor,
                 self.rounded,
-                self.floor && mode == Mode::WallRoom,
+                terrain || self.floor && mode == Mode::WallRoom,
             ),
             origin,
         ))

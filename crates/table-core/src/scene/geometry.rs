@@ -6,13 +6,42 @@ use std::{collections::BTreeMap, sync::Arc};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum WallPath {
-    Circle { center: CellPos, radius: u32 },
-    Line { from: CellPos, to: CellPos },
+    /// Clockwise run with its two neighbours, sufficient to reproduce both junctions.
+    Facet {
+        vertices: [CellPos; 4],
+        rounded: bool,
+    },
+    Oval {
+        min: CellPos,
+        max: CellPos,
+        roughness: u8,
+    },
+    Circle {
+        center: CellPos,
+        radius: u32,
+    },
+    Line {
+        from: CellPos,
+        to: CellPos,
+    },
 }
 
 impl WallPath {
     pub(crate) fn shifted(self, by: Growth) -> Self {
         match self {
+            Self::Facet { vertices, rounded } => Self::Facet {
+                vertices: vertices.map(|p| by.translate(p)),
+                rounded,
+            },
+            Self::Oval {
+                min,
+                max,
+                roughness,
+            } => Self::Oval {
+                min: by.translate(min),
+                max: by.translate(max),
+                roughness,
+            },
             Self::Circle { center, radius } => Self::Circle {
                 center: by.translate(center),
                 radius,
@@ -26,6 +55,22 @@ impl WallPath {
 
     pub(crate) fn valid(self, grid: GridSize, pos: CellPos) -> bool {
         match self {
+            Self::Facet { vertices, .. } => {
+                vertices.iter().all(|&p| grid.contains(p))
+                    && vertices.windows(2).all(|pair| pair[0] != pair[1])
+            }
+            Self::Oval {
+                min,
+                max,
+                roughness,
+            } => {
+                min.x < max.x
+                    && min.y < max.y
+                    && grid.contains(max)
+                    && roughness <= 6
+                    && (min.x..=max.x).contains(&pos.x)
+                    && (min.y..=max.y).contains(&pos.y)
+            }
             Self::Circle { center, radius } => {
                 if radius == 0
                     || radius >= grid.cols().min(grid.rows())
@@ -63,6 +108,14 @@ pub struct WallDetail {
 
 impl FloorMap {
     pub(super) fn shift_geometry(&mut self, shift: Growth) {
+        if shift != Growth::default() && !self.rounded_ground.is_empty() {
+            self.rounded_ground = Arc::new(
+                self.rounded_ground
+                    .iter()
+                    .map(|&p| shift.translate(p))
+                    .collect(),
+            );
+        }
         if shift != Growth::default() && !self.seats.is_empty() {
             self.seats = Arc::new(
                 self.seats
@@ -91,6 +144,9 @@ impl FloorMap {
     }
 
     pub(super) fn validate_geometry(&self, grid: GridSize) -> Result<(), SceneError> {
+        if self.rounded_ground.iter().any(|&p| !grid.contains(p)) {
+            return Err(SceneError::Corrupt("invalid terrain edge".into()));
+        }
         if self.seats.iter().any(|(&p, s)| !s.valid(grid, p)) {
             return Err(SceneError::Corrupt("invalid opening footprint".into()));
         }
@@ -140,6 +196,20 @@ impl Scene {
         &self.wall_geometry
     }
 
+    #[must_use]
+    pub fn rounded_ground(&self, p: CellPos) -> bool {
+        self.rounded_ground.contains(&p)
+    }
+    pub(crate) fn rounded_ground_cells(&self) -> &std::collections::BTreeSet<CellPos> {
+        &self.rounded_ground
+    }
+    pub(crate) fn set_ground_corner(&mut self, p: CellPos, round: bool) {
+        if round {
+            Arc::make_mut(&mut self.rounded_ground).insert(p);
+        } else if self.rounded_ground(p) {
+            Arc::make_mut(&mut self.rounded_ground).remove(&p);
+        }
+    }
     pub(crate) fn set_wall_detail(&mut self, pos: CellPos, detail: Option<WallDetail>) {
         if self.wall_geometry.get(&pos) == detail.as_ref() {
             return;

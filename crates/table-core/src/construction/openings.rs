@@ -219,7 +219,21 @@ impl Session {
             Some(WallPath::Circle { center, .. }) => {
                 (center.y.abs_diff(pos.y), center.x.abs_diff(pos.x))
             }
-            Some(WallPath::Line { from, to }) => (from.x.abs_diff(to.x), from.y.abs_diff(to.y)),
+            Some(
+                WallPath::Facet {
+                    vertices: [_, from, to, _],
+                    ..
+                }
+                | WallPath::Line { from, to },
+            ) => (from.x.abs_diff(to.x), from.y.abs_diff(to.y)),
+            Some(WallPath::Oval { min, max, .. }) => {
+                let x = (min.x + max.x).abs_diff(2 * pos.x);
+                let y = (min.y + max.y).abs_diff(2 * pos.y);
+                (
+                    y * (max.x - min.x + 1).pow(2),
+                    x * (max.y - min.y + 1).pow(2),
+                )
+            }
             None => (0, 0),
         };
         let preferred = if vertical > horizontal {
@@ -343,6 +357,28 @@ fn restore_plan(s: &Scene, pos: CellPos) -> Option<OpeningPlan> {
     })
 }
 
+fn positive_slope(path: WallPath, c: Change) -> Option<bool> {
+    let positive = match path {
+        WallPath::Facet {
+            vertices: [_, from, to, _],
+            ..
+        }
+        | WallPath::Line { from, to }
+            if from.x != to.x && from.y != to.y =>
+        {
+            (from.x < to.x) == (from.y < to.y)
+        }
+        WallPath::Circle { center, .. } if center.x != c.pos.x && center.y != c.pos.y => {
+            (center.x < c.pos.x) != (center.y < c.pos.y)
+        }
+        WallPath::Oval { min, max, .. } => {
+            ((min.x + max.x) < 2 * c.pos.x) != ((min.y + max.y) < 2 * c.pos.y)
+        }
+        _ => return None,
+    };
+    Some(positive)
+}
+
 fn reconnect(
     s: &Scene,
     c: Change,
@@ -357,15 +393,7 @@ fn reconnect(
     if neighbor.detail?.path != path {
         return None;
     }
-    let positive = match path {
-        WallPath::Line { from, to } if from.x != to.x && from.y != to.y => {
-            (from.x < to.x) == (from.y < to.y)
-        }
-        WallPath::Circle { center, .. } if center.x != c.pos.x && center.y != c.pos.y => {
-            (center.x < c.pos.x) != (center.y < c.pos.y)
-        }
-        _ => return None,
-    };
+    let positive = positive_slope(path, c)?;
     let forward = matches!(along, East | South);
     let end = if (matches!(cross, South | East) == positive) == forward {
         along

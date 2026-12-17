@@ -499,6 +499,23 @@ pub(super) fn redraw_bar(
             "Щелчок — точка  ·  Esc — закончить",
             "Click for next point  ·  Esc to finish"
         )
+    } else if table.session.drawing_points() {
+        crate::tr!(
+            "Замкните на первой точке · ПКМ — назад · Esc — отмена",
+            "Close on first vertex · Right-click to undo · Esc to cancel"
+        )
+    } else if table.session.wall_shape() == table_core::construction::WallShape::Polygon {
+        crate::tr!(
+            "От центра к вершине · Esc — отмена",
+            "Center to vertex · Esc to cancel"
+        )
+    } else if table.session.wall_shape() == table_core::construction::WallShape::Circle
+        && !table.session.drawing_circle()
+    {
+        crate::tr!(
+            "От центра к краю · Esc — отмена",
+            "Center to rim · Esc to cancel"
+        )
     } else if table.session.drawing_circle() {
         crate::tr!(
             "От центра к краю  ·  Shift — сдвиг  ·  Тяните за + для переноса  ·  Esc — отмена",

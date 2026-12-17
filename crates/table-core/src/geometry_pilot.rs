@@ -36,7 +36,7 @@ impl Tower {
                     center,
                     CellPos::new(center.x.checked_add(radius)?, center.y),
                 ),
-                WallPath::Line { .. } => None,
+                WallPath::Line { .. } | WallPath::Oval { .. } | WallPath::Facet { .. } => None,
             })
     }
 
