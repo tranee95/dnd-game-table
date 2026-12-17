@@ -41,7 +41,7 @@ fn catalog() -> (TexturePack, TexturePack) {
 }
 
 #[test]
-fn forty_editable_scenes_across_eight_biomes_preserve_the_old_palette() {
+fn four_new_maps_per_biome_include_playable_linked_floors() {
     let (base, pack) = catalog();
     assert_eq!(
         base.themes.len(),
@@ -50,15 +50,31 @@ fn forty_editable_scenes_across_eight_biomes_preserve_the_old_palette() {
     );
     assert_eq!(&pack.themes[..base.themes.len()], &base.themes);
     let scenes = starter_scenes(&pack).unwrap();
-    assert_eq!(scenes.len(), 40);
+    assert_eq!(scenes.len(), 32);
+    assert!(scenes.iter().any(|s| s.adjacent_floor(false).is_some()));
+    assert!(scenes.iter().any(|s| s.adjacent_floor(true).is_some()));
     assert_eq!(PACKS.len(), 8);
     let names: HashSet<_> = scenes.iter().map(|scene| &scene.name).collect();
     assert_eq!(names.len(), scenes.len());
     let mut layouts = HashSet::new();
-    for (i, biome) in scenes.as_chunks::<5>().0.iter().enumerate() {
+    for (i, biome) in scenes.as_chunks::<4>().0.iter().enumerate() {
+        assert!(biome.iter().any(|s| s.floors().len() > 1), "biome {i}");
         let theme = ThemeId(u16::try_from(base.themes.len() + i).unwrap());
         for scene in biome {
             assert_eq!(scene.theme, theme);
+            assert_eq!(scene.active_floor(), 0);
+            assert_eq!(scene.stairs().len() + 1, scene.floors().len());
+            for index in 0..scene.floors().len() {
+                let map = scene.at_floor(index);
+                assert!(
+                    misplaced(&map, &pack.props).is_empty(),
+                    "{} floor {index}",
+                    scene.name
+                );
+                assert!(!map.notes().is_empty() && !map.lights().is_empty());
+            }
+            let saved = table_core::files::scene_to_ron(scene).unwrap();
+            assert_eq!(&table_core::files::scene_from_ron(&saved).unwrap(), scene);
             assert!(scene.validate().is_ok());
             let grid = scene.grid();
             let kinds = || {
@@ -109,7 +125,7 @@ fn a_fresh_library_gets_the_scenes_only_once() {
     assert!(seed_library(&dir, &pack).unwrap());
     let (scenes, errors) = load_registry(&dir);
     assert!(errors.is_empty());
-    assert_eq!(scenes.len(), 40);
+    assert_eq!(scenes.len(), 32);
     assert!(scenes.iter().all(|(_, scene)| scene.effects().len() >= 2));
     let edited = dir.join(format!("{}.ron", scenes[0].0.file));
     fs::write(&edited, "user data").unwrap();
@@ -119,14 +135,14 @@ fn a_fresh_library_gets_the_scenes_only_once() {
     fs::create_dir(&existing).unwrap();
     fs::write(existing.join("personal.txt"), "keep").unwrap();
     assert!(seed_library(&existing, &pack).unwrap());
-    assert_eq!(load_registry(&existing).0.len(), 40);
+    assert_eq!(load_registry(&existing).0.len(), 32);
     assert_eq!(
         fs::read_to_string(existing.join("personal.txt")).unwrap(),
         "keep"
     );
     fs::remove_file(existing.join(format!("{}.ron", scenes[0].0.file))).unwrap();
     assert!(!seed_library(&existing, &pack).unwrap());
-    assert_eq!(load_registry(&existing).0.len(), 39);
+    assert_eq!(load_registry(&existing).0.len(), 31);
 }
 
 #[test]
