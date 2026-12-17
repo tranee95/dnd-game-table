@@ -264,13 +264,11 @@ pub(super) fn redraw_map(
     let single = scene.floors().len() == 1;
     let table_light_changed = changes.table_light || (single && changes.light);
     if table_light_changed {
-        light_cache.table = if table.session.table_floor() == scene.active_floor() {
-            light_cache.gm.clone()
-        } else {
-            Some(std::sync::Arc::new(floors::floor_light(
-                &table,
-                &table.session.table_scene(),
-            )))
+        light_cache.table = match table.session.table_scene() {
+            std::borrow::Cow::Borrowed(_) => light_cache.gm.clone(),
+            std::borrow::Cow::Owned(public) => {
+                Some(std::sync::Arc::new(floors::floor_light(&table, &public)))
+            }
         };
     }
     let shade_changed = changes.table_floors || table_light_changed || pack_changed;
@@ -572,7 +570,7 @@ pub(super) fn redraw_tiles(
     let Some(pack) = pack else {
         return;
     };
-    let public = table.session.scene.table_view();
+    let public = table.session.table_scene();
     let view = table_core::render::TavernView::new(&public, table.session.table_floor());
     #[allow(clippy::cast_precision_loss)]
     for (index, lower) in view.lower_levels().enumerate() {

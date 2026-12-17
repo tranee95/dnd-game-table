@@ -405,7 +405,7 @@ pub(super) fn redraw_table(
     }
     let Some(pack) = pack else { return };
     textures.begin_redraw(true);
-    let public = table.session.scene.table_view();
+    let public = table.session.table_scene();
     let view = table_core::render::TavernView::new(&public, table.session.table_floor());
     let active = view.active();
     let grid = active.grid();

@@ -1219,7 +1219,11 @@ impl Scene {
     /// The scene as the table shows it: closed secret doors are walls.
     #[must_use]
     pub fn table_view(&self) -> Self {
-        let mut seen = self.clone();
+        self.table_at_floor(self.active_floor).into_owned()
+    }
+
+    pub(crate) fn table_at_floor(&self, index: usize) -> std::borrow::Cow<'_, Self> {
+        let mut seen = self.at_floor(index);
         // Masks, roofs and effects can all see through to other storeys.
         // Reuse unchanged floors even when the projection runs every frame.
         for (i, floor) in self.floors.iter().enumerate() {
@@ -1240,7 +1244,7 @@ impl Scene {
                 level.conceal_floor();
                 Some(Arc::clone(&level.floors[i]))
             }) {
-                seen.floors[i] = Arc::clone(public);
+                seen.to_mut().floors[i] = Arc::clone(public);
             }
         }
         seen

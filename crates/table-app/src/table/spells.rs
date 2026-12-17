@@ -252,7 +252,7 @@ pub(super) fn draw_spells(
             draw(placed, n, pos, true);
         }
     }
-    let public = table.session.scene.table_view();
+    let public = table.session.table_scene();
     let view = table_core::render::TavernView::new(&public, table.session.table_floor());
     for surface in std::iter::once(view.active()).chain(view.lower_levels()) {
         let floor = surface.active_floor();

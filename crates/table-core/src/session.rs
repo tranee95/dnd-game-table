@@ -275,7 +275,7 @@ impl Session {
 
     #[must_use]
     pub fn table_scene(&self) -> std::borrow::Cow<'_, Scene> {
-        self.scene.at_floor(self.table_floor)
+        self.scene.table_at_floor(self.table_floor)
     }
 
     #[must_use]

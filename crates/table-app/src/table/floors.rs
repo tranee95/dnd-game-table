@@ -31,7 +31,7 @@ pub(super) fn update_table_pixels(
     light: &LightMap,
     (shade_changed, fog_changed): (bool, bool),
 ) {
-    let public = table.session.scene.table_view();
+    let public = table.session.table_scene();
     let view = TavernView::new(&public, table.session.table_floor());
     let active = view.active();
     let palette = Palette::default();
@@ -246,7 +246,7 @@ pub(in crate::table) fn redraw_annotations(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    let public = table.session.scene.table_view();
+    let public = table.session.table_scene();
     let view = TavernView::new(&public, table.session.table_floor());
     let active = view.active();
     let (left, top, side) = map_corner(&table);
