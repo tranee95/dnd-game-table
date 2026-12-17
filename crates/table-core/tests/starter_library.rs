@@ -118,6 +118,41 @@ fn four_new_maps_per_biome_include_playable_linked_floors() {
 }
 
 #[test]
+fn watchwell_and_four_larger_keeps_extend_the_existing_library() {
+    let (_, pack) = catalog();
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let history = dir.join(".starter-scenes");
+    fs::create_dir(&history).unwrap();
+    assert!(seed_library(dir, &pack).unwrap());
+    let (scenes, errors) = load_registry(dir);
+    assert!(errors.is_empty());
+    assert_eq!(scenes.len(), 37);
+    let keeps: Vec<_> = scenes.iter().map(|(_, s)| s).filter(|s| s.theme.0 < 3).collect();
+    assert_eq!(keeps.len(), 5);
+    let mut grids = HashSet::new();
+    for scene in keeps {
+        let (w, h) = (scene.grid().cols(), scene.grid().rows());
+        assert!(grids.insert((w, h)));
+        assert!(scene.adjacent_floor(true).is_some() && scene.adjacent_floor(false).is_some());
+        assert_eq!(scene.stairs().len(), 2);
+        if (w, h) == (38, 22) {
+            assert!(scene.objects().iter().any(|o| o.prop == "well" && o.pos == CellPos::new(15, 11)));
+        } else {
+            assert!(w > 38 && h > 22, "{}", scene.name);
+            assert!(scene.fog().areas().len() >= 5);
+            assert!(scene.objects().len() >= 40);
+        }
+        for i in 0..3 {
+            let floor = scene.at_floor(i);
+            assert!(misplaced(&floor, &pack.props).is_empty(), "{} floor {i}", scene.name);
+            assert!(!floor.notes().is_empty());
+        }
+    }
+    assert!(grids.contains(&(38, 22)));
+}
+
+#[test]
 fn a_fresh_library_gets_the_scenes_only_once() {
     let (_, pack) = catalog();
     let temp = tempfile::tempdir().unwrap();
