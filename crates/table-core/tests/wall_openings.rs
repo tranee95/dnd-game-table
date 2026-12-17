@@ -40,6 +40,95 @@ fn diagonal() -> Session {
     draw(&mut s, Mode::WallLine, (2, 2), (15, 15));
     s
 }
+
+#[test]
+fn diagonal_frame_checks_the_floor_copied_into_the_approach() {
+    let pack =
+        table_core::pack::pack_from_ron(include_str!("../../../assets/packs/dndavid/pack.ron"))
+            .unwrap();
+    let (theme, look, _) = pack
+        .catalog(CellKind::Floor)
+        .into_iter()
+        .find(|(_, _, m)| m.flow)
+        .unwrap();
+    for mode in [Mode::Door, Mode::SecretDoor, Mode::Gate] {
+        let mut s = diagonal();
+        s.apply(None, Command::SetMode(mode));
+        s.wall_control(WallControl::Axis(Some(Horizontal)));
+        let p = P(7, 7);
+        assert!(s.opening_plan_with_pack(p, Some(&pack)).is_ok());
+        s.scene
+            .set_cell(
+                P(7, 9),
+                Cell {
+                    kind: CellKind::Floor,
+                    theme,
+                    look,
+                },
+            )
+            .unwrap();
+        assert!(
+            s.opening_plan_with_pack(p, Some(&pack)).is_err(),
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn diagonal_frame_preserves_a_rounded_terrain_corner_under_the_post() {
+    let mut s = diagonal();
+    s.apply(None, Command::SetMode(Mode::TerrainRect));
+    s.set_wall_shape(WallShape::Rectangle);
+    draw(&mut s, Mode::TerrainRect, (8, 7), (12, 3));
+    assert!(s.scene.rounded_ground(P(8, 7)));
+    s.apply(None, Command::SetMode(Mode::SecretDoor));
+    s.wall_control(WallControl::Axis(Some(Horizontal)));
+    let before = s.scene.clone();
+    if let Ok(plan) = s.opening_plan(P(7, 7)) {
+        s.commit_opening(&plan, None).unwrap();
+        assert!(s.scene.table_view() == before);
+        assert!(s.scene.restore_wall(P(7, 7)));
+    }
+    assert!(s.scene == before);
+}
+
+#[test]
+fn diagonal_secret_frame_cannot_change_a_roof_seen_from_above() {
+    use table_core::render::TavernView;
+    let mut s = game();
+    for y in 3..12 {
+        for x in 3..y {
+            s.scene
+                .set_cell(
+                    P(x, y),
+                    Cell {
+                        kind: CellKind::Floor,
+                        ..Cell::default()
+                    },
+                )
+                .unwrap();
+        }
+    }
+    for (a, b) in [((2, 2), (12, 12)), ((12, 12), (2, 12)), ((2, 12), (2, 2))] {
+        draw(&mut s, Mode::WallLine, a, b);
+    }
+    let upper = s.scene.add_floor_above("Gallery").unwrap();
+    s.scene.select_floor(0);
+    let before = s.scene.clone();
+    s.apply(None, Command::SetMode(Mode::SecretDoor));
+    s.wall_control(WallControl::Axis(Some(Horizontal)));
+    let plan = s.opening_plan(P(7, 7)).unwrap();
+    s.commit_opening(&plan, None).unwrap();
+    s.scene.select_floor(upper);
+    let public = s.scene.table_view();
+    let view = TavernView::new(&public, upper);
+    assert_eq!(
+        view.roof_footprint(0),
+        TavernView::new(&before, upper).roof_footprint(0)
+    );
+    assert!(view.lower().unwrap() == &before);
+}
+
 #[test]
 fn earlier_openings_survive_scene_and_campaign_migration() {
     let mut s = scene_from_ron(include_str!("fixtures/scene_v15_opening.ron")).unwrap();
