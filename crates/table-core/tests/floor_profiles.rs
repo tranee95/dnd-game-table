@@ -145,6 +145,10 @@ fn diagonal_roof_fills_the_room_side_and_clips_the_exterior() {
         assert!(roof.contains(&corner), "uncovered tip {corner:?}");
     }
     for (p, uv, covered) in [
+        (P(2, 2), [0.92, 0.08], false),
+        (P(2, 2), [0.05, 0.95], true),
+        (P(12, 12), [0.92, 0.08], false),
+        (P(12, 12), [0.05, 0.95], true),
         (P(6, 6), [0.96, 0.04], false),
         (P(6, 6), [0.04, 0.96], true),
         (P(6, 5), [0.04, 0.96], true),
@@ -184,7 +188,7 @@ fn overlay_follows_both_radii_across_the_viewport_and_retains_upper_dashes() {
     let pixels = floor_outline(&scene, false, [3.0, 3.0, 16.0, 16.0], [260, 260]);
     let mut solid = 0;
     let mut translucent = 0;
-    for (i, rgba) in pixels.chunks_exact(4).enumerate() {
+    for (i, rgba) in pixels.as_chunks::<4>().0.iter().enumerate() {
         if rgba[3] == 0 {
             continue;
         }
@@ -201,7 +205,7 @@ fn overlay_follows_both_radii_across_the_viewport_and_retains_upper_dashes() {
     }
     assert!(solid > 1000 && translucent > 100);
     let clipped = floor_outline(&scene, false, [9.0, 9.0, 16.0, 16.0], [140, 140]);
-    for (y, line) in clipped.chunks_exact(140 * 4).enumerate() {
+    for (y, line) in clipped.as_chunks::<{ 140 * 4 }>().0.iter().enumerate() {
         let start = ((y + 120) * 260 + 120) * 4;
         assert_eq!(line, &pixels[start..start + 140 * 4]);
     }
@@ -209,7 +213,9 @@ fn overlay_follows_both_radii_across_the_viewport_and_retains_upper_dashes() {
     scene.insert_floor("Basement", false).unwrap();
     let dashed = floor_outline(&scene, true, [3.0, 3.0, 16.0, 16.0], [260, 260]);
     let amber = dashed
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .filter(|c| c[3] != 0 && c[..3] == [255, 177, 80])
         .count();
     assert!(amber > solid / 3 && amber < solid * 2 / 3);
