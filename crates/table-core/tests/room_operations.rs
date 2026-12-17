@@ -67,6 +67,41 @@ fn paved() -> Session {
 }
 
 #[test]
+fn room_toolbar_keeps_the_floor_switch_and_leaves_connections_to_corridors() {
+    let mut s = game();
+    for shape in [
+        WallShape::Rectangle,
+        WallShape::Circle,
+        WallShape::Ellipse,
+        WallShape::Polygon,
+        WallShape::Points,
+        WallShape::Cave,
+    ] {
+        s.wall_control(C::Shape(shape));
+        for width in [900., 1920.] {
+            let controls = s.wall_controls(width, 0.);
+            assert!(!controls.iter().any(|b| matches!(b.action, C::Operation(_))));
+            assert!(controls.iter().any(|b| b.action == C::Floor));
+            assert!(
+                controls
+                    .iter()
+                    .any(|b| b.action == C::Mode(Mode::WallCorridor))
+            );
+        }
+    }
+    s.wall_control(C::Shape(WallShape::Rectangle));
+    draw(&mut s, (2, 2), (10, 12));
+    draw(&mut s, (10, 2), (18, 12));
+    assert_eq!(kind(&s, 10, 7), Wall);
+    corridor(&mut s, 2);
+    draw(&mut s, (7, 7), (13, 7));
+    assert_eq!(kind(&s, 10, 6), Wall);
+    assert_eq!(kind(&s, 10, 7), Floor);
+    assert_eq!(kind(&s, 10, 8), Floor);
+    assert_eq!(kind(&s, 10, 9), Wall);
+}
+
+#[test]
 fn corridor_builds_both_flanks_between_rooms_on_paving() {
     for width in 1..=5 {
         let mut s = paved();
