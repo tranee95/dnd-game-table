@@ -522,6 +522,6 @@ mod tests {
         let pack = app.world().resource::<Pack>();
         assert_eq!(pack.tiles.len(), pack.def.materials.len() + 3);
         assert_eq!(pack.props.len(), pack.def.props.len());
-        assert_eq!(starter_scenes(&pack.def).unwrap().len(), 40);
+        assert_eq!(starter_scenes(&pack.def).unwrap().len(), 32);
     }
 }

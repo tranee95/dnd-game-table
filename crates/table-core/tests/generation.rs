@@ -119,10 +119,11 @@ fn woodland_dressing_preserves_forest_fork_and_author_masks() {
     }
     let forest = include_str!("../../../assets/packs/starter-forest/scene_themes.ron");
     let theme = &scene_themes_from_catalog(forest, &forest_pack.unwrap(), &pack).unwrap()[0];
-    let mut before = table_core::files::scene_from_ron(include_str!(
-        "../../../assets/scene-atlas/forest-fork.ron"
-    ))
-    .unwrap();
+    let mut before = table_core::demo::starter::starter_scenes(&pack)
+        .unwrap()
+        .into_iter()
+        .find(|s| s.theme == table_core::scene::ThemeId(7) && s.grid().rows() == 32)
+        .unwrap();
     let crossing = pack
         .prop("wide_timber_bridge")
         .unwrap()

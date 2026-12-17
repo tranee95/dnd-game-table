@@ -104,12 +104,8 @@ mod tests {
         let pack = app.world().resource::<Pack>();
         let mut registry = library::Library::new(tmp.path());
         seed_library(&registry.dir, &pack.def).unwrap();
-        let atlas = crate::textures::find_dir("assets", "packs/dndavid/pack.ron")
-            .unwrap()
-            .join("scene-atlas");
-        table_core::demo::starter::install_atlas(&registry.dir, &atlas).unwrap();
         registry.reload();
-        assert!(registry.scenes.len() >= 51);
+        assert_eq!(registry.scenes.len(), 32);
         for (_, scene) in &registry.scenes {
             assert!(
                 table_core::placement::misplaced(scene, &pack.def.props).is_empty(),

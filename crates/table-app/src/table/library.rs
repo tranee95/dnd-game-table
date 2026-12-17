@@ -988,20 +988,13 @@ pub(super) fn setup_library(
     });
     if settings.preferences.data_dir.is_none()
         && let Some(pack) = pack
+        && let Err(e) = seed_library(&library.dir, &pack.def)
     {
-        let seeded = seed_library(&library.dir, &pack.def).and_then(|_| {
-            let atlas = crate::textures::find_dir("assets", "packs/dndavid/pack.ron")
-                .ok_or("Missing assets directory for the scene atlas")?
-                .join("scene-atlas");
-            table_core::demo::starter::install_atlas(&library.dir, &atlas)
-        });
-        if let Err(e) = seeded {
-            warn!("could not create starter scenes: {e}");
-            library.notice = Some(crate::tr_format!(
-                "Не удалось добавить стартовые сцены: {e}",
-                "Could not add starter scenes: {e}"
-            ));
-        }
+        warn!("could not create starter scenes: {e}");
+        library.notice = Some(crate::tr_format!(
+            "Не удалось добавить стартовые сцены: {e}",
+            "Could not add starter scenes: {e}"
+        ));
     }
     library.reload();
     info!(
