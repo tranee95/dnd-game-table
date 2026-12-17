@@ -324,3 +324,49 @@ fn crowns_cast_shadows_between_sunlit_foliage_even_far_inside_a_forest() {
     green.sort_unstable();
     assert!(green[3800] > green[300] + 55);
 }
+
+#[test]
+fn cave_lip_breaks_up_the_visible_corridor_eave_without_opening_the_roof() {
+    use table_core::render::RoofTile;
+    let mut s = game();
+    s.set_wall_shape(WallShape::Circle);
+    draw(&mut s, (4, 4), (8, 4));
+    s.set_wall_shape(WallShape::Cave);
+    draw(&mut s, (13, 4), (21, 12));
+    s.wall_control(C::Mode(Mode::WallCorridor));
+    s.wall_control(C::Width(2));
+    for point in [(5, 4), (11, 8), (17, 8)] {
+        s.wall_event(Press(point), None);
+        s.wall_event(Release(point), None);
+    }
+    s.cancel_wall_gesture();
+    let pos = P(13, 8);
+    let edge = P(14, 8);
+    let paint = |scene: &Scene, visible: fn(CellPos) -> bool| {
+        RoofTile::paint_at(scene, scene.roof_cells(), pos, visible).unwrap()
+    };
+    assert_eq!(s.scene.roof_material(pos), RoofMaterial::Clay);
+    assert_eq!(s.scene.roof_material(edge), RoofMaterial::Rock);
+    assert!(paint(&s.scene, |q| q.x < 14).1.is_none());
+    for material in [RoofMaterial::Rock, RoofMaterial::Earth, RoofMaterial::Grass] {
+        s.scene.edit_roof(0, edge, RoofEdit::Finish(material));
+        let (tile, patch) = paint(&s.scene, |_| true);
+        assert_eq!(tile.source, pos);
+        let clay = [197, 86, 42, 255];
+        let mut pixels = clay.repeat(64 * 64);
+        patch
+            .expect("natural overhang on the corridor")
+            .paint(&mut pixels, 64);
+        let mut widths = Vec::new();
+        for row in pixels.chunks_exact(64 * 4) {
+            let line = row.as_chunks::<4>().0;
+            assert!(line.iter().all(|px| px[3] == 255));
+            assert_eq!(line[0], clay);
+            assert_ne!(line[63], clay);
+            widths.push(line.iter().filter(|px| **px != clay).count());
+        }
+        assert!(widths.iter().max().unwrap() - widths.iter().min().unwrap() >= 4);
+    }
+    s.scene.edit_roof(0, pos, RoofEdit::RemoveCell);
+    assert!(RoofTile::paint_at(&s.scene, s.scene.roof_cells(), pos, |_| true).is_none());
+}
