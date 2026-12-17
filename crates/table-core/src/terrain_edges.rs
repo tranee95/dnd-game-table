@@ -25,10 +25,10 @@ pub(crate) fn ease(t: f32) -> f32 {
 
 #[allow(clippy::cast_possible_truncation)]
 pub(crate) fn noise(x: f32, y: f32) -> f32 {
-    let (ix, iy) = (x.floor() as i32, y.floor() as i32);
+    let (col, row) = (x.floor() as i32, y.floor() as i32);
     let (u, v) = (ease(x - x.floor()), ease(y - y.floor()));
-    let line = |j| grain(ix, j) * (1. - u) + grain(ix + 1, j) * u;
-    line(iy) * (1. - v) + line(iy + 1) * v - 0.5
+    let line = |j| grain(col, j) * (1. - u) + grain(col + 1, j) * u;
+    line(row) * (1. - v) + line(row + 1) * v - 0.5
 }
 
 fn shoulder(d: f32, along: f32, boundary: f32) -> f32 {
