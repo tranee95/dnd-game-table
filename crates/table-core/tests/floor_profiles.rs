@@ -1,0 +1,148 @@
+//! Fractional eaves and neighbouring storey outlines share the authored path.
+#![allow(clippy::unwrap_used)]
+use table_core::{
+    calibration::Calibration,
+    construction::{WallControl, WallEvent, WallShape},
+    grid::{CellPos, GridSize},
+    menu::Command,
+    render::{FloorProfile, RoofTile, TavernView},
+    scene::{RoofEdit, Scene, ThemeId},
+    session::Session,
+    tools::Mode,
+    viewport::{ScreenSize, Viewport},
+};
+
+const P: fn(u32, u32) -> CellPos = CellPos::new;
+
+fn game() -> Session {
+    Session::new(
+        Scene::new("Towers", GridSize::new(20, 20).unwrap(), ThemeId(0)),
+        Viewport::new(
+            ScreenSize {
+                width_px: 1280,
+                height_px: 720,
+            },
+            Calibration::default(),
+        ),
+    )
+}
+fn drag(s: &mut Session, mode: Mode, a: (i64, i64), b: (i64, i64)) {
+    s.apply(None, Command::SetMode(mode));
+    s.wall_event(WallEvent::Press(a), None);
+    s.wall_event(WallEvent::Release(b), None).unwrap();
+    s.cancel_wall_gesture();
+}
+fn tower() -> Scene {
+    let mut s = game();
+    s.set_wall_shape(WallShape::Circle);
+    drag(&mut s, Mode::WallRoom, (9, 9), (14, 9));
+    s.scene
+}
+
+#[test]
+fn tower_roof_is_a_disk_and_both_storey_outlines_are_rings() {
+    let mut scene = tower();
+    let upper = scene.add_floor_above("Upper").unwrap();
+    let view = TavernView::new(&scene, upper);
+    let lower = view.lower().unwrap();
+    let footprint = view.roof_footprint(0);
+    for y in 3..=15 {
+        for x in 3..=15 {
+            let p = P(x, y);
+            let wall = FloorProfile::wall(lower, p);
+            let roof = RoofTile::at(lower, &footprint, p, |_| true);
+            for a in [0.04, 0.5, 0.96] {
+                for b in [0.04, 0.5, 0.96] {
+                    let uv = [a, b];
+                    let r = (f32::from(u16::try_from(x).unwrap()) + a - 9.5)
+                        .hypot(f32::from(u16::try_from(y).unwrap()) + b - 9.5);
+                    assert_eq!(
+                        wall.contains(uv),
+                        (4.5..=5.5).contains(&r),
+                        "wall {p:?} {uv:?}"
+                    );
+                    assert_eq!(
+                        roof.is_some_and(|t| t.profile.contains(uv)),
+                        r <= 5.5,
+                        "roof {p:?} {uv:?}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(!view.roof_at(P(13, 13)));
+    assert!(view.roof_at(P(13, 12)));
+    let mut upper_view = lower.clone();
+    upper_view.insert_floor("Basement", false).unwrap();
+    assert_eq!(
+        FloorProfile::wall(lower, P(13, 12)),
+        FloorProfile::wall(
+            &upper_view.at_floor(upper_view.adjacent_floor(true).unwrap()),
+            P(13, 12)
+        )
+    );
+}
+
+#[test]
+fn manual_cuts_and_fog_cannot_be_bridged_by_a_neighbouring_arc() {
+    let mut scene = tower();
+    let p = P(13, 12);
+    let outer = P(13, 13);
+    assert!(RoofTile::at(&scene, scene.roof_cells(), outer, |q| q == outer).is_none());
+    assert!(RoofTile::at(&scene, scene.roof_cells(), p, |q| q != p).is_none());
+    scene.edit_roof(0, p, RoofEdit::RemoveCell);
+    assert!(RoofTile::at(&scene, scene.roof_cells(), p, |_| true).is_none());
+    scene.edit_roof(0, p, RoofEdit::AddCell);
+    assert!(
+        RoofTile::at(&scene, scene.roof_cells(), p, |_| true)
+            .unwrap()
+            .profile
+            .contains([0.99, 0.99])
+    );
+}
+
+#[test]
+fn rounded_and_sharp_rectangle_use_the_selected_corner_style() {
+    for rounded in [false, true] {
+        let mut s = game();
+        if !rounded {
+            s.wall_control(WallControl::Round);
+        }
+        drag(&mut s, Mode::WallRoom, (2, 2), (10, 10));
+        let scene = &s.scene;
+        let p = P(2, 2);
+        let roof = RoofTile::at(scene, scene.roof_cells(), p, |_| true).unwrap();
+        for shape in [roof.profile, FloorProfile::wall(scene, p)] {
+            assert_eq!(shape.contains([0.02, 0.02]), !rounded);
+            assert!(shape.contains([0.5, 0.5]));
+        }
+    }
+}
+
+#[test]
+fn diagonal_roof_fills_the_room_side_and_clips_the_exterior() {
+    let mut s = game();
+    for (a, b) in [((2, 2), (12, 12)), ((12, 12), (2, 12)), ((2, 12), (2, 2))] {
+        drag(&mut s, Mode::WallLine, a, b);
+    }
+    let scene = &s.scene;
+    let roof = scene.roof_cells();
+    assert!(roof.contains(&P(5, 9)));
+    for (p, uv, covered) in [
+        (P(6, 6), [0.96, 0.04], false),
+        (P(6, 6), [0.04, 0.96], true),
+        (P(6, 5), [0.04, 0.96], true),
+    ] {
+        assert_eq!(FloorProfile::wall(scene, p).contains(uv), covered);
+        assert_eq!(
+            RoofTile::at(scene, roof, p, |_| true).is_some_and(|t| t.profile.contains(uv)),
+            covered
+        );
+    }
+    assert!(
+        RoofTile::at(scene, roof, P(6, 7), |_| true)
+            .unwrap()
+            .profile
+            .contains([0.04, 0.96])
+    );
+}
