@@ -236,6 +236,11 @@ pub struct RoofTile {
 
 impl RoofTile {
     #[must_use]
+    pub const fn terrain_sample(&self) -> CellPos {
+        self.source
+    }
+
+    #[must_use]
     pub const fn full(source: CellPos) -> Self {
         Self {
             slopes: [0; 4],

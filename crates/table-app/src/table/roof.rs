@@ -60,8 +60,12 @@ impl Tiles {
         let sample = material.terrain().and_then(|id| pack.tiles.get(id)).map_or(
             Sample::Built(material, tile.slopes),
             |texture| {
-                let (x, y) =
-                    tile_offset(tile.source, pack.def.cell_px, texture.width, texture.height);
+                let (x, y) = tile_offset(
+                    tile.terrain_sample(),
+                    pack.def.cell_px,
+                    texture.width,
+                    texture.height,
+                );
                 Sample::Terrain(texture.image.id(), x, y)
             },
         );

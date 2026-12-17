@@ -157,3 +157,27 @@ fn cave_selects_rock_and_keeps_manual_materials_separate() {
     s.set_wall_shape(WallShape::Rectangle);
     assert_eq!(s.room_kind(), RoomKind::Building);
 }
+
+#[test]
+fn curved_overhangs_continue_the_terrain_in_world_coordinates() {
+    use table_core::render::RoofTile;
+    let mut s = game();
+    s.set_wall_shape(WallShape::Cave);
+    draw(&mut s, (12, 1), (22, 11));
+    let roof = s.scene.roof_cells();
+    let mut clipped = 0;
+    for y in 0..14 {
+        for x in 0..24 {
+            let p = P(x, y);
+            if let Some(tile) = RoofTile::at(&s.scene, roof, p, |_| true) {
+                assert!(roof.contains(&tile.source));
+                assert_eq!(s.scene.roof_material(tile.source), RoofMaterial::Rock);
+                if tile.source != p {
+                    clipped += 1;
+                }
+                assert_eq!(tile.terrain_sample(), p);
+            }
+        }
+    }
+    assert!(clipped > 0);
+}
