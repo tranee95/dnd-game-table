@@ -152,16 +152,30 @@ impl Overlap<'_> {
                 && !kind(p).is_partition()
                 && !interior(p)
         });
-        if exposed || !around.iter().any(|&p| kind(p).is_partition()) {
+        if exposed {
+            return false;
+        }
+        // On a tight curve both neighbouring wall cells can be diagonal.
+        // Only follow the same authored path, never a nearby isolated pillar.
+        let diagonal = [
+            (x - 1, y - 1),
+            (x + 1, y - 1),
+            (x - 1, y + 1),
+            (x + 1, y + 1),
+        ];
+        let path = |p| {
+            position(p)
+                .and_then(|q| self.scene.wall_geometry().get(&q))
+                .map(|d| d.path)
+        };
+        if !around.iter().any(|&p| kind(p).is_partition())
+            && !path((x, y)).is_some_and(|run| diagonal.iter().any(|&p| path(p) == Some(run)))
+        {
             return false;
         }
         // The old room can touch its outer corner only diagonally. Once
         // completely engulfed that corner must not survive as a lone pillar.
-        if self.inside.contains(&(x, y))
-            && [-1, 1]
-                .into_iter()
-                .any(|dx| [-1, 1].into_iter().any(|dy| interior((x + dx, y + dy))))
-        {
+        if self.inside.contains(&(x, y)) && diagonal.into_iter().any(interior) {
             return true;
         }
         around

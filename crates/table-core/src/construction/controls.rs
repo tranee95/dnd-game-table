@@ -179,8 +179,8 @@ impl Session {
                     (
                         Mode::WallRoom,
                         crate::tr!(
-                            "Комната · построить стены с сохранением перегородок",
-                            "Room · build walls and keep existing partitions"
+                            "Комната · выберите форму и нарисуйте помещение",
+                            "Room · select a shape and draw a room"
                         ),
                     ),
                     (
