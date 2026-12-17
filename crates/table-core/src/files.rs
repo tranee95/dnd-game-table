@@ -391,6 +391,30 @@ mod tests {
         s
     }
 
+    /// Relative performance check for the manual 8.5.0 acceptance run.
+    /// Keep wall-clock assertions out of concurrent CI jobs.
+    #[test]
+    #[ignore = "run separately on a quiet machine"]
+    fn large_grid_construction_preflight() {
+        use std::time::Instant;
+        let scene = Scene::new("Limit", GridSize::new(1000, 1000).unwrap(), ThemeId(0));
+        let start = Instant::now();
+        let reference = ron::to_string(&SceneFileOut {
+            format: SCENE_FORMAT,
+            scene: &scene,
+        })
+        .unwrap();
+        let full = start.elapsed();
+        assert!(reference.len() < MAX_FILE_BYTES);
+        let start = Instant::now();
+        check_construction_size(&scene, None).unwrap();
+        let preflight = start.elapsed();
+        assert!(
+            preflight < full / 2,
+            "preflight {preflight:?}, full {full:?}"
+        );
+    }
+
     #[test]
     fn scene_round_trips() {
         let scene = sample_scene();
