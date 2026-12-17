@@ -32,7 +32,7 @@ impl Session {
 
     #[must_use]
     pub fn wall_controls(&self, width: f32, top: f32) -> Vec<WallButton> {
-        if !self.building_walls() {
+        if self.tools.tool() != crate::tools::ToolKind::Walls {
             return Vec::new();
         }
         let mode = self.tools.mode();
@@ -67,7 +67,7 @@ impl Session {
         ] {
             button(WallControl::Mode(m), name, mode == m, 0.0);
         }
-        if mode != Mode::WallLine {
+        if self.building_walls() && mode != Mode::WallLine {
             for (shape, name, gap) in [
                 (
                     WallShape::Rectangle,
@@ -88,7 +88,9 @@ impl Session {
                 );
             }
         }
-        if mode == Mode::WallLine || self.wall_shape() != WallShape::Circle {
+        if self.building_walls()
+            && (mode == Mode::WallLine || self.wall_shape() != WallShape::Circle)
+        {
             button(
                 WallControl::Round,
                 if compact {

@@ -76,7 +76,6 @@ fn gesture(
         17..=35 => (11, 6),
         51 => {
             table.session.set_wall_shape(WallShape::Rectangle);
-            table.session.toggle_wall_rounding();
             (13, 2)
         }
         52..=66 => (20, 10),

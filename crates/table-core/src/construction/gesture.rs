@@ -21,7 +21,7 @@ pub enum WallEvent {
     Release(Point),
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct WallGesture {
     shape: WallShape,
     rounded: bool,
@@ -30,6 +30,20 @@ pub(crate) struct WallGesture {
     held: bool,
     label: String,
     conflict: Option<CellPos>,
+}
+
+impl Default for WallGesture {
+    fn default() -> Self {
+        Self {
+            shape: WallShape::Rectangle,
+            rounded: true,
+            start: None,
+            end: None,
+            held: false,
+            label: String::new(),
+            conflict: None,
+        }
+    }
 }
 
 impl Session {

@@ -266,6 +266,10 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     }
     out.push(caption(crate::tr!("РЕЖИМ", "MODE")));
     for &mode in tools.tool().modes() {
+        // These modes live in the contextual row, including while removing walls.
+        if matches!(mode, Mode::WallRect | Mode::WallRoom | Mode::WallLine) {
+            continue;
+        }
         out.push(button(
             Face::Icon(mode_icon(mode)),
             if mode == Mode::Hand { "H" } else { "" },
