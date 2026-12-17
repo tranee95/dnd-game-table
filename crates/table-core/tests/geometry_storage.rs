@@ -301,6 +301,46 @@ fn stairs_and_their_projected_footprint_and_neighbouring_railings_are_protected(
 }
 
 #[test]
+fn growing_past_a_route_keeps_the_anchor_and_discards_the_old_preview() {
+    let mut scene = empty();
+    edit::paint(&mut scene, &[P(4, 4), P(5, 4), P(6, 4)], Paint::Floor);
+    let mut game = session(scene);
+    game.apply(None, Command::RoutePoint(P(4, 4)));
+    game.preview_route(None, Some(P(6, 4)));
+    assert_eq!(game.measured_points().count(), 3);
+    let line = Construction::line(P(0, 0), P(1, 0), wall(), false).unwrap();
+    game.preview_construction(&line, (-2, 0)).unwrap();
+    assert_eq!(game.measured_points().count(), 3);
+    assert!(game.commit_construction(None).unwrap());
+    let points: Vec<_> = game.measured_points().map(|(pos, _)| pos).collect();
+    assert_eq!(points, vec![P(6, 4)]);
+}
+
+#[test]
+fn growing_above_a_stair_reserves_its_new_projected_footprint() {
+    let mut scene = empty();
+    let landing = P(4, 0);
+    edit::paint(&mut scene, &[landing], Paint::Floor);
+    scene.add_floor_above("Upper").unwrap();
+    edit::paint(&mut scene, &[landing], Paint::Floor);
+    let mut game = session(scene);
+    game.apply(None, Command::LinkStair(landing, false));
+    assert_eq!(game.scene.stairs().len(), 1);
+    let original = game.scene.clone();
+    let line = Construction::line(P(0, 0), P(1, 0), wall(), false).unwrap();
+    assert!(matches!(
+        game.preview_construction(&line, (4, -1)),
+        Err(ConstructionError::Conflict(_))
+    ));
+    assert_eq!(game.scene, original);
+    game.preview_construction(&line, (5, -1)).unwrap();
+    assert!(game.commit_construction(None).unwrap());
+    let stairs = game.scene.projected_stair_pictures().next().unwrap();
+    assert!(stairs.covers(P(4, 0)));
+    assert!(!stairs.covers(P(5, 0)));
+}
+
+#[test]
 fn growing_outside_the_grid_respects_existing_boundary_railings() {
     let mut scene = empty();
     scene.add_floor_above("Gallery").unwrap();
