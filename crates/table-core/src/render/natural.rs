@@ -209,8 +209,13 @@ impl Relief {
     }
 
     fn distance(&self, x: f32, y: f32) -> f32 {
-        let d = self.ground.at(x, y) - self.cover.at(x, y);
-        d - d.signum() * d.abs().min(1. / N as f32) * 0.5
+        let cover = self.cover.at(x, y);
+        let d = self.ground.at(x, y) - cover;
+        let bank = d - d.signum() * d.abs().min(1. / N as f32) * 0.5;
+        // Do not feather back into bare earth at a roof contact. Taper
+        // around the two ends using distances to both visible silhouettes.
+        let joint = 0.82 - 1.4 * self.building.at(x, y) - 1.9 * cover;
+        bank.max(joint)
     }
 }
 
