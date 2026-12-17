@@ -527,3 +527,34 @@ impl NaturalPatch {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::WallPath;
+
+    #[test]
+    fn a_shallow_recess_does_not_leave_a_second_rim_inside_the_slope() {
+        let mut surfaces = [Surface::Ground; 9];
+        surfaces[3] = Surface::Building(FloorProfile::Full);
+        surfaces[4] = Surface::Natural(
+            FloorProfile::Band {
+                path: WallPath::Circle {
+                    center: CellPos::new(5, 3),
+                    radius: 3,
+                },
+                pos: CellPos::new(2, 2),
+                fill_negative: true,
+                fill_positive: false,
+            },
+            RoofMaterial::Earth,
+        );
+        let relief = Relief::new(&surfaces);
+        // The exposed-earth falloff spans 0.44 cells. Keep it outside
+        // the bridge from the eave to the shaded side of the bank.
+        for step in 0..=10_u8 {
+            let depth = relief.distance(f32::from(step) * 0.05, 0.5);
+            assert!(depth >= 0.44, "{step}: {depth}");
+        }
+    }
+}

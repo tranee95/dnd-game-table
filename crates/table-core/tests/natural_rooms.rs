@@ -335,6 +335,7 @@ fn cave_lip_breaks_up_the_visible_corridor_eave_without_opening_the_roof() {
     draw(&mut s, (13, 4), (21, 12));
     s.wall_control(C::Mode(Mode::WallCorridor));
     s.wall_control(C::Width(2));
+    s.wall_theme = Some(ThemeId(0));
     for point in [(5, 4), (11, 8), (17, 8)] {
         s.wall_event(Press(point), None);
         s.wall_event(Release(point), None);
@@ -350,16 +351,20 @@ fn cave_lip_breaks_up_the_visible_corridor_eave_without_opening_the_roof() {
     assert!(paint(&s.scene, |q| q.x < 14).1.is_none());
     for material in [RoofMaterial::Rock, RoofMaterial::Earth, RoofMaterial::Grass] {
         s.scene.edit_roof(0, edge, RoofEdit::Finish(material));
+        assert_eq!(s.scene.roof_material(P(14, 7)), material);
         // The clipped cave outline meets both corners of the corridor.
         // There must be no transparent strip between the lip and the hill.
         for y in [7, 10] {
             let (corner, slope) =
                 RoofTile::paint_at(&s.scene, s.scene.roof_cells(), P(14, y), |_| true).unwrap();
-            let mut pixels = vec![128; 32 * 32 * 4];
-            slope.unwrap().paint(&mut pixels, 32);
-            for row in 8..24 {
-                let alpha = pixels[row * 32 * 4 + 3];
-                assert!(alpha > 245, "{corner:?} {material:?} {row} {alpha}");
+            let mut pixels = vec![128; 64 * 64 * 4];
+            slope.unwrap().paint(&mut pixels, 64);
+            for row in 16..48 {
+                for col in 0..36 {
+                    let start = (row * 64 + col) * 4;
+                    let alpha = pixels[start + 3];
+                    assert!(alpha > 245, "{corner:?} {material:?} {row} {col} {alpha}");
+                }
             }
         }
         let (tile, patch) = paint(&s.scene, |_| true);
