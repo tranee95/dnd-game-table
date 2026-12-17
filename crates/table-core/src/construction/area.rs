@@ -154,6 +154,7 @@ pub(super) fn polygon(
             floor,
             terrain,
             |p| inside(points, world(p)),
+            |p| points.contains(&world(p)),
             path,
         )?,
         min,
@@ -182,6 +183,7 @@ pub(super) fn oval(
         floor,
         terrain,
         |p| Masonry::path_uv(path, p, [0.5; 2])[1] <= 1.,
+        |_| false,
         |_| WallDetail {
             path,
             rounded: true,
@@ -196,6 +198,7 @@ fn raster(
     floor: Cell,
     terrain: bool,
     inside: impl Fn(CellPos) -> bool,
+    vertex: impl Fn(CellPos) -> bool,
     edge: impl Fn(CellPos) -> WallDetail,
 ) -> Option<Construction> {
     if width > MAX_SIDE || height > MAX_SIDE {
@@ -224,7 +227,9 @@ fn raster(
         if mask[i] == 0 {
             continue;
         }
-        let rim = around(i).iter().any(|&j| mask[j] == 0);
+        // At a re-entrant vertex all four neighbours can be inside.
+        // The vertex itself still belongs to the master's wall.
+        let rim = around(i).iter().any(|&j| mask[j] == 0) || vertex(pos);
         if !rim || terrain {
             mask[i] = 2;
             seed = Some(i);
