@@ -86,10 +86,27 @@ fn diagonal_frame_preserves_a_rounded_terrain_corner_under_the_post() {
     let before = s.scene.clone();
     if let Ok(plan) = s.opening_plan(P(7, 7)) {
         s.commit_opening(&plan, None).unwrap();
-        assert!(s.scene.table_view() == before);
+        assert_eq!(s.scene.table_view(), before);
         assert!(s.scene.restore_wall(P(7, 7)));
     }
-    assert!(s.scene == before);
+    assert_eq!(s.scene, before);
+}
+
+#[test]
+fn diagonal_secret_frame_cannot_cast_a_shadow_on_the_player_display() {
+    use table_core::{light::LightSource, spells::light_with_casts};
+    let mut s = diagonal();
+    s.scene.add_light(LightSource::torch(P(8, 4))).unwrap();
+    let shadow = |scene: &Scene| light_with_casts(scene, &[]).get(P(8, 8));
+    let before = shadow(&s.table_scene());
+    s.apply(None, Command::SetMode(Mode::SecretDoor));
+    s.wall_control(WallControl::Axis(Some(Horizontal)));
+    let plan = s.opening_plan(P(7, 7)).unwrap();
+    s.commit_opening(&plan, None).unwrap();
+    assert_ne!(shadow(&s.scene), before);
+    assert_eq!(shadow(&s.table_scene()), before);
+    s.scene.toggle_door(P(7, 7)).unwrap();
+    assert_eq!(shadow(&s.table_scene()), shadow(&s.scene));
 }
 
 #[test]
@@ -126,7 +143,7 @@ fn diagonal_secret_frame_cannot_change_a_roof_seen_from_above() {
         view.roof_footprint(0),
         TavernView::new(&before, upper).roof_footprint(0)
     );
-    assert!(view.lower().unwrap() == &before);
+    assert_eq!(view.lower().unwrap(), &before);
 }
 
 #[test]
