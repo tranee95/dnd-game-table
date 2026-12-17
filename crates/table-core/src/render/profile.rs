@@ -235,9 +235,14 @@ pub struct RoofTile {
 }
 
 impl RoofTile {
+    /// The source supplies the finish. Projected edges must still sample
+    /// their own map cell to continue the terrain across cell boundaries.
     #[must_use]
     pub const fn terrain_sample(&self) -> CellPos {
-        self.source
+        match self.profile {
+            FloorProfile::Band { pos, .. } => pos,
+            _ => self.source,
+        }
     }
 
     #[must_use]
