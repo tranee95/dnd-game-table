@@ -304,6 +304,14 @@ impl Masonry {
         {
             dist = self.clear_bases(center, outer, point, dist);
         }
+        // On a steep cave bend, the radial normal can put the inner edge
+        // beyond a blocked cell's centre. Ease the rock into that centre
+        // before carving out the neighbouring miniature bases.
+        if self.pos == self.source && matches!(self.path, WallPath::Oval { roughness: 1.., .. }) {
+            let core = radius - 0.32;
+            let blend = (0.35 - (dist - core).abs()).max(0.);
+            dist = dist.min(core) - blend * blend / 1.4;
+        }
         let mut bases = self.clear;
         while bases != 0 {
             let bit = bases.trailing_zeros();
