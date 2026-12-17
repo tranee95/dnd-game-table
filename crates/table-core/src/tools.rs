@@ -91,9 +91,9 @@ impl ToolKind {
                 Mode::CutFloor,
             ],
             Self::Walls => &[
-                Mode::WallRect,
-                Mode::WallRoom,
+                Mode::WallFreehand,
                 Mode::WallLine,
+                Mode::WallRoom,
                 Mode::WallRemove,
             ],
             Self::Props => &[Mode::PropPlace, Mode::PropScatter, Mode::PropRemove],
@@ -128,9 +128,9 @@ pub enum Mode {
     /// Turns cells back into the default ground outside.
     TerrainErase,
     CutFloor,
-    /// The edge of a rectangle, empty inside.
-    WallRect,
-    /// Walls on a rectangle's edge, floor inside.
+    /// One wall cell wide, following the pointer until release.
+    WallFreehand,
+    /// Rectangular or circular perimeter with an optional floor.
     WallRoom,
     /// A wall through points clicked one after another.
     WallLine,
@@ -356,15 +356,15 @@ impl Mode {
                 english_hint: "Choose the deck edge beside the opening.",
                 ..Self::WallLine.spec()
             },
-            Self::WallRect => ModeSpec {
-                action: ModeAction::Wall(Tool::Rect),
+            Self::WallFreehand => ModeSpec {
+                action: ModeAction::Wall(Tool::Brush),
                 tool: ToolKind::Walls,
                 uses_brush: false,
-                name: "Прямоугольник",
-                english_name: "Rectangle",
-                hint: "Стены по краю прямоугольника, внутри пусто.",
-                english_hint: "Draw walls around an empty rectangle.",
-                icon: Icon::Rect,
+                name: "Произвольная стена",
+                english_name: "Freehand wall",
+                hint: "Зажмите ЛКМ и ведите мышью. Отпустите, чтобы поставить стену.",
+                english_hint: "Hold the left mouse button to draw. Release to place the wall.",
+                icon: Icon::Brush,
                 preview: ModePreview::Default,
             },
             Self::WallRoom => ModeSpec {
@@ -373,8 +373,8 @@ impl Mode {
                 uses_brush: false,
                 name: "Комната",
                 english_name: "Room",
-                hint: "Комната: стены по краю, пол внутри.",
-                english_hint: "Draw a room with walls and a floor.",
+                hint: "Растяните комнату мышью. Пол можно отключить.",
+                english_hint: "Drag to draw a room with an optional floor.",
                 icon: Icon::Room,
                 preview: ModePreview::Default,
             },

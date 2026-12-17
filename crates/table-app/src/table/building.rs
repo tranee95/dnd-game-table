@@ -26,7 +26,12 @@ pub(super) fn input(
     let pressed = mouse.just_pressed(left);
     let released = mouse.just_released(left);
     let Some((cursor, p)) = point.filter(|_| window.focused && !menu.blocks_mouse()) else {
-        if table.session.wall_active() && (!window.focused || released || menu.is_open() || pressed)
+        if table.session.wall_active()
+            && (!window.focused
+                || released
+                || menu.is_open()
+                || pressed
+                || table.session.tools.mode() == table_core::tools::Mode::WallFreehand)
         {
             table.session.cancel_wall_gesture();
         }

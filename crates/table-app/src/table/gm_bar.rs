@@ -418,7 +418,7 @@ pub(super) fn redraw_bar(
     for b in controls {
         let r = b.rect;
         let hovered = bar.hover == Some(Hover::Wall(b.action));
-        let checkbox = b.action == WallControl::Round;
+        let checkbox = matches!(b.action, WallControl::Round | WallControl::Floor);
         let color = if b.selected && !checkbox {
             BUTTON_ON
         } else if hovered {
@@ -477,12 +477,17 @@ pub(super) fn redraw_bar(
     }
     let hint = if !table.session.building_walls() {
         table.session.tools.mode().hint()
+    } else if table.session.tools.mode() == table_core::tools::Mode::WallFreehand {
+        crate::tr!(
+            "Зажмите ЛКМ и ведите мышью  ·  Esc — отмена",
+            "Hold and drag to draw  ·  Esc to cancel"
+        )
     } else if table.session.tools.mode() == table_core::tools::Mode::WallLine {
         crate::tr!(
             "Щелчок — точка  ·  Esc — закончить",
             "Click for next point  ·  Esc to finish"
         )
-    } else if table.session.wall_shape() == table_core::construction::WallShape::Circle {
+    } else if table.session.drawing_circle() {
         crate::tr!(
             "От центра к краю  ·  Shift — сдвиг  ·  Тяните за + для переноса  ·  Esc — отмена",
             "Drag from center  ·  Shift to reposition  ·  Drag + to move  ·  Esc to cancel"

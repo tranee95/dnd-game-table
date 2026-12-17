@@ -196,15 +196,22 @@ pub(super) fn show_pointer(
                 look.cells.clear();
                 crate::tr!("Перетащите круг за центр", "Drag the circle by its center")
                     .clone_into(&mut look.tag);
-            } else if cell.is_some()
-                && table.session.tools.mode() != table_core::tools::Mode::WallLine
-                && table.session.wall_shape() == table_core::construction::WallShape::Circle
-            {
+            } else if cell.is_some() && table.session.drawing_circle() {
                 crate::tr!(
                     "Круг · тяните от центра к краю",
                     "Circle · drag from center to edge"
                 )
                 .clone_into(&mut look.tag);
+            } else if cell.is_some()
+                && table.session.tools.mode() == table_core::tools::Mode::WallRoom
+                && !table.session.creating_room_floor()
+            {
+                crate::tr!("Только стены", "Walls only").clone_into(&mut look.tag);
+            } else if let Some(pos) = cell
+                && table.session.tools.mode() == table_core::tools::Mode::WallFreehand
+            {
+                look.cells = vec![pos];
+                table.session.tools.mode().name().clone_into(&mut look.tag);
             }
         }
         state.seen = seen;

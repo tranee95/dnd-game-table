@@ -27,7 +27,9 @@ pub enum WallEvent {
 pub(crate) struct WallGesture {
     pub(super) moving: Option<super::reposition::MovingCircle>,
     shape: WallShape,
+    floor: bool,
     rounded: bool,
+    trail: Vec<Point>,
     start: Option<Point>,
     end: Option<Point>,
     held: bool,
@@ -39,7 +41,9 @@ impl Default for WallGesture {
     fn default() -> Self {
         Self {
             shape: WallShape::Rectangle,
+            floor: true,
             rounded: true,
+            trail: Vec::new(),
             moving: None,
             start: None,
             end: None,
@@ -61,7 +65,7 @@ impl Session {
     pub fn building_walls(&self) -> bool {
         matches!(
             self.tools.mode(),
-            Mode::WallRect | Mode::WallRoom | Mode::WallLine
+            Mode::WallFreehand | Mode::WallRoom | Mode::WallLine
         )
     }
     #[must_use]
@@ -94,8 +98,17 @@ impl Session {
 
     #[must_use]
     pub fn drawing_circle(&self) -> bool {
-        self.wall_shape() == WallShape::Circle
-            && matches!(self.tools.mode(), Mode::WallRoom | Mode::WallRect)
+        self.wall_shape() == WallShape::Circle && self.tools.mode() == Mode::WallRoom
+    }
+
+    #[must_use]
+    pub fn creating_room_floor(&self) -> bool {
+        self.tools.mode() == Mode::WallRoom && self.wall_gesture.floor
+    }
+
+    pub(super) fn toggle_room_floor(&mut self) {
+        self.cancel_wall_gesture();
+        self.wall_gesture.floor = !self.wall_gesture.floor;
     }
 
     #[must_use]
@@ -129,6 +142,7 @@ impl Session {
         self.construction = None;
         self.wall_gesture = WallGesture {
             shape: self.wall_shape(),
+            floor: self.wall_gesture.floor,
             rounded: self.wall_rounded(),
             ..WallGesture::default()
         };
@@ -223,6 +237,9 @@ impl Session {
         };
         let start = self.wall_gesture.start?;
         if self.wall_gesture.end != Some(end) {
+            if self.tools.mode() == Mode::WallFreehand {
+                self.wall_gesture.trail.push(end);
+            }
             self.wall_gesture.end = Some(end);
             self.wall_gesture.conflict = None;
             if let Err(error) = self.plan_drag(start, end) {
@@ -270,7 +287,7 @@ impl Session {
             return Err(ConstructionError::Stale);
         }
         let mode = self.tools.mode();
-        let room = mode == Mode::WallRoom;
+        let room = self.creating_room_floor();
         if let Some(moving) = self.wall_gesture.moving.as_ref() {
             let plan = &moving.plan;
             self.wall_gesture.label = dimensions(
@@ -311,8 +328,11 @@ impl Session {
             .iter()
             .filter(|c| c.cell.kind == CellKind::Floor)
             .count();
-        let circle = mode != Mode::WallLine && self.wall_shape() == WallShape::Circle;
-        self.wall_gesture.label = dimensions(&plan, room, circle, inside);
+        self.wall_gesture.label = if mode == Mode::WallFreehand {
+            format!("{} {}", plan.changes.len(), crate::tr!("кл.", "cells"))
+        } else {
+            dimensions(&plan, room, self.drawing_circle(), inside)
+        };
         plan.changes
             .retain(|c| room || c.cell.kind == CellKind::Wall);
         // Keep the existing palette behaviour when no explicit material was chosen.
@@ -371,6 +391,9 @@ impl WallGesture {
         floor: Cell,
         mode: Mode,
     ) -> Option<(Construction, Point)> {
+        if mode == Mode::WallFreehand {
+            return freehand(&self.trail, wall, self.rounded);
+        }
         let dx = u32::try_from(a.0.abs_diff(b.0)).ok()?;
         let dy = u32::try_from(a.1.abs_diff(b.1)).ok()?;
         if dx >= MAX_SIDE
@@ -404,10 +427,77 @@ impl WallGesture {
             ));
         }
         Some((
-            rectangle(dx, dy, wall, floor, self.rounded, mode == Mode::WallRoom),
+            rectangle(
+                dx,
+                dy,
+                wall,
+                floor,
+                self.rounded,
+                self.floor && mode == Mode::WallRoom,
+            ),
             origin,
         ))
     }
+}
+
+/// Keep the complete stroke in the original grid, including excursions left
+/// and above it. Crossings and retraced sections only paint each cell once.
+fn freehand(trail: &[Point], wall: Cell, rounded: bool) -> Option<(Construction, Point)> {
+    let mut min = *trail.first()?;
+    let mut max = min;
+    for &(x, y) in trail {
+        if x.unsigned_abs().max(y.unsigned_abs()) >= u64::from(MAX_SIDE) {
+            return None;
+        }
+        min = (min.0.min(x), min.1.min(y));
+        max = (max.0.max(x), max.1.max(y));
+    }
+    let local = |p: Point| {
+        Some(CellPos::new(
+            u32::try_from(p.0 - min.0).ok()?,
+            u32::try_from(p.1 - min.1).ok()?,
+        ))
+    };
+    let last = local(max)?;
+    if last.x >= MAX_SIDE || last.y >= MAX_SIDE {
+        return None;
+    }
+    let mut changes = Vec::new();
+    if trail.len() == 1 {
+        changes.push(Change {
+            pos: local(min)?,
+            cell: wall,
+            detail: None,
+        });
+    }
+    let mut seen = std::collections::HashSet::new();
+    for pair in trail.windows(2) {
+        let a = local(pair[0])?;
+        let b = local(pair[1])?;
+        let (from, to) = (a.min(b), a.max(b));
+        let detail = Some(WallDetail {
+            path: WallPath::Line { from, to },
+            rounded,
+            opening: None,
+        });
+        for pos in crate::edit::line_cells(from, to) {
+            if seen.insert(pos) {
+                changes.push(Change {
+                    pos,
+                    cell: wall,
+                    detail,
+                });
+            }
+        }
+    }
+    Some((
+        Construction {
+            width: last.x + 1,
+            height: last.y + 1,
+            changes,
+        },
+        min,
+    ))
 }
 
 fn rectangle(dx: u32, dy: u32, wall: Cell, floor: Cell, rounded: bool, room: bool) -> Construction {

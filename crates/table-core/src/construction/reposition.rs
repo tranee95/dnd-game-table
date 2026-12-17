@@ -4,7 +4,6 @@ use super::{
     Cell, CellKind, CellPos, Change, Construction, ConstructionError, Draft, Growth, Scene,
     Session, WallPath,
 };
-use crate::tools::Mode;
 
 #[derive(Debug)]
 pub(crate) struct PlacedCircle {
@@ -59,7 +58,7 @@ impl Session {
             WallPath::Circle { center: p, radius } if p == center => Some(radius),
             _ => None,
         })?;
-        let room = self.tools.mode() == Mode::WallRoom;
+        let room = self.creating_room_floor();
         let base = self
             .wall_gesture
             .moving
@@ -91,7 +90,7 @@ impl Session {
         if !self.drawing_circle() {
             return None;
         }
-        let room = self.tools.mode() == Mode::WallRoom;
+        let room = self.creating_room_floor();
         self.recent_circles().find_map(|(c, shift)| {
             (c.room == room && shift.translate(c.center) == center).then_some(c)
         })
@@ -108,7 +107,7 @@ impl Session {
         let mut seen = std::collections::HashSet::new();
         self.recent_circles().filter_map(move |(placement, shift)| {
             let pos = shift.translate(placement.center);
-            (placement.room == (self.tools.mode() == Mode::WallRoom)
+            (placement.room == self.creating_room_floor()
                 && seen.insert(pos)
                 && self.circle_handle(pos))
             .then_some(pos)

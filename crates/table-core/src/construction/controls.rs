@@ -10,6 +10,7 @@ use crate::{
 pub enum WallControl {
     Mode(Mode),
     Shape(WallShape),
+    Floor,
     Round,
 }
 
@@ -26,6 +27,7 @@ impl Session {
         match control {
             WallControl::Mode(mode) => self.set_mode(Command::SetMode(mode)),
             WallControl::Shape(shape) => self.set_wall_shape(shape),
+            WallControl::Floor => self.toggle_room_floor(),
             WallControl::Round => self.toggle_wall_rounding(),
         }
     }
@@ -36,13 +38,13 @@ impl Session {
             return Vec::new();
         }
         let mode = self.tools.mode();
-        let compact = width < 740.0;
+        let compact = width < 850.0;
         let mut x = 10.0;
         let mut buttons = Vec::new();
         let mut button = |action, label: &'static str, selected, gap: f32| {
             x += gap;
             let w = label_width(label, 13.0)
-                + if action == WallControl::Round {
+                + if matches!(action, WallControl::Round | WallControl::Floor) {
                     18.0
                 } else {
                     0.0
@@ -61,13 +63,13 @@ impl Session {
             x += w + 4.0;
         };
         for (m, name) in [
-            (Mode::WallRoom, crate::tr!("Комната", "Room")),
-            (Mode::WallRect, crate::tr!("Контур", "Outline")),
+            (Mode::WallFreehand, Mode::WallFreehand.name()),
             (Mode::WallLine, crate::tr!("Линия", "Line")),
+            (Mode::WallRoom, Mode::WallRoom.name()),
         ] {
             button(WallControl::Mode(m), name, mode == m, 0.0);
         }
-        if self.building_walls() && mode != Mode::WallLine {
+        if mode == Mode::WallRoom {
             for (shape, name, gap) in [
                 (
                     WallShape::Rectangle,
@@ -87,10 +89,18 @@ impl Session {
                     gap,
                 );
             }
+            button(
+                WallControl::Floor,
+                if compact {
+                    crate::tr!("Пол", "Floor")
+                } else {
+                    crate::tr!("Создать пол", "Add floor")
+                },
+                self.creating_room_floor(),
+                12.0,
+            );
         }
-        if self.building_walls()
-            && (mode == Mode::WallLine || self.wall_shape() != WallShape::Circle)
-        {
+        if self.building_walls() && !self.drawing_circle() {
             button(
                 WallControl::Round,
                 if compact {
