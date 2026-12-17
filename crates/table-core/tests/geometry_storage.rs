@@ -301,6 +301,26 @@ fn stairs_and_their_projected_footprint_and_neighbouring_railings_are_protected(
 }
 
 #[test]
+fn growing_outside_the_grid_respects_existing_boundary_railings() {
+    let mut scene = empty();
+    scene.add_floor_above("Gallery").unwrap();
+    let edge = P(0, 8);
+    edit::paint(&mut scene, &[edge], Paint::Floor);
+    assert!(scene.set_balcony_mark(
+        edge,
+        BalconyMark::IronRailing(table_core::scene::GateSide::West),
+        true
+    ));
+    let mut game = session(scene.clone());
+    let line = Construction::line(P(0, 0), P(1, 0), wall(), false).unwrap();
+    assert!(matches!(
+        game.preview_construction(&line, (-2, 8)),
+        Err(ConstructionError::Conflict(_))
+    ));
+    assert_eq!(game.scene, scene);
+}
+
+#[test]
 fn pilot_disk_checkpoint_survives_a_new_session_and_rejects_an_unrelated_scene() {
     let dir = tempfile::tempdir().unwrap();
     let mut game = session(Tower::default().build());
