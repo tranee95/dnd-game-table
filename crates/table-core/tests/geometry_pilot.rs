@@ -132,3 +132,27 @@ fn geometry_pilot_curves_respect_the_grid_and_miniature_bases() {
         }
     }
 }
+
+#[test]
+fn geometry_pilot_undo_tracks_the_visible_curve_and_respects_fog() {
+    use table_core::geometry_pilot::{Action, Study};
+    let mut study = Study::default();
+    let mut game = session();
+    let original = game.scene.clone();
+    study.apply(&mut game, Action::Fog);
+    let grid = game.scene.grid();
+    assert!(!game.scene.fog().is_revealed(grid, P(19, 9)));
+    let draft = Tower::drag(P(5, 5), P(9, 5)).unwrap();
+    study.apply(&mut game, Action::Build(draft));
+    assert_eq!(study.tower, draft);
+    assert!(!game.scene.fog().is_revealed(grid, P(19, 9)));
+    study.apply(&mut game, Action::Break);
+    assert_eq!(game.scene.cell(P(5, 1)).unwrap().kind, CellKind::Floor);
+    assert!(!surface(draft, &game.scene, 5.5, 1.5).stone());
+    study.apply(&mut game, Action::Undo);
+    assert!(surface(draft, &game.scene, 5.5, 1.5).stone());
+    study.apply(&mut game, Action::Undo);
+    assert_eq!(study.tower, Tower::default());
+    study.apply(&mut game, Action::Undo);
+    assert_eq!(game.scene, original);
+}
