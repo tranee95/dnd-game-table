@@ -6,17 +6,17 @@
         name: "Таверна и дом",
         name_en: "Tavern and house",
         zones: [
-            (id: "common_room", materials: ["wood_warm", "wood_court", "wall_sandstone"], props: [
+            (id: "common_room", materials: ["wood_warm", "wood_court", "wall_sandstone", "wall_timber"], props: [
                 "bar_counter", "table_round_chairs", "table_round_four", "table_long_chairs",
                 "table_long", "table_wood_round", "bench", "chair", "stool_stump",
             ]),
-            (id: "kitchen", materials: ["wood_court", "stone_tiles", "wall_sandstone"], props: [
+            (id: "kitchen", materials: ["wood_court", "stone_tiles", "wall_sandstone", "wall_timber"], props: [
                 "cauldron", "desk", "table_wood_round", "crate", "crate_small",
             ]),
-            (id: "bedroom", materials: ["wood_warm", "wood_carved", "rug_blue", "wall_sandstone"], props: [
+            (id: "bedroom", materials: ["wood_warm", "wood_carved", "rug_blue", "wall_sandstone", "wall_timber"], props: [
                 "bed", "table_round_red", "chair",
             ]),
-            (id: "storeroom", materials: ["wood_court", "wood_grey", "wall_sandstone"], props: [
+            (id: "storeroom", materials: ["wood_court", "wood_grey", "wall_sandstone", "wall_timber"], props: [
                 "vase", "barrel", "barrels_row", "crate", "crate_small", "desk",
             ]),
             (id: "courtyard", materials: ["meadow", "grass", "road_stone"], props: [
@@ -36,10 +36,10 @@
                 "column_stone", "statue_stone", "throne", "flag_crimson", "flag_blue",
             ]),
             (id: "corridor", materials: ["cobble", "wall_grey"]),
-            (id: "guardroom", materials: ["cobble", "wall_grey"], props: [
+            (id: "guardroom", materials: ["cobble", "wall_grey", "wall_timber"], props: [
                 "table_round_chairs", "table_long_chairs", "bench", "chair", "bed",
             ]),
-            (id: "storeroom", materials: ["wood_grey", "wall_grey"], props: [
+            (id: "storeroom", materials: ["wood_grey", "wall_grey", "wall_timber"], props: [
                 "vase", "barrel", "barrels_row", "crate", "crate_small", "desk",
             ]),
             (id: "prison", materials: ["cobble", "wall_grey"], props: [
@@ -63,7 +63,7 @@
                 "skeleton_bones", "skull_bones", "column_stone", "statue_stone", "ruins_stone",
             ]),
             (id: "cave_passage", materials: ["cave_floor", "wall_moss"], props: ["rocks_stone"]),
-            (id: "abandoned_cell", materials: ["bricks_dark", "wall_moss"], props: [
+            (id: "abandoned_cell", materials: ["bricks_dark", "wall_moss", "wall_timber"], props: [
                 "wall_shackles", "cage", "skeleton_bones",
             ]),
             (id: "surrounding_rock", materials: ["rock_grey", "rock_brown", "earth_dark"]),
@@ -86,10 +86,10 @@
             (id: "bridge_crossing", materials: ["water"], props: ["wood_bridge", "stone_bridge"]),
             (id: "boat_landing", materials: ["water", "wood_grey"], props: ["rowboat"]),
             (id: "deep_berth", materials: ["water"], props: ["sailing_ship"]),
-            (id: "cargo_shed", materials: ["wood_grey", "wall_grey"], props: [
+            (id: "cargo_shed", materials: ["wood_grey", "wall_grey", "wall_timber"], props: [
                 "barrel", "barrels_row", "crate", "crate_small", "desk",
             ]),
-            (id: "checkpoint", materials: ["cobble", "wall_grey", "road_stone"], props: [
+            (id: "checkpoint", materials: ["cobble", "wall_grey", "road_stone", "wall_timber"], props: [
                 "spikes", "flag_crimson", "flag_blue", "bench",
             ]),
             (id: "roadside_ruins", materials: ["dirt", "rock_grey", "wall_moss"], props: [
@@ -100,7 +100,7 @@
     ),
     (id: "castle", name: "Замки", name_en: "Castles", zones: [
         (id: "courtyard", materials: ["cobble", "road_stone", "grass"], props: ["well", "crate_small", "barrel"]),
-        (id: "keep", materials: ["stone_tiles", "wall_grey"], props: ["throne", "flag_blue", "bench", "column_stone"]),
-        (id: "gate", materials: ["cobble", "wall_grey"], props: ["flag_crimson", "crate"]),
+        (id: "keep", materials: ["stone_tiles", "wall_grey", "wall_timber"], props: ["throne", "flag_blue", "bench", "column_stone"]),
+        (id: "gate", materials: ["cobble", "wall_grey", "wall_timber"], props: ["flag_crimson", "crate"]),
     ]),
 ]

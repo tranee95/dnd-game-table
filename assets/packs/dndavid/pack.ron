@@ -13,6 +13,7 @@
         (id: "wood_court", name: "Дощатый пол", name_en: Some("Plank floor"), kind: Floor, file: "wood_court.png"),
         (id: "wood_carved", name: "Резное дерево", name_en: Some("Carved wood"), kind: Floor, file: "wood_carved.png"),
         (id: "rug_blue", name: "Синий ковёр", name_en: Some("Blue rug"), kind: Floor, file: "rug_blue.png"),
+        (id: "wall_timber", name: "Деревянная стена", name_en: Some("Timber wall"), kind: Wall, file: "wood_court.png"),
         (id: "wall_sandstone", name: "Песчаник", name_en: Some("Sandstone"), kind: Wall, file: "wall_sandstone.png"),
         (id: "meadow", name: "Луг", name_en: Some("Meadow"), kind: Outside, file: "meadow.png"),
         (id: "grass", name: "Трава", name_en: Some("Grass"), kind: Outside, file: "grass.png"),
@@ -36,7 +37,7 @@
         (id: "road_sand", name: "Песчаная дорога", name_en: Some("Sandy road"), kind: Outside, file: "road_sand.png"),
     ],
     themes: [
-        (name: "Светлая: таверна и дом", name_en: Some("Bright: tavern and house"), floor: ["wood_warm", "wood_court", "wood_carved", "rug_blue", "water_floor"], wall: ["wall_sandstone"], outside: ["meadow", "grass", "water", "road_stone", "trail_dirt", "road_sand"]),
+        (name: "Светлая: таверна и дом", name_en: Some("Bright: tavern and house"), floor: ["wood_warm", "wood_court", "wood_carved", "rug_blue", "water_floor"], wall: ["wall_sandstone", "wall_timber"], outside: ["meadow", "grass", "water", "road_stone", "trail_dirt", "road_sand"]),
         (name: "Нейтральная: каменное подземелье", name_en: Some("Neutral: stone dungeon"), floor: ["stone_tiles", "cobble", "wood_grey", "water_floor"], wall: ["wall_grey"], outside: ["rock_brown", "dirt"]),
         (name: "Мрачная: склеп и пещера", name_en: Some("Gloomy: crypt and cave"), floor: ["bricks_dark", "cave_floor", "swamp_floor"], wall: ["wall_moss"], outside: ["swamp", "rock_grey", "earth_dark"]),
     ],

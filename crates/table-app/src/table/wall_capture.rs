@@ -217,13 +217,7 @@ fn opening_study(
     let s = &mut table.session;
     let gate = CellPos::new(15, 5);
     let secret = CellPos::new(6, 1);
-    let point = if frame < 277 {
-        secret
-    } else if (292..352).contains(&frame) {
-        CellPos::new(2, 11)
-    } else {
-        gate
-    };
+    let point = if frame < 277 { secret } else { gate };
     let (px, x, y) = gm_map_view(window, view).fit(s.scene.grid());
     #[allow(clippy::cast_precision_loss)]
     {
@@ -254,7 +248,12 @@ fn opening_study(
                 (Mode::WallLine, (11, 6), (13, 6), 0),
                 (Mode::WallLine, (12, 2), (20, 10), 1),
                 (Mode::WallLine, (13, 11), (20, 4), 2),
+                (Mode::WallLine, (13, 1), (15, 1), 1),
+                (Mode::WallLine, (16, 1), (17, 1), 0),
+                (Mode::WallLine, (18, 1), (19, 1), 1),
+                (Mode::WallLine, (20, 1), (21, 1), 5),
             ] {
+                s.wall_look = u8::from(a == (16, 1));
                 s.wall_theme = Some(ThemeId(theme));
                 s.apply(None, Command::SetMode(mode));
                 s.wall_event(WallEvent::Press(a), None);
