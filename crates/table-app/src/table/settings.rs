@@ -360,7 +360,7 @@ mod tests {
 
         let library = app.world().resource::<Library>();
         assert_eq!(library.dir, data_scenes_dir(&root));
-        assert_eq!(library.scenes.len(), 32);
+        assert_eq!(library.scenes.len(), 37);
         assert!(library.unavailable.is_empty());
         assert!(library.dir.join(".starter-scenes").is_dir());
         assert_eq!(*app.world().resource::<Screen>(), Screen::Start);

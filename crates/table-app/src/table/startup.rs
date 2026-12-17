@@ -105,7 +105,7 @@ mod tests {
         let mut registry = library::Library::new(tmp.path());
         seed_library(&registry.dir, &pack.def).unwrap();
         registry.reload();
-        assert_eq!(registry.scenes.len(), 32);
+        assert_eq!(registry.scenes.len(), 37);
         for (_, scene) in &registry.scenes {
             assert!(
                 table_core::placement::misplaced(scene, &pack.def.props).is_empty(),

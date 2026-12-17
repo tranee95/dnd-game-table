@@ -30,7 +30,8 @@ pub const PACKS: [&str; 8] = [
     "starter-volcanic",
 ];
 
-const MAPS: [&str; 8] = [
+const WATCHWELL: &str = include_str!("keeps/watchwell.ron");
+const MAPS: &[&str] = &[
     include_str!("biomes/city.ron"),
     include_str!("biomes/frost.ron"),
     include_str!("biomes/caves.ron"),
@@ -39,6 +40,11 @@ const MAPS: [&str; 8] = [
     include_str!("biomes/desert.ron"),
     include_str!("biomes/marsh.ron"),
     include_str!("biomes/volcanic.ron"),
+    WATCHWELL,
+    include_str!("keeps/oaks.ron"),
+    include_str!("keeps/tide.ron"),
+    include_str!("keeps/frostgate.ron"),
+    include_str!("keeps/lantern.ron"),
 ];
 
 /// Adds a pack after the existing palettes, preserving their theme and material slots.
@@ -71,6 +77,8 @@ struct Plan {
     name: String,
     name_en: String,
     floor: String,
+    #[serde(default)]
+    collection: Option<Label>,
     rows: Vec<String>,
     swatches: Vec<(char, String)>,
     levels: Vec<Level>,
@@ -84,6 +92,12 @@ struct Level {
     #[serde(default)]
     stair: Option<(bool, u32, u32)>,
     ambient: LightLevel,
+    #[serde(default)]
+    revealed: bool,
+    #[serde(default)]
+    custom_lights: Vec<(u32, u32, u32, u32)>,
+    #[serde(default)]
+    extra_notes: Vec<(u32, u32, String, String)>,
     build: Vec<Build>,
     props: Vec<(String, u32, u32)>,
     lights: Vec<(u32, u32)>,
@@ -113,6 +127,7 @@ enum Build {
     Passage(Vec<Point>, u8, String, String),
     Open(Opening, u32, u32),
     Courtyard(u32, u32, u32, u32),
+    Pave(u32, u32, u32, u32, String),
     Cover(u32, u32, crate::scene::RoofMaterial),
     Balcony(u32, u32),
 }
@@ -184,6 +199,27 @@ fn build(gm: &mut Session, pack: &TexturePack, op: Build) -> Result<(), String> 
                 .map_err(|why| format!("opening at {x},{y}: {why}"))?;
             gm.commit_opening_with_pack(&plan, None, Some(pack))
                 .map_err(|e| format!("{e:?}"))?;
+        }
+        Build::Pave(x, y, u, v, id) => {
+            let (theme, look, _) = pack
+                .catalog(CellKind::Floor)
+                .into_iter()
+                .find(|(_, _, m)| m.id == id)
+                .ok_or_else(|| format!("unknown paving {id}"))?;
+            for row in y..=v {
+                for col in x..=u {
+                    gm.scene
+                        .set_cell(
+                            CellPos::new(col, row),
+                            Cell {
+                                kind: CellKind::Floor,
+                                theme,
+                                look,
+                            },
+                        )
+                        .map_err(|e| format!("{e:?}"))?;
+                }
+            }
         }
         Build::Courtyard(x, y, u, v) => {
             let index = gm.scene.active_floor();
@@ -261,9 +297,11 @@ fn build_scene(plan: Plan, pack: &TexturePack) -> Result<Scene, String> {
     let name = crate::tr!(&plan.name, &plan.name_en);
     let mut scene = Scene::new(name, grid, theme);
     paint(&plan, &mut scene, pack)?;
-    scene
-        .tags
-        .push(pack.themes[usize::from(theme.0)].display_name().to_owned());
+    let tag = match &plan.collection {
+        Some((ru, en)) => crate::tr!(ru.as_str(), en.as_str()),
+        None => pack.themes[usize::from(theme.0)].display_name(),
+    };
+    scene.tags.push(tag.to_owned());
     let mut gm = Session::new(
         scene,
         Viewport::new(
@@ -286,7 +324,7 @@ fn build_scene(plan: Plan, pack: &TexturePack) -> Result<Scene, String> {
             return Err("missing stair".into());
         }
         gm.scene.ambient = level.ambient;
-        gm.scene.fog_mut().set_all(grid, false);
+        gm.scene.fog_mut().set_all(grid, level.revealed);
         for op in level.build {
             build(&mut gm, pack, op)?;
         }
@@ -302,6 +340,15 @@ fn build_scene(plan: Plan, pack: &TexturePack) -> Result<Scene, String> {
                 .add_light(LightSource::torch(CellPos::new(x, y)))
                 .map_err(|e| format!("{e:?}"))?;
         }
+        for (x, y, bright_ft, dim_ft) in level.custom_lights {
+            scene
+                .add_light(LightSource {
+                    pos: CellPos::new(x, y),
+                    bright_ft,
+                    dim_ft,
+                })
+                .map_err(|e| format!("{e:?}"))?;
+        }
         for (kind, x, y) in level.effects {
             scene
                 .add_effect(kind, CellPos::new(x, y))
@@ -314,10 +361,11 @@ fn build_scene(plan: Plan, pack: &TexturePack) -> Result<Scene, String> {
                 .add_area(grid, crate::tr!(&ru, &en), cells)
                 .map_err(|e| e.to_string())?;
         }
-        let (x, y, ru, en) = level.note;
-        scene
-            .add_note(CellPos::new(x, y), crate::tr!(&ru, &en))
-            .map_err(|e| format!("{e:?}"))?;
+        for (x, y, ru, en) in std::iter::once(level.note).chain(level.extra_notes) {
+            scene
+                .add_note(CellPos::new(x, y), crate::tr!(&ru, &en))
+                .map_err(|e| format!("{e:?}"))?;
+        }
         gm.select_floor(0);
         if let Some((up, x, y)) = level.stair {
             gm.apply(None, Command::LinkStair(CellPos::new(x, y), up));
@@ -331,6 +379,16 @@ fn build_scene(plan: Plan, pack: &TexturePack) -> Result<Scene, String> {
     }
     gm.scene.validate().map_err(|e| format!("{e:?}"))?;
     Ok(gm.scene)
+}
+
+/// Build the same keep for geometry checks and the starting collection.
+///
+/// # Errors
+/// The plan or a required asset is invalid.
+pub fn watchwell(pack: &TexturePack) -> Result<Scene, String> {
+    let plans: Vec<Plan> = ron::from_str(WATCHWELL).map_err(|e| e.to_string())?;
+    let plan = plans.into_iter().next().ok_or("missing watchwell plan")?;
+    build_scene(plan, pack)
 }
 
 /// Builds independent, editable copies of the authored maps.

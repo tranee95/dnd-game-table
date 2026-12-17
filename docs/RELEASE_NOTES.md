@@ -4,7 +4,7 @@
 
 ## Русский
 
-D&D Game Table превращает телевизор в игровой стол для очной партии. Мастер редактирует карту на своём компьютере, а игроки видят сцену под миниатюрами на отдельном экране. В приложении есть 32 редактируемые карты, генератор с 13 планировками, туман войны, освещение, шаблоны заклинаний, кампании, раздаточные материалы и звук. [Руководство](USER_GUIDE.md#русский)
+D&D Game Table превращает телевизор в игровой стол для очной партии. Мастер редактирует карту на своём компьютере, а игроки видят сцену под миниатюрами на отдельном экране. В приложении есть 37 редактируемых карт, генератор с 13 планировками, туман войны, освещение, шаблоны заклинаний, кампании, раздаточные материалы и звук. [Руководство](USER_GUIDE.md#русский)
 
 ### Что нового в 8.1.0a
 
@@ -40,7 +40,7 @@ D&D Game Table превращает телевизор в игровой сто�
 
 ## English
 
-D&D Game Table turns a TV into a battle map for in-person tabletop sessions. The GM edits on their computer while the players see the scene beneath their miniatures on a separate display. The app includes 32 editable maps, 13 generator layouts, fog of war, lighting, spell templates, campaigns, handouts and audio. [User guide](USER_GUIDE.md#english)
+D&D Game Table turns a TV into a battle map for in-person tabletop sessions. The GM edits on their computer while the players see the scene beneath their miniatures on a separate display. The app includes 37 editable maps, 13 generator layouts, fog of war, lighting, spell templates, campaigns, handouts and audio. [User guide](USER_GUIDE.md#english)
 
 ### What's new in 8.1.0a
 

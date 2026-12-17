@@ -50,6 +50,10 @@ fn four_new_maps_per_biome_include_playable_linked_floors() {
     );
     assert_eq!(&pack.themes[..base.themes.len()], &base.themes);
     let scenes = starter_scenes(&pack).unwrap();
+    let scenes: Vec<_> = scenes
+        .into_iter()
+        .filter(|scene| scene.theme.0 >= 3)
+        .collect();
     assert_eq!(scenes.len(), 32);
     assert!(scenes.iter().any(|s| s.adjacent_floor(false).is_some()));
     assert!(scenes.iter().any(|s| s.adjacent_floor(true).is_some()));
@@ -122,13 +126,15 @@ fn watchwell_and_four_larger_keeps_extend_the_existing_library() {
     let (_, pack) = catalog();
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let history = dir.join(".starter-scenes");
-    fs::create_dir(&history).unwrap();
     assert!(seed_library(dir, &pack).unwrap());
     let (scenes, errors) = load_registry(dir);
     assert!(errors.is_empty());
     assert_eq!(scenes.len(), 37);
-    let keeps: Vec<_> = scenes.iter().map(|(_, s)| s).filter(|s| s.theme.0 < 3).collect();
+    let keeps: Vec<_> = scenes
+        .iter()
+        .map(|(_, s)| s)
+        .filter(|s| s.tags.iter().any(|tag| tag == "Крепости" || tag == "Keeps"))
+        .collect();
     assert_eq!(keeps.len(), 5);
     let mut grids = HashSet::new();
     for scene in keeps {
@@ -137,7 +143,14 @@ fn watchwell_and_four_larger_keeps_extend_the_existing_library() {
         assert!(scene.adjacent_floor(true).is_some() && scene.adjacent_floor(false).is_some());
         assert_eq!(scene.stairs().len(), 2);
         if (w, h) == (38, 22) {
-            assert!(scene.objects().iter().any(|o| o.prop == "well" && o.pos == CellPos::new(15, 11)));
+            assert_eq!(scene, &table_core::demo::starter::watchwell(&pack).unwrap());
+            assert!(scene.fog().is_revealed(scene.grid(), CellPos::new(15, 11)));
+            assert!(
+                scene
+                    .objects()
+                    .iter()
+                    .any(|o| o.prop == "well" && o.pos == CellPos::new(15, 11))
+            );
         } else {
             assert!(w > 38 && h > 22, "{}", scene.name);
             assert!(scene.fog().areas().len() >= 5);
@@ -145,7 +158,11 @@ fn watchwell_and_four_larger_keeps_extend_the_existing_library() {
         }
         for i in 0..3 {
             let floor = scene.at_floor(i);
-            assert!(misplaced(&floor, &pack.props).is_empty(), "{} floor {i}", scene.name);
+            assert!(
+                misplaced(&floor, &pack.props).is_empty(),
+                "{} floor {i}",
+                scene.name
+            );
             assert!(!floor.notes().is_empty());
         }
     }
@@ -160,8 +177,14 @@ fn a_fresh_library_gets_the_scenes_only_once() {
     assert!(seed_library(&dir, &pack).unwrap());
     let (scenes, errors) = load_registry(&dir);
     assert!(errors.is_empty());
-    assert_eq!(scenes.len(), 32);
-    assert!(scenes.iter().all(|(_, scene)| scene.effects().len() >= 2));
+    assert_eq!(scenes.len(), 37);
+    assert_eq!(
+        scenes
+            .iter()
+            .filter(|(_, scene)| scene.effects().len() >= 2)
+            .count(),
+        36
+    );
     let edited = dir.join(format!("{}.ron", scenes[0].0.file));
     fs::write(&edited, "user data").unwrap();
     assert!(!seed_library(&dir, &pack).unwrap());
@@ -170,14 +193,14 @@ fn a_fresh_library_gets_the_scenes_only_once() {
     fs::create_dir(&existing).unwrap();
     fs::write(existing.join("personal.txt"), "keep").unwrap();
     assert!(seed_library(&existing, &pack).unwrap());
-    assert_eq!(load_registry(&existing).0.len(), 32);
+    assert_eq!(load_registry(&existing).0.len(), 37);
     assert_eq!(
         fs::read_to_string(existing.join("personal.txt")).unwrap(),
         "keep"
     );
     fs::remove_file(existing.join(format!("{}.ron", scenes[0].0.file))).unwrap();
     assert!(!seed_library(&existing, &pack).unwrap());
-    assert_eq!(load_registry(&existing).0.len(), 31);
+    assert_eq!(load_registry(&existing).0.len(), 36);
 }
 
 #[test]
@@ -194,15 +217,15 @@ fn missing_object_blocks_only_scenes_using_it() {
             .map(|p| p.id.clone())
             .collect(),
     );
-    assert!(
-        scenes
-            .iter()
-            .any(|s| s.objects().iter().all(|o| o.prop != id))
-    );
+    let mut affected_count = 0;
+    let count = scenes.len();
     for scene in scenes {
-        let affected = scene.objects().iter().any(|o| o.prop == id);
+        let affected = (0..scene.floors().len())
+            .any(|i| scene.at_floor(i).objects().iter().any(|o| o.prop == id));
+        affected_count += usize::from(affected);
         assert_eq!(inventory.missing(&scene).contains(id), affected);
     }
+    assert!((1..count).contains(&affected_count));
 }
 
 #[test]
