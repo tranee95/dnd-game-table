@@ -243,3 +243,28 @@ fn any_available_gate_on_a_round_wall_keeps_the_closed_room_sealed() {
     }
     assert!(tested >= 8);
 }
+
+#[test]
+fn a_gate_checks_both_approaches_against_the_pack_movement_rules() {
+    use table_core::pack::pack_from_ron;
+    let pack = pack_from_ron(include_str!("../../../assets/packs/dndavid/pack.ron")).unwrap();
+    let mut s = game();
+    draw(&mut s, Mode::WallLine, (1, 5), (10, 5));
+    let water = pack
+        .catalog(CellKind::Floor)
+        .into_iter()
+        .find(|(_, _, m)| m.flow)
+        .unwrap();
+    let cell = Cell {
+        kind: CellKind::Floor,
+        theme: water.0,
+        look: water.1,
+    };
+    s.scene.set_cell(P(6, 4), cell).unwrap();
+    s.apply(None, Command::SetMode(Mode::Gate));
+    let p = P(5, 5);
+    let plan = s.opening_plan_with_pack(p, Some(&pack)).unwrap();
+    assert_eq!(plan.leaves, [p, P(4, 5)]);
+    s.scene.set_cell(P(4, 6), cell).unwrap();
+    assert!(s.opening_plan_with_pack(p, Some(&pack)).is_err());
+}
