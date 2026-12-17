@@ -156,3 +156,26 @@ fn geometry_pilot_undo_tracks_the_visible_curve_and_respects_fog() {
     study.apply(&mut game, Action::Undo);
     assert_eq!(game.scene, original);
 }
+
+#[test]
+fn geometry_pilot_ring_has_no_visual_breaks_at_tile_edges() {
+    let tower = Tower::default();
+    let scene = tower.build();
+    for degree in 35_u16..=325 {
+        let angle = f32::from(degree).to_radians();
+        assert!(
+            surface(
+                tower,
+                &scene,
+                6.5 + 5.0 * angle.cos(),
+                6.5 + 5.0 * angle.sin()
+            )
+            .stone(),
+            "gap at {degree} degrees"
+        );
+    }
+    assert_eq!(
+        scene.cell(P(6, 6)).unwrap().theme,
+        table_core::scene::ThemeId(1)
+    );
+}
