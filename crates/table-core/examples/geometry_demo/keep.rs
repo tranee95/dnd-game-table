@@ -1,12 +1,9 @@
 //! Use the same authored plan for the acceptance tests, export and starting library.
 #![allow(clippy::unwrap_used)]
 use table_core::{
-    calibration::Calibration,
     demo::starter::{PACKS, append_pack},
     pack::{TexturePack, pack_from_ron},
     scene::Scene,
-    session::Session,
-    viewport::{ScreenSize, Viewport},
 };
 
 pub fn catalog() -> TexturePack {
@@ -22,7 +19,13 @@ pub fn catalog() -> TexturePack {
     pack
 }
 
-pub fn session(scene: Scene) -> Session {
+#[cfg(test)]
+pub fn session(scene: Scene) -> table_core::session::Session {
+    use table_core::{
+        calibration::Calibration,
+        session::Session,
+        viewport::{ScreenSize, Viewport},
+    };
     Session::new(
         scene,
         Viewport::new(
