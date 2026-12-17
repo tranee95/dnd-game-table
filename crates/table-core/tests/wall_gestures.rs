@@ -272,3 +272,20 @@ fn visible_ring_continues_between_diagonal_stones_without_covering_a_base() {
     table_core::edit::remove_walls(&mut s.scene, &[gap]);
     assert!(WallTrim::at(&s.scene, gap, |_| true).is_none());
 }
+
+#[test]
+fn preview_texture_source_matches_the_final_floor_without_changing_the_original() {
+    let mut s = game(Mode::WallRoom);
+    let original = s.scene.clone();
+    s.set_room_floor(ThemeId(1), 2);
+    assert_eq!(s.tools.mode(), Mode::WallRoom);
+    s.set_wall_shape(WallShape::Circle);
+    s.wall_event(WallEvent::Press((6, 6)), None);
+    s.wall_event(WallEvent::Move((11, 6)), None);
+    let draft = s.construction_preview().unwrap();
+    let preview = draft.texture_scene().unwrap();
+    assert_eq!(s.scene, original);
+    assert_eq!(preview.cell(P(6, 6)).unwrap().theme, ThemeId(1));
+    s.wall_event(WallEvent::Release((11, 6)), None);
+    assert_eq!(preview, s.scene);
+}
