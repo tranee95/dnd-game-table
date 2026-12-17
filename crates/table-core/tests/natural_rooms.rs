@@ -51,6 +51,13 @@ fn cave_and_connected_tower_keep_separate_coverings() {
     s.apply(None, Command::SetMode(Mode::WallCorridor));
     draw(&mut s, (4, 6), (17, 6));
     assert!(s.scene.roof_cells().contains(&P(10, 6)));
+    for &p in before.roof_cells() {
+        assert_eq!(
+            s.scene.roof_material(p),
+            before.roof_material(p),
+            "existing covering at {p:?}"
+        );
+    }
     s.scene
         .edit_roof(0, tower, RoofEdit::Finish(RoofMaterial::Slate));
     assert_eq!(s.scene.roof_material(tower), RoofMaterial::Slate);
