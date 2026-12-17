@@ -71,3 +71,22 @@ fn painting_uses_the_selected_material_on_cells_from_different_themes() {
     }
     assert_eq!(scene.cell(CellPos::new(2, 0)).unwrap().theme, ThemeId(0));
 }
+
+#[test]
+fn timber_partition_reuses_the_plank_texture_without_changing_saved_wall_slots() {
+    use table_core::scene::CellKind;
+    let pack = pack_from_ron(include_str!("../../../assets/packs/dndavid/pack.ron")).unwrap();
+    let ids = |theme| {
+        pack.choices(ThemeId(theme), CellKind::Wall)
+            .into_iter()
+            .map(|m| m.id.as_str())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(0), ["wall_sandstone", "wall_timber"]);
+    assert_eq!(ids(1), ["wall_grey"]);
+    assert_eq!(ids(2), ["wall_moss"]);
+    assert_eq!(
+        pack.material("wall_timber").unwrap().file,
+        pack.material("wood_court").unwrap().file
+    );
+}
