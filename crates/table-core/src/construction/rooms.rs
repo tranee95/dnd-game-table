@@ -145,15 +145,19 @@ impl Overlap<'_> {
                 .unwrap_or_default()
                 .kind
         };
+        let interior = |p| position(p).is_some_and(|q| self.scene.enclosed_floor(q));
         let exposed = around.iter().any(|&p| {
-            !self.inside.contains(&p) && !self.edge.contains(&p) && kind(p) == CellKind::Void
+            !self.inside.contains(&p)
+                && !self.edge.contains(&p)
+                && !kind(p).is_partition()
+                && !interior(p)
         });
         !exposed
             && around.iter().any(|&p| kind(p).is_partition())
             && around
                 .iter()
                 .enumerate()
-                .any(|(i, &p)| kind(p) == CellKind::Floor && self.inside.contains(&around[i ^ 1]))
+                .any(|(i, &p)| interior(p) && self.inside.contains(&around[i ^ 1]))
     }
 }
 
@@ -202,8 +206,8 @@ impl Construction {
                             })
                 }
                 (RoomOperation::Build, CellKind::Floor) => rim,
-                (RoomOperation::Merge, CellKind::Floor)
-                | (RoomOperation::Subtract, CellKind::Void | CellKind::Wall) => false,
+                (RoomOperation::Merge, CellKind::Floor) => rim && !scene.enclosed_floor(p),
+                (RoomOperation::Subtract, CellKind::Void | CellKind::Wall) => false,
                 (RoomOperation::Merge, CellKind::Wall) => {
                     if overlap.as_ref().is_some_and(|area| area.divider(point)) {
                         change.cell = floor;

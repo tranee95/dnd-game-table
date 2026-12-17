@@ -43,6 +43,7 @@ pub(crate) struct WallGesture {
     pub(super) operation: RoomOperation,
     pub(super) width: u8,
     previous: Option<Point>,
+    passage: super::corridor::Passage,
     rounded: bool,
     trail: Vec<Point>,
     start: Option<Point>,
@@ -67,6 +68,7 @@ impl Default for WallGesture {
             operation: RoomOperation::Build,
             width: 1,
             previous: None,
+            passage: super::corridor::Passage::default(),
             rounded: true,
             trail: Vec::new(),
             moving: None,
@@ -462,7 +464,11 @@ impl Session {
             self.wall_error(error);
             return None;
         }
+        let path = std::mem::take(&mut self.wall_gesture.passage);
         self.cancel_wall_gesture();
+        if passage {
+            self.wall_gesture.passage = path.advance(growth);
+        }
         if line {
             self.wall_gesture.previous = passage.then_some((
                 start.0 + i64::from(growth.shift_x),
@@ -611,7 +617,7 @@ impl Session {
         } else if matches!(self.tools.mode(), Mode::WallRoom | Mode::WallCorridor) {
             use std::fmt::Write;
             let mut draft = if self.tools.mode() == Mode::WallCorridor {
-                plan.passage(&self.scene, origin)?
+                plan.passage(&self.scene, origin, &mut self.wall_gesture.passage)?
             } else {
                 plan.room_draft(&self.scene, origin, self.room_operation(), floor)?
             };

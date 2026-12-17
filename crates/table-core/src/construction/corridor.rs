@@ -9,6 +9,28 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Point = (i64, i64);
 
+// An unfinished corridor is still reachable from outside. Keep its lanes
+// open when the next segment turns across them, including on paved maps.
+#[derive(Debug, Default)]
+pub(super) struct Passage {
+    lanes: BTreeSet<Point>,
+    pending: Vec<Point>,
+}
+
+impl Passage {
+    pub(super) fn advance(mut self, growth: super::Growth) -> Self {
+        self.lanes.extend(self.pending.drain(..));
+        if growth.shift_x != 0 || growth.shift_y != 0 {
+            self.lanes = self
+                .lanes
+                .into_iter()
+                .map(|(x, y)| (x + i64::from(growth.shift_x), y + i64::from(growth.shift_y)))
+                .collect();
+        }
+        self
+    }
+}
+
 pub(super) fn segment(
     a: Point,
     b: Point,
@@ -152,12 +174,16 @@ impl Construction {
         mut self,
         scene: &Scene,
         origin: Point,
+        path: &mut Passage,
     ) -> Result<Draft, ConstructionError> {
-        // Existing flooring remains continuous through bends and inside rooms.
-        // Only the free lanes cut through a wall. Side walls occupy bare ground.
+        path.pending.clear();
         for c in &self.changes {
-            if c.cell.kind == CellKind::Floor
-                && let Some(p) = position(world(origin, c.pos))
+            if c.cell.kind != CellKind::Floor {
+                continue;
+            }
+            let point = world(origin, c.pos);
+            path.pending.push(point);
+            if let Some(p) = position(point)
                 && scene.cell(p).is_some()
                 && (scene.object_at(p).is_some()
                     || scene.stair_at(scene.landing(p)).is_some()
@@ -167,11 +193,16 @@ impl Construction {
             }
         }
         self.changes.retain(|c| {
-            let Some(old) = position(world(origin, c.pos)).and_then(|p| scene.cell(p)) else {
+            let point = world(origin, c.pos);
+            let Some(p) = position(point).filter(|&p| scene.grid().contains(p)) else {
                 return true;
             };
+            let old = scene.cell(p).unwrap_or_default();
             if c.cell.kind == CellKind::Wall {
                 old.kind == CellKind::Void
+                    || (old.kind == CellKind::Floor
+                        && !path.lanes.contains(&point)
+                        && !scene.enclosed_floor(p))
             } else {
                 old.kind != CellKind::Floor
             }

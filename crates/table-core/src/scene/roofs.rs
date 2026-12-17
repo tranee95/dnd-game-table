@@ -55,6 +55,7 @@ fn neighbors(p: CellPos) -> impl Iterator<Item = CellPos> {
 // Derived data is shared by read-only floor snapshots and excluded from scene equality.
 #[derive(Debug, Default, Clone)]
 pub(super) struct ProjectionCache {
+    exterior: std::sync::OnceLock<std::sync::Arc<Vec<bool>>>,
     roofs: std::sync::OnceLock<std::sync::Arc<BTreeSet<CellPos>>>,
     pub(super) concealed: std::sync::OnceLock<Option<std::sync::Arc<super::FloorMap>>>,
 }
@@ -83,7 +84,20 @@ impl Scene {
         self.roof_edits.get(&pos) == Some(&false)
     }
 
-    fn infer_roofs(&self) -> BTreeSet<CellPos> {
+    // Painting outdoor terrain also creates Floor cells. Determine enclosure
+    // before applying any cosmetic roof additions or cutouts.
+    fn exterior(&self) -> &[bool] {
+        self.projection_cache
+            .exterior
+            .get_or_init(|| std::sync::Arc::new(self.flood_exterior()))
+    }
+
+    pub(crate) fn enclosed_floor(&self, pos: CellPos) -> bool {
+        self.index(pos)
+            .is_some_and(|i| self.cells()[i].kind == CellKind::Floor && !self.exterior()[i])
+    }
+
+    fn flood_exterior(&self) -> Vec<bool> {
         let grid = self.grid();
         let mut outside = vec![false; self.cells().len()];
         let mut stack = Vec::new();
@@ -112,6 +126,12 @@ impl Scene {
                 visit(n, &mut stack);
             }
         }
+        outside
+    }
+
+    fn infer_roofs(&self) -> BTreeSet<CellPos> {
+        let grid = self.grid();
+        let outside = self.exterior();
         let mut roofs = BTreeSet::new();
         for (i, cell) in self.cells().iter().enumerate() {
             if outside[i] || cell.kind != CellKind::Floor {
