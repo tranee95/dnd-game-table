@@ -80,6 +80,7 @@ pub struct Session {
     history: std::collections::VecDeque<UndoStep>,
     before_edit: Option<(Scene, Vec<PlacedSpell>)>,
     pub(crate) construction: Option<crate::construction::Draft>,
+    pub(crate) wall_gesture: crate::construction::WallGesture,
     edit_growth: Growth,
     pub route: Vec<CellPos>,
     pub measures: Vec<crate::route::Measure>,
@@ -160,6 +161,7 @@ impl Session {
             history: std::collections::VecDeque::new(),
             before_edit: None,
             construction: None,
+            wall_gesture: crate::construction::WallGesture::default(),
             edit_growth: Growth::default(),
             route: Vec::new(),
             measures: Vec::new(),
@@ -218,7 +220,7 @@ impl Session {
         self.route_unreachable = None;
         self.pointer = None;
         self.before_edit = None;
-        self.construction = None;
+        self.cancel_wall_gesture();
         self.before_inactive = None;
         self.edit_growth = Growth::default();
         self.carrying = None;
@@ -420,7 +422,7 @@ impl Session {
     }
 
     fn clear_floor_edit_state(&mut self) {
-        self.construction = None;
+        self.cancel_wall_gesture();
         self.history.clear();
         self.before_edit = None;
         self.before_inactive = None;
@@ -475,7 +477,8 @@ impl Session {
     /// then it drops what the select tool carries, and only then does it go back to the
     /// select tool. Returns the command to do, if any.
     pub fn escape(&mut self) -> Option<Command> {
-        if self.construction.take().is_some() {
+        if self.wall_active() || self.construction.is_some() {
+            self.cancel_wall_gesture();
             return None;
         }
         if self.pending_stair.take().is_some() {
@@ -554,7 +557,7 @@ impl Session {
 
     /// What the left button does from now on: which tool and mode, and what it draws with.
     pub fn set_mode(&mut self, command: Command) {
-        self.construction = None;
+        self.cancel_wall_gesture();
         // Whatever the select tool carried is dropped where it stood.
         self.carrying = None;
         let before = self.tools.mode();
@@ -646,7 +649,11 @@ impl Session {
     }
 
     pub(crate) fn installing_edit(&self) -> bool {
-        self.before_edit.is_some()
+        // The app opens an empty edit on mouse down, before dispatching a tool.
+        self.before_edit
+            .as_ref()
+            .is_some_and(|(scene, spells)| scene != &self.scene || spells != &self.spells)
+            || self.before_inactive.is_some()
     }
 
     pub(crate) fn install_construction(&mut self, scene: Scene, growth: Growth) -> bool {
@@ -1196,7 +1203,7 @@ impl Session {
         let props = pack.map_or(1, |p| p.props.len().max(1));
         match command {
             Command::Undo => {
-                self.construction = None;
+                self.cancel_wall_gesture();
                 self.finish_edit();
                 if let Some(edit) = self.history.pop_back() {
                     if self.resumed_stair.is_some() {

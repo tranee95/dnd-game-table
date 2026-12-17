@@ -1,5 +1,6 @@
 //! Construction is prepared in signed map coordinates. Until commit the grid,
 //! all floor buffers and the player viewport still belong to the original scene.
+mod gesture;
 use crate::{
     campaign::{Campaign, CampaignSceneId},
     files::{self, FileError},
@@ -7,6 +8,8 @@ use crate::{
     scene::{BalconyCell, BalconyEdge, Cell, CellKind, Growth, Scene, WallDetail, WallPath},
     session::Session,
 };
+pub(crate) use gesture::WallGesture;
+pub use gesture::{WallEvent, WallShape};
 
 #[derive(Debug)]
 pub enum ConstructionError {
