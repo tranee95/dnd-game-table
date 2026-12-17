@@ -80,12 +80,7 @@ fn gesture(
             script.0 = None;
         }
         if *frame >= 620 {
-            if *frame == 720
-                && let Some(pack) = pack.as_deref()
-            {
-                table.session.init_natural_materials(&pack.def);
-            }
-            operations(*frame, &mut table);
+            operations(*frame, &mut table, pack.as_deref());
         } else {
             areas(*frame, &mut table);
         }
@@ -261,7 +256,7 @@ fn capture(
     }
 }
 
-fn operations(frame: u32, table: &mut Table) {
+fn operations(frame: u32, table: &mut Table, pack: Option<&crate::textures::Pack>) {
     use table_core::construction::{
         RoomOperation, WallControl,
         WallEvent::{Move, Press, Release},
@@ -310,6 +305,9 @@ fn operations(frame: u32, table: &mut Table) {
             s.show_lower_floor = false;
         }
         720 => {
+            if let Some(pack) = pack {
+                s.init_natural_materials(&pack.def);
+            }
             s.wall_control(WallControl::Operation(RoomOperation::Build));
             if !s.creating_room_floor() {
                 s.wall_control(WallControl::Floor);

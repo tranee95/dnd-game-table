@@ -188,6 +188,7 @@ fn load_tiles(
     images: &mut Assets<Image>,
     errors: &mut Vec<String>,
 ) -> Tiles {
+    use table_core::scene::RoofMaterial::{Earth, Grass, Rock};
     let mut tiles = HashMap::new();
     let mut minis = HashMap::new();
     let mut terrain_pixels = HashMap::new();
@@ -200,7 +201,6 @@ fn load_tiles(
             }
         };
         // Keep terrain samples for clipping the edges of natural coverings.
-        use table_core::scene::RoofMaterial::{Earth, Grass, Rock};
         if [Rock, Earth, Grass]
             .iter()
             .any(|m| m.terrain() == Some(material.id.as_str()))

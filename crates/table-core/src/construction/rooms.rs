@@ -87,6 +87,15 @@ impl Draft {
                 continue;
             }
             let old = self.growth.untranslate(c.pos);
+            // Cutting through an existing wall changes the passage below,
+            // while the original eave stays on its own side of the join.
+            if c.cell.kind == CellKind::Floor
+                && old
+                    .and_then(|p| self.source.cell(p))
+                    .is_some_and(|cell| cell.kind == CellKind::Wall)
+            {
+                continue;
+            }
             let previous = old
                 .map(|p| self.source.roof_material(p))
                 .unwrap_or_default();

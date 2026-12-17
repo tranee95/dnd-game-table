@@ -20,7 +20,7 @@ impl RoofMaterial {
     #[must_use]
     pub const fn terrain(self) -> Option<&'static str> {
         match self {
-            Self::Rock => Some("rock_brown"),
+            Self::Rock => Some("rock_grey"),
             Self::Grass => Some("grass"),
             Self::Earth => Some("dirt"),
             _ => None,

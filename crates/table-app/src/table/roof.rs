@@ -57,15 +57,14 @@ impl Tiles {
         tile: RoofTile,
         cell: f32,
     ) -> Sprite {
-        let sample = material
-            .terrain()
-            .and_then(|id| pack.tiles.get(id))
-            .map(|texture| {
+        let sample = material.terrain().and_then(|id| pack.tiles.get(id)).map_or(
+            Sample::Built(material, tile.slopes),
+            |texture| {
                 let (x, y) =
                     tile_offset(tile.source, pack.def.cell_px, texture.width, texture.height);
                 Sample::Terrain(texture.image.id(), x, y)
-            })
-            .unwrap_or(Sample::Built(material, tile.slopes));
+            },
+        );
         let base = self
             .solid
             .entry(sample)
@@ -188,7 +187,7 @@ fn tile_image(material: RoofMaterial, slopes: [u8; 4]) -> Image {
                         255,
                     ]
                 }
-                RoofMaterial::Rock => [114, 92, 73, 255],
+                RoofMaterial::Rock => [78, 78, 76, 255],
                 RoofMaterial::Earth => [134, 100, 67, 255],
                 RoofMaterial::Grass => [88, 119, 53, 255],
                 RoofMaterial::Clay => [
