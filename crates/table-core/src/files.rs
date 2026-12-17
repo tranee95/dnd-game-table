@@ -361,7 +361,7 @@ mod tests {
     fn scene_round_trips() {
         let scene = sample_scene();
         let text = scene_to_ron(&scene).unwrap();
-        assert!(text.contains("format: 14"), "{text}");
+        assert!(text.contains("format: 15"), "{text}");
         assert_eq!(scene_from_ron(&text).unwrap(), scene);
     }
 
@@ -416,11 +416,11 @@ mod tests {
     fn refuses_newer_format() {
         let text = scene_to_ron(&sample_scene())
             .unwrap()
-            .replace("format: 14", "format: 15");
+            .replace("format: 15", "format: 16");
         assert_eq!(
             scene_from_ron(&text),
             Err(FileError::Newer {
-                found: 15,
+                found: 16,
                 supported: SCENE_FORMAT
             })
         );
@@ -513,8 +513,8 @@ mod tests {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
         assert!(matches!(
-            campaign_from_ron(&text.replace("format: 19", "format: 20")),
-            Err(FileError::Newer { found: 20, .. })
+            campaign_from_ron(&text.replace("format: 20", "format: 21")),
+            Err(FileError::Newer { found: 21, .. })
         ));
         assert!(campaign_from_ron("(format: 1, campaign: 5)").is_err());
     }
@@ -548,9 +548,9 @@ mod tests {
     fn campaigns_are_written_as_format_18_and_format_1_still_loads() {
         let c = Campaign::new("x");
         let text = campaign_to_ron(&c).unwrap();
-        assert!(text.contains("format: 19"), "{text}");
+        assert!(text.contains("format: 20"), "{text}");
         assert_eq!(
-            campaign_from_ron(&text.replace("format: 19", "format: 1")).unwrap(),
+            campaign_from_ron(&text.replace("format: 20", "format: 1")).unwrap(),
             c
         );
     }
