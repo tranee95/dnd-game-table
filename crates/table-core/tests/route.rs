@@ -393,3 +393,35 @@ fn changing_the_length_of_a_measured_stair_clears_the_route() {
     assert_eq!(gm.scene.stairs()[0].feet(&gm.scene), measured + 5);
     assert_eq!(gm.route_feet(), 0);
 }
+
+#[test]
+fn a_basement_keeps_the_outdoor_approach_walkable_only_at_ground_level() {
+    let mut gm = session();
+    let from = CellPos::new(3, 5);
+    let to = CellPos::new(3, 6);
+    gm.scene.set_cell(to, Cell::default()).unwrap();
+    let walk = |gm: &mut Session| {
+        gm.apply(None, Command::ClearRoute);
+        gm.apply(None, Command::RoutePoint(from));
+        gm.apply(None, Command::RoutePoint(to));
+        gm.route.clone()
+    };
+    assert_eq!(walk(&mut gm), [from, to]);
+    let cellar = gm.scene.insert_floor("Cellar", false).unwrap();
+    gm.select_floor(0);
+    assert_eq!(walk(&mut gm), [from, to]);
+    let gallery = gm.scene.add_floor_above("Gallery").unwrap();
+    for level in [cellar, gallery] {
+        gm.select_floor(level);
+        gm.scene
+            .set_cell(
+                from,
+                Cell {
+                    kind: CellKind::Floor,
+                    ..Cell::default()
+                },
+            )
+            .unwrap();
+        assert_eq!(walk(&mut gm), [from]);
+    }
+}
