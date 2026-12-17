@@ -13,6 +13,10 @@ type Point = (i64, i64);
 // open when the next segment turns across them, including on paved maps.
 #[derive(Debug, Default)]
 pub(super) struct Passage {
+    // The first opening can expose an entire room to the exterior flood.
+    // Keep its original enclosure for this gesture. Scene shares floor data.
+    original: Option<Box<Scene>>,
+    shift: Point,
     lanes: BTreeSet<Point>,
     pub(super) pending: Vec<Point>,
 }
@@ -21,6 +25,8 @@ impl Passage {
     pub(super) fn advance(mut self, growth: super::Growth) -> Self {
         self.lanes.extend(self.pending.drain(..));
         if growth.shift_x != 0 || growth.shift_y != 0 {
+            self.shift.0 += i64::from(growth.shift_x);
+            self.shift.1 += i64::from(growth.shift_y);
             self.lanes = self
                 .lanes
                 .into_iter()
@@ -192,20 +198,21 @@ impl Construction {
                 return Err(ConstructionError::Conflict(p));
             }
         }
+        let original = path.original.get_or_insert_with(|| Box::new(scene.clone()));
         self.changes.retain(|c| {
             let point = world(origin, c.pos);
-            let Some((p, old)) = position(point).and_then(|p| scene.cell(p).map(|old| (p, old)))
-            else {
+            let Some(old) = position(point).and_then(|p| scene.cell(p)) else {
                 return true;
             };
+            let initial = position((point.0 - path.shift.0, point.1 - path.shift.1));
             // A painted road is a Floor too. Replace it along the passage,
             // but leave room finishes intact and never box in an interior.
             if c.cell.kind == CellKind::Wall {
                 matches!(old.kind, CellKind::Void | CellKind::Floor)
                     && !path.lanes.contains(&point)
-                    && !scene.enclosed_space(p)
+                    && !initial.is_some_and(|p| original.enclosed_space(p))
             } else {
-                !scene.enclosed_floor(p)
+                !initial.is_some_and(|p| original.enclosed_floor(p))
             }
         });
         self.draft(scene, origin)
