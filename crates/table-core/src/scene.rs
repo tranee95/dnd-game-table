@@ -901,6 +901,13 @@ impl Scene {
         self.index(pos).map(|i| self.cells[i])
     }
 
+    /// Drain only the scratch copy used to count compact RON for a proposed edit.
+    pub(crate) fn take_cell_grids(&mut self) -> impl Iterator<Item = Arc<Vec<Cell>>> {
+        self.floors
+            .iter_mut()
+            .map(|floor| std::mem::take(&mut Arc::make_mut(floor).cells))
+    }
+
     pub(crate) fn cells(&self) -> &[Cell] {
         &self.cells
     }
