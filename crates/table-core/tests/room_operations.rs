@@ -212,7 +212,18 @@ fn diagonal_corridor_replaces_outdoor_paving_but_keeps_every_room_open() {
     let old = s.scene.clone();
     corridor(&mut s, 3);
     s.set_room_floor(ThemeId(2), 1);
-    draw(&mut s, (5, 5), (27, 27));
+    s.wall_event(Press((5, 5)), None);
+    s.wall_event(Move((27, 27)), None);
+    let preview = s.construction_preview().unwrap().texture_scene().unwrap();
+    for i in 5..=27 {
+        for y in i - 1..=i + 1 {
+            assert!(s.corridor_preview_lanes().contains(&(i, y)));
+        }
+    }
+    assert_eq!(s.scene, old);
+    s.wall_event(Release((27, 27)), None).unwrap();
+    assert_eq!(s.scene, preview);
+    assert_eq!(s.corridor_preview_lanes(), []);
     for i in [5, 6, 16, 17, 26, 27] {
         for x in i - 3..=i + 2 {
             assert_eq!(s.scene.cell(P(x, i)), old.cell(P(x, i)), "room at {x}, {i}");

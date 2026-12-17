@@ -121,6 +121,16 @@ impl Session {
             .then_some(self.wall_gesture.start)
             .flatten()
     }
+
+    /// Full clear width, including unchanged room tiles, in pre-growth coordinates.
+    #[must_use]
+    pub fn corridor_preview_lanes(&self) -> &[(i64, i64)] {
+        if self.tools.mode() == Mode::WallCorridor && self.construction_preview().is_some() {
+            &self.wall_gesture.passage.pending
+        } else {
+            &[]
+        }
+    }
     #[must_use]
     pub const fn wall_active(&self) -> bool {
         self.wall_gesture.start.is_some()
@@ -587,7 +597,9 @@ impl Session {
             } else {
                 self.room_floor_material().0
             };
+            // A corridor has one floor material across all terrain themes.
             if theme.is_none()
+                && !(self.tools.mode() == Mode::WallCorridor && change.cell.kind == CellKind::Floor)
                 && let Ok(x) = u32::try_from(origin.0 + i64::from(change.pos.x))
                 && let Ok(y) = u32::try_from(origin.1 + i64::from(change.pos.y))
                 && let Some(cell) = self.scene.cell(CellPos::new(x, y))

@@ -290,11 +290,12 @@ fn paved_passage(frame: u32, table: &mut Table, script: &mut Capture, window: &W
         862 => {
             s.wall_control(WallControl::Mode(Mode::WallCorridor));
             s.wall_control(WallControl::Width(4));
-            s.wall_event(Press((9, 8)), None);
-            s.wall_event(Move((9, 4)), None);
+            s.set_room_floor(ThemeId(0), 0);
+            s.wall_event(Press((9, 10)), None);
+            s.wall_event(Move((9, 2)), None);
         }
         879 => {
-            s.wall_event(Release((9, 4)), None);
+            s.wall_event(Release((9, 2)), None);
         }
         _ => {}
     }

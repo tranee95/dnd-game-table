@@ -263,6 +263,27 @@ pub(super) fn draw(
         return;
     };
     let shift = draft.growth;
+    // Guide the GM through unchanged room floors without modifying the scene.
+    for &(col, row) in s.corridor_preview_lanes() {
+        let left = (x + col as f32 * pitch).max(v.left);
+        let top = (y + row as f32 * pitch).max(v.top);
+        let right = (x + (col + 1) as f32 * pitch).min(v.left + v.width);
+        let bottom = (y + (row + 1) as f32 * pitch).min(v.top + v.height);
+        if right > left && bottom > top {
+            commands.spawn((
+                Ghost,
+                Sprite::from_color(
+                    Color::srgba(0.19, 0.96, 0.76, 0.24),
+                    Vec2::new(right - left, bottom - top),
+                ),
+                Transform::from_xyz(
+                    (left + right - size.x) / 2.,
+                    (size.y - top - bottom) / 2.,
+                    4.05,
+                ),
+            ));
+        }
+    }
     for p in draft.skipped.iter().chain(&draft.removed) {
         let at = center(
             p.x as f32 - shift.shift_x as f32,

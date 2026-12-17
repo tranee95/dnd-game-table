@@ -14,7 +14,7 @@ type Point = (i64, i64);
 #[derive(Debug, Default)]
 pub(super) struct Passage {
     lanes: BTreeSet<Point>,
-    pending: Vec<Point>,
+    pub(super) pending: Vec<Point>,
 }
 
 impl Passage {
@@ -194,17 +194,18 @@ impl Construction {
         }
         self.changes.retain(|c| {
             let point = world(origin, c.pos);
-            let Some(p) = position(point).filter(|&p| scene.grid().contains(p)) else {
+            let Some((p, old)) = position(point).and_then(|p| scene.cell(p).map(|old| (p, old)))
+            else {
                 return true;
             };
-            let old = scene.cell(p).unwrap_or_default();
+            // A painted road is a Floor too. Replace it along the passage,
+            // but leave room finishes intact and never box in an interior.
             if c.cell.kind == CellKind::Wall {
-                old.kind == CellKind::Void
-                    || (old.kind == CellKind::Floor
-                        && !path.lanes.contains(&point)
-                        && !scene.enclosed_floor(p))
+                matches!(old.kind, CellKind::Void | CellKind::Floor)
+                    && !path.lanes.contains(&point)
+                    && !scene.enclosed_space(p)
             } else {
-                old.kind != CellKind::Floor
+                !scene.enclosed_floor(p)
             }
         });
         self.draft(scene, origin)
