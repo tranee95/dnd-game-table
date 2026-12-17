@@ -751,14 +751,14 @@ mod tests {
     }
 
     #[test]
-    fn walls_draw_rectangles_rooms_lines_and_remove() {
+    fn walls_draw_freehand_lines_rooms_and_remove() {
         let names: Vec<&str> = ToolKind::Walls.modes().iter().map(|m| m.name()).collect();
         assert_eq!(
             names,
             [
-                "Прямоугольник",
-                "Комната",
+                "Произвольная стена",
                 "Линия по точкам",
+                "Комната",
                 "Убрать стену"
             ]
         );
@@ -782,7 +782,7 @@ mod tests {
     fn choosing_a_tool_takes_its_first_mode_at_once() {
         let mut s = ToolState::default();
         s.set_tool(ToolKind::Walls);
-        assert_eq!(s.mode(), Mode::WallRect);
+        assert_eq!(s.mode(), Mode::WallFreehand);
         s.set_tool(ToolKind::Terrain);
         assert_eq!(s.mode(), Mode::TerrainBrush);
     }
@@ -808,7 +808,7 @@ mod tests {
         assert!(Mode::TerrainBrush.uses_brush());
         assert!(Mode::FogBrush.uses_brush());
         assert!(Mode::WallRemove.uses_brush());
-        assert!(!Mode::WallRect.uses_brush());
+        assert!(!Mode::WallFreehand.uses_brush());
         assert!(!Mode::Door.uses_brush());
         assert!(!Mode::FogRoom.uses_brush());
         assert!(!Mode::PropPlace.uses_brush());

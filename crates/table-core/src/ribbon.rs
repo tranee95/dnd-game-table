@@ -516,7 +516,9 @@ mod tests {
                 expected.extend(
                     tool.modes()
                         .iter()
-                        .filter(|m| !matches!(m, Mode::WallRoom | Mode::WallRect | Mode::WallLine))
+                        .filter(|m| {
+                            !matches!(m, Mode::WallRoom | Mode::WallFreehand | Mode::WallLine)
+                        })
                         .map(|&m| (Some(Command::SetMode(m)), Face::Icon(m.spec().icon))),
                 );
                 match mode {

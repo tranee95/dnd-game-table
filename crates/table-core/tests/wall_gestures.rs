@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used)]
 use table_core::{
     calibration::Calibration,
-    construction::{WallEvent, WallShape},
+    construction::{WallControl, WallEvent, WallShape},
     grid::{CellPos, GridSize},
     menu::Command,
     scene::{Cell, CellKind, Scene, ThemeId, WallPath},
@@ -86,8 +86,9 @@ fn room_preview_is_exact_and_release_makes_one_edit() {
 }
 
 #[test]
-fn round_room_and_outline_are_separate_and_keep_their_choices() {
-    let mut s = game(Mode::WallRect);
+fn floor_checkbox_switches_between_round_room_and_outline() {
+    let mut s = game(Mode::WallRoom);
+    s.wall_control(WallControl::Floor);
     s.set_wall_shape(WallShape::Circle);
     drag(&mut s, (7, 7), (10, 11));
     assert_eq!(s.scene.cell(P(7, 7)).unwrap().kind, CellKind::Void);
@@ -98,7 +99,7 @@ fn round_room_and_outline_are_separate_and_keep_their_choices() {
             radius: 5
         }
     );
-    s.apply(None, Command::SetMode(Mode::WallRoom));
+    s.wall_control(WallControl::Floor);
     drag(&mut s, (7, 7), (12, 7));
     assert_eq!(s.scene.cell(P(7, 7)).unwrap().kind, CellKind::Floor);
     assert_eq!(s.scene.cell(P(2, 2)).unwrap().kind, CellKind::Void);
@@ -190,7 +191,6 @@ fn invalid_endpoint_cannot_commit_last_good_preview() {
 
 #[test]
 fn context_row_and_floor_choice_follow_room_mode() {
-    use table_core::construction::WallControl;
     let mut s = game(Mode::WallRoom);
     let buttons = s.wall_controls(800.0, 90.0);
     assert!(
@@ -257,7 +257,6 @@ fn changing_only_the_finish_redraws_both_maps_without_relighting() {
 
 #[test]
 fn wall_remove_and_railings_still_offer_a_way_back_to_drawing() {
-    use table_core::construction::WallControl;
     for mode in [
         Mode::WallRemove,
         Mode::WoodRail,
@@ -267,9 +266,10 @@ fn wall_remove_and_railings_still_offer_a_way_back_to_drawing() {
         let mut s = game(mode);
         let buttons = s.wall_controls(860.0, 0.0);
         assert_eq!(buttons.len(), 3);
-        for m in [Mode::WallRoom, Mode::WallRect, Mode::WallLine] {
-            assert!(buttons.iter().any(|b| b.action == WallControl::Mode(m)));
-        }
+        assert_eq!(
+            buttons.iter().map(|b| b.action).collect::<Vec<_>>(),
+            [Mode::WallFreehand, Mode::WallLine, Mode::WallRoom].map(WallControl::Mode)
+        );
         s.wall_control(WallControl::Mode(Mode::WallRoom));
         assert_eq!(s.tools.mode(), Mode::WallRoom);
     }
@@ -312,8 +312,11 @@ fn preview_texture_source_matches_the_final_floor_without_changing_the_original(
 
 #[test]
 fn shift_moves_the_whole_preview_then_resumes_sizing_from_the_new_center() {
-    for mode in [Mode::WallRoom, Mode::WallRect] {
-        let mut s = game(mode);
+    for floor in [true, false] {
+        let mut s = game(Mode::WallRoom);
+        if !floor {
+            s.wall_control(WallControl::Floor);
+        }
         s.set_wall_shape(WallShape::Circle);
         let original = s.scene.clone();
         s.wall_event(WallEvent::Press((5, 6)), None);
@@ -387,7 +390,8 @@ fn move_a_placed_room_repeatedly_restores_terrain_and_undo_one_step_at_a_time() 
 
 #[test]
 fn moving_an_outline_leaves_contents_and_cancel_or_blocked_move_is_a_noop() {
-    let mut s = game(Mode::WallRect);
+    let mut s = game(Mode::WallRoom);
+    s.wall_control(WallControl::Floor);
     s.set_wall_shape(WallShape::Circle);
     s.scene
         .set_cell(
@@ -426,4 +430,91 @@ fn moving_an_outline_leaves_contents_and_cancel_or_blocked_move_is_a_noop() {
     assert!(s.circle_handle(P(5, 5)));
     table_core::edit::remove_walls(&mut s.scene, &[P(8, 5)]);
     assert!(!s.circle_handle(P(5, 5)));
+}
+
+#[test]
+fn freehand_follows_the_entire_stroke_without_filling_or_committing_early() {
+    let mut s = game(Mode::WallFreehand);
+    s.set_wall_shape(WallShape::Circle);
+    assert!(!s.drawing_circle());
+    let before = s.scene.clone();
+    s.wall_event(WallEvent::Press((8, 6)), None);
+    for p in [(8, 2), (3, 2), (3, 6), (5, 6), (3, 6)] {
+        s.wall_event(WallEvent::Move(p), None);
+    }
+    assert_eq!(s.scene, before);
+    let draft = s.construction_preview().unwrap();
+    assert_eq!(draft.changes.len(), 16);
+    assert!(draft.changes.iter().all(|c| c.cell.kind == CellKind::Wall));
+    s.wall_event(WallEvent::Release((4, 7)), None);
+    for p in [P(8, 4), P(5, 2), P(3, 5), P(5, 6), P(4, 7)] {
+        assert_eq!(s.scene.cell(p).unwrap().kind, CellKind::Wall);
+        assert!(s.scene.wall_geometry()[&p].rounded);
+    }
+    assert_eq!(s.scene.cell(P(6, 4)).unwrap().kind, CellKind::Void);
+    assert!(!s.wall_active());
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, before);
+}
+
+#[test]
+fn freehand_cancellation_conflicts_and_a_single_click_are_atomic() {
+    let mut s = game(Mode::WallFreehand);
+    s.scene
+        .set_cell(
+            P(6, 2),
+            Cell {
+                kind: CellKind::Window,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    let before = s.scene.clone();
+    s.wall_event(WallEvent::Press((2, 2)), None);
+    s.wall_event(WallEvent::Move((8, 2)), None);
+    s.wall_event(WallEvent::Move((8, 5)), None);
+    assert_eq!(s.wall_conflict(), Some(P(6, 2)));
+    s.wall_event(WallEvent::Release((8, 5)), None);
+    assert_eq!(s.scene, before);
+    s.wall_event(WallEvent::Press((2, 2)), None);
+    s.wall_event(WallEvent::Move((-2, 3)), None);
+    s.cancel_wall_gesture();
+    s.wall_event(WallEvent::Release((-2, 3)), None);
+    assert_eq!(s.scene, before);
+    drag(&mut s, (4, 4), (4, 4));
+    assert_eq!(s.scene.cell(P(4, 4)).unwrap().kind, CellKind::Wall);
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, before);
+}
+
+#[test]
+fn room_remembers_floor_choice_and_preserves_existing_floor_when_unchecked() {
+    let mut s = game(Mode::WallRoom);
+    let inside = Cell {
+        kind: CellKind::Floor,
+        theme: ThemeId(1),
+        look: 3,
+    };
+    s.scene.set_cell(P(4, 4), inside).unwrap();
+    let floor_selected = |s: &Session| {
+        s.wall_controls(900.0, 0.0)
+            .into_iter()
+            .find(|b| b.action == WallControl::Floor)
+            .map(|b| b.selected)
+    };
+    assert_eq!(floor_selected(&s), Some(true));
+    s.wall_control(WallControl::Floor);
+    s.wall_control(WallControl::Mode(Mode::WallFreehand));
+    assert_eq!(floor_selected(&s), None);
+    assert!(
+        !s.wall_controls(900.0, 0.0)
+            .iter()
+            .any(|b| matches!(b.action, WallControl::Shape(_)))
+    );
+    s.wall_control(WallControl::Mode(Mode::WallRoom));
+    assert_eq!(floor_selected(&s), Some(false));
+    drag(&mut s, (2, 2), (6, 6));
+    assert_eq!(s.scene.cell(P(4, 4)), Some(inside));
+    assert_eq!(s.scene.cell(P(3, 3)).unwrap().kind, CellKind::Void);
+    assert_eq!(s.scene.cell(P(2, 4)).unwrap().kind, CellKind::Wall);
 }
