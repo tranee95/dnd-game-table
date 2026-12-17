@@ -9,6 +9,34 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Point = (i64, i64);
 
+// An unfinished corridor is still reachable from outside. Keep its lanes
+// open when the next segment turns across them, including on paved maps.
+#[derive(Debug, Default)]
+pub(super) struct Passage {
+    // The first opening can expose an entire room to the exterior flood.
+    // Keep its original enclosure for this gesture. Scene shares floor data.
+    original: Option<Box<Scene>>,
+    shift: Point,
+    lanes: BTreeSet<Point>,
+    pub(super) pending: Vec<Point>,
+}
+
+impl Passage {
+    pub(super) fn advance(mut self, growth: super::Growth) -> Self {
+        self.lanes.extend(self.pending.drain(..));
+        if growth.shift_x != 0 || growth.shift_y != 0 {
+            self.shift.0 += i64::from(growth.shift_x);
+            self.shift.1 += i64::from(growth.shift_y);
+            self.lanes = self
+                .lanes
+                .into_iter()
+                .map(|(x, y)| (x + i64::from(growth.shift_x), y + i64::from(growth.shift_y)))
+                .collect();
+        }
+        self
+    }
+}
+
 pub(super) fn segment(
     a: Point,
     b: Point,
@@ -152,12 +180,16 @@ impl Construction {
         mut self,
         scene: &Scene,
         origin: Point,
+        path: &mut Passage,
     ) -> Result<Draft, ConstructionError> {
-        // Existing flooring remains continuous through bends and inside rooms.
-        // Only the free lanes cut through a wall. Side walls occupy bare ground.
+        path.pending.clear();
         for c in &self.changes {
-            if c.cell.kind == CellKind::Floor
-                && let Some(p) = position(world(origin, c.pos))
+            if c.cell.kind != CellKind::Floor {
+                continue;
+            }
+            let point = world(origin, c.pos);
+            path.pending.push(point);
+            if let Some(p) = position(point)
                 && scene.cell(p).is_some()
                 && (scene.object_at(p).is_some()
                     || scene.stair_at(scene.landing(p)).is_some()
@@ -166,14 +198,21 @@ impl Construction {
                 return Err(ConstructionError::Conflict(p));
             }
         }
+        let original = path.original.get_or_insert_with(|| Box::new(scene.clone()));
         self.changes.retain(|c| {
-            let Some(old) = position(world(origin, c.pos)).and_then(|p| scene.cell(p)) else {
+            let point = world(origin, c.pos);
+            let Some(old) = position(point).and_then(|p| scene.cell(p)) else {
                 return true;
             };
+            let initial = position((point.0 - path.shift.0, point.1 - path.shift.1));
+            // A painted road is a Floor too. Replace it along the passage,
+            // but leave room finishes intact and never box in an interior.
             if c.cell.kind == CellKind::Wall {
-                old.kind == CellKind::Void
+                matches!(old.kind, CellKind::Void | CellKind::Floor)
+                    && !path.lanes.contains(&point)
+                    && !initial.is_some_and(|p| original.enclosed_space(p))
             } else {
-                old.kind != CellKind::Floor
+                !initial.is_some_and(|p| original.enclosed_floor(p))
             }
         });
         self.draft(scene, origin)

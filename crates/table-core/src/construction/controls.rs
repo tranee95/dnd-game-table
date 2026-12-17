@@ -1,10 +1,6 @@
 //! One row for wall tools. The same rectangles drive picking and drawing.
 use super::{RoomKind, RoomOperation, Session, WallShape};
-use crate::{
-    menu::Command,
-    toolbar::{Rect, label_width},
-    tools::Mode,
-};
+use crate::{menu::Command, toolbar::Rect, tools::Mode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WallControl {
@@ -18,12 +14,14 @@ pub enum WallControl {
     Sides(u8),
     Roughness(u8),
     Floor,
+    RemoveDividers,
     Round,
 }
 
 #[derive(Debug)]
 pub struct WallButton {
     pub action: WallControl,
+    pub symbol: Option<&'static str>,
     pub label: &'static str,
     pub selected: bool,
     pub rect: Rect,
@@ -74,6 +72,14 @@ impl Session {
                 self.wall_gesture.roughness = n.min(6);
             }
             WallControl::Floor => self.toggle_room_floor(),
+            WallControl::RemoveDividers => {
+                self.cancel_wall_gesture();
+                self.wall_gesture.operation = if self.room_operation() == RoomOperation::Merge {
+                    RoomOperation::Build
+                } else {
+                    RoomOperation::Merge
+                };
+            }
             WallControl::Round => self.toggle_wall_rounding(),
         }
     }
@@ -87,181 +93,272 @@ impl Session {
             return Vec::new();
         }
         let mode = self.tools.mode();
-        let compact = width < 1190.0 || mode == Mode::WallRoom && width < 1750.;
         let mut x = 10.0;
         let mut buttons = Vec::new();
-        let mut button = |action, label: &'static str, selected, gap: f32| {
-            x += gap;
-            let w = label_width(label, 13.0)
-                + if matches!(action, WallControl::Round | WallControl::Floor) {
-                    18.0
-                } else {
-                    0.0
-                };
-            buttons.push(WallButton {
-                action,
-                label,
-                selected,
-                rect: Rect {
-                    x,
-                    y: top + 3.0,
-                    w,
-                    h: 26.0,
-                },
-            });
-            x += w + 4.0;
-        };
+        let mut button =
+            |action, label: &'static str, symbol: Option<&'static str>, selected, gap: f32| {
+                x += gap;
+                let w = if symbol.is_some() { 28. } else { 32. };
+                buttons.push(WallButton {
+                    action,
+                    label,
+                    symbol,
+                    selected,
+                    rect: Rect {
+                        x,
+                        y: top + 3.,
+                        w,
+                        h: 26.,
+                    },
+                });
+                x += w + 3.0;
+            };
+        let digits = [
+            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
+        ];
         if doors {
             use crate::walls::WallAxis::{Horizontal, Vertical};
-            for (axis, label) in [
-                (None, crate::tr!("Авто", "Auto")),
-                (Some(Horizontal), crate::tr!("По горизонтали", "Horizontal")),
-                (Some(Vertical), crate::tr!("По вертикали", "Vertical")),
+            for (axis, hint) in [
+                (
+                    None,
+                    crate::tr!(
+                        "Авто · подобрать направление проёма по стене",
+                        "Auto · fit the opening to the wall"
+                    ),
+                ),
+                (
+                    Some(Horizontal),
+                    crate::tr!(
+                        "Горизонтальный проём · проход сверху вниз",
+                        "Horizontal opening · cross from top to bottom"
+                    ),
+                ),
+                (
+                    Some(Vertical),
+                    crate::tr!(
+                        "Вертикальный проём · проход слева направо",
+                        "Vertical opening · cross from left to right"
+                    ),
+                ),
             ] {
                 button(
                     WallControl::Axis(axis),
-                    label,
+                    hint,
+                    None,
                     !self.tools.restore_opening && self.tools.opening_axis == axis,
-                    0.0,
+                    0.,
                 );
             }
             button(
                 WallControl::Restore,
-                crate::tr!("Снять проём", "Restore wall"),
+                crate::tr!(
+                    "Снять проём · восстановить исходную стену",
+                    "Remove opening · restore the original wall"
+                ),
+                None,
                 self.tools.restore_opening,
-                12.0,
+                12.,
             );
         } else {
             if !terrain {
-                for (m, name) in [
+                for (m, hint) in [
                     (
                         Mode::WallFreehand,
-                        if width < 1200. {
-                            crate::tr!("От руки", "Freehand")
-                        } else {
-                            Mode::WallFreehand.name()
-                        },
+                        crate::tr!(
+                            "Произвольная стена · ведите мышью с зажатой ЛКМ",
+                            "Freehand wall · hold and drag to draw"
+                        ),
                     ),
-                    (Mode::WallLine, crate::tr!("Линия", "Line")),
-                    (Mode::WallRoom, Mode::WallRoom.name()),
-                    (Mode::WallCorridor, Mode::WallCorridor.name()),
+                    (
+                        Mode::WallLine,
+                        crate::tr!(
+                            "Линия · соединяйте точки прямыми стенами",
+                            "Line · join points with straight walls"
+                        ),
+                    ),
+                    (
+                        Mode::WallRoom,
+                        crate::tr!(
+                            "Комната · выберите форму и нарисуйте помещение",
+                            "Room · select a shape and draw a room"
+                        ),
+                    ),
+                    (
+                        Mode::WallCorridor,
+                        crate::tr!(
+                            "Коридор · соединить комнаты проходом с боковыми стенами",
+                            "Corridor · connect rooms with a walled passage"
+                        ),
+                    ),
                 ] {
-                    button(WallControl::Mode(m), name, mode == m, 0.0);
+                    button(WallControl::Mode(m), hint, None, mode == m, 0.);
                 }
             }
             if matches!(mode, Mode::WallRoom | Mode::WallCorridor) {
-                for (kind, label) in [
-                    (RoomKind::Building, crate::tr!("Строение", "Building")),
-                    (RoomKind::Natural, crate::tr!("Природное", "Natural")),
-                ] {
-                    button(
-                        WallControl::Kind(kind),
-                        label,
-                        kind == self.room_kind(),
-                        if kind == RoomKind::Building { 12. } else { 0. },
-                    );
-                }
+                button(
+                    WallControl::Kind(RoomKind::Building),
+                    crate::tr!(
+                        "Строение · обычные стены и крыша",
+                        "Building · use walls and roofing"
+                    ),
+                    None,
+                    self.room_kind() == RoomKind::Building,
+                    12.,
+                );
+                button(
+                    WallControl::Kind(RoomKind::Natural),
+                    crate::tr!(
+                        "Природное · скальные стены и природное покрытие",
+                        "Natural · use rock walls and natural cover"
+                    ),
+                    None,
+                    self.room_kind() == RoomKind::Natural,
+                    0.,
+                );
             }
             if mode == Mode::WallCorridor {
-                let w = self.wall_gesture.width;
-                for (n, label) in [
-                    (1, crate::tr!("Ширина 1", "Width 1")),
-                    (2, "2"),
-                    (3, "3"),
-                    (4, "4"),
-                    (5, "5"),
-                ] {
+                for n in 1..=5 {
                     button(
                         WallControl::Width(n),
-                        label,
-                        w == n,
+                        crate::tr!(
+                            "Ширина прохода в клетках без учёта стен",
+                            "Passage width in cells, excluding walls"
+                        ),
+                        Some(digits[usize::from(n)]),
+                        self.wall_gesture.width == n,
                         if n == 1 { 12. } else { 0. },
                     );
                 }
             }
             if mode == Mode::WallRoom || terrain {
-                for (shape, name, gap) in [
+                let drawing = mode == Mode::WallRoom || mode == Mode::TerrainRect;
+                for (shape, hint) in [
                     (
                         WallShape::Rectangle,
-                        if compact {
-                            crate::tr!("Прям.", "Rect")
-                        } else {
-                            crate::tr!("Прямоугольник", "Rectangle")
-                        },
-                        12.0,
+                        crate::tr!(
+                            "Прямоугольник · тяните от угла к углу",
+                            "Rectangle · drag between opposite corners"
+                        ),
                     ),
-                    (WallShape::Circle, crate::tr!("Круг", "Circle"), 0.0),
-                    (WallShape::Ellipse, crate::tr!("Эллипс", "Ellipse"), 0.0),
+                    (
+                        WallShape::Circle,
+                        crate::tr!(
+                            "Круг · тяните от центра к краю",
+                            "Circle · drag from center to rim"
+                        ),
+                    ),
+                    (
+                        WallShape::Ellipse,
+                        crate::tr!(
+                            "Эллипс · растяните рамку по диагонали",
+                            "Ellipse · drag across the bounding box"
+                        ),
+                    ),
                     (
                         WallShape::Polygon,
-                        if compact {
-                            crate::tr!("Многоуг.", "Polygon")
-                        } else {
-                            crate::tr!("Многоугольник", "Polygon")
-                        },
-                        0.0,
+                        crate::tr!(
+                            "Многоугольник · тяните от центра к вершине",
+                            "Polygon · drag from center to vertex"
+                        ),
                     ),
-                    (WallShape::Points, crate::tr!("По точкам", "By points"), 0.0),
-                    (WallShape::Cave, crate::tr!("Пещера", "Cave"), 0.0),
+                    (
+                        WallShape::Points,
+                        crate::tr!(
+                            "По точкам · замкните контур на первой точке",
+                            "By points · click the first point to close the shape"
+                        ),
+                    ),
+                    (
+                        WallShape::Cave,
+                        crate::tr!(
+                            "Пещера · нарисовать область с неровным краем",
+                            "Cave · draw a region with an irregular edge"
+                        ),
+                    ),
                 ] {
                     button(
                         WallControl::Shape(shape),
-                        name,
-                        self.wall_shape() == shape && (!terrain || mode == Mode::TerrainRect),
-                        gap,
+                        hint,
+                        None,
+                        drawing && self.wall_shape() == shape,
+                        if shape == WallShape::Rectangle {
+                            12.
+                        } else {
+                            0.
+                        },
                     );
                 }
-                if mode == Mode::WallRoom || mode == Mode::TerrainRect {
-                    let digits = [
-                        "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12",
-                    ];
-                    if self.wall_shape() == WallShape::Polygon {
-                        let n = self.wall_gesture.sides;
-                        button(
-                            WallControl::Sides(n - 1),
-                            crate::tr!("Сторон −", "Sides −"),
-                            false,
-                            10.,
-                        );
-                        button(WallControl::Sides(n), digits[n as usize], true, 0.);
-                        button(WallControl::Sides(n + 1), "+", false, 0.);
-                    } else if self.wall_shape() == WallShape::Cave {
-                        let n = self.wall_gesture.roughness;
-                        button(
-                            WallControl::Roughness(n.saturating_sub(1)),
-                            crate::tr!("Неровность −", "Roughness −"),
-                            false,
-                            10.,
-                        );
-                        button(WallControl::Roughness(n), digits[n as usize], true, 0.);
-                        button(WallControl::Roughness(n + 1), "+", false, 0.);
-                    }
+                if drawing && self.wall_shape() == WallShape::Polygon {
+                    let n = self.wall_gesture.sides;
+                    button(
+                        WallControl::Sides(n - 1),
+                        crate::tr!("Уменьшить число сторон", "Decrease side count"),
+                        Some("−"),
+                        false,
+                        12.,
+                    );
+                    button(
+                        WallControl::Sides(n),
+                        crate::tr!("Число сторон многоугольника", "Polygon side count"),
+                        Some(digits[usize::from(n)]),
+                        true,
+                        0.,
+                    );
+                    button(
+                        WallControl::Sides(n + 1),
+                        crate::tr!("Увеличить число сторон", "Increase side count"),
+                        Some("+"),
+                        false,
+                        0.,
+                    );
+                } else if drawing && self.wall_shape() == WallShape::Cave {
+                    let n = self.wall_gesture.roughness;
+                    button(
+                        WallControl::Roughness(n.saturating_sub(1)),
+                        crate::tr!("Сделать края пещеры ровнее", "Smooth the cave outline"),
+                        Some("−"),
+                        false,
+                        12.,
+                    );
+                    button(
+                        WallControl::Roughness(n),
+                        crate::tr!("Неровность краёв пещеры", "Cave roughness"),
+                        Some(digits[usize::from(n)]),
+                        true,
+                        0.,
+                    );
+                    button(
+                        WallControl::Roughness(n + 1),
+                        crate::tr!(
+                            "Сделать края пещеры неровнее",
+                            "Make the cave outline rougher"
+                        ),
+                        Some("+"),
+                        false,
+                        0.,
+                    );
                 }
             }
             if mode == Mode::WallRoom {
-                for (op, label) in [
-                    (RoomOperation::Build, crate::tr!("Построить", "Build")),
-                    (RoomOperation::Merge, crate::tr!("Объединить", "Merge")),
-                    (RoomOperation::Subtract, crate::tr!("Вычесть", "Subtract")),
-                ] {
-                    button(
-                        WallControl::Operation(op),
-                        label,
-                        self.room_operation() == op,
-                        if op == RoomOperation::Build { 12. } else { 0. },
-                    );
-                }
-            }
-            if mode == Mode::WallRoom && self.room_operation() == RoomOperation::Build {
                 button(
                     WallControl::Floor,
-                    if compact {
-                        crate::tr!("Пол", "Floor")
-                    } else {
-                        crate::tr!("Создать пол", "Add floor")
-                    },
+                    crate::tr!(
+                        "Создать пол · заполнить комнату при рисовании",
+                        "Add floor · fill the room while drawing"
+                    ),
+                    None,
                     self.creating_room_floor(),
-                    12.0,
+                    12.,
+                );
+                button(
+                    WallControl::RemoveDividers,
+                    crate::tr!(
+                        "Убирать стены при пересечении",
+                        "Remove walls where rooms overlap"
+                    ),
+                    None,
+                    self.room_operation() == RoomOperation::Merge,
+                    0.,
                 );
             }
             if self.building_walls()
@@ -273,13 +370,13 @@ impl Session {
             {
                 button(
                     WallControl::Round,
-                    if compact {
-                        crate::tr!("Скруглять", "Round")
-                    } else {
-                        crate::tr!("Скруглять углы", "Round corners")
-                    },
+                    crate::tr!(
+                        "Скруглять углы · переключить между плавными и острыми углами",
+                        "Round corners · switch between curved and sharp corners"
+                    ),
+                    None,
                     self.wall_rounded(),
-                    12.0,
+                    12.,
                 );
             }
         }

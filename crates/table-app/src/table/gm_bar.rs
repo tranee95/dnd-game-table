@@ -2,6 +2,8 @@
 //! button lies comes from `table-core`; this draws them, with icons from the icon pack and texture
 //! swatches, opens a menu's list under its title and passes a pressed button's command on.
 
+mod drawing_icons;
+
 use std::collections::HashMap;
 
 use bevy::asset::RenderAssetUsages;
@@ -106,7 +108,7 @@ enum Hover {
     Floor(Command),
     Title(usize),
     Button(usize),
-    Wall(WallControl),
+    Wall(usize, WallControl),
 }
 
 #[derive(Resource, Default)]
@@ -120,50 +122,63 @@ pub(super) struct GmBar {
 
 /// The ribbon's icons as pictures, made once at start.
 #[derive(Resource)]
-pub(super) struct Icons(HashMap<Icon, Handle<Image>>);
+pub(super) struct Icons(
+    HashMap<Icon, Handle<Image>>,
+    Vec<(WallControl, Handle<Image>)>,
+);
 
 /// Renders each icon's SVG from the icon pack into a picture: white where drawn, so a
 /// sprite's colour tints it. An icon whose file is missing is simply not drawn.
 pub(super) fn make_icons(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let mut map = HashMap::new();
+    let mut drawing = Vec::new();
+    for &(action, path) in drawing_icons::STROKES {
+        match drawing_icons::render(path) {
+            Ok(pixels) => drawing.push((action, images.add(icon_image(pixels)))),
+            Err(e) => warn!("drawing icon {action:?}: {e}"),
+        }
+    }
     let Some(dir) = find_dir(ICON_PACK, "CREDITS.md") else {
         warn!("icon pack {ICON_PACK} not found, the ribbon shows no icons");
-        commands.insert_resource(Icons(map));
+        commands.insert_resource(Icons(map, drawing));
         return;
     };
     for icon in Icon::ALL {
         let path = dir.join("icons").join(icon_file(icon));
-        match render_svg(&path, ICON_RENDER) {
+        match std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|data| render_svg(&data, ICON_RENDER))
+        {
             Ok(pixels) => {
-                let mut image = Image::new(
-                    Extent3d {
-                        width: ICON_RENDER,
-                        height: ICON_RENDER,
-                        depth_or_array_layers: 1,
-                    },
-                    TextureDimension::D2,
-                    pixels,
-                    TextureFormat::Rgba8UnormSrgb,
-                    RenderAssetUsages::RENDER_WORLD,
-                );
-                image.sampler = ImageSampler::linear();
-                map.insert(icon, images.add(image));
+                map.insert(icon, images.add(icon_image(pixels)));
             }
             Err(e) => warn!("icon {icon:?}: {e}"),
         }
     }
-    commands.insert_resource(Icons(map));
+    commands.insert_resource(Icons(map, drawing));
 }
 
-/// The SVG at `path` drawn `side` pixels square, as straight (not premultiplied) RGBA.
-fn render_svg(path: &std::path::Path, side: u32) -> Result<Vec<u8>, String> {
+fn icon_image(pixels: Vec<u8>) -> Image {
+    let mut image = Image::new(
+        Extent3d {
+            width: ICON_RENDER,
+            height: ICON_RENDER,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    );
+    image.sampler = ImageSampler::linear();
+    image
+}
+
+fn render_svg(data: &[u8], side: u32) -> Result<Vec<u8>, String> {
     use resvg::{tiny_skia, usvg};
-    let name = path.display();
-    let data = std::fs::read(path).map_err(|e| format!("{name}: {e}"))?;
-    let tree = usvg::Tree::from_data(&data, &usvg::Options::default())
-        .map_err(|e| format!("{name}: {e}"))?;
+    let tree = usvg::Tree::from_data(data, &usvg::Options::default()).map_err(|e| e.to_string())?;
     let mut pixmap =
-        tiny_skia::Pixmap::new(side, side).ok_or_else(|| format!("{name}: empty picture"))?;
+        tiny_skia::Pixmap::new(side, side).ok_or_else(|| "empty picture".to_owned())?;
     let view = tree.size();
     #[allow(clippy::cast_precision_loss)]
     let scale = side as f32 / view.width().max(view.height());
@@ -196,11 +211,15 @@ pub(super) fn handle_bar(
     mut table: ResMut<Table>,
     mut menu: ResMut<GmMenu>,
     mut bar: ResMut<GmBar>,
+    #[cfg(debug_assertions)] capture: Option<Res<super::wall_capture::Capture>>,
 ) {
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    let Some(cursor) = window.cursor_position() else {
+    let cursor = window.cursor_position();
+    #[cfg(debug_assertions)]
+    let cursor = capture.as_ref().map_or(cursor, |script| script.0);
+    let Some(cursor) = cursor else {
         bar.hover = None;
         return;
     };
@@ -237,8 +256,9 @@ pub(super) fn handle_bar(
             .session
             .wall_controls(window.width(), bars_bottom(window.width()) - CONTEXT_HEIGHT)
             .iter()
-            .find(|b| b.rect.contains(cursor.x, cursor.y))
-            .map(|b| Hover::Wall(b.action))
+            .enumerate()
+            .find(|(_, b)| b.rect.contains(cursor.x, cursor.y))
+            .map(|(i, b)| Hover::Wall(i, b.action))
     });
     let hover = hover.or_else(|| {
         table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y).map(Hover::Floor)
@@ -251,7 +271,7 @@ pub(super) fn handle_bar(
         return;
     }
     match hover {
-        Some(Hover::Wall(action)) => {
+        Some(Hover::Wall(_, action)) => {
             table.session.wall_control(action);
             if table.session.room_kind() == table_core::construction::RoomKind::Natural
                 && let Some(pack) = pack.as_deref()
@@ -420,64 +440,60 @@ pub(super) fn redraw_bar(
         Z_BAR,
     );
     let mut next = GM_MARGIN;
-    for b in controls {
+    for (i, b) in controls.iter().enumerate() {
         let r = b.rect;
-        let hovered = bar.hover == Some(Hover::Wall(b.action));
-        let checkbox = matches!(b.action, WallControl::Round | WallControl::Floor);
-        let color = if b.selected && !checkbox {
-            BUTTON_ON
-        } else if hovered {
-            BUTTON_HOVER
-        } else {
-            BUTTON
-        };
-        rect(&mut commands, r, color, Z_BAR + 0.1);
-        if checkbox {
+        let hovered = bar.hover == Some(Hover::Wall(i, b.action));
+        if i > 0 && r.x - (controls[i - 1].rect.x + controls[i - 1].rect.w) > 7. {
             rect(
                 &mut commands,
                 Rect {
-                    x: r.x + 7.0,
-                    y: r.y + 6.0,
-                    w: 14.0,
-                    h: 14.0,
+                    x: r.x - 8.,
+                    y: r.y + 4.,
+                    w: 1.,
+                    h: r.h - 8.,
                 },
-                if b.selected { LIT } else { KEY },
-                Z_BAR + 0.15,
+                EDGE,
+                Z_BAR + 0.1,
             );
-            rect(
-                &mut commands,
-                Rect {
-                    x: r.x + 8.0,
-                    y: r.y + 7.0,
-                    w: 12.0,
-                    h: 12.0,
-                },
-                MENU_BACK,
-                Z_BAR + 0.16,
-            );
-            if b.selected {
-                text(
-                    &mut commands,
-                    "✓",
-                    r.x + 14.0,
-                    r.y + 13.0,
-                    14.0,
-                    LIT,
-                    Anchor::CENTER,
-                );
-            }
         }
-        let pad = if checkbox { 18.0 } else { 0.0 };
-        let font = (13.0 * (r.w - pad) / label_width(b.label, 13.0)).clamp(7.0, 13.0);
-        text(
-            &mut commands,
-            b.label,
-            r.x + r.w.midpoint(pad),
-            r.y + r.h / 2.0,
-            font,
-            LABEL,
-            Anchor::CENTER,
-        );
+        if hovered || b.selected {
+            rect(
+                &mut commands,
+                r,
+                if b.selected { BUTTON_ON } else { BUTTON_HOVER },
+                Z_BAR + 0.1,
+            );
+        }
+        let x = r.x + r.w / 2.;
+        let y = r.y + r.h / 2.;
+        let ink = if b.selected {
+            ICON_INK
+        } else if hovered {
+            LIT
+        } else {
+            LABEL
+        };
+        if let Some(symbol) = b.symbol {
+            text(&mut commands, symbol, x, y, 15., ink, Anchor::CENTER);
+        } else if let Some((_, image)) = icons
+            .as_ref()
+            .and_then(|icons| icons.1.iter().find(|(a, _)| *a == b.action))
+        {
+            let at = to_world(x, y);
+            if b.action == WallControl::RemoveDividers && b.selected {
+                text(&mut commands, "✓", x, y, 13., ICON_LIT, Anchor::CENTER);
+            }
+            commands.spawn((
+                BarPart,
+                Sprite {
+                    image: image.clone(),
+                    color: ink,
+                    custom_size: Some(Vec2::splat(r.w.min(22.))),
+                    ..default()
+                },
+                Transform::from_xyz(at.x, at.y, Z_BAR + 0.2),
+            ));
+        }
         next = r.x + r.w + 16.0;
     }
     let hint = if table.session.tools.tool() == table_core::tools::ToolKind::Doors {
@@ -773,6 +789,10 @@ pub(super) fn redraw_bar(
     }
     // The hint of the button under the mouse, just below it.
     let hinted = match bar.hover {
+        Some(Hover::Wall(i, action)) => controls
+            .get(i)
+            .filter(|b| b.action == action)
+            .map(|b| (b.label, b.rect)),
         Some(Hover::Button(i)) => buttons
             .get(i)
             .filter(|b| !b.hint.is_empty())

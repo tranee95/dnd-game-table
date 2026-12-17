@@ -43,6 +43,7 @@ pub(crate) struct WallGesture {
     pub(super) operation: RoomOperation,
     pub(super) width: u8,
     previous: Option<Point>,
+    passage: super::corridor::Passage,
     rounded: bool,
     trail: Vec<Point>,
     start: Option<Point>,
@@ -64,9 +65,10 @@ impl Default for WallGesture {
             sides: 6,
             roughness: 3,
             floor: true,
-            operation: RoomOperation::Build,
+            operation: RoomOperation::Merge,
             width: 1,
             previous: None,
+            passage: super::corridor::Passage::default(),
             rounded: true,
             trail: Vec::new(),
             moving: None,
@@ -119,6 +121,16 @@ impl Session {
             .then_some(self.wall_gesture.start)
             .flatten()
     }
+
+    /// Full clear width, including unchanged room tiles, in pre-growth coordinates.
+    #[must_use]
+    pub fn corridor_preview_lanes(&self) -> &[(i64, i64)] {
+        if self.tools.mode() == Mode::WallCorridor && self.construction_preview().is_some() {
+            &self.wall_gesture.passage.pending
+        } else {
+            &[]
+        }
+    }
     #[must_use]
     pub const fn wall_active(&self) -> bool {
         self.wall_gesture.start.is_some()
@@ -148,11 +160,8 @@ impl Session {
     pub fn creating_room_floor(&self) -> bool {
         self.tools.mode() == Mode::WallCorridor
             || self.tools.mode() == Mode::WallRoom
-                && match self.room_operation() {
-                    RoomOperation::Build => self.wall_gesture.floor,
-                    RoomOperation::Merge => true,
-                    RoomOperation::Subtract => false,
-                }
+                && self.wall_gesture.floor
+                && self.room_operation() != RoomOperation::Subtract
     }
 
     #[must_use]
@@ -462,7 +471,11 @@ impl Session {
             self.wall_error(error);
             return None;
         }
+        let path = std::mem::take(&mut self.wall_gesture.passage);
         self.cancel_wall_gesture();
+        if passage {
+            self.wall_gesture.passage = path.advance(growth);
+        }
         if line {
             self.wall_gesture.previous = passage.then_some((
                 start.0 + i64::from(growth.shift_x),
@@ -584,7 +597,9 @@ impl Session {
             } else {
                 self.room_floor_material().0
             };
+            // A corridor has one floor material across all terrain themes.
             if theme.is_none()
+                && !(self.tools.mode() == Mode::WallCorridor && change.cell.kind == CellKind::Floor)
                 && let Ok(x) = u32::try_from(origin.0 + i64::from(change.pos.x))
                 && let Ok(y) = u32::try_from(origin.1 + i64::from(change.pos.y))
                 && let Some(cell) = self.scene.cell(CellPos::new(x, y))
@@ -611,9 +626,14 @@ impl Session {
         } else if matches!(self.tools.mode(), Mode::WallRoom | Mode::WallCorridor) {
             use std::fmt::Write;
             let mut draft = if self.tools.mode() == Mode::WallCorridor {
-                plan.passage(&self.scene, origin)?
+                plan.passage(&self.scene, origin, &mut self.wall_gesture.passage)?
             } else {
-                plan.room_draft(&self.scene, origin, self.room_operation(), floor)?
+                plan.room_draft(
+                    &self.scene,
+                    origin,
+                    self.room_operation(),
+                    self.creating_room_floor().then_some(floor),
+                )?
             };
             draft.cover_room(self.room_kind());
             if !draft.removed.is_empty() {

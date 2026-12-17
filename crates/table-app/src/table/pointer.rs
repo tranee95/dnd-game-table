@@ -204,6 +204,14 @@ pub(super) fn show_pointer(
                 look.cells.clear();
                 crate::tr!("Перетащите круг за центр", "Drag the circle by its center")
                     .clone_into(&mut look.tag);
+            } else if cell.is_some()
+                && table.session.tools.mode() == table_core::tools::Mode::WallCorridor
+            {
+                crate::tr!(
+                    "Коридор · укажите начало прохода",
+                    "Corridor · choose the start of the passage"
+                )
+                .clone_into(&mut look.tag);
             } else if cell.is_some() && table.session.drawing_circle() {
                 crate::tr!(
                     "Круг · тяните от центра к краю",

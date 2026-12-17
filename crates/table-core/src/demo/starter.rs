@@ -313,6 +313,10 @@ fn build_scene(plan: Plan, pack: &TexturePack) -> Result<Scene, String> {
         ),
     );
     gm.init_natural_materials(pack);
+    // Authored plans place doors in their shared walls after drawing rooms.
+    gm.wall_control(WallControl::Operation(
+        crate::construction::RoomOperation::Build,
+    ));
     for (i, level) in plan.levels.into_iter().enumerate() {
         let (ru, en) = &level.name;
         let name = crate::tr!(ru, en);
