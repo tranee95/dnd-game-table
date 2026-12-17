@@ -480,6 +480,9 @@ pub(super) fn redraw_bar(
             .and_then(|icons| icons.1.iter().find(|(a, _)| *a == b.action))
         {
             let at = to_world(x, y);
+            if b.action == WallControl::RemoveDividers && b.selected {
+                text(&mut commands, "✓", x, y, 13., ICON_LIT, Anchor::CENTER);
+            }
             commands.spawn((
                 BarPart,
                 Sprite {

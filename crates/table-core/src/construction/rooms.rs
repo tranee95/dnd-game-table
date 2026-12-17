@@ -145,19 +145,29 @@ impl Overlap<'_> {
                 .unwrap_or_default()
                 .kind
         };
-        let interior = |p| position(p).is_some_and(|q| self.scene.enclosed_floor(q));
+        let interior = |p| position(p).is_some_and(|q| self.scene.enclosed_space(q));
         let exposed = around.iter().any(|&p| {
             !self.inside.contains(&p)
                 && !self.edge.contains(&p)
                 && !kind(p).is_partition()
                 && !interior(p)
         });
-        !exposed
-            && around.iter().any(|&p| kind(p).is_partition())
-            && around
-                .iter()
-                .enumerate()
-                .any(|(i, &p)| interior(p) && self.inside.contains(&around[i ^ 1]))
+        if exposed || !around.iter().any(|&p| kind(p).is_partition()) {
+            return false;
+        }
+        // The old room can touch its outer corner only diagonally. Once
+        // completely engulfed that corner must not survive as a lone pillar.
+        if self.inside.contains(&(x, y))
+            && [-1, 1]
+                .into_iter()
+                .any(|dx| [-1, 1].into_iter().any(|dy| interior((x + dx, y + dy))))
+        {
+            return true;
+        }
+        around
+            .iter()
+            .enumerate()
+            .any(|(i, &p)| interior(p) && self.inside.contains(&around[i ^ 1]))
     }
 }
 
@@ -167,7 +177,7 @@ impl Construction {
         scene: &Scene,
         origin: Point,
         op: RoomOperation,
-        floor: Cell,
+        floor: Option<Cell>,
     ) -> Result<Draft, ConstructionError> {
         let overlap = (op == RoomOperation::Merge).then(|| {
             let (mut inside, mut edge) = (HashSet::new(), HashSet::new());
@@ -188,14 +198,22 @@ impl Construction {
         let mut kept = Vec::new();
         self.changes.retain_mut(|change| {
             let point = world(origin, change.pos);
-            let Some((p, old)) = position(point).and_then(|p| Some((p, scene.cell(p)?))) else {
-                return op != RoomOperation::Subtract;
-            };
             let rim = change.cell.kind == CellKind::Wall;
+            let Some((p, old)) = position(point).and_then(|p| Some((p, scene.cell(p)?))) else {
+                return op != RoomOperation::Subtract && (rim || floor.is_some());
+            };
             match (op, old.kind) {
                 // Keep an existing wall's path and material. A deliberate
                 // change to its corner style on the same path is allowed.
-                (RoomOperation::Build, CellKind::Wall) => {
+                (RoomOperation::Build | RoomOperation::Merge, CellKind::Wall) => {
+                    if overlap.as_ref().is_some_and(|area| area.divider(point)) {
+                        change.cell = floor.unwrap_or_default();
+                        change.detail = None;
+                        return true;
+                    }
+                    if !rim && op == RoomOperation::Merge {
+                        kept.push(p);
+                    }
                     rim && change.cell == old
                         && change
                             .detail
@@ -206,20 +224,14 @@ impl Construction {
                             })
                 }
                 (RoomOperation::Build, CellKind::Floor) => rim,
-                (RoomOperation::Merge, CellKind::Floor) => rim && !scene.enclosed_floor(p),
-                (RoomOperation::Subtract, CellKind::Void | CellKind::Wall) => false,
-                (RoomOperation::Merge, CellKind::Wall) => {
-                    if overlap.as_ref().is_some_and(|area| area.divider(point)) {
-                        change.cell = floor;
-                        change.detail = None;
-                        return true;
+                (RoomOperation::Merge, CellKind::Floor | CellKind::Void) => {
+                    if rim {
+                        !scene.enclosed_space(p)
+                    } else {
+                        old.kind == CellKind::Void && floor.is_some()
                     }
-                    if !rim {
-                        kept.push(p);
-                    }
-                    false
                 }
-
+                (RoomOperation::Subtract, CellKind::Void | CellKind::Wall) => false,
                 (RoomOperation::Subtract, CellKind::Floor) => {
                     if !rim {
                         change.cell = Cell::default();

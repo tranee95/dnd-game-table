@@ -222,7 +222,8 @@ impl Construction {
                     ..d
                 });
                 change.keep_arc(cell, existing);
-                if (cell.kind == CellKind::Wall && change.cell.kind == CellKind::Floor)
+                if (cell.kind == CellKind::Wall
+                    && matches!(change.cell.kind, CellKind::Floor | CellKind::Void))
                     || (cell.kind == CellKind::Floor && change.cell.kind == CellKind::Void)
                 {
                     removed.insert(change.pos);

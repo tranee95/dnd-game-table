@@ -52,6 +52,7 @@ pub(super) const STROKES: &[(C, &str)] = &[
         C::Floor,
         "M2 8 12 3 22 8 12 13Z M2 12 12 17 22 12 M2 16 12 21 22 16 M7 6 17 10 M7 10 17 6",
     ),
+    (C::RemoveDividers, "M2 3H15V9H22V21H9V15H2Z"),
     (
         C::Round,
         "M4 21V12Q4 4 12 4H21 M4 8V4H8 M10 20V16Q10 10 16 10H20",

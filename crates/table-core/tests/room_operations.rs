@@ -166,7 +166,13 @@ fn room_toolbar_keeps_the_floor_switch_and_leaves_connections_to_corridors() {
         }
     }
     s.wall_control(C::Shape(WallShape::Rectangle));
-    s.wall_control(C::Operation(Op::Build));
+    assert!(
+        s.wall_controls(900., 0.)
+            .iter()
+            .any(|b| b.action == C::RemoveDividers && b.selected)
+    );
+    s.wall_control(C::RemoveDividers);
+    assert_eq!(s.room_operation(), Op::Build);
     draw(&mut s, (2, 2), (10, 12));
     draw(&mut s, (10, 2), (18, 12));
     assert_eq!(kind(&s, 10, 7), Wall);

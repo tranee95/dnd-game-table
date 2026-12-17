@@ -280,7 +280,7 @@ fn paved_passage(frame: u32, table: &mut Table, script: &mut Capture, window: &W
             draw(s, (0, 0), (21, 12));
             s.wall_control(WallControl::Mode(Mode::WallRoom));
             s.set_wall_shape(WallShape::Rectangle);
-            s.wall_control(WallControl::Operation(RoomOperation::Build));
+            s.wall_control(WallControl::Operation(RoomOperation::Merge));
             if !s.creating_room_floor() {
                 s.wall_control(WallControl::Floor);
             }
@@ -306,7 +306,7 @@ fn paved_passage(frame: u32, table: &mut Table, script: &mut Capture, window: &W
                 super::gm_bar::bars_bottom(window.width()) - 32.,
             )
             .iter()
-            .find(|b| b.action == table_core::construction::WallControl::Mode(Mode::WallCorridor))
+            .find(|b| b.action == WallControl::RemoveDividers)
             .map(|b| Vec2::new(b.rect.x + 12., b.rect.y + 10.));
     } else if frame == 862 {
         script.0 = None;

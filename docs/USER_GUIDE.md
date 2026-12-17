@@ -67,7 +67,9 @@
 
 **Другие формы.** Прямоугольник и эллипс растягивайте от угла до угла. Для правильного многоугольника выберите число сторон и тяните от центра к вершине. В режиме **По точкам** отмечайте вершины по порядку, затем щёлкните первую. Правая кнопка убирает последнюю точку. Эти формы доступны и для местности. Флажок **Скруглять углы** включён по умолчанию и меняет рисунок углов, сохраняя игровые клетки.
 
-**Пересечение помещений.** Выберите **Построить**, чтобы сохранить разделяющую стену, **Объединить**, чтобы соединить помещения, или **Вычесть**, чтобы вырезать двор. Вырез в перекрытии между этажами выполняется отдельно. Для комнаты без пола снимите **Создать пол** в режиме **Построить**.
+**Пересечение помещений.** Наведите указатель на значок, чтобы увидеть подсказку. В режиме **Комната** по умолчанию включена галочка **Убирать стены при пересечении**. Нарисуйте вторую комнату поверх части первой, чтобы получить общее помещение. Чтобы оставить перегородку, снимите галочку перед рисованием. Для комнаты без пола отключите **Создать пол**.
+
+**Проходы.** Для соединения раздельных комнат выберите **Коридор**, укажите ширину и проведите проход от одной комнаты до другой. На замощённой местности боковые стены достраиваются автоматически. Для проёма на этаж ниже используйте **Убрать пол**.
 
 **Предпросмотр и отмена.** Черновик виден только мастеру. При конфликте с предметом, лестницей или существующим проёмом измените границы по подсказке. `Esc` отменяет черновик, а в режиме линии или коридора завершает цепочку. Уже построенные участки отменяются через `Ctrl+Z`. Чтобы сменить покрытие со стороны верхнего этажа, щёлкните правой кнопкой по видимой крыше и выберите материал. Для природных укрытий доступны **Скала**, **Земля** и **Трава**.
 
@@ -177,7 +179,9 @@ In the **Light** tool, the Scene button shows the current ambient light level. C
 
 **Other shapes.** Drag between opposite corners for rectangles and ellipses. For a regular polygon, choose the number of sides and drag from the center to a vertex. With **By points**, click the vertices in order and click the first one again to close the outline. Right-click to undo the last point. Terrain supports these shapes too. **Round corners** is on by default. It changes how corners look while keeping the same gameplay cells.
 
-**Overlapping rooms.** Choose **Build** to keep the dividing wall, **Merge** to connect the rooms or **Subtract** to cut out a courtyard. Use a separate floor opening to see through to the level below. To build only the perimeter, clear **Add floor** in **Build** mode.
+**Overlapping rooms.** Hover over an icon for a description. In **Room** mode, **Remove walls where rooms overlap** is on by default. Draw a room over part of another to join them. Clear the checkbox before drawing to keep the partition. Turn off **Add floor** to draw just the walls.
+
+**Passages.** Choose **Corridor**, set the width and draw from one room to another. Side walls are added automatically even over paving. Use **Cut floor** for an opening to the level below.
 
 **Preview and undo.** Only the GM sees the draft. If a prop, stair or opening conflicts with the plan, use the hint to adjust its outline. `Esc` cancels a draft or ends a line or corridor chain. Undo completed sections with `Ctrl+Z`. To change a roof finish, right-click the visible roof from the floor above and choose a material. Natural finishes include **Rock**, **Earth** and **Grass**.
 

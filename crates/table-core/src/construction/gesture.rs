@@ -65,7 +65,7 @@ impl Default for WallGesture {
             sides: 6,
             roughness: 3,
             floor: true,
-            operation: RoomOperation::Build,
+            operation: RoomOperation::Merge,
             width: 1,
             previous: None,
             passage: super::corridor::Passage::default(),
@@ -150,11 +150,8 @@ impl Session {
     pub fn creating_room_floor(&self) -> bool {
         self.tools.mode() == Mode::WallCorridor
             || self.tools.mode() == Mode::WallRoom
-                && match self.room_operation() {
-                    RoomOperation::Build => self.wall_gesture.floor,
-                    RoomOperation::Merge => true,
-                    RoomOperation::Subtract => false,
-                }
+                && self.wall_gesture.floor
+                && self.room_operation() != RoomOperation::Subtract
     }
 
     #[must_use]
@@ -619,7 +616,12 @@ impl Session {
             let mut draft = if self.tools.mode() == Mode::WallCorridor {
                 plan.passage(&self.scene, origin, &mut self.wall_gesture.passage)?
             } else {
-                plan.room_draft(&self.scene, origin, self.room_operation(), floor)?
+                plan.room_draft(
+                    &self.scene,
+                    origin,
+                    self.room_operation(),
+                    self.creating_room_floor().then_some(floor),
+                )?
             };
             draft.cover_room(self.room_kind());
             if !draft.removed.is_empty() {

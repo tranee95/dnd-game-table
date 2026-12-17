@@ -14,6 +14,7 @@ pub enum WallControl {
     Sides(u8),
     Roughness(u8),
     Floor,
+    RemoveDividers,
     Round,
 }
 
@@ -71,6 +72,14 @@ impl Session {
                 self.wall_gesture.roughness = n.min(6);
             }
             WallControl::Floor => self.toggle_room_floor(),
+            WallControl::RemoveDividers => {
+                self.cancel_wall_gesture();
+                self.wall_gesture.operation = if self.room_operation() == RoomOperation::Merge {
+                    RoomOperation::Build
+                } else {
+                    RoomOperation::Merge
+                };
+            }
             WallControl::Round => self.toggle_wall_rounding(),
         }
     }
@@ -340,6 +349,16 @@ impl Session {
                     None,
                     self.creating_room_floor(),
                     12.,
+                );
+                button(
+                    WallControl::RemoveDividers,
+                    crate::tr!(
+                        "Убирать стены при пересечении",
+                        "Remove walls where rooms overlap"
+                    ),
+                    None,
+                    self.room_operation() == RoomOperation::Merge,
+                    0.,
                 );
             }
             if self.building_walls()

@@ -93,8 +93,13 @@ impl Scene {
     }
 
     pub(crate) fn enclosed_floor(&self, pos: CellPos) -> bool {
-        self.index(pos)
-            .is_some_and(|i| self.cells()[i].kind == CellKind::Floor && !self.exterior()[i])
+        self.cell(pos).is_some_and(|c| c.kind == CellKind::Floor) && self.enclosed_space(pos)
+    }
+
+    pub(crate) fn enclosed_space(&self, pos: CellPos) -> bool {
+        self.index(pos).is_some_and(|i| {
+            matches!(self.cells()[i].kind, CellKind::Floor | CellKind::Void) && !self.exterior()[i]
+        })
     }
 
     fn flood_exterior(&self) -> Vec<bool> {
