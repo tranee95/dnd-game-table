@@ -421,6 +421,69 @@ pub(super) fn opening_sprite(
     Some((size, offset, color))
 }
 
+/// Frame ends sit against the masonry. Paired leaves have a post only on
+/// their outside edge, keeping the centre of an open gate clear.
+pub(super) fn opening_frame(
+    scene: &Scene,
+    pos: CellPos,
+    kind: CellKind,
+    cell: f32,
+    mut draw: impl FnMut(Vec2, Vec2, Color, f32),
+) {
+    use table_core::scene::GateSide::{East, North, South, West};
+    let Some(axis) = scene
+        .wall_geometry()
+        .get(&pos)
+        .and_then(|d| d.opening)
+        .map(|o| o.axis)
+    else {
+        return;
+    };
+    let orient = |along: f32, across: f32| {
+        if axis == table_core::walls::WallAxis::Horizontal {
+            Vec2::new(along, across) * cell
+        } else {
+            Vec2::new(across, -along) * cell
+        }
+    };
+    let ends: &[f32] = match kind {
+        CellKind::GateLeaf {
+            toward: East | South,
+            ..
+        } => &[-1.0],
+        CellKind::GateLeaf {
+            toward: West | North,
+            ..
+        } => &[1.0],
+        _ => &[-1.0, 1.0],
+    };
+    for &end in ends {
+        let at = orient(0.445 * end, 0.0);
+        draw(
+            at,
+            orient(0.11, 0.7).abs(),
+            Color::srgb(0.16, 0.105, 0.065),
+            0.001,
+        );
+        draw(
+            at,
+            orient(0.055, 0.59).abs(),
+            Color::srgb(0.73, 0.55, 0.32),
+            0.002,
+        );
+    }
+    if kind == CellKind::Window {
+        for offset in [-0.2, 0.2] {
+            draw(
+                orient(offset, 0.0),
+                orient(0.04, 0.23).abs(),
+                Color::srgb(0.23, 0.18, 0.14),
+                0.002,
+            );
+        }
+    }
+}
+
 fn spawn_opening(
     commands: &mut Commands,
     scene: &Scene,
@@ -433,6 +496,14 @@ fn spawn_opening(
     let Some((size, offset, color)) = opening_sprite(scene, pos, kind, cell) else {
         return;
     };
+    opening_frame(scene, pos, kind, cell, |delta, size, color, z| {
+        commands.spawn((
+            TileSprite,
+            Sprite::from_color(color, size),
+            Transform::from_translation((at + delta).extend(Z_DOORS + depth + z)),
+            RenderLayers::layer(TABLE_LAYER),
+        ));
+    });
     let at = at + offset;
     // The leaf's outline, like the walls' and props' one.
     let [red, green, blue] = OUTLINE_RGB;

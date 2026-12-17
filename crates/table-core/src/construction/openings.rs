@@ -105,6 +105,20 @@ impl Seat {
     }
 }
 impl Scene {
+    pub(crate) fn detach_replaced_opening(&mut self, pos: CellPos, kind: CellKind) {
+        let Some((key, _)) = self.seat_at(pos) else {
+            return;
+        };
+        let old = self.cell(pos).map(|c| c.kind);
+        if matches!(
+            (old, kind),
+            (Some(CellKind::Door { .. }), CellKind::Door { .. })
+        ) || matches!((old,kind),(Some(CellKind::GateLeaf{toward:a,..}),CellKind::GateLeaf{toward:b,..}) if a==b)
+        {
+            return;
+        }
+        Arc::make_mut(&mut self.seats).remove(&key);
+    }
     fn seat_at(&self, pos: CellPos) -> Option<(CellPos, &Seat)> {
         if let Some(s) = self.seats.get(&pos) {
             return Some((pos, s));
@@ -170,6 +184,9 @@ fn protected(scene: &Scene, p: CellPos) -> bool {
     scene.object_at(p).is_some()
         || scene.balcony().contains_key(&p)
         || scene.stair_at(scene.landing(p)).is_some()
+        || scene
+            .projected_stair_pictures()
+            .any(|object| object.covers(p))
         || adjacent_railing(scene, p, Growth::default()).is_some()
 }
 
@@ -177,6 +194,16 @@ impl Session {
     /// # Errors
     /// An invalid placement always has a short, localised cursor explanation.
     pub fn opening_plan(&self, pos: CellPos) -> Result<OpeningPlan, &'static str> {
+        self.opening_plan_with_pack(pos, None)
+    }
+
+    /// # Errors
+    /// Reject a blocked footprint, including flowing tiles at either approach.
+    pub fn opening_plan_with_pack(
+        &self,
+        pos: CellPos,
+        pack: Option<&crate::pack::TexturePack>,
+    ) -> Result<OpeningPlan, &'static str> {
         let s = &self.scene;
         if self.tools.restore_opening {
             return restore_plan(s, pos).ok_or(crate::tr!(
@@ -211,7 +238,7 @@ impl Session {
                 [South, North]
             };
             for side in sides {
-                if let Some(plan) = fit(s, wall, mode, axis, side) {
+                if let Some(plan) = fit(s, wall, mode, axis, side, pack) {
                     options.push(plan);
                 }
                 if mode != Mode::Gate {
@@ -235,8 +262,19 @@ impl Session {
         plan: &OpeningPlan,
         target: Option<(&Campaign, CampaignSceneId)>,
     ) -> Result<(), ConstructionError> {
+        self.commit_opening_with_pack(plan, target, None)
+    }
+
+    /// # Errors
+    /// Repeat the same approach checks as the pointer before saving the edit.
+    pub fn commit_opening_with_pack(
+        &mut self,
+        plan: &OpeningPlan,
+        target: Option<(&Campaign, CampaignSceneId)>,
+        pack: Option<&crate::pack::TexturePack>,
+    ) -> Result<(), ConstructionError> {
         let pos = *plan.leaves.first().ok_or(ConstructionError::Stale)?;
-        if self.installing_edit() || self.opening_plan(pos).as_ref() != Ok(plan) {
+        if self.installing_edit() || self.opening_plan_with_pack(pos, pack).as_ref() != Ok(plan) {
             return Err(ConstructionError::Stale);
         }
         let mut next = self.scene.clone();
@@ -412,12 +450,49 @@ fn reconnect(
     Some(())
 }
 
+fn leaf(c: Change, mode: Mode, axis: WallAxis, toward: GateSide) -> Option<Change> {
+    let kind = match mode {
+        Mode::Door | Mode::SecretDoor => CellKind::Door {
+            open: false,
+            secret: mode == Mode::SecretDoor,
+        },
+        Mode::Gate => CellKind::GateLeaf {
+            open: false,
+            toward,
+        },
+        Mode::Window => CellKind::Window,
+        _ => return None,
+    };
+    let mut d = c.detail.unwrap_or(WallDetail {
+        path: WallPath::Line {
+            from: c.pos,
+            to: toward.neighbor(c.pos)?,
+        },
+        rounded: false,
+        opening: None,
+    });
+    d.opening = Some(Opening {
+        axis,
+        look: c.cell.look,
+    });
+    Some(Change {
+        pos: c.pos,
+        cell: Cell {
+            kind,
+            look: 0,
+            ..c.cell
+        },
+        detail: Some(d),
+    })
+}
+
 fn fit(
     s: &Scene,
     wall: Change,
     mode: Mode,
     axis: WallAxis,
     along: GateSide,
+    pack: Option<&crate::pack::TexturePack>,
 ) -> Option<OpeningPlan> {
     let across = if axis == Horizontal { South } else { East };
     let mut before = vec![wall];
@@ -432,47 +507,29 @@ fn fit(
     let mut after = Vec::new();
     let mut adjustments = Vec::new();
     for (index, c) in before.iter().enumerate() {
-        if protected(s, c.pos) {
+        if protected(s, c.pos)
+            || [East, West, North, South]
+                .iter()
+                .filter(|side| {
+                    side.neighbor(c.pos)
+                        .and_then(|q| s.cell(q))
+                        .is_some_and(|c| c.kind.is_partition())
+                })
+                .count()
+                > 2
+        {
             return None;
         }
         let toward = if index == 0 { along } else { along.opposite() };
-        let kind = match mode {
-            Mode::Door | Mode::SecretDoor => CellKind::Door {
-                open: false,
-                secret: mode == Mode::SecretDoor,
-            },
-            Mode::Gate => CellKind::GateLeaf {
-                open: false,
-                toward,
-            },
-            Mode::Window => CellKind::Window,
-            _ => return None,
-        };
-        let mut d = c.detail.unwrap_or(WallDetail {
-            path: WallPath::Line {
-                from: c.pos,
-                to: toward.neighbor(c.pos)?,
-            },
-            rounded: false,
-            opening: None,
-        });
-        d.opening = Some(Opening {
-            axis,
-            look: c.cell.look,
-        });
-        after.push(Change {
-            pos: c.pos,
-            cell: Cell {
-                kind,
-                look: 0,
-                ..c.cell
-            },
-            detail: Some(d),
-        });
+        after.push(leaf(*c, mode, axis, toward)?);
         for cross in [across, across.opposite()] {
             let p = cross.neighbor(c.pos)?;
             let neighbor = read(s, p)?;
             if protected(s, p) {
+                return None;
+            }
+            if mode != Mode::Window && pack.is_some_and(|def| def.material_for(neighbor.cell).flow)
+            {
                 return None;
             }
             match neighbor.cell.kind {

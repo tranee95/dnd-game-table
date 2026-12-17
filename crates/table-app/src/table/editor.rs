@@ -145,6 +145,7 @@ pub(super) fn draw_scene(
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     menu: Res<GmMenu>,
     mut opening: Local<Option<table_core::construction::OpeningPlan>>,
+    pack: Option<Res<Pack>>,
     mut cut_stroke: Local<table_core::edit::CutStroke>,
     mut table: ResMut<Table>,
 ) {
@@ -184,6 +185,7 @@ pub(super) fn draw_scene(
             &mut opening,
             cell.filter(|_| window.focused && !menu.blocks_mouse()),
             library.as_deref(),
+            pack.as_deref(),
         );
         return;
     }

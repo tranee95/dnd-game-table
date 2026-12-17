@@ -904,6 +904,9 @@ impl Scene {
     /// [`SceneError::OutOfBounds`] outside the grid.
     pub fn set_cell(&mut self, pos: CellPos, cell: Cell) -> Result<(), SceneError> {
         let i = self.index(pos).ok_or(SceneError::OutOfBounds(pos))?;
+        if !self.seats.is_empty() && self.cells[i].kind != cell.kind {
+            self.detach_replaced_opening(pos, cell.kind);
+        }
         if let CellKind::GateLeaf { toward, .. } = self.cells[i].kind
             && !matches!(cell.kind, CellKind::GateLeaf { toward: next, .. } if next == toward)
             && let Some(partner) = self.gate_partner(pos, toward)

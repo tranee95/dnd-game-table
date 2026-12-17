@@ -28,7 +28,9 @@ pub(super) fn opening_input(
     pending: &mut Option<table_core::construction::OpeningPlan>,
     cell: Option<table_core::grid::CellPos>,
     library: Option<&Library>,
+    pack: Option<&Pack>,
 ) {
+    let materials = pack.map(|p| &p.def);
     let left = MouseButton::Left;
     let session = &mut table.bypass_change_detection().session;
     if session.stroke_start.is_none() {
@@ -43,13 +45,13 @@ pub(super) fn opening_input(
         || (mouse.pressed(left) && session.stroke_start.is_some_and(|p| p != pos))
     {
         session.stroke_start = Some(pos);
-        *pending = session.opening_plan(pos).ok();
+        *pending = session.opening_plan_with_pack(pos, materials).ok();
     }
     if mouse.just_released(left) {
         if session.stroke_start.take() == Some(pos)
             && let Some(plan) = pending.take()
             && session
-                .commit_opening(&plan, campaign_target(library))
+                .commit_opening_with_pack(&plan, campaign_target(library), materials)
                 .is_ok()
         {
             table.set_changed();

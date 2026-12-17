@@ -227,7 +227,10 @@ pub(super) fn show_pointer(
         {
             look.blocked.clear();
             look.cells.clear();
-            match table.session.opening_plan(p) {
+            match table
+                .session
+                .opening_plan_with_pack(p, pack.as_deref().map(|p| &p.def))
+            {
                 Ok(plan) => {
                     let axis = match plan.axis {
                         table_core::walls::WallAxis::Horizontal => {

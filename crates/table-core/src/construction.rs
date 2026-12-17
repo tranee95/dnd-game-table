@@ -157,7 +157,7 @@ impl Construction {
                 ))
             })
             .collect();
-        for change in self.placed(offset) {
+        for mut change in self.placed(offset) {
             if let Some(anchor) = adjacent_railing(scene, change.pos, growth) {
                 return Err(ConstructionError::Conflict(anchor));
             }
@@ -168,6 +168,16 @@ impl Construction {
                     path: d.path.shifted(growth),
                     ..d
                 });
+                // A straight run meeting an arc must not replace its centre
+                // and radius. The material stays under the GM's control.
+                if cell.kind == CellKind::Wall
+                    && existing.is_some_and(|d| matches!(d.path, WallPath::Circle { .. }))
+                    && change
+                        .detail
+                        .is_some_and(|d| matches!(d.path, WallPath::Line { .. }))
+                {
+                    change.detail = existing;
+                }
                 if cell == change.cell && existing == change.detail {
                     continue;
                 }

@@ -16,6 +16,7 @@ pub struct Masonry {
     path: WallPath,
     pub source: CellPos,
     joins: u8,
+    crossing: Option<WallPath>,
 }
 
 fn curved(path: WallPath) -> bool {
@@ -75,6 +76,7 @@ impl Masonry {
             return None;
         }
         let mut joins = 0;
+        let mut crossing = None;
         if solid {
             for (i, side) in sides.into_iter().enumerate() {
                 let Some(q) = side.neighbor(pos).filter(|&p| visible(p)) else {
@@ -87,7 +89,14 @@ impl Masonry {
                         .get(&q)
                         .is_none_or(|other| other.path != d.path || other.opening.is_some())
                 {
-                    joins |= 1 << i;
+                    if let Some(other) = geometry.get(&q)
+                        && other.opening.is_none()
+                        && curved(other.path)
+                    {
+                        crossing = Some(other.path);
+                    } else {
+                        joins |= 1 << i;
+                    }
                 }
             }
         }
@@ -96,6 +105,7 @@ impl Masonry {
             path: d.path,
             source,
             joins,
+            crossing,
         })
     }
 
@@ -156,19 +166,58 @@ impl Masonry {
             let len = (from.x.abs_diff(to.x) as f32).hypot(from.y.abs_diff(to.y) as f32);
             dist = dist.max(-u - 0.48).max(u - len - 0.48);
         }
+        if let WallPath::Circle {
+            center,
+            radius: outer,
+        } = self.path
+        {
+            dist = self.clear_bases(center, outer, point, dist);
+        }
         if self.pos != self.source {
             return dist.max(0.5 - radius);
         }
+        if let Some(path) = self.crossing {
+            let other = Self {
+                path,
+                crossing: None,
+                joins: 0,
+                ..self
+            };
+            let across = other.uv(point)[1];
+            dist = dist.min((across - 0.5).abs() - 0.5);
+        }
         for (i, (a, b)) in [(-x, y), (x, y), (-y, x), (y, x)].into_iter().enumerate() {
             if self.joins & (1 << i) != 0 {
-                dist = dist.min((b.abs() - 0.49).max(-a - 0.12));
+                dist = dist.min((b.abs() - 0.5).max(-a));
             }
         }
-        dist.min(radius - 0.17)
+        dist.min(radius - 0.1)
     }
 
     #[must_use]
     pub fn stone(self, point: [f32; 2]) -> bool {
         self.distance(point) <= 0.0
+    }
+
+    /// Ease the arc away from miniature bases before it reaches them. The
+    /// exclusion disks are derived from the mathematical circle alone so
+    /// neither a hidden prop nor hidden changes can affect the edge.
+    fn clear_bases(self, center: CellPos, radius: u32, [x, y]: [f32; 2], mut distance: f32) -> f32 {
+        let cx = i64::from(self.pos.x) - i64::from(center.x);
+        let cy = i64::from(self.pos.y) - i64::from(center.y);
+        let r = 2 * u64::from(radius);
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let square =
+                    4 * ((cx + dx).unsigned_abs().pow(2) + (cy + dy).unsigned_abs().pow(2));
+                if ((r - 1).pow(2)..=(r + 1).pow(2)).contains(&square) {
+                    continue;
+                }
+                let clearance = 0.5 - (x - 0.5 - dx as f32).hypot(y - 0.5 - dy as f32);
+                let blend = (0.34 - (distance - clearance).abs()).max(0.0);
+                distance = distance.max(clearance) + blend * blend / 1.36;
+            }
+        }
+        distance
     }
 }

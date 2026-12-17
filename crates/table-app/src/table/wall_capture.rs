@@ -76,6 +76,9 @@ fn gesture(
         if *frame == 246 {
             begin(&mut table, &mut screen, &mut view);
         }
+        if *frame == 336 {
+            view.grid = false;
+        }
         opening_study(*frame, &mut table, &mut script, &window, &view);
         return;
     }
@@ -174,7 +177,10 @@ fn capture(
         300 => "gates",
         315 => "open",
         330 => "restored",
-        345.. if pending.is_empty() => {
+        346 => "unlined",
+        362 => "partial",
+        378 => "partial-secret",
+        392.. if pending.is_empty() => {
             if s.scene.wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
@@ -211,7 +217,13 @@ fn opening_study(
     let s = &mut table.session;
     let gate = CellPos::new(15, 5);
     let secret = CellPos::new(6, 1);
-    let point = if frame < 277 { secret } else { gate };
+    let point = if frame < 277 {
+        secret
+    } else if (292..352).contains(&frame) {
+        CellPos::new(2, 11)
+    } else {
+        gate
+    };
     let (px, x, y) = gm_map_view(window, view).fit(s.scene.grid());
     #[allow(clippy::cast_precision_loss)]
     {
@@ -219,6 +231,9 @@ fn opening_study(
             x + px * (point.x as f32 + 0.5),
             y + px * (point.y as f32 + 0.5),
         ));
+    }
+    if (292..352).contains(&frame) {
+        script.0 = None;
     }
     let fit = |s: &mut table_core::session::Session, mode, p| {
         s.apply(None, Command::SetMode(mode));
@@ -231,6 +246,9 @@ fn opening_study(
     };
     match frame {
         246 => {
+            if !s.creating_room_floor() {
+                s.wall_control(table_core::construction::WallControl::Floor);
+            }
             for (mode, a, b, theme) in [
                 (Mode::WallRoom, (6, 6), (11, 6), 0),
                 (Mode::WallLine, (11, 6), (13, 6), 0),
@@ -243,6 +261,9 @@ fn opening_study(
                 s.wall_event(WallEvent::Release(b), None);
                 s.cancel_wall_gesture();
             }
+            let _ = s
+                .scene
+                .add_light(table_core::light::LightSource::torch(CellPos::new(6, 6)));
             s.apply(None, Command::SetMode(Mode::SecretDoor));
         }
         261 => fit(s, Mode::SecretDoor, secret),
@@ -266,6 +287,22 @@ fn opening_study(
                 }
             }
         }
+        336 => {
+            script.0 = None;
+            s.apply(None, Command::SetMode(Mode::WallLine));
+        }
+        352 => {
+            let grid = s.scene.grid();
+            for x in 16..grid.cols() {
+                for y in 0..grid.rows() {
+                    s.scene
+                        .fog_mut()
+                        .set_revealed(grid, CellPos::new(x, y), false);
+                }
+            }
+            s.apply(None, Command::SetMode(Mode::SecretDoor));
+        }
+        368 => fit(s, Mode::SecretDoor, gate),
         _ => {}
     }
 }

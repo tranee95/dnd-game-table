@@ -645,6 +645,23 @@ pub(super) fn redraw_gm_map(
                             ),
                         ));
                         // The GM sees a secret door in its own colour.
+                        super::draw::opening_frame(
+                            scene,
+                            pos,
+                            c.kind,
+                            cell,
+                            |delta, size, color, dz| {
+                                commands.spawn((
+                                    GmTile,
+                                    Sprite::from_color(color, size),
+                                    Transform::from_xyz(
+                                        at.x + delta.x,
+                                        at.y + delta.y,
+                                        Z_DOORS + z + dz,
+                                    ),
+                                ));
+                            },
+                        );
                         let color = if matches!(c.kind, CellKind::Door { secret: true, .. }) {
                             SECRET_DOOR_COLOR
                         } else {
