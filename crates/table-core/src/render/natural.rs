@@ -214,7 +214,10 @@ impl Relief {
         let bank = d - d.signum() * d.abs().min(1. / N as f32) * 0.5;
         // Do not feather back into bare earth at a roof contact. Taper
         // around the two ends using distances to both visible silhouettes.
-        let joint = 0.82 - 1.4 * self.building.at(x, y) - 1.9 * cover;
+        // Keep the inner half cell at full depth, then ease back into
+        // the normal bank. A linear fade creates a second shaded groove.
+        let support = ease((0.96 - self.building.at(x, y)) / 0.46);
+        let joint = 0.94 * support - 2.1 * cover;
         bank.max(joint)
     }
 }
