@@ -140,6 +140,7 @@ pub(super) fn grow_map(
 /// Draws with the chosen tool and material while the editor is on.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_scene(
+    keys: Res<ButtonInput<KeyCode>>,
     #[cfg(debug_assertions)] capture: Option<Res<super::wall_capture::Capture>>,
     mut gm_view: ResMut<GmView>,
     library: Option<Res<super::library::Library>>,
@@ -165,6 +166,7 @@ pub(super) fn draw_scene(
         super::building::input(
             window,
             &mouse,
+            keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]),
             &menu,
             &mut table,
             &mut gm_view,

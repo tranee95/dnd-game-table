@@ -2806,6 +2806,22 @@ fn regular_editor_builds_only_on_release_and_discards_unfocused_drags() {
         let s = &app.world().resource::<Table>().session;
         assert_eq!(s.scene, original);
         assert_eq!(s.construction_preview().unwrap().grid.cols(), 20);
+        if !focused {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::ShiftLeft);
+            app.world_mut()
+                .get_mut::<Window>(window)
+                .unwrap()
+                .set_cursor_position(Some(at(10.0)));
+            app.update();
+            let s = &app.world().resource::<Table>().session;
+            assert_eq!(s.wall_center(), Some((6, 6)));
+            assert_eq!(s.construction_preview().unwrap().grid, original.grid());
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .release(KeyCode::ShiftLeft);
+        }
         app.world_mut().get_mut::<Window>(window).unwrap().focused = focused;
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()

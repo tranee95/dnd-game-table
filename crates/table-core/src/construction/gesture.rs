@@ -18,11 +18,14 @@ pub enum WallShape {
 pub enum WallEvent {
     Press(Point),
     Move(Point),
+    /// Move the center by the same delta as the pointer, keeping the radius.
+    Translate(Point),
     Release(Point),
 }
 
 #[derive(Debug)]
 pub(crate) struct WallGesture {
+    pub(super) moving: Option<super::reposition::MovingCircle>,
     shape: WallShape,
     rounded: bool,
     start: Option<Point>,
@@ -37,6 +40,7 @@ impl Default for WallGesture {
         Self {
             shape: WallShape::Rectangle,
             rounded: true,
+            moving: None,
             start: None,
             end: None,
             held: false,
@@ -75,6 +79,28 @@ impl Session {
     #[must_use]
     pub const fn wall_endpoint(&self) -> Option<(i64, i64)> {
         self.wall_gesture.end
+    }
+    #[must_use]
+    pub fn wall_center(&self) -> Option<Point> {
+        if !self.drawing_circle() {
+            return None;
+        }
+        if self.wall_gesture.moving.is_some() {
+            self.wall_gesture.end
+        } else {
+            self.wall_gesture.start
+        }
+    }
+
+    #[must_use]
+    pub fn drawing_circle(&self) -> bool {
+        self.wall_shape() == WallShape::Circle
+            && matches!(self.tools.mode(), Mode::WallRoom | Mode::WallRect)
+    }
+
+    #[must_use]
+    pub fn moving_circle(&self) -> bool {
+        self.wall_gesture.moving.is_some()
     }
     #[must_use]
     pub const fn wall_held(&self) -> bool {
@@ -128,6 +154,9 @@ impl Session {
                         | CellKind::Door { .. }
                         | CellKind::Window,
                     ) => crate::tr!("Здесь есть проём", "Opening in the way"),
+                    Some(CellKind::Wall) if self.moving_circle() => {
+                        crate::tr!("Здесь уже есть стена", "Wall in the way")
+                    }
                     _ if self.scene.stair_at(self.scene.landing(pos)).is_some() => {
                         crate::tr!("Здесь лестница", "Stairs in the way")
                     }
@@ -166,9 +195,26 @@ impl Session {
             WallEvent::Press(p) => {
                 if !line || self.wall_gesture.start.is_none() {
                     self.cancel_wall_gesture();
+                    if self.drawing_circle() {
+                        self.wall_gesture.moving = self.lift_circle(p);
+                    }
                     self.wall_gesture.start = Some(p);
                 }
                 self.wall_gesture.held = true;
+                p
+            }
+            WallEvent::Translate(p) => {
+                if self.drawing_circle()
+                    && self.wall_held()
+                    && !self.moving_circle()
+                    && let (Some(a), Some(b)) = (self.wall_gesture.start, self.wall_gesture.end)
+                    && a != b
+                {
+                    self.wall_gesture.start = Some((
+                        a.0.saturating_add(p.0.saturating_sub(b.0)),
+                        a.1.saturating_add(p.1.saturating_sub(b.1)),
+                    ));
+                }
                 p
             }
             WallEvent::Move(p) => p,
@@ -187,8 +233,15 @@ impl Session {
             return None;
         }
         self.wall_gesture.held = false;
+        if self.moving_circle() && start == end {
+            self.cancel_wall_gesture();
+            return None;
+        }
         let growth = self.construction_preview().map(|d| d.growth);
-        if !line || start == end && growth.is_none() {
+        if growth.is_none() {
+            self.wall_gesture.moving = None;
+        }
+        if growth.is_none() && (!line || start == end) {
             self.wall_gesture.start = None;
         }
         let growth = growth?;
@@ -218,6 +271,20 @@ impl Session {
         }
         let mode = self.tools.mode();
         let room = mode == Mode::WallRoom;
+        if let Some(moving) = self.wall_gesture.moving.as_ref() {
+            let plan = &moving.plan;
+            self.wall_gesture.label = dimensions(
+                plan,
+                room,
+                true,
+                plan.changes
+                    .iter()
+                    .filter(|c| c.cell.kind == CellKind::Floor)
+                    .count(),
+            );
+            self.construction = Some(moving.preview(&self.scene, end)?);
+            return Ok(());
+        }
         let wall = Cell {
             kind: CellKind::Wall,
             theme: self.wall_theme.unwrap_or(self.scene.theme),

@@ -11,6 +11,7 @@ use table_core::{construction::WallEvent, pack::tile_offset, scene::CellKind, vi
 pub(super) fn input(
     window: &Window,
     mouse: &ButtonInput<MouseButton>,
+    translate: bool,
     menu: &GmMenu,
     table: &mut ResMut<Table>,
     gm: &mut ResMut<GmView>,
@@ -37,6 +38,9 @@ pub(super) fn input(
     }
     if !table.session.wall_active() {
         return;
+    }
+    if translate && table.session.drawing_circle() && table.session.wall_endpoint() != Some(p) {
+        table.session.wall_event(WallEvent::Translate(p), None);
     }
     if released {
         let target = library.and_then(|lib| {
@@ -98,6 +102,42 @@ pub(super) fn draw(
             size.y / 2.0 - y - (row + 0.5) * pitch,
         )
     };
+    if s.drawing_circle() {
+        let mut handle = |col: f32, row: f32| {
+            let at = center(col, row);
+            let radius = (pitch * 0.31).clamp(3.0, 12.0);
+            let (cx, cy) = (at.x + size.x / 2.0, size.y / 2.0 - at.y);
+            if cx - radius < v.left
+                || cy - radius < v.top
+                || cx + radius > v.left + v.width
+                || cy + radius > v.top + v.height
+            {
+                return;
+            }
+            for (color, depth, width) in [
+                (Color::srgb(0.11, 0.07, 0.025), 4.21, 5.0),
+                (Color::srgb(1.0, 0.8, 0.34), 4.22, 2.0),
+            ] {
+                for extent in [
+                    Vec2::new(radius * 2.0, width),
+                    Vec2::new(width, radius * 2.0),
+                ] {
+                    commands.spawn((
+                        Ghost,
+                        Sprite::from_color(color, extent),
+                        Transform::from_xyz(at.x, at.y, depth),
+                    ));
+                }
+            }
+        };
+        if let Some((x, y)) = s.wall_center() {
+            handle(x as f32, y as f32);
+        } else {
+            for pos in s.circle_handles() {
+                handle(pos.x as f32, pos.y as f32);
+            }
+        }
+    }
     if let Some(p) = s.wall_conflict() {
         let at = center(p.x as f32, p.y as f32);
         commands.spawn((

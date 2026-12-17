@@ -72,8 +72,9 @@ fn gesture(
     }
     let (px, x, y) = gm_map_view(&window, &view).fit(table.session.scene.grid());
     let (col, row): (u16, u16) = match *frame {
-        16 => (6, 6),
-        17..=35 => (11, 6),
+        16 | 137..=152 => (5, 5),
+        17..=21 => (10, 5),
+        22..=35 => (11, 6),
         51 => {
             table.session.set_wall_shape(WallShape::Rectangle);
             (13, 2)
@@ -89,6 +90,12 @@ fn gesture(
             table.session.apply(None, Command::Undo);
             return;
         }
+        128 => {
+            table.session.apply(None, Command::SetMode(Mode::WallRoom));
+            table.session.set_wall_shape(WallShape::Circle);
+            (6, 6)
+        }
+        129..=136 => (6, 6),
         _ => return,
     };
     script.0 = Some(Vec2::new(
@@ -97,8 +104,9 @@ fn gesture(
     ));
     let point = (i64::from(col), i64::from(row));
     let event = match *frame {
-        16 | 51 | 82 | 99 => WallEvent::Press(point),
-        35 | 66 | 83 | 100 => WallEvent::Release(point),
+        22 => WallEvent::Translate(point),
+        16 | 51 | 82 | 99 | 136 => WallEvent::Press(point),
+        35 | 66 | 83 | 100 | 152 => WallEvent::Release(point),
         _ => WallEvent::Move(point),
     };
     table.session.wall_event(event, None);
@@ -122,7 +130,10 @@ fn capture(
         93 => "line",
         109 => "joined",
         125 => "undo",
-        140.. if pending.is_empty() => {
+        133 => "handle",
+        145 => "moving",
+        162 => "moved",
+        175.. if pending.is_empty() => {
             if s.scene.wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());

@@ -2,6 +2,8 @@
 //! all floor buffers and the player viewport still belong to the original scene.
 mod controls;
 mod gesture;
+mod reposition;
+pub(crate) use reposition::PlacedCircle;
 mod trim;
 use crate::{
     campaign::{Campaign, CampaignSceneId},
@@ -305,6 +307,11 @@ impl Session {
             .validate()
             .map_err(|e| ConstructionError::Save(FileError::Invalid(e.to_string())))?;
         files::check_construction_size(&candidate, target).map_err(ConstructionError::Save)?;
-        Ok(self.install_construction(candidate, draft.growth))
+        let circle = self.record_circle(&candidate, &draft);
+        let installed = self.install_construction(candidate, draft.growth);
+        if installed && let Some(circle) = circle {
+            self.attach_circle(circle);
+        }
+        Ok(installed)
     }
 }

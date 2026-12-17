@@ -59,6 +59,7 @@ type FloorSpells = std::collections::HashMap<usize, Vec<PlacedSpell>>;
 
 #[derive(Debug)]
 struct UndoStep {
+    circle: Option<crate::construction::PlacedCircle>,
     scene: Option<crate::scene::UndoEdit>,
     spells: Option<Vec<PlacedSpell>>,
     inactive: Option<FloorSpells>,
@@ -648,6 +649,24 @@ impl Session {
         }
     }
 
+    pub(crate) fn attach_circle(&mut self, circle: crate::construction::PlacedCircle) {
+        if let Some(step) = self.history.back_mut() {
+            step.circle = Some(circle);
+        }
+    }
+
+    pub(crate) fn recent_circles(
+        &self,
+    ) -> impl Iterator<Item = (&crate::construction::PlacedCircle, Growth)> {
+        let mut shift = Growth::default();
+        self.history.iter().rev().filter_map(move |step| {
+            let offset = shift;
+            shift.shift_x += step.growth.shift_x;
+            shift.shift_y += step.growth.shift_y;
+            Some((step.circle.as_ref()?, offset))
+        })
+    }
+
     pub(crate) fn installing_edit(&self) -> bool {
         // The app opens an empty edit on mouse down, before dispatching a tool.
         self.before_edit
@@ -788,6 +807,7 @@ impl Session {
             return false;
         };
         let step = UndoStep {
+            circle: None,
             scene: (scene != self.scene)
                 .then(|| crate::scene::UndoEdit::between(scene, &self.scene)),
             spells: (spells != self.spells).then_some(spells),

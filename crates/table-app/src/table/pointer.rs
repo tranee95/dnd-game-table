@@ -181,12 +181,21 @@ pub(super) fn show_pointer(
                 look.tag.clear();
                 if cursor.is_some_and(|c| view.cell_coordinate(c.x, c.y, grid).is_some()) {
                     look.tag.push_str(table.session.wall_label());
-                    look.pointer = if table.session.construction_preview().is_some() {
+                    look.pointer = if table.session.moving_circle()
+                        && table.session.construction_preview().is_some()
+                    {
+                        Pointer::Hand
+                    } else if table.session.construction_preview().is_some() {
                         Pointer::Crosshair
                     } else {
                         Pointer::NotAllowed
                     };
                 }
+            } else if cell.is_some_and(|p| table.session.circle_handle(p)) {
+                look.pointer = Pointer::Hand;
+                look.cells.clear();
+                crate::tr!("Перетащите круг за центр", "Drag the circle by its center")
+                    .clone_into(&mut look.tag);
             } else if cell.is_some()
                 && table.session.tools.mode() != table_core::tools::Mode::WallLine
                 && table.session.wall_shape() == table_core::construction::WallShape::Circle

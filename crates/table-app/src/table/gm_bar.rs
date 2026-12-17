@@ -484,8 +484,8 @@ pub(super) fn redraw_bar(
         )
     } else if table.session.wall_shape() == table_core::construction::WallShape::Circle {
         crate::tr!(
-            "От центра к краю  ·  Esc — отмена",
-            "Drag from center to edge  ·  Esc to cancel"
+            "От центра к краю  ·  Shift — сдвиг  ·  Тяните за + для переноса  ·  Esc — отмена",
+            "Drag from center  ·  Shift to reposition  ·  Drag + to move  ·  Esc to cancel"
         )
     } else {
         crate::tr!(
