@@ -203,3 +203,17 @@ fn every_supported_drag_has_a_sealed_tower_and_accessible_reference_room() {
         }
     }
 }
+
+#[test]
+fn restored_door_follows_the_same_masonry_course_as_the_ring() {
+    let tower = Tower::default();
+    let mut scene = tower.build();
+    tower.set_entrance(&mut scene, None);
+    let north = surface(tower, &scene, 6.5, 1.5);
+    for degrees in -14_i16..=14 {
+        let a = f32::from(degrees).to_radians();
+        let stone = surface(tower, &scene, 6.5 + 5.0 * a.cos(), 6.5 + 5.0 * a.sin());
+        assert!(stone.stone());
+        assert!((stone.uv[1] - north.uv[1]).abs() < 0.001);
+    }
+}
