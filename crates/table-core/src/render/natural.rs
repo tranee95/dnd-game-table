@@ -47,11 +47,16 @@ impl RoofTile {
         visible: impl Fn(CellPos) -> bool,
     ) -> Option<(Self, Option<NaturalPatch>)> {
         let original = Self::at(scene, roof, pos, &visible);
-        if let Some(tile) = original
-            && (!scene.roof_material(tile.source).natural() || scene.explicit_roof(tile.source))
-        {
-            return Some((tile, None));
-        }
+        let neighbour = || {
+            [1, 3, 5, 7, 0, 2, 6, 8].into_iter().find_map(|i| {
+                let q = offset(pos, i)?;
+                (roof.contains(&q)
+                    && visible(q)
+                    && scene.roof_material(q).natural()
+                    && !scene.explicit_roof(q))
+                .then_some(q)
+            })
+        };
         let bare = |q| {
             scene
                 .terrain_cell(q)
@@ -60,27 +65,36 @@ impl RoofTile {
                 && !scene.cut_roof(q)
                 && !scene.balcony().contains_key(&q)
         };
-        let tile = if let Some(tile) = original {
-            tile
+        // Keep the original building's sample, slopes and silhouette. Only
+        // the small visible contact strip borrows the neighbour's relief.
+        let (tile, owner) = if let Some(tile) = original {
+            if scene.explicit_roof(tile.source) {
+                return Some((tile, None));
+            }
+            if scene.roof_material(tile.source).natural() {
+                (tile, tile.source)
+            } else if tile.source == pos
+                && let Some(q) = neighbour()
+            {
+                (tile, q)
+            } else {
+                return Some((tile, None));
+            }
         } else {
             if roof.is_empty() || !visible(pos) || !bare(pos) {
                 return None;
             }
-            let owner = [1, 3, 5, 7, 0, 2, 6, 8].into_iter().find_map(|i| {
-                let q = offset(pos, i)?;
-                (roof.contains(&q)
-                    && visible(q)
-                    && scene.roof_material(q).natural()
-                    && !scene.explicit_roof(q))
-                .then_some(q)
-            })?;
+            let owner = neighbour()?;
             if scene.object_at(pos).is_some() {
                 return None;
             }
-            Self {
-                profile: FloorProfile::Empty,
-                ..Self::full(owner)
-            }
+            (
+                Self {
+                    profile: FloorProfile::Empty,
+                    ..Self::full(owner)
+                },
+                owner,
+            )
         };
         let surfaces = std::array::from_fn(|i| {
             let Some(q) = offset(pos, i).filter(|&q| scene.grid().contains(q) && visible(q)) else {
@@ -100,8 +114,8 @@ impl RoofTile {
         });
         let patch = NaturalPatch {
             pos,
-            material: scene.roof_material(tile.source),
-            footprint: if scene.roof_material(tile.source) == RoofMaterial::Grass {
+            material: scene.roof_material(owner),
+            footprint: if scene.roof_material(owner) == RoofMaterial::Grass {
                 Footprint::default()
             } else {
                 Footprint::new(pos, |q| {
@@ -175,6 +189,25 @@ impl Relief {
             building: Field::new(|i| samples[i] == 2),
         }
     }
+    // Darken the original shingles beneath the lip. The penumbra stops
+    // within this tile. Only the colour changes, never the roof coverage.
+    fn overhang(
+        &self,
+        pixel: &mut [u8; 4],
+        [u, v]: [f32; 2],
+        [x, y]: [f32; 2],
+        broken: f32,
+    ) -> f32 {
+        let reach =
+            (0.29 + 0.42 * noise(x * 0.94 + 11., y * 0.94) + 1.38 * broken).clamp(0.12, 0.54);
+        let bank = reach - self.cover.at(u, v);
+        let shade = 1. - 0.54 * ease((bank + 0.31) / 0.29);
+        for value in &mut pixel[..3] {
+            *value = (f32::from(*value) * shade).round() as u8;
+        }
+        ease((bank + 0.105) / 0.20)
+    }
+
     fn distance(&self, x: f32, y: f32) -> f32 {
         let d = self.ground.at(x, y) - self.cover.at(x, y);
         d - d.signum() * d.abs().min(1. / N as f32) * 0.5
@@ -312,7 +345,74 @@ fn canopy(x: f32, y: f32, leaves: f32, detail: f32) -> (f32, [f32; 3]) {
     (highlight + lit * 32. - 41., palette)
 }
 
+struct Grain {
+    broken: f32,
+    broad: f32,
+    clumps: f32,
+    grainy: f32,
+    fleck: f32,
+    noise_tone: f32,
+}
+
+impl Grain {
+    fn at(x: f32, y: f32) -> Self {
+        let broad = noise(x * 1.45, y * 1.45);
+        let clumps = noise(x * 5.2, y * 5.2);
+        let grainy = noise(x * 19., y * 19.);
+        let fleck = grain((x * 64.) as i32, (y * 64.) as i32) - 0.5;
+        let broken = 0.17 * broad + 0.12 * clumps + 0.081 * grainy + 0.035 * fleck;
+
+        Self {
+            broad,
+            clumps,
+            grainy,
+            fleck,
+            broken,
+            noise_tone: broad * 26. + clumps * 19. + grainy * 19. + fleck * 17.,
+        }
+    }
+}
+
 impl NaturalPatch {
+    fn finish(
+        &self,
+        heights: &Heights,
+        [u, v]: [f32; 2],
+        [x, y]: [f32; 2],
+        grain: &Grain,
+    ) -> (f32, [f32; 3], f32) {
+        let Grain {
+            broad,
+            clumps,
+            grainy,
+            fleck,
+            noise_tone,
+            ..
+        } = *grain;
+        let rock = self.material == RoofMaterial::Rock;
+        if self.material == RoofMaterial::Grass {
+            let (tone, tint) = canopy(x, y, clumps, grainy);
+            (tone + fleck * 20., tint, 0.3)
+        } else {
+            let (height, light) = heights.slope([u, v], [x, y], rock);
+            if rock {
+                let sun = (light - 0.39) * 84.;
+                (
+                    sun + 14. * height + noise_tone * 0.82,
+                    [101. + sun * 0.12, 99., 98. - sun * 0.12],
+                    0.32,
+                )
+            } else {
+                let ripple = (height * 47. + 5. * broad + 2. * clumps).sin();
+                (
+                    (light - 0.44) * 70. + height * 11. + ripple * 4. + noise_tone * 0.56,
+                    [173., 128., 78.],
+                    0.36,
+                )
+            }
+        }
+    }
+
     #[must_use]
     pub const fn position(&self) -> CellPos {
         self.pos
@@ -346,6 +446,10 @@ impl NaturalPatch {
             .surfaces
             .iter()
             .any(|s| matches!(s, Surface::Natural(_, m) if *m != self.material));
+        let building = match self.surfaces[4] {
+            Surface::Building(profile) => Some(profile),
+            _ => None,
+        };
         let heights = self.footprint.heights();
         let relief = (!interior).then(|| Relief::new(&self.surfaces));
         let step = 1. / side as f32;
@@ -353,27 +457,38 @@ impl NaturalPatch {
             let u = ((i % side) as f32 + 0.5) * step;
             let v = ((i / side) as f32 + 0.5) * step;
             let (x, y) = (self.pos.x as f32 + u, self.pos.y as f32 + v);
-            let (distance, shade, contact) = if let Some(field) = &relief {
+            let (distance, shade, wall) = if let Some(field) = &relief {
                 let distance = field.distance(u, v);
                 let cast = field.distance(u - 0.055, v - 0.092);
                 let wall = field.building.at(u, v);
-                (distance, cast, 1. - ease(wall / 0.36))
+                (distance, cast, wall)
             } else {
-                (1., 1., 0.)
+                (1., 1., 1.)
             };
-            if distance < -0.46 {
+            if let Some(profile) = building {
+                if profile != FloorProfile::Full {
+                    pixel[3] = profile.coverage(i % side, i / side, side);
+                }
+            } else if distance < -0.46 {
                 *pixel = [0; 4];
                 continue;
             }
-            let broad = noise(x * 1.45, y * 1.45);
-            let clumps = noise(x * 5.2, y * 5.2);
-            let grainy = noise(x * 19., y * 19.);
-            let fleck = grain((x * 64.) as i32, (y * 64.) as i32) - 0.5;
-            let broken = 0.17 * broad + 0.12 * clumps + 0.081 * grainy + 0.035 * fleck;
+            let grain = Grain::at(x, y);
+            let broken = grain.broken;
             let depth = distance + broken;
             let rock = self.material == RoofMaterial::Rock;
             let softness = if rock { 0.26 } else { 0.44 };
-            let body = if self.backing {
+            let contact = 1. - ease(wall / 0.36);
+            let mut top = 1.;
+            if building.is_some()
+                && let Some(field) = &relief
+            {
+                top = field.overhang(pixel, [u, v], [x, y], broken);
+                if top == 0. {
+                    continue;
+                }
+            }
+            let body = if self.backing && building.is_none() {
                 ease((depth + 0.08) / softness)
             } else {
                 1.
@@ -386,42 +501,24 @@ impl NaturalPatch {
             }
             let rim = 1. - ease((depth - 0.08) / 0.38);
             let lip = 1. - ease((depth - 0.22).abs() / 0.09);
-            let noise_tone = broad * 26. + clumps * 19. + grainy * 19. + fleck * 17.;
-            let (tone, palette, texture) = if self.material == RoofMaterial::Grass {
-                let (tone, tint) = canopy(x, y, clumps, grainy);
-                (tone + fleck * 20., tint, 0.3)
-            } else {
-                let (height, light) = heights.slope([u, v], [x, y], rock);
-                if rock {
-                    let sun = (light - 0.39) * 84.;
-                    (
-                        sun + 14. * height + noise_tone * 0.82,
-                        [101. + sun * 0.12, 99., 98. - sun * 0.12],
-                        0.32,
-                    )
-                } else {
-                    let ripple = (height * 47. + 5. * broad + 2. * clumps).sin();
-                    (
-                        (light - 0.44) * 70. + height * 11. + ripple * 4. + noise_tone * 0.56,
-                        [173., 128., 78.],
-                        0.36,
-                    )
-                }
-            };
+            let (tone, palette, texture) = self.finish(&heights, [u, v], [x, y], &grain);
             let join = if mixed { self.join(u, v) } else { 0. };
-            let soil = if rock { 0.14 } else { 0.72 } * rim.max(contact * 0.66);
-            let light = (1. - 0.42 * contact) * (1. - rim * 0.29 + lip * 0.135);
+            let soil = if rock { 0.14 } else { 0.72 } * rim;
+            let texture = texture * (1. - contact);
+            let light = (1. - 0.10 * contact) * (1. - rim * 0.29 + lip * 0.135);
             // Sprites are composited in linear light. A dark translucent
             // penumbra lies under the brighter top edge of the bank.
             let coverage = (body / alpha).sqrt();
             for k in 0..3 {
                 let texel = f32::from(pixel[k]) * texture + palette[k] * (1. - texture);
                 let rgb = texel * (1. - soil) + [130., 95., 58.][k] * soil + tone;
-                let rgb = rgb * (1. - join) + ([124., 101., 70.][k] + noise_tone) * join;
-                pixel[k] = ((rgb * light).max(0.) * coverage + 12. * (1. - coverage))
-                    .clamp(0., 255.) as u8;
+                let rgb = rgb * (1. - join) + ([124., 101., 70.][k] + grain.noise_tone) * join;
+                let lit = (rgb * light).max(0.) * coverage + 12. * (1. - coverage);
+                pixel[k] = (f32::from(pixel[k]) * (1. - top) + lit * top).clamp(0., 255.) as u8;
             }
-            pixel[3] = (255. * alpha).round() as u8;
+            if building.is_none() {
+                pixel[3] = (255. * alpha).round() as u8;
+            }
         }
     }
 }

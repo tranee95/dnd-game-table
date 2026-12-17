@@ -354,9 +354,7 @@ fn cave_lip_breaks_up_the_visible_corridor_eave_without_opening_the_roof() {
         assert_eq!(tile.source, pos);
         let clay = [197, 86, 42, 255];
         let mut pixels = clay.repeat(64 * 64);
-        patch
-            .expect("natural overhang on the corridor")
-            .paint(&mut pixels, 64);
+        patch.unwrap().paint(&mut pixels, 64);
         let mut widths = Vec::new();
         for row in pixels.chunks_exact(64 * 4) {
             let line = row.as_chunks::<4>().0;
