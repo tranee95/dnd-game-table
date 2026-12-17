@@ -221,3 +221,91 @@ fn shape_controls_show_only_relevant_options() {
         }
     }
 }
+
+#[test]
+fn moving_a_tower_restores_the_terrain_finish_it_covered() {
+    let mut s = game(Mode::TerrainRect, Shape::Rectangle);
+    drag(&mut s, (4, 4), (10, 10));
+    let corner = P(4, 4);
+    assert!(s.scene.rounded_ground(corner));
+    s.apply(None, Command::SetMode(Mode::WallRoom));
+    s.set_wall_shape(Shape::Circle);
+    drag(&mut s, (8, 4), (12, 4));
+    assert!(s.circle_handle(P(8, 4)));
+    drag(&mut s, (8, 4), (22, 17));
+    assert!(s.scene.rounded_ground(corner));
+}
+
+#[test]
+fn growth_and_undo_shift_the_oval_and_rounding_once() {
+    let mut s = game(Mode::TerrainRect, Shape::Rectangle);
+    drag(&mut s, (4, 4), (10, 10));
+    s.apply(None, Command::SetMode(Mode::WallRoom));
+    s.set_wall_shape(Shape::Ellipse);
+    drag(&mut s, (14, 15), (26, 25));
+    let original = s.scene.clone();
+    s.wall_event(Press((2, 2)), None);
+    s.wall_event(Move((-10, -4)), None);
+    assert_eq!(s.scene, original);
+    s.cancel_wall_gesture();
+    assert!(s.wall_event(Release((-10, -4)), None).is_none());
+    assert_eq!(s.scene, original);
+    s.wall_event(Press((2, 2)), None);
+    s.wall_event(Release((-10, -4)), None).unwrap();
+    assert!(s.scene.rounded_ground(P(14, 8)));
+    assert_eq!(
+        scene_from_ron(&scene_to_ron(&s.scene).unwrap()).unwrap(),
+        s.scene
+    );
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, original);
+}
+
+#[test]
+fn painting_points_skips_the_entire_obstacle_and_empty_edits_have_no_history() {
+    let mut s = game(Mode::WallRoom, Shape::Rectangle);
+    let old = s.scene.clone();
+    drag(&mut s, (4, 4), (10, 4));
+    s.apply(None, Command::SetMode(Mode::TerrainRect));
+    let before = s.scene.clone();
+    s.wall_event(Press((4, 4)), None);
+    s.wall_event(Move((10, 4)), None);
+    let draft = s.construction_preview().unwrap();
+    assert_eq!(draft.skipped.len(), 7);
+    assert!(draft.changes.is_empty());
+    s.wall_event(Release((10, 4)), None);
+    assert_eq!(s.scene, before);
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, old);
+    s.set_wall_shape(Shape::Points);
+    for p in [(2, 2), (15, 2), (2, 15), (2, 2)] {
+        click(&mut s, p);
+    }
+    assert_eq!(s.scene.cell(P(4, 4)).unwrap().kind, CellKind::Floor);
+    assert!(s.scene.wall_geometry().is_empty());
+}
+
+#[test]
+fn adjacent_storey_and_masonry_agree_at_an_oblique_vertex() {
+    use table_core::{render::FloorProfile, walls::Masonry};
+    let mut s = game(Mode::WallRoom, Shape::Polygon);
+    drag(&mut s, (16, 6), (20, 7));
+    let mut different = false;
+    let before = s.scene.clone();
+    s.apply(None, Command::Undo);
+    s.wall_control(Control::Round);
+    drag(&mut s, (16, 6), (20, 7));
+    for &p in before.wall_geometry().keys() {
+        let smooth = Masonry::at(&before, p, |_| true).unwrap();
+        let sharp = Masonry::at(&s.scene, p, |_| true).unwrap();
+        let profile = FloorProfile::wall(&s.scene, p);
+        assert!(profile.contains([0.5; 2]), "missing edge {p:?}");
+        for x in 1..10_u8 {
+            for y in 1..10_u8 {
+                let uv = [f32::from(x) * 0.1, f32::from(y) * 0.1];
+                different |= smooth.stone(uv) != sharp.stone(uv);
+            }
+        }
+    }
+    assert!(different);
+}
