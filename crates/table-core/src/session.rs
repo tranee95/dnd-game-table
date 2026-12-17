@@ -25,7 +25,7 @@ pub enum Carry {
 /// A drawing tool and the material and texture it draws with.
 type Stroke = (Tool, (Paint, u8));
 
-const UNDO_LIMIT: usize = 30;
+pub(crate) const UNDO_LIMIT: usize = 30;
 
 /// Adds a strip when the cursor or tool footprint reaches either end of an axis.
 fn extend_axis(size: u32, pos: i64, before: u32, after: u32) -> (u32, u32) {

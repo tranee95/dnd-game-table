@@ -2,7 +2,6 @@
 
 use table_core::{
     calibration::Calibration,
-    campaign::Campaign,
     edit::{paint_room, place_door, place_gate, room_cells},
     files::{campaign_from_ron, campaign_to_ron, scene_from_ron, scene_to_ron},
     grid::{CellPos, GridSize},

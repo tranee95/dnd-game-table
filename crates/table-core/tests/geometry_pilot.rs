@@ -179,3 +179,27 @@ fn geometry_pilot_ring_has_no_visual_breaks_at_tile_edges() {
         table_core::scene::ThemeId(1)
     );
 }
+
+#[test]
+fn every_supported_drag_has_a_sealed_tower_and_accessible_reference_room() {
+    use table_core::geometry_pilot::{Action, Study};
+    for y in 0..13 {
+        for x in 0..13 {
+            for radius in 3..=5 {
+                let Some(tower) = Tower::drag(P(x, y), P(x + radius, y)) else {
+                    continue;
+                };
+                let mut game = session();
+                let mut study = Study::default();
+                study.apply(&mut game, Action::Build(tower));
+                study.apply(&mut game, Action::Route);
+                assert!(game.unreachable_target().is_some(), "{tower:?}");
+                assert!(game.scene.roof_cells().contains(&P(x, y)), "{tower:?}");
+                study.apply(&mut game, Action::Toggle);
+                study.apply(&mut game, Action::Route);
+                assert_eq!(game.route.last(), Some(&P(19, 9)), "{tower:?}");
+                assert!(game.route.contains(&tower.door()), "{tower:?}");
+            }
+        }
+    }
+}
