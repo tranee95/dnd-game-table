@@ -35,6 +35,7 @@ const NEIGHBORS: [[i8; 2]; 8] = [
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct EdgeKey {
+    trim: Option<table_core::construction::WallTrim>,
     pos: CellPos,
     center: Cell,
     neighbors: [Option<Cell>; 8],
@@ -225,7 +226,9 @@ impl TerrainTransitions {
         }
         let center = scene.terrain_cell(pos)?;
         let (sample, turned) = table_core::walls::wall_sample(scene, pos, center.kind);
+        let trim = table_core::construction::WallTrim::at(scene, pos, revealed);
         let key = EdgeKey {
+            trim,
             pos,
             center,
             sample: (sample, turned),
@@ -236,7 +239,8 @@ impl TerrainTransitions {
                 );
                 let neighbor = scene.terrain_cell(cell)?;
                 (revealed(cell)
-                    && (center.kind == CellKind::Wall) == (neighbor.kind == CellKind::Wall))
+                    && (trim.is_some()
+                        || (center.kind == CellKind::Wall) == (neighbor.kind == CellKind::Wall)))
                     .then_some(neighbor)
             }),
         };
@@ -265,7 +269,7 @@ impl TerrainTransitions {
                 flowing: material.flow,
             })
         });
-        if neighbors.iter().all(Option::is_none) {
+        if key.trim.is_none() && neighbors.iter().all(Option::is_none) {
             return None;
         }
         let mut pixels = Vec::with_capacity((side * side * 4) as usize);
@@ -275,8 +279,34 @@ impl TerrainTransitions {
                     (x as f32 + 0.5) / side as f32,
                     (y as f32 + 0.5) / side as f32,
                 ];
+                let other = |i: usize| {
+                    key.neighbors[i].is_some_and(|n| {
+                        (n.kind == CellKind::Wall) != (center.kind == CellKind::Wall)
+                    })
+                };
+                if key.trim.is_some_and(|trim| trim.cut(uv))
+                    && let Some(sample) = NEIGHBORS
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| other(*i) && neighbors[*i].is_some())
+                        .min_by_key(|(_, offset)| {
+                            let dx = i64::from(offset[0]) * i64::from(side) + i64::from(side / 2)
+                                - i64::from(x);
+                            let dy = i64::from(offset[1]) * i64::from(side) + i64::from(side / 2)
+                                - i64::from(y);
+                            dx * dx + dy * dy
+                        })
+                        .and_then(|(i, _)| neighbors[i].as_ref()?.at(x, y, src, side, false))
+                {
+                    pixels.extend_from_slice(&sample.rgb);
+                    pixels.push(255);
+                    continue;
+                }
                 pixels.extend_from_slice(&overlay(pos, uv, base.flow, |delta| {
                     let index = NEIGHBORS.iter().position(|&offset| offset == delta)?;
+                    if other(index) {
+                        return None;
+                    }
                     neighbors[index].as_ref()?.at(x, y, src, side, turned)
                 }));
             }
@@ -396,6 +426,7 @@ mod tests {
         let mut atlas = EdgeAtlas::default();
         let pixels = vec![255; (EDGE_PIXELS * EDGE_PIXELS * 4) as usize];
         let key = |n| EdgeKey {
+            trim: None,
             pos: CellPos::new(n, 0),
             center: Cell::default(),
             neighbors: [None; 8],

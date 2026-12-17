@@ -33,6 +33,12 @@ pub(crate) struct WallGesture {
 }
 
 impl Session {
+    pub fn set_room_floor(&mut self, theme: crate::scene::ThemeId, look: u8) {
+        self.cancel_wall_gesture();
+        self.terrain = Paint::Floor;
+        self.terrain_theme = Some(theme);
+        self.terrain_look = look;
+    }
     #[must_use]
     pub fn building_walls(&self) -> bool {
         matches!(
@@ -51,6 +57,10 @@ impl Session {
     #[must_use]
     pub const fn wall_active(&self) -> bool {
         self.wall_gesture.start.is_some()
+    }
+    #[must_use]
+    pub const fn wall_endpoint(&self) -> Option<(i64, i64)> {
+        self.wall_gesture.end
     }
     #[must_use]
     pub const fn wall_held(&self) -> bool {
@@ -86,7 +96,7 @@ impl Session {
 
     fn wall_error(&mut self, error: ConstructionError) {
         self.construction = None;
-        self.wall_gesture.label = match error {
+        match error {
             ConstructionError::Bounds => crate::tr!(
                 "Растяните фигуру в пределах 1000 × 1000 клеток",
                 "Drag within the 1000 × 1000 cell limit"
@@ -125,7 +135,7 @@ impl Session {
                 "Cannot save this construction"
             ),
         }
-        .to_owned();
+        .clone_into(&mut self.wall_gesture.label);
     }
 
     /// Returns the offset to apply to the GM camera after a successful release.

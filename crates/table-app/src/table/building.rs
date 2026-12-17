@@ -1,0 +1,197 @@
+//! Wall gestures use the original view until release. All draft sprites are GM only.
+use super::{
+    GmView, Table, gm_map_view,
+    gm_menu::GmMenu,
+    library::{Library, Opened},
+};
+use crate::textures::Pack;
+use bevy::{prelude::*, window::PrimaryWindow};
+use table_core::{construction::WallEvent, pack::tile_offset, scene::CellKind, viewport::GmZoom};
+
+pub(super) fn input(
+    window: &Window,
+    mouse: &ButtonInput<MouseButton>,
+    menu: &GmMenu,
+    table: &mut ResMut<Table>,
+    gm: &mut ResMut<GmView>,
+    library: Option<&Library>,
+) {
+    let grid = table.session.scene.grid();
+    let view = gm_map_view(window, gm);
+    let point = window
+        .cursor_position()
+        .and_then(|c| Some((c, view.cell_coordinate(c.x, c.y, grid)?)));
+    let left = MouseButton::Left;
+    let pressed = mouse.just_pressed(left);
+    let released = mouse.just_released(left);
+    let Some((cursor, p)) = point.filter(|_| window.focused && !menu.blocks_mouse()) else {
+        if table.session.wall_active() && (!window.focused || released || menu.is_open() || pressed)
+        {
+            table.session.cancel_wall_gesture();
+        }
+        return;
+    };
+    if pressed && (view.cell_at(cursor.x, cursor.y, grid).is_some() || table.session.wall_active())
+    {
+        table.session.wall_event(WallEvent::Press(p), None);
+    }
+    if !table.session.wall_active() {
+        return;
+    }
+    if released {
+        let target = library.and_then(|lib| {
+            let Opened::Campaign { file, id } = lib.open.as_ref()? else {
+                return None;
+            };
+            let (_, campaign) = lib.campaigns.iter().find(|(name, _)| name == file)?;
+            Some((campaign, *id))
+        });
+        if let Some(by) = table.session.wall_event(WallEvent::Release(p), target) {
+            let new = table.session.scene.grid();
+            if grid != new && gm.zoom.zoom > GmZoom::FIT.zoom {
+                gm.zoom = view.zoom_after_growth(grid, new, by, (cursor.x, cursor.y));
+            }
+        }
+    } else if table.session.wall_held() && !mouse.pressed(left) {
+        table.session.cancel_wall_gesture();
+    } else if table.session.wall_endpoint() != Some(p) {
+        table.session.wall_event(WallEvent::Move(p), None);
+    }
+}
+
+#[derive(Component)]
+pub(super) struct Ghost;
+
+#[allow(
+    clippy::cast_precision_loss,
+    clippy::too_many_arguments,
+    clippy::too_many_lines
+)]
+pub(super) fn draw(
+    mut images: ResMut<Assets<Image>>,
+    mut textures: Local<super::terrain::TerrainTransitions>,
+    mut commands: Commands,
+    windows: Query<&Window, With<PrimaryWindow>>,
+    table: Res<Table>,
+    gm: Res<GmView>,
+    pack: Option<Res<Pack>>,
+    old: Query<Entity, With<Ghost>>,
+    mut last: Local<Option<Vec2>>,
+) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
+    let size = window.size();
+    if !table.is_changed() && !gm.is_changed() && *last == Some(size) {
+        return;
+    }
+    *last = Some(size);
+    for e in &old {
+        commands.entity(e).despawn();
+    }
+    let s = &table.session;
+    let v = gm_map_view(window, &gm);
+    let (pitch, x, y) = v.fit(s.scene.grid());
+    let center = |col: f32, row: f32| {
+        Vec2::new(
+            x + (col + 0.5) * pitch - size.x / 2.0,
+            size.y / 2.0 - y - (row + 0.5) * pitch,
+        )
+    };
+    if let Some(p) = s.wall_conflict() {
+        let at = center(p.x as f32, p.y as f32);
+        commands.spawn((
+            Ghost,
+            Sprite::from_color(Color::srgba(1.0, 0.1, 0.06, 0.68), Vec2::splat(pitch)),
+            Transform::from_xyz(at.x, at.y, 4.1),
+        ));
+    }
+    let Some(draft) = s.construction_preview() else {
+        return;
+    };
+    let shift = draft.growth;
+    let detailed = draft.changes.len() <= 8192;
+    let preview = if pitch >= 6.0 {
+        draft.texture_scene()
+    } else {
+        None
+    };
+    textures.begin_redraw(false);
+    let mut cells = draft.changes.iter().peekable();
+    while let Some(c) = cells.next() {
+        let wall = c.cell.kind == CellKind::Wall;
+        let mut count = 1;
+        if !detailed {
+            while cells
+                .next_if(|n| n.cell == c.cell && n.pos.y == c.pos.y && n.pos.x == c.pos.x + count)
+                .is_some()
+            {
+                count += 1;
+            }
+        }
+        let col = c.pos.x as f32 - shift.shift_x as f32;
+        let row = c.pos.y as f32 - shift.shift_y as f32;
+        let left = (x + col * pitch).max(v.left);
+        let top = (y + row * pitch).max(v.top);
+        let right = (x + (col + count as f32) * pitch).min(v.left + v.width);
+        let bottom = (y + (row + 1.0) * pitch).min(v.top + v.height);
+        if left >= right || top >= bottom {
+            continue;
+        }
+        let extent = Vec2::new(right - left, bottom - top);
+        let mut at = Transform::from_xyz(
+            (left + right - size.x) / 2.0,
+            (size.y - top - bottom) / 2.0,
+            4.0,
+        );
+        let ink = if wall {
+            Color::srgba(1.0, 0.72, 0.22, 0.72)
+        } else {
+            Color::srgba(0.24, 0.84, 0.75, 0.48)
+        };
+        let mut sprite = Sprite::from_color(ink, extent);
+        if detailed
+            && pitch >= 6.0
+            && let Some(pack) = pack.as_deref()
+            && let Some(tile) = pack.tiles.get(&pack.def.material_for(c.cell).id)
+        {
+            let src = pack.def.cell_px;
+            let (sample, turned) = preview.as_ref().map_or((c.pos, false), |scene| {
+                table_core::walls::wall_sample(scene, c.pos, c.cell.kind)
+            });
+            let (sx, sy) = tile_offset(sample, src, tile.width, tile.height);
+            if turned && (extent.x - extent.y).abs() < 0.01 {
+                at.rotation = super::draw::wall_turn(true);
+            }
+            sprite.image = tile.image.clone();
+            sprite.rect = Some(Rect::new(
+                sx as f32,
+                sy as f32,
+                (sx + src) as f32,
+                (sy + src) as f32,
+            ));
+            sprite.color = if wall {
+                Color::srgba(1.0, 0.85, 0.48, 0.96)
+            } else {
+                Color::srgba(0.68, 1.0, 0.89, 0.85)
+            };
+            sprite.custom_size = Some((extent - Vec2::splat(1.0)).max(Vec2::splat(0.1)));
+            if let Some(scene) = preview.as_ref()
+                && let Some(region) = textures.texture(&mut images, pack, scene, c.pos, false)
+            {
+                commands.spawn((
+                    Ghost,
+                    Sprite {
+                        image: region.image,
+                        rect: Some(region.rect),
+                        custom_size: sprite.custom_size,
+                        color: sprite.color,
+                        ..default()
+                    },
+                    Transform::from_xyz(at.translation.x, at.translation.y, 4.01),
+                ));
+            }
+        }
+        commands.spawn((Ghost, sprite, at));
+    }
+}

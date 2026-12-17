@@ -1,6 +1,8 @@
 //! Construction is prepared in signed map coordinates. Until commit the grid,
 //! all floor buffers and the player viewport still belong to the original scene.
+mod controls;
 mod gesture;
+mod trim;
 use crate::{
     campaign::{Campaign, CampaignSceneId},
     files::{self, FileError},
@@ -8,8 +10,10 @@ use crate::{
     scene::{BalconyCell, BalconyEdge, Cell, CellKind, Growth, Scene, WallDetail, WallPath},
     session::Session,
 };
+pub use controls::{WallButton, WallControl};
 pub(crate) use gesture::WallGesture;
 pub use gesture::{WallEvent, WallShape};
+pub use trim::WallTrim;
 
 #[derive(Debug)]
 pub enum ConstructionError {
@@ -231,6 +235,34 @@ pub struct Draft {
     pub changes: Vec<Change>,
 }
 
+impl Draft {
+    /// Bounded scratch scene for detailed GM texture and turn sampling.
+    /// Very large edits use the changed spans directly. A growing map keeps
+    /// all its floor buffers untouched until release.
+    #[must_use]
+    pub fn texture_scene(&self) -> Option<Scene> {
+        if self.grid != self.source.grid()
+            || self.grid.cell_count() > 65536
+            || self.changes.len() > 8192
+        {
+            return None;
+        }
+        let mut scene = self.source.clone();
+        self.apply_to(&mut scene).ok()?;
+        Some(scene)
+    }
+
+    fn apply_to(&self, scene: &mut Scene) -> Result<(), ConstructionError> {
+        for &Change { pos, cell, detail } in &self.changes {
+            scene
+                .set_cell(pos, cell)
+                .map_err(|_| ConstructionError::Bounds)?;
+            scene.set_wall_detail(pos, detail);
+        }
+        Ok(())
+    }
+}
+
 impl Session {
     /// Replaces the previous draft even when a drag reaches an invalid position.
     /// # Errors
@@ -266,14 +298,9 @@ impl Session {
         if draft.changes.is_empty() {
             return Ok(false);
         }
-        let mut candidate = draft.source;
+        let mut candidate = draft.source.clone();
         candidate.expand(draft.grid, draft.growth);
-        for Change { pos, cell, detail } in draft.changes {
-            candidate
-                .set_cell(pos, cell)
-                .map_err(|_| ConstructionError::Bounds)?;
-            candidate.set_wall_detail(pos, detail);
-        }
+        draft.apply_to(&mut candidate)?;
         candidate
             .validate()
             .map_err(|e| ConstructionError::Save(FileError::Invalid(e.to_string())))?;

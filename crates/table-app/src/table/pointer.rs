@@ -94,6 +94,7 @@ fn icon(pointer: Pointer) -> SystemCursorIcon {
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_lines)]
 pub(super) fn show_pointer(
+    #[cfg(debug_assertions)] capture: Option<Res<super::wall_capture::Capture>>,
     gm_view: Res<GmView>,
     mut commands: Commands,
     keys: Res<ButtonInput<KeyCode>>,
@@ -113,6 +114,8 @@ pub(super) fn show_pointer(
     let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let cursor = window.cursor_position();
+    #[cfg(debug_assertions)]
+    let cursor = capture.as_ref().map_or(cursor, |c| c.0);
     let over_handle = gm_view.table_frame
         && !menu.blocks_mouse()
         && cursor.is_some_and(|c| over_table_handle(view, grid, table.session.viewport, c));
@@ -167,6 +170,33 @@ pub(super) fn show_pointer(
         }
         if let (Some(look), Some(pack), Some(c)) = (state.look.as_mut(), pack.as_deref(), cell) {
             mark_refusals(look, &table, &pack.def.props, c);
+        }
+        if table.session.building_walls()
+            && let Some(look) = state.look.as_mut()
+        {
+            if !table.session.wall_label().is_empty() {
+                look.cells.clear();
+                look.blocked.clear();
+                look.block = None;
+                look.tag.clear();
+                if cursor.is_some_and(|c| view.cell_coordinate(c.x, c.y, grid).is_some()) {
+                    look.tag.push_str(table.session.wall_label());
+                    look.pointer = if table.session.construction_preview().is_some() {
+                        Pointer::Crosshair
+                    } else {
+                        Pointer::NotAllowed
+                    };
+                }
+            } else if cell.is_some()
+                && table.session.tools.mode() != table_core::tools::Mode::WallLine
+                && table.session.wall_shape() == table_core::construction::WallShape::Circle
+            {
+                crate::tr!(
+                    "Круг · тяните от центра к краю",
+                    "Circle · drag from center to edge"
+                )
+                .clone_into(&mut look.tag);
+            }
         }
         state.seen = seen;
     }

@@ -1,0 +1,110 @@
+//! One row for wall tools. The same rectangles drive picking and drawing.
+use super::{Session, WallShape};
+use crate::{
+    menu::Command,
+    toolbar::{Rect, label_width},
+    tools::Mode,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WallControl {
+    Mode(Mode),
+    Shape(WallShape),
+    Round,
+}
+
+#[derive(Debug)]
+pub struct WallButton {
+    pub action: WallControl,
+    pub label: &'static str,
+    pub selected: bool,
+    pub rect: Rect,
+}
+
+impl Session {
+    pub fn wall_control(&mut self, control: WallControl) {
+        match control {
+            WallControl::Mode(mode) => self.set_mode(Command::SetMode(mode)),
+            WallControl::Shape(shape) => self.set_wall_shape(shape),
+            WallControl::Round => self.toggle_wall_rounding(),
+        }
+    }
+
+    #[must_use]
+    pub fn wall_controls(&self, width: f32, top: f32) -> Vec<WallButton> {
+        if !self.building_walls() {
+            return Vec::new();
+        }
+        let mode = self.tools.mode();
+        let compact = width < 740.0;
+        let mut x = 10.0;
+        let mut buttons = Vec::new();
+        let mut button = |action, label: &'static str, selected, gap: f32| {
+            x += gap;
+            let w = label_width(label, 13.0)
+                + if action == WallControl::Round {
+                    18.0
+                } else {
+                    0.0
+                };
+            buttons.push(WallButton {
+                action,
+                label,
+                selected,
+                rect: Rect {
+                    x,
+                    y: top + 3.0,
+                    w,
+                    h: 26.0,
+                },
+            });
+            x += w + 4.0;
+        };
+        for (m, name) in [
+            (Mode::WallRoom, crate::tr!("Комната", "Room")),
+            (Mode::WallRect, crate::tr!("Контур", "Outline")),
+            (Mode::WallLine, crate::tr!("Линия", "Line")),
+        ] {
+            button(WallControl::Mode(m), name, mode == m, 0.0);
+        }
+        if mode != Mode::WallLine {
+            for (shape, name, gap) in [
+                (
+                    WallShape::Rectangle,
+                    if compact {
+                        crate::tr!("Прям.", "Rect")
+                    } else {
+                        crate::tr!("Прямоугольник", "Rectangle")
+                    },
+                    12.0,
+                ),
+                (WallShape::Circle, crate::tr!("Круг", "Circle"), 0.0),
+            ] {
+                button(
+                    WallControl::Shape(shape),
+                    name,
+                    self.wall_shape() == shape,
+                    gap,
+                );
+            }
+        }
+        if mode == Mode::WallLine || self.wall_shape() != WallShape::Circle {
+            button(
+                WallControl::Round,
+                if compact {
+                    crate::tr!("Скруглять", "Round")
+                } else {
+                    crate::tr!("Скруглять углы", "Round corners")
+                },
+                self.wall_rounded(),
+                12.0,
+            );
+        }
+        let scale = (width / x).min(1.0);
+        for b in &mut buttons {
+            b.rect.x *= scale;
+            b.rect.w *= scale;
+        }
+        buttons
+    }
+}

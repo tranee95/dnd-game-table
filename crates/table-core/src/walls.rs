@@ -140,6 +140,17 @@ fn wall_outline_in(
     };
     // A wall side gets the line when the cell beyond it is inside the scene and not a wall.
     let open = |x: i64, y: i64| inside(x, y) && !wall(x, y);
+    let straight = |x: i64, y: i64| {
+        wall(x, y)
+            && (scene.wall_geometry().is_empty()
+                || u32::try_from(x)
+                    .ok()
+                    .zip(u32::try_from(y).ok())
+                    .is_some_and(|(x, y)| {
+                        crate::construction::WallTrim::at(scene, CellPos::new(x, y), &visible)
+                            .is_none()
+                    }))
+    };
     let t = thickness;
     let mut strips = Vec::new();
     // Above and below walls: runs along each row. A run's end reaches past the wall's
@@ -149,12 +160,12 @@ fn wall_outline_in(
         for y in y0..y1 {
             let mut x = x0;
             while x < x1 {
-                if !(wall(x, y) && open(x, y + dy)) {
+                if !(straight(x, y) && open(x, y + dy)) {
                     x += 1;
                     continue;
                 }
                 let start = x;
-                while x < x1 && wall(x, y) && open(x, y + dy) {
+                while x < x1 && straight(x, y) && open(x, y + dy) {
                     x += 1;
                 }
                 let reach = |side: i64| open(side, y) && open(side, y + dy);
@@ -175,12 +186,12 @@ fn wall_outline_in(
         for x in x0..x1 {
             let mut y = y0;
             while y < y1 {
-                if !(wall(x, y) && open(x + dx, y)) {
+                if !(straight(x, y) && open(x + dx, y)) {
                     y += 1;
                     continue;
                 }
                 let start = y;
-                while y < y1 && wall(x, y) && open(x + dx, y) {
+                while y < y1 && straight(x, y) && open(x + dx, y) {
                     y += 1;
                 }
                 #[allow(clippy::cast_precision_loss)]

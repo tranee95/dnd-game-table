@@ -34,6 +34,7 @@ use crate::textures::{Pack, Tile, load_pack};
 
 mod aids;
 mod audio;
+mod building;
 mod campaign_panel;
 mod draw;
 mod editor;
@@ -62,6 +63,8 @@ mod status;
 mod terrain;
 #[cfg(test)]
 mod tests;
+#[cfg(debug_assertions)]
+mod wall_capture;
 mod window;
 
 use self::draw::{
@@ -122,6 +125,8 @@ impl Plugin for TablePlugin {
         #[cfg(debug_assertions)]
         if std::env::args_os().any(|arg| arg == "--geometry-pilot") {
             geometry_pilot::install(app);
+        } else if std::env::args_os().any(|arg| arg == "--wall-editor-capture") {
+            wall_capture::install(app);
         }
         // Reuse a system font's identity while live labels still hold its data.
         // Bevy keys glyph atlas textures by that identity.
@@ -257,6 +262,7 @@ impl Plugin for TablePlugin {
                     rulers::redraw_rulers,
                     gm_menu::redraw_menu,
                     pointer::show_pointer.run_if(in_edit),
+                    building::draw.run_if(in_edit),
                     map_view::show_ghost.run_if(in_edit),
                     map_view::show_refusals,
                     living::animate_effects,

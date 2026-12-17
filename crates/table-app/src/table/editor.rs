@@ -55,13 +55,16 @@ pub(super) fn grow_map(
     if !held && last.as_ref().is_some_and(StrokeAnchor::grew_from_fit) {
         gm_view.zoom = GmZoom::FIT;
     }
+    if table.session.building_walls() {
+        return;
+    }
     if menu.blocks_mouse() {
         *previous = if held { last } else { None };
         return;
     }
     let action = table.session.tools.mode().spec().action;
     let (active, drags) = match action {
-        ModeAction::Terrain(Tool::Rect) | ModeAction::Wall(Tool::Rect | Tool::Room) => (
+        ModeAction::Terrain(Tool::Rect) => (
             pressed || ((held || released) && table.session.stroke_start.is_some()),
             true,
         ),
@@ -69,7 +72,6 @@ pub(super) fn grow_map(
             (held, true)
         }
         ModeAction::Terrain(_)
-        | ModeAction::Wall(_)
         | ModeAction::Door { .. }
         | ModeAction::PlaceProp
         | ModeAction::PlaceEffect
@@ -138,7 +140,9 @@ pub(super) fn grow_map(
 /// Draws with the chosen tool and material while the editor is on.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_scene(
-    gm_view: Res<GmView>,
+    #[cfg(debug_assertions)] capture: Option<Res<super::wall_capture::Capture>>,
+    mut gm_view: ResMut<GmView>,
+    library: Option<Res<super::library::Library>>,
     mouse: Res<ButtonInput<MouseButton>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     menu: Res<GmMenu>,
@@ -153,6 +157,21 @@ pub(super) fn draw_scene(
     let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let cursor = window.cursor_position();
+    if table.session.building_walls() {
+        #[cfg(debug_assertions)]
+        if capture.is_some() {
+            return;
+        }
+        super::building::input(
+            window,
+            &mouse,
+            &menu,
+            &mut table,
+            &mut gm_view,
+            library.as_deref(),
+        );
+        return;
+    }
     let cell = gm_view
         .edit_cell
         .or_else(|| cursor.and_then(|c| view.cell_at(c.x, c.y, grid)));
@@ -175,11 +194,6 @@ pub(super) fn draw_scene(
     }
     if !table.session.editing || table.session.placing.is_some() || menu.blocks_mouse() {
         return;
-    }
-    if mouse.just_pressed(MouseButton::Left)
-        && let Some(cell) = cell
-    {
-        info!(mode = ?table.session.tools.mode(), ?cell, "Map stroke started");
     }
     let mode = table.session.tools.mode();
     if mode.rail(table_core::scene::GateSide::North).is_some() {
@@ -207,7 +221,7 @@ pub(super) fn draw_scene(
     // the scene as it was, and the cells it could not take flash red.
     let checks_wall = matches!(
         table.session.tools.mode().spec().action,
-        ModeAction::Wall(_) | ModeAction::Door { .. } | ModeAction::Gate | ModeAction::Window
+        ModeAction::Door { .. } | ModeAction::Gate | ModeAction::Window
     );
     let before = (checks_wall
         && pack.is_some()

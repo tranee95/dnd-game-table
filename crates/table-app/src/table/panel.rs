@@ -108,7 +108,7 @@ impl GmPanel {
 
 fn items(table: &Table, pack: Option<&Pack>, tab: Tab, info: &MenuInfo) -> Vec<PaletteItem> {
     pack.map_or_else(Vec::new, |p| {
-        palette(
+        let mut items = palette(
             tab,
             &p.def,
             table
@@ -117,7 +117,28 @@ fn items(table: &Table, pack: Option<&Pack>, tab: Tab, info: &MenuInfo) -> Vec<P
                 .unwrap_or_else(|| scene_theme(table)),
             info,
             table.session.prop,
-        )
+        );
+        if tab == Tab::Walls && table.session.tools.mode() == table_core::tools::Mode::WallRoom {
+            let mut floor = info.clone();
+            floor.tools.set_mode(table_core::tools::Mode::TerrainBrush);
+            floor.paint = table_core::edit::Paint::Floor;
+            floor.look = if table.session.terrain == floor.paint {
+                table.session.terrain_look
+            } else {
+                0
+            };
+            let theme = table
+                .session
+                .terrain_theme
+                .filter(|_| table.session.terrain == floor.paint)
+                .unwrap_or_else(|| scene_theme(table));
+            items.extend(
+                palette(Tab::Terrain, &p.def, theme, &floor, table.session.prop)
+                    .into_iter()
+                    .filter(|i| i.group == "floor"),
+            );
+        }
+        items
     })
 }
 
@@ -145,6 +166,15 @@ fn open_tab(panel: &mut GmPanel, tab: Tab) {
 
 /// Does a tile's commands and keeps it among the recent ones.
 fn choose(table: &mut Table, pack: Option<&Pack>, panel: &mut GmPanel, item: &PaletteItem) {
+    if panel.tab == Tab::Walls
+        && table.session.tools.mode() == table_core::tools::Mode::WallRoom
+        && item.group == "floor"
+        && let [_, table_core::menu::Command::SetMaterial(theme, look)] = item.commands.as_slice()
+    {
+        table.session.set_room_floor(*theme, *look);
+        remember(&mut panel.recent, item);
+        return;
+    }
     for &command in &item.commands {
         apply(table, pack, command);
     }
@@ -209,6 +239,13 @@ pub(super) fn handle_panel(
     }
     let info = menu_info(&table, pack);
     let follow = tab_of(&info);
+    if panel.tab == Tab::Walls
+        && matches!(&panel.filter,Filter::Group(g) if g=="floor")
+        && table.session.tools.mode() != table_core::tools::Mode::WallRoom
+    {
+        panel.filter = Filter::All;
+        panel.first_row = 0;
+    }
     if follow != panel.followed {
         panel.followed = follow;
         if let Some(tab) = follow {
