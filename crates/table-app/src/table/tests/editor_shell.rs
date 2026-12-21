@@ -666,6 +666,29 @@ fn ui04_notes_switch_scope_and_center_without_sending_the_floor() {
 }
 
 #[test]
+fn floating_minimap_expand_button_reserves_its_ruler_space() {
+    use super::super::rulers::{GmRulers, RulerPart, redraw_rulers};
+    let (mut app, window) = editor();
+    let world = app.world_mut();
+    world.init_resource::<GmRulers>();
+    let window = world.get::<Window>(window).unwrap();
+    let button = panel::mini_layout(window, false).fold_button(true);
+    let half = window.width() / 2.;
+    let covered = |world: &mut World| {
+        world.run_system_once(redraw_rulers).unwrap();
+        world
+            .query_filtered::<(&Text2d, &Transform), With<RulerPart>>()
+            .iter(world)
+            .any(|(_, t)| t.translation.x + half + table_core::layout::RULER_GAP / 2. > button.x)
+    };
+    assert!(covered(world));
+    world.resource_mut::<panel::GmPanel>().mini.collapsed = true;
+    assert!(!covered(world));
+    world.resource_mut::<panel::GmPanel>().mini.collapsed = false;
+    assert!(covered(world));
+}
+
+#[test]
 fn floating_minimap_interrupts_a_running_brush() {
     let (mut app, window) = editor();
     app.init_resource::<Time>().add_systems(
