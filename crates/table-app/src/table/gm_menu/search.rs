@@ -148,9 +148,7 @@ impl GmMenu {
             || !window.focused
         {
             self.close();
-            if mouse.just_pressed(MouseButton::Right) {
-                self.swallow_click();
-            }
+            self.swallow_click();
             return true;
         }
         let mut refresh = s.size != window.size();
@@ -163,6 +161,7 @@ impl GmMenu {
                 KeyCode::Enter | KeyCode::NumpadEnter => accept = true,
                 KeyCode::Escape => {
                     self.close();
+                    self.swallow_click();
                     return true;
                 }
                 KeyCode::Backspace => {
@@ -236,10 +235,7 @@ impl GmMenu {
                 apply(table, pack, cmd);
             }
             self.close();
-            // Enter can be followed by a new map click on the very next frame.
-            if left || mouse.pressed(MouseButton::Left) {
-                self.swallow_click();
-            }
+            self.swallow_click();
         } else if refresh {
             self.open = Some(s.show(window));
             self.dirty = true;

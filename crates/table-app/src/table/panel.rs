@@ -483,7 +483,7 @@ pub(super) fn handle_panel(
             MouseScrollUnit::Pixel => m.y / PIXELS_PER_ROW,
         })
         .sum();
-    if delta != 0.0 && !menu.is_open() {
+    if delta != 0.0 && !menu.blocks_mouse() {
         let rows = panel.wheel_rest - delta;
         let whole = rows.trunc();
         panel.wheel_rest = rows - whole;

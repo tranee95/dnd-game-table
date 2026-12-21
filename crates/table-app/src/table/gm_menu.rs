@@ -49,6 +49,11 @@ struct OpenMenu {
 
 impl GmMenu {
     #[cfg(test)]
+    pub(super) fn open_layout(&self) -> Option<MenuLayout> {
+        self.open.as_ref().map(|menu| menu.layout)
+    }
+
+    #[cfg(test)]
     pub(super) fn command_point(&self, command: Command) -> Option<Vec2> {
         let menu = self.open.as_ref()?;
         let row = menu
@@ -336,7 +341,10 @@ pub(super) fn handle_menu(
     mut table: ResMut<Table>,
     mut menu: ResMut<GmMenu>,
 ) {
-    if menu.swallow && !mouse.pressed(MouseButton::Left) {
+    // Suppress the closing frame (including its wheel) and a held click,
+    // but never the next press, even if no idle frame occurred between them.
+    if menu.swallow && (!mouse.pressed(MouseButton::Left) || mouse.just_pressed(MouseButton::Left))
+    {
         menu.release_click();
     }
 

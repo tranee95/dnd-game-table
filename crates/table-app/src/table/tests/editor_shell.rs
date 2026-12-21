@@ -511,7 +511,10 @@ fn find_barrel(app: &mut App, window: Entity) {
         phase: TouchPhase::Moved,
     });
     press(app, window, KeyCode::Enter, "");
-    assert_eq!(app.world().resource::<Table>().session.rotation, Rotation::R0);
+    assert_eq!(
+        app.world().resource::<Table>().session.rotation,
+        Rotation::R0
+    );
 }
 
 #[test]
@@ -758,6 +761,15 @@ fn ui05_context_menu_and_escape_work_at_every_corner_and_scale() {
                         app.world().resource::<gm_menu::GmMenu>().is_open(),
                         "{width} {scale} {col} {row}"
                     );
+                    let layout = app
+                        .world()
+                        .resource::<gm_menu::GmMenu>()
+                        .open_layout()
+                        .unwrap();
+                    let w = app.world().get::<Window>(window).unwrap();
+                    assert!(layout.left >= 0. && layout.top >= 0.);
+                    assert!(layout.left + layout.width() <= w.width() + 0.01);
+                    assert!(layout.top + layout.height() <= w.height() + 0.01);
                     press(&mut app, window, KeyCode::Escape, "");
                     assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
                     assert_eq!(app.world().resource::<Table>().session.scene, original);
