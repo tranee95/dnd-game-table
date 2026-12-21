@@ -682,7 +682,7 @@ fn floating_minimap_interrupts_a_running_brush() {
         app.world_mut()
             .get_mut::<Window>(window)
             .unwrap()
-            .set_cursor_position(Some(Vec2::new(x, y)))
+            .set_cursor_position(Some(Vec2::new(x, y)));
     };
     move_to(&mut app, mini.x - 20., mini.y + 60.);
     app.world_mut()
