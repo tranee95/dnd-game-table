@@ -502,7 +502,16 @@ fn find_barrel(app: &mut App, window: Entity) {
         app.world().resource::<Table>().session.tools.mode(),
         initial
     );
+    // A final wheel event over the map belongs to the search, even on the Enter frame.
+    app.world_mut().write_message(MouseWheel {
+        unit: MouseScrollUnit::Line,
+        x: 0.0,
+        y: 1.0,
+        window,
+        phase: TouchPhase::Moved,
+    });
     press(app, window, KeyCode::Enter, "");
+    assert_eq!(app.world().resource::<Table>().session.rotation, Rotation::R0);
 }
 
 #[test]
