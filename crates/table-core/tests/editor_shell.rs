@@ -116,3 +116,29 @@ fn ui01_floor_management_is_visible_on_left_click_too() {
         assert!(menu.contains(&entry));
     }
 }
+
+#[test]
+fn ui01_short_client_area_keeps_search_filters_and_scrollable_results() {
+    let labels = vec![
+        "Все".into(),
+        "Мебель".into(),
+        "Декор".into(),
+        "Склад".into(),
+        "Природа".into(),
+        "Избранное".into(),
+    ];
+    for height in [448., 480., 510.] {
+        let layout = EditorLayout::new(910., height, bars_bottom(910.));
+        let side = layout.side.expect("pinned");
+        let panel = PaletteLayout::place(side, &labels, 81, 0);
+        assert!(panel.rows_shown() >= 1, "height {height}");
+        assert!(panel.minimap.h >= 60.);
+        let chip = panel.chip(0).expect("filter");
+        assert!(!panel.search.contains(chip.x, chip.y));
+        let end = PaletteLayout::place(side, &labels, 81, usize::MAX);
+        let tile = end.tile(80).expect("last prop");
+        assert!(tile.y + tile.h <= layout.status.y);
+        assert_eq!(panel.minimap, end.minimap);
+        assert_eq!(panel.search, PaletteLayout::place(side, &[], 0, 0).search);
+    }
+}

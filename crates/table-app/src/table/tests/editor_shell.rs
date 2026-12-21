@@ -162,3 +162,25 @@ fn ui01_search_rotate_place_and_return_from_hand() {
         );
     }
 }
+
+#[test]
+fn ui01_tall_floor_menu_never_shares_a_hit_target_with_send_to_table() {
+    use table_core::screens::FloorAction;
+    let mut scene = demo_tavern();
+    for i in 1..16 {
+        scene
+            .add_floor_above(&format!("Длинное название верхнего этажа в таверне {i}"))
+            .unwrap();
+    }
+    let mut menu = gm_menu::GmMenu::default();
+    let window = Window {
+        resolution: (910, 512).into(),
+        ..default()
+    };
+    menu.open_floor_popup(&scene, false, &window);
+    let point = menu
+        .command_point(Command::FloorAction(FloorAction::Delete))
+        .unwrap();
+    let buttons = table_core::layout::floor_buttons(910., 512.);
+    assert!(point.y < buttons[0].1.y && point.x < 910., "{point:?}");
+}
