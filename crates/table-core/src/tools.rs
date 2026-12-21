@@ -570,8 +570,8 @@ impl Mode {
                 uses_brush: true,
                 name: "Показать кистью",
                 english_name: "Reveal with brush",
-                hint: "Открывает туман под кистью, с Shift скрывает.",
-                english_hint: "Reveal cells under the brush. Hold Shift to hide them.",
+                hint: "Shift временно меняет действие кисти на обратное.",
+                english_hint: "Hold Shift to reverse the brush.",
                 icon: Icon::Brush,
                 preview: ModePreview::Default,
             },
@@ -581,8 +581,8 @@ impl Mode {
                 uses_brush: false,
                 name: "Показать комнату",
                 english_name: "Reveal room",
-                hint: "Отпустите над той же клеткой, чтобы открыть комнату. С Shift скрывает.",
-                english_hint: "Release over the same cell to reveal the room. Hold Shift to hide it.",
+                hint: "Отпустите над той же клеткой. Shift меняет действие на обратное.",
+                english_hint: "Release over the same cell. Shift reverses the action.",
                 icon: Icon::Room,
                 preview: ModePreview::FogRoom,
             },
@@ -659,6 +659,10 @@ pub struct ToolState {
     pub vegetation_density: VegetationDensity,
     pub opening_axis: Option<crate::walls::WallAxis>,
     pub restore_opening: bool,
+    pub fog_hide: bool,
+    pub on_map: bool,
+    pub(crate) source_turns: u8,
+    pub(crate) effect_turns: u8,
 }
 
 impl Default for ToolState {
@@ -673,6 +677,10 @@ impl Default for ToolState {
             vegetation_density: VegetationDensity::default(),
             opening_axis: None,
             restore_opening: false,
+            fog_hide: false,
+            on_map: false,
+            source_turns: 0,
+            effect_turns: 0,
         }
     }
 }
@@ -696,6 +704,7 @@ impl ToolState {
     }
 
     pub const fn set_tool(&mut self, tool: ToolKind) {
+        self.on_map = false;
         if !matches!(tool, ToolKind::Select) {
             self.section = tool;
         }

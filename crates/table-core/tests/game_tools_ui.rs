@@ -96,3 +96,105 @@ fn ui03_spell_size_and_reach_survive_hand() {
     s.apply(None, s.tools.quick_action(Command::SetMode(Mode::Hand)));
     assert_eq!(s.armed_spell, armed);
 }
+
+#[test]
+fn ui03_effect_actions_address_one_instance_and_leave_light_levels_alone() {
+    use table_core::{game_tools::GameAction as A, scene::Rotation};
+    let mut s = game();
+    let p = CellPos::new(8, 7);
+    let to = CellPos::new(9, 7);
+    let ambient = s.scene.ambient;
+    let lamp = s.scene.add_effect(EffectKind::Lamp, p).unwrap();
+    s.apply(None, Command::ArmEffect(EffectKind::Wind));
+    s.apply(None, Command::TurnProp);
+    s.apply(None, Command::PlaceEffectAt(p, EffectKind::Wind));
+    let wind = s.scene.effect_at(p).unwrap().id;
+    assert_eq!(s.scene.effect_at(p).unwrap().rotation, Rotation::R90);
+    s.apply(None, Command::Game(A::Turn(wind, true)));
+    s.apply(None, Command::Game(A::Move(wind)));
+    s.select_at(&[], to);
+    assert_eq!(s.scene.effect_at(p).unwrap().id, lamp);
+    assert_eq!(s.scene.effect_at(to).unwrap().rotation, Rotation::R180);
+    assert_eq!(s.scene.ambient, ambient);
+}
+#[test]
+fn ui03_list_hit_regions_are_bounded_and_scroll_on_small_windows() {
+    use table_core::{
+        game_tools::GameAction as A,
+        palette::{PaletteLayout, PanelHit},
+        toolbar::Rect,
+    };
+    let mut s = game();
+    for _ in 0..20 {
+        s.scene
+            .add_effect(EffectKind::Smoke, CellPos::new(8, 7))
+            .unwrap();
+    }
+    for h in [240., 304., 406., 560., 872.] {
+        let side = Rect {
+            x: 570.,
+            y: 144.,
+            w: 340.,
+            h,
+        };
+        for m in [
+            Mode::FogRoom,
+            Mode::EffectPlace,
+            Mode::LightSource,
+            Mode::SpellCast,
+            Mode::SpellRemove,
+        ] {
+            s.apply(None, Command::SetMode(m));
+            if m == Mode::EffectPlace {
+                s.apply(None, Command::Game(A::List(true)));
+            }
+            let layout = PaletteLayout::place(side, &[], 0, 0).with_game(&s, side, 0);
+            if m == Mode::EffectPlace && h < 560. {
+                assert!(layout.list_max > 0);
+            }
+            assert!(!layout.settings.is_empty());
+            for (i, f) in layout.settings.iter().enumerate() {
+                let r = f.rect;
+                assert!(
+                    r.y >= layout.minimap.y + layout.minimap.h
+                        && r.y + r.h <= side.y + side.h
+                        && r.x >= side.x
+                        && r.x + r.w <= side.x + side.w
+                );
+                assert_eq!(
+                    layout.at(r.x + 0.5 * r.w, r.y + 0.5 * r.h),
+                    Some(PanelHit::Setting(i))
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn ui03_dismiss_specific_cast_even_when_another_covers_it() {
+    use table_core::game_tools::GameAction;
+    let mut s = game();
+    let p = CellPos::new(8, 7);
+    s.spells.extend([spell(p, 2), spell(p, 4)]);
+    let dismiss = Command::Game(GameAction::RemoveCast((&s.spells[0]).into()));
+    s.apply(None, dismiss);
+    s.apply(None, dismiss);
+    assert_eq!(s.spells.len(), 1);
+    assert_eq!(s.spells[0].spell, 4);
+}
+#[test]
+fn ui03_back_to_catalog_from_removal_restores_placement() {
+    use table_core::game_tools::GameAction;
+    let mut s = game();
+    for (remove, place) in [
+        (Mode::LightRemove, Mode::LightSource),
+        (Mode::EffectRemove, Mode::EffectPlace),
+        (Mode::SpellRemove, Mode::SpellCast),
+    ] {
+        s.apply(None, Command::SetMode(remove));
+        s.apply(None, Command::Game(GameAction::List(true)));
+        s.apply(None, Command::Game(GameAction::List(false)));
+        assert_eq!(s.tools.mode(), place);
+        assert!(!s.tools.on_map);
+    }
+}

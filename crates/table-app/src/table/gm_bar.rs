@@ -13,6 +13,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
 use table_core::construction::WallControl;
+use table_core::game_tools::{GameAction, compact_casts, compact_fog};
 use table_core::menu::Command;
 use table_core::ribbon::rows::{
     CONTEXT_HEIGHT, FONT, GM_MARGIN, ROW_GAP, action_end, wall_buttons,
@@ -254,20 +255,30 @@ pub(super) fn handle_bar(
                     bar.sliding = true;
                 } else if let Some(command) = button.command {
                     let action = table.session.tools.quick_action(command);
-                    apply(&mut table, pack.as_deref(), action);
-                    if matches!(
-                        command,
-                        Command::SetMode(table_core::tools::Mode::SpellCast)
-                            | Command::SetToolKind(ToolKind::Spells)
-                    ) {
-                        let r = tools.rect(i);
-                        let current = menu_info(&table, pack.as_deref());
-                        menu.open_at(
-                            table_core::toolbar::spell_picker(&current),
-                            r.x,
-                            r.y + r.h,
-                            window,
-                        );
+                    let compact = super::editor_layout(window).side.is_none();
+                    let list = compact && matches!(action, Command::Game(GameAction::List(_)));
+                    if !list {
+                        apply(&mut table, pack.as_deref(), action);
+                    }
+                    if compact {
+                        let popup = match command {
+                            Command::SetMode(table_core::tools::Mode::SpellCast)
+                            | Command::SetToolKind(ToolKind::Spells) => {
+                                Some(table_core::toolbar::spell_picker(&menu_info(
+                                    &table,
+                                    pack.as_deref(),
+                                )))
+                            }
+                            Command::SetToolKind(ToolKind::Fog) => {
+                                Some(compact_fog(&table.session.scene))
+                            }
+                            _ if list => Some(compact_casts(&table.session)),
+                            _ => None,
+                        };
+                        if let Some(entries) = popup {
+                            let r = tools.rect(i);
+                            menu.open_at(entries, r.x, r.y + r.h, window);
+                        }
                     }
                 }
             }

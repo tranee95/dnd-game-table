@@ -140,6 +140,7 @@ pub struct Session {
     pub spells: Vec<PlacedSpell>,
     /// The spell the left button places while `placing` is a spell.
     pub armed_spell: Option<Armed>,
+    last_armed: Option<Armed>,
     /// The black cover over the table; closed when the program starts.
     pub curtain: Curtain,
     /// Whether the GM has opened the separate view for the scene image.
@@ -200,6 +201,7 @@ impl Session {
             view_wants: Vec::new(),
             spells: Vec::new(),
             armed_spell: None,
+            last_armed: None,
             curtain: Curtain::default(),
             showing_image: false,
             active_handout: None,
@@ -241,6 +243,7 @@ impl Session {
         self.save_note = None;
         self.spells.clear();
         self.armed_spell = None;
+        self.last_armed = None;
         self.sync_tools();
     }
 
@@ -442,16 +445,23 @@ impl Session {
     fn apply_spell_command(&mut self, command: Command) -> bool {
         let placing_spell = matches!(self.placing, Some(Placing::Spell(_)));
         match command {
-            Command::RemoveSpellAt(_) | Command::ClearSpells => {
-                let remove = |spell: &PlacedSpell| match command {
-                    Command::RemoveSpellAt(cell) => spell.cells.contains(&cell),
-                    _ => true,
-                };
+            Command::RemoveSpellAt(_)
+            | Command::Game(crate::game_tools::GameAction::RemoveCast(_))
+            | Command::ClearSpells => {
+                let single = self.spells.iter().rposition(|s| match command {
+                    Command::RemoveSpellAt(cell) => s.cells.contains(&cell),
+                    Command::Game(crate::game_tools::GameAction::RemoveCast(key)) => {
+                        key == s.into()
+                    }
+                    _ => false,
+                });
+                let remove = |index| command == Command::ClearSpells || Some(index) == single;
                 let ids: std::collections::HashSet<_> = self
                     .spells
                     .iter()
-                    .filter(|s| remove(s))
-                    .filter_map(|s| s.cast_id)
+                    .enumerate()
+                    .filter(|(i, _)| remove(*i))
+                    .filter_map(|(_, s)| s.cast_id)
                     .collect();
                 if !ids.is_empty() {
                     self.remember_inactive_spells();
@@ -459,7 +469,11 @@ impl Session {
                         spells.retain(|s| s.cast_id.is_none_or(|id| !ids.contains(&id)));
                     }
                 }
-                self.spells.retain(|s| !remove(s));
+                if let Some(i) = single {
+                    self.spells.remove(i);
+                } else if command == Command::ClearSpells {
+                    self.spells.clear();
+                }
             }
             Command::BrushBigger | Command::BrushSmaller | Command::TurnProp if placing_spell => {
                 if let Some(armed) = self.armed_spell.as_mut() {
@@ -546,8 +560,14 @@ impl Session {
             self.look = look;
         }
         if placing != self.placing {
+            if let Some(armed) = self.armed_spell {
+                self.last_armed = Some(armed);
+            }
             self.armed_spell = match placing {
-                Some(Placing::Spell(i)) => Armed::new(i),
+                Some(Placing::Spell(i)) => self
+                    .last_armed
+                    .filter(|a| a.spell == i)
+                    .or_else(|| Armed::new(i)),
                 _ => None,
             };
             self.stroke_start = None;
@@ -580,6 +600,8 @@ impl Session {
             Command::ArmSpell(i) => {
                 self.spell = i;
                 self.tools.set_mode(Mode::SpellCast);
+                self.armed_spell = None;
+                self.last_armed = None;
                 // Choosing a spell again starts its aim afresh.
                 self.placing = None;
             }
@@ -1520,6 +1542,7 @@ impl Session {
                     LightLevel::Bright => LightLevel::Dark,
                 };
             }
+            Command::Game(action) => self.game_action(action),
             Command::Construction(action) => {
                 self.wall_control(action);
                 if self.room_kind() == crate::construction::RoomKind::Natural
@@ -1535,7 +1558,14 @@ impl Session {
             Command::NextProp => self.prop = (self.prop + 1) % props,
             Command::PrevProp => self.prop = (self.prop + props - 1) % props,
             Command::TurnProp => {
-                if !self.turn_carried(true) {
+                if matches!(self.placing, Some(Placing::Effect(_))) {
+                    let turns = if self.tools.tool() == ToolKind::Light {
+                        &mut self.tools.source_turns
+                    } else {
+                        &mut self.tools.effect_turns
+                    };
+                    *turns = (*turns + 1) % 4;
+                } else if !self.turn_carried(true) {
                     self.rotation = self.rotation.clockwise();
                 }
             }
@@ -1577,7 +1607,13 @@ impl Session {
             | Command::SetMode(_) => self.set_mode(command),
             Command::PlaceEffectAt(cell, kind) => {
                 // The cell came from the map, so it is inside the scene.
-                let _ = self.scene.add_effect(kind, cell);
+                if let Ok(id) = self.scene.add_effect(kind, cell)
+                    && self.placing == Some(Placing::Effect(kind))
+                {
+                    for _ in 0..self.effect_turns() {
+                        self.scene.turn_effect(id, true);
+                    }
+                }
             }
             Command::TurnPropAt { cell, clockwise } => {
                 if let Some(id) = self.scene.object_at(cell).map(|o| o.id) {

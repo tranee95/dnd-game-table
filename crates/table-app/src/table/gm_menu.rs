@@ -211,6 +211,14 @@ fn here_at(table: &Table, pack: Option<&Pack>, cell: CellPos) -> Here {
             pack.and_then(|p| p.def.prop(&object.prop))
                 .map_or_else(|| object.prop.clone(), |p| p.display_name().to_owned())
         }),
+        casts: table
+            .session
+            .spells
+            .iter()
+            .rev()
+            .filter(|s| s.cells.contains(&cell))
+            .filter_map(|s| Some((s.into(), SPELLS.get(s.spell)?.display_name().to_owned())))
+            .collect(),
         spell: table
             .session
             .spells
@@ -526,6 +534,9 @@ pub(super) fn redraw_menu(
 fn submenu(table: &Table, pack: Option<&Pack>, command: Command) -> Option<Vec<MenuEntry>> {
     let scene = &table.session.scene;
     match command {
+        Command::Game(table_core::game_tools::GameAction::AskFog(reveal)) => {
+            Some(table_core::game_tools::fog_confirmation(reveal))
+        }
         Command::StairScale(cell, feet) => Some(table_core::cell_menu::stair_scale(
             &table.session,
             cell,

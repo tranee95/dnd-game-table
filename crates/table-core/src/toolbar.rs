@@ -45,7 +45,7 @@ fn mark(on: bool, label: &str) -> String {
     }
 }
 
-fn entry(label: String, command: Command) -> MenuEntry {
+pub(crate) fn entry(label: String, command: Command) -> MenuEntry {
     MenuEntry {
         label,
         key: "",
@@ -82,7 +82,10 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     }];
     let mut map = Menu(Vec::new());
     map.table_section(None, info.curtain);
-    map.fog_section(scene, None, info.brush);
+    map.0.push(entry(
+        crate::tr!("Туман войны…", "Fog of war…").into(),
+        Command::SetToolKind(crate::tools::ToolKind::Fog),
+    ));
     map.0.retain(|entry| entry.command.is_some());
     menus.push(BarMenu {
         title: map_title.to_owned(),
@@ -484,19 +487,19 @@ mod tests {
     }
 
     #[test]
-    fn the_map_menu_keeps_fog_room_controls() {
-        let scene = demo_tavern();
-        let menus = menu_bar(&scene, &info());
-        let map = menus.iter().find(|m| m.title == "Карта").unwrap();
-        let areas = scene.fog().areas();
-        assert_ne!(areas, []);
-        for area in areas {
-            assert!(
-                map.entries
-                    .iter()
-                    .any(|entry| { entry.command == Some(Command::ToggleArea(area.id)) })
-            );
-        }
+    fn map_opens_the_fog_section() {
+        let menus = menu_bar(&demo_tavern(), &info());
+        let map = &menus[1];
+        assert!(
+            map.entries
+                .iter()
+                .any(|e| e.command == Some(Command::SetToolKind(crate::tools::ToolKind::Fog)))
+        );
+        assert!(
+            !map.entries
+                .iter()
+                .any(|e| matches!(e.command, Some(Command::ToggleArea(_))))
+        );
     }
 
     #[test]

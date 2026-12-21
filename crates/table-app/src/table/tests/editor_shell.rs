@@ -295,3 +295,109 @@ fn ui02_shape_hint_updates_without_hovering_the_ribbon() {
         );
     }
 }
+
+#[test]
+fn ui03_fog_confirmation_cancels_or_applies_on_the_current_floor() {
+    use table_core::game_tools::GameAction as A;
+    let (mut app, window) = editor();
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .set_mode(Command::SetMode(Mode::FogBrush));
+    app.update();
+    let scene = app.world().resource::<Table>().session.scene.clone();
+    let side = super::super::editor_layout(app.world().get::<Window>(window).unwrap())
+        .side
+        .unwrap();
+    for cmd in [Command::Game(A::Cancel), Command::RevealAll] {
+        let s = &app.world().resource::<Table>().session;
+        let controls = PaletteLayout::place(side, &[], 0, 0).with_game(s, side, 0);
+        let ask = controls
+            .settings
+            .iter()
+            .find(|f| f.command == Some(Command::Game(A::AskFog(true))))
+            .unwrap();
+        click(&mut app, window, ask.rect);
+        assert_eq!(app.world().resource::<Table>().session.scene, scene);
+        let point = app
+            .world()
+            .resource::<gm_menu::GmMenu>()
+            .command_point(cmd)
+            .unwrap();
+        click_xy(&mut app, window, point.x, point.y);
+    }
+    let s = &app.world().resource::<Table>().session;
+    assert!(s.scene.fog().is_revealed(scene.grid(), CellPos::new(3, 3)));
+}
+
+#[test]
+fn ui03_context_removes_smoke_without_touching_lamp_barrel_or_web() {
+    use table_core::{
+        cell_menu::Thing,
+        effects::EffectKind,
+        game_tools::GameAction as A,
+        spells::{Area, Point, SPELLS},
+    };
+    let (mut app, window) = editor();
+    app.world_mut().run_system_once(load_pack).unwrap();
+    let cell = CellPos::new(8, 7);
+    let world = app.world_mut();
+    let pack = world.resource::<Pack>();
+    let barrel = pack
+        .def
+        .props
+        .iter()
+        .find(|p| p.id == "barrel")
+        .unwrap()
+        .place(cell, Rotation::R0);
+    let s = &mut world.resource_mut::<Table>().session;
+    let object = s.scene.add_object(barrel).unwrap();
+    let smoke = s.scene.add_effect(EffectKind::Smoke, cell).unwrap();
+    let lamp = s.scene.add_effect(EffectKind::Lamp, cell).unwrap();
+    let web = SPELLS.iter().position(|s| s.name == "Паутина").unwrap();
+    s.apply(None, Command::ArmSpell(web));
+    let armed = s.armed_spell.unwrap();
+    assert!(s.cast_spell(
+        Area {
+            shape: armed.shape,
+            reach: armed.reach,
+            origin: Point::center(cell),
+            angle: 0.
+        },
+        1.
+    ));
+    assert!(s.spells[0].cells.contains(&cell));
+    let grid = s.scene.grid();
+    let (step, x, y) = super::super::gm_map_view(
+        world.get::<Window>(window).unwrap(),
+        world.resource::<GmView>(),
+    )
+    .fit(grid);
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(x + step * 8.5, y + step * 7.5)));
+    world
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset(MouseButton::Right);
+    for cmd in [
+        Command::MenuFor(cell, Thing::Effect(smoke)),
+        Command::Game(A::Remove(smoke)),
+    ] {
+        let p = app
+            .world()
+            .resource::<gm_menu::GmMenu>()
+            .command_point(cmd)
+            .unwrap();
+        click_xy(&mut app, window, p.x, p.y);
+    }
+    let s = &app.world().resource::<Table>().session;
+    assert_eq!(s.scene.object_at(cell).unwrap().id, object);
+    assert!(s.scene.effects().iter().any(|e| e.id == lamp));
+    assert!(!s.scene.effects().iter().any(|e| e.id == smoke));
+    assert_eq!(s.spells[0].spell, web);
+}

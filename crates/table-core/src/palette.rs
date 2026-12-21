@@ -4,6 +4,7 @@
 //! puts on the map; the first nine shown tiles also answer to keys 1 to 9.
 
 pub mod building;
+pub mod game;
 use crate::edit::Paint;
 use crate::effects::EffectKind;
 use crate::grid::CellPos;
@@ -55,16 +56,20 @@ pub enum Tab {
     Effects,
     /// Fires and lamps, lit and dark areas, and the light of the whole scene.
     Light,
+    Fog,
+    Spells,
 }
 
 impl Tab {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Terrain,
         Self::Walls,
         Self::Doors,
         Self::Props,
         Self::Effects,
         Self::Light,
+        Self::Fog,
+        Self::Spells,
     ];
 
     #[must_use]
@@ -75,6 +80,8 @@ impl Tab {
             Self::Doors => crate::tr!("Двери", "Doors"),
             Self::Props => crate::tr!("Предметы", "Props"),
             Self::Effects => crate::tr!("Эффекты", "Effects"),
+            Self::Fog => crate::tr!("Туман", "Fog"),
+            Self::Spells => crate::tr!("Магия", "Spells"),
             Self::Light => crate::tr!("Свет", "Light"),
         }
     }
@@ -279,6 +286,8 @@ pub fn palette(
                 active: mode == Mode::PropPlace && prop == i,
             })
             .collect(),
+        Tab::Fog => Vec::new(),
+        Tab::Spells => game::spells(info),
         Tab::Effects => EffectKind::ALL
             .into_iter()
             .filter(|&k| !gives_light(k))
@@ -312,7 +321,9 @@ pub const fn tab_of(info: &MenuInfo) -> Option<Tab> {
         ToolKind::Props => Some(Tab::Props),
         ToolKind::Effects => Some(Tab::Effects),
         ToolKind::Light => Some(Tab::Light),
-        ToolKind::Spells | ToolKind::Select | ToolKind::Fog => None,
+        ToolKind::Spells => Some(Tab::Spells),
+        ToolKind::Fog => Some(Tab::Fog),
+        ToolKind::Select => None,
     }
 }
 
@@ -456,6 +467,7 @@ impl PanelHit {
 /// or past the panel's bottom are not shown.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PaletteLayout {
+    pub list_max: usize,
     pub settings: Vec<building::Setting>,
     pub hide_materials: bool,
     pub minimap: Rect,
@@ -633,6 +645,7 @@ impl PaletteLayout {
             .collect();
         Self {
             minimap,
+            list_max: 0,
             settings: Vec::new(),
             hide_materials: false,
             tabs,
@@ -985,9 +998,9 @@ mod tests {
         assert_eq!(tab_of(&with_mode(Mode::PropRemove)), Some(Tab::Props));
         assert_eq!(tab_of(&with_mode(Mode::EffectPlace)), Some(Tab::Effects));
         assert_eq!(tab_of(&with_mode(Mode::LightSource)), Some(Tab::Light));
-        assert_eq!(tab_of(&with_mode(Mode::SpellCast)), None);
+        assert_eq!(tab_of(&with_mode(Mode::SpellCast)), Some(Tab::Spells));
         assert_eq!(tab_of(&with_mode(Mode::Select)), None);
-        assert_eq!(tab_of(&with_mode(Mode::FogRoom)), None);
+        assert_eq!(tab_of(&with_mode(Mode::FogRoom)), Some(Tab::Fog));
     }
 
     #[test]

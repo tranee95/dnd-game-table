@@ -16,6 +16,7 @@ pub mod edit;
 pub mod effects;
 pub mod files;
 pub mod fog;
+pub mod game_tools;
 pub mod generation;
 pub mod geometry_pilot;
 pub mod grid;

@@ -10,8 +10,9 @@ use crate::scene::{BalconyCell, BalconyEdge, BalconyMark, CellKind, GateSide, Sc
 /// Something in a cell the right-click menu acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Thing {
+    Cast(crate::game_tools::CastKey),
     Prop,
-    Effect,
+    Effect(crate::effects::EffectId),
     /// A light source with a radius.
     Light,
     Spell,
@@ -30,6 +31,7 @@ pub struct Here {
     pub prop_name: Option<String>,
     /// Name of a spell covering the cell.
     pub spell: Option<String>,
+    pub casts: Vec<(crate::game_tools::CastKey, String)>,
     /// How many spells are on the map.
     pub spells: usize,
     /// Names of the theme's textures for the cell's kind, the default first.
@@ -46,13 +48,19 @@ pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
     if scene.object_at(cell).is_some() {
         things.push(Thing::Prop);
     }
-    if scene.effect_at(cell).is_some() {
-        things.push(Thing::Effect);
-    }
+    things.extend(
+        scene
+            .effects()
+            .iter()
+            .rev()
+            .filter(|e| e.pos == cell)
+            .map(|e| Thing::Effect(e.id)),
+    );
     if light_at(scene, cell) {
         things.push(Thing::Light);
     }
-    if here.spell.is_some() {
+    things.extend(here.casts.iter().map(|(key, _)| Thing::Cast(*key)));
+    if here.casts.is_empty() && here.spell.is_some() {
         things.push(Thing::Spell);
     }
     if scene.note_at(cell).is_some() {
@@ -379,32 +387,31 @@ pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Ve
                 Command::RemovePropAt(cell),
             ));
         }
-        Thing::Effect => {
-            turns(&mut menu, |clockwise| Command::TurnEffectAt {
-                cell,
-                clockwise,
-            });
+        Thing::Effect(id) => {
+            use crate::game_tools::GameAction as A;
+            turns(&mut menu, |clockwise| Command::Game(A::Turn(id, clockwise)));
             menu.push(item(
-                crate::tr!("Убрать эффект", "Remove effect"),
-                Command::RemoveEffectAt(cell),
+                crate::tr!("Перенести", "Move"),
+                Command::Game(A::Move(id)),
+            ));
+            menu.push(item(
+                crate::tr!("Убрать", "Remove"),
+                Command::Game(A::Remove(id)),
             ));
         }
         Thing::Light => menu.push(item(
             crate::tr!("Убрать свет", "Remove light"),
             Command::RemoveLightAt(cell),
         )),
-        Thing::Spell => {
+        Thing::Spell | Thing::Cast(_) => {
+            let command = if let Thing::Cast(key) = thing {
+                Command::Game(crate::game_tools::GameAction::RemoveCast(key))
+            } else {
+                Command::RemoveSpellAt(cell)
+            };
             menu.push(item(
                 crate::tr!("Убрать это заклинание", "Remove this spell"),
-                Command::RemoveSpellAt(cell),
-            ));
-            menu.push(item(
-                crate::tr_format!(
-                    "Убрать все заклинания ({})",
-                    "Remove all spells ({})",
-                    here.spells
-                ),
-                Command::ClearSpells,
+                command,
             ));
         }
         Thing::Note => {
@@ -523,11 +530,24 @@ fn name(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> String {
             Some(prop) => crate::tr_format!("Предмет «{prop}»", "Prop “{prop}”"),
             None => crate::tr!("Предмет", "Prop").to_owned(),
         },
-        Thing::Effect => scene.effect_at(cell).map_or_else(
+        Thing::Effect(id) => scene.effects().iter().find(|e| e.id == id).map_or_else(
             || crate::tr!("Эффект", "Effect").to_owned(),
-            |e| crate::tr_format!("Эффект «{}»", "Effect “{}”", e.kind.name()),
+            |e| {
+                if e.kind.light(cell).is_some() {
+                    crate::tr_format!("Свет «{}»", "Light “{}”", e.kind.name())
+                } else {
+                    crate::tr_format!("Эффект «{}»", "Effect “{}”", e.kind.name())
+                }
+            },
         ),
         Thing::Light => crate::tr!("Источник света", "Light source").to_owned(),
+        Thing::Cast(key) => here
+            .casts
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map_or_else(String::new, |(_, name)| {
+                crate::tr_format!("Заклинание «{name}»", "Spell “{name}”")
+            }),
         Thing::Spell => crate::tr_format!(
             "Заклинание «{}»",
             "Spell “{}”",
@@ -699,16 +719,17 @@ mod tests {
     #[test]
     fn an_effect_turns_and_goes_away() {
         let mut scene = demo_tavern();
-        scene.add_effect(EffectKind::Fireplace, EMPTY).unwrap();
+        let id = scene.add_effect(EffectKind::Fireplace, EMPTY).unwrap();
         let entries = context_menu(&scene, Some(EMPTY), &here());
-        let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Effect));
+        let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Effect(id)));
         assert!(choose.contains("Камин"), "{choose}");
-        let got = commands(&thing_menu(&scene, EMPTY, Thing::Effect, &here()));
-        assert!(got.contains(&Command::TurnEffectAt {
-            cell: EMPTY,
-            clockwise: true
-        }));
-        assert!(got.contains(&Command::RemoveEffectAt(EMPTY)));
+        let got = commands(&thing_menu(&scene, EMPTY, Thing::Effect(id), &here()));
+        assert!(
+            got.contains(&Command::Game(crate::game_tools::GameAction::Turn(
+                id, true
+            )))
+        );
+        assert!(got.contains(&Command::Game(crate::game_tools::GameAction::Remove(id))));
     }
 
     #[test]
@@ -782,11 +803,7 @@ mod tests {
         let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Spell));
         assert!(choose.contains("Огненный шар"), "{choose}");
         let entries = thing_menu(&scene, EMPTY, Thing::Spell, &at);
-        assert_eq!(
-            commands(&entries),
-            [Command::RemoveSpellAt(EMPTY), Command::ClearSpells]
-        );
-        assert!(label_of(&entries, Command::ClearSpells).contains('2'));
+        assert_eq!(commands(&entries), [Command::RemoveSpellAt(EMPTY)]);
     }
 
     #[test]
@@ -825,9 +842,9 @@ mod tests {
     #[test]
     fn the_chooser_lists_things_on_top_before_the_ground() {
         let mut scene = demo_tavern();
-        scene.add_effect(EffectKind::Smoke, EMPTY).unwrap();
+        let id = scene.add_effect(EffectKind::Smoke, EMPTY).unwrap();
         scene.add_note(EMPTY, "Тайник").unwrap();
         let things = things_at(&scene, EMPTY, &here());
-        assert_eq!(things, [Thing::Effect, Thing::Note, Thing::Ground]);
+        assert_eq!(things, [Thing::Effect(id), Thing::Note, Thing::Ground]);
     }
 }

@@ -21,26 +21,33 @@ pub struct Setting {
 
 #[must_use]
 pub fn shows_materials(tools: &ToolState) -> bool {
-    !(matches!(
-        tools.mode(),
-        Mode::TerrainErase
-            | Mode::CutFloor
-            | Mode::WallRemove
-            | Mode::PropScatter
-            | Mode::PropRemove
-    ) || tools.tool() == ToolKind::Doors && tools.restore_opening)
+    !(tools.on_map
+        || tools.tool() == ToolKind::Fog
+        || matches!(
+            tools.mode(),
+            Mode::TerrainErase
+                | Mode::CutFloor
+                | Mode::WallRemove
+                | Mode::PropScatter
+                | Mode::PropRemove
+                | Mode::LightZone(_)
+                | Mode::LightRemove
+                | Mode::EffectRemove
+                | Mode::SpellRemove
+        )
+        || tools.tool() == ToolKind::Doors && tools.restore_opening)
 }
 
-struct Field {
+pub(super) struct Field {
     command: Option<Command>,
-    text: String,
-    hint: String,
+    pub(super) text: String,
+    pub(super) hint: String,
     active: bool,
     weight: f32,
 }
 
 impl Field {
-    fn label(text: impl Into<String>) -> Self {
+    pub(super) fn label(text: impl Into<String>) -> Self {
         let text = text.into();
         Self {
             hint: text.clone(),
@@ -51,14 +58,14 @@ impl Field {
         }
     }
 
-    fn action(mut self, cmd: Command, hint: &str, active: bool) -> Self {
+    pub(super) fn action(mut self, cmd: Command, hint: &str, active: bool) -> Self {
         self.command = Some(cmd);
         self.hint = hint.into();
         self.active = active;
         self
     }
 
-    fn wide(mut self, weight: f32) -> Self {
+    pub(super) fn wide(mut self, weight: f32) -> Self {
         self.weight = weight;
         self
     }
@@ -136,7 +143,7 @@ fn object_fields(s: &Session, prop: Option<&Prop>, top: &mut Vec<Field>, bottom:
 }
 
 impl PaletteLayout {
-    fn settings_row(&mut self, y: f32, fields: Vec<Field>) {
+    pub(super) fn settings_row(&mut self, y: f32, fields: Vec<Field>) {
         let mut x = self.minimap.x;
         let unit = (self.minimap.w + 3.) / fields.iter().map(|f| f.weight).sum::<f32>();
         for f in fields {

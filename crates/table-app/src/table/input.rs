@@ -252,7 +252,8 @@ pub(super) fn paint_fog(
     let Some(cell) = cell else {
         return;
     };
-    let reveal = !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let reveal =
+        table.session.tools.fog_hide == keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     if action == ModeAction::FogRoom {
         if pending_room != Some(cell) {
             return;

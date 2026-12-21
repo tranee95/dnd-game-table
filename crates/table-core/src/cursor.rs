@@ -78,6 +78,7 @@ pub fn cursor_look(
         return look(Pointer::Arrow, Mark::Reveal, Vec::new(), String::new());
     };
     let grid = scene.grid();
+    let shift = shift ^ (info.tools.tool() == crate::tools::ToolKind::Fog && info.tools.fog_hide);
     if let Some(look) = mode_look(scene, info, cell, shift) {
         return look;
     }
@@ -122,7 +123,7 @@ pub fn cursor_look(
             Pointer::Crosshair,
             Mark::Hide,
             brush_cells(grid, cell, info.brush),
-            crate::tr!("Стереть предметы и эффекты", "Remove props and effects").to_owned(),
+            info.tools.mode().name().to_owned(),
         ),
         // The area itself is drawn by the spell preview, which knows its size and aim.
         Some(Placing::Spell(i)) => look(
@@ -141,14 +142,14 @@ pub fn cursor_look(
                     Pointer::Crosshair,
                     Mark::Hide,
                     cells,
-                    crate::tr!("Скрыть туман", "Hide with fog").to_owned(),
+                    crate::tr!("Скрыть от игроков", "Hide from players").to_owned(),
                 )
             } else {
                 look(
                     Pointer::Crosshair,
                     Mark::Reveal,
                     cells,
-                    crate::tr!("Открыть туман", "Reveal fog").to_owned(),
+                    crate::tr!("Показать игрокам", "Reveal to players").to_owned(),
                 )
             }
         }

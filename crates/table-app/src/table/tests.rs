@@ -255,12 +255,23 @@ fn fireball_from_gallery_is_previewed_before_applying_once() {
         button.x + button.w / 2.0,
         button.y + button.h / 2.0,
     );
-    let fireball = app
-        .world()
-        .resource::<gm_menu::GmMenu>()
-        .command_point(Command::ArmSpell(0))
+    assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
+    let side = super::editor_layout(app.world().get::<Window>(window).unwrap())
+        .side
         .unwrap();
-    click_xy(&mut app, window, fireball.x, fireball.y);
+    let catalog = table_core::palette::game::spells(&gm_menu::menu_info(
+        app.world().resource::<Table>(),
+        None,
+    ));
+    let labels = table_core::palette::chips(&catalog)
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect::<Vec<_>>();
+    let fireball =
+        table_core::palette::PaletteLayout::place_with_recent(side, &labels, catalog.len(), 0, 0)
+            .tile(0)
+            .unwrap();
+    click_xy(&mut app, window, fireball.x + 10., fireball.y + 10.);
     let cursor = |app: &mut App, x: f32, y: f32| {
         let world = app.world_mut();
         let (step, left, top) = super::gm_map_view(

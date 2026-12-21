@@ -63,9 +63,18 @@ impl RibbonButton {
             Command::SetMode(Mode::PropPlace) => {
                 Some(crate::tr!("Поставить объект", "Place object"))
             }
-            Command::SetMode(m) => Some(m.name()),
+
             Command::ToggleGrid => Some(crate::tr!("Сетка", "Grid")),
             Command::ClearRoute => Some(crate::tr!("Очистить маршрут", "Clear route")),
+            Command::Game(crate::game_tools::GameAction::FogHide(false)) => {
+                Some(crate::tr!("Показать", "Reveal"))
+            }
+            Command::Game(crate::game_tools::GameAction::FogHide(true)) => {
+                Some(crate::tr!("Скрыть", "Hide"))
+            }
+            Command::SetMode(Mode::FogBrush) => Some(crate::tr!("Кисть", "Brush")),
+            Command::SetMode(Mode::FogRoom) => Some(crate::tr!("Комната", "Room")),
+            Command::SetMode(m) => Some(m.name()),
             Command::ClearSpells => Some(crate::tr!("Убрать все", "Clear all")),
             Command::RevealAll => Some(crate::tr!("Открыть всё", "Reveal all")),
             Command::HideAll => Some(crate::tr!("Скрыть всё", "Hide all")),

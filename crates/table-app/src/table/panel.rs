@@ -111,6 +111,7 @@ pub(super) struct GmPanel {
     drag: Option<MinimapDrag>,
     /// The tab of what the left button did last frame: when it changes, the panel shows it.
     followed: Option<Tab>,
+    list_offset: usize,
     /// Touchpad pixels not yet making a whole row.
     wheel_rest: f32,
     /// The minimap's picture and the scene it shows.
@@ -136,6 +137,7 @@ impl GmPanel {
                 Tab::Walls if self.walls == WallPalette::Railings => {
                     return crate::tr!("ПЕРИЛА", "RAILINGS").into();
                 }
+                Tab::Spells => return crate::tr!("ЗАКЛИНАНИЯ", "SPELLS").into(),
                 Tab::Terrain => return crate::tr!("ПОВЕРХНОСТИ", "SURFACES").into(),
                 Tab::Doors => return crate::tr!("ДВЕРИ И ОКНА", "DOORS AND WINDOWS").into(),
                 _ => (),
@@ -186,7 +188,11 @@ fn listing(table: &Table, pack: Option<&Pack>, panel: &GmPanel, info: &MenuInfo)
     if !shows_materials(&info.tools) {
         return (vec![], vec![], vec![]);
     }
-    let all = items(table, pack, panel.tab, info);
+    let all = if panel.tab == Tab::Spells {
+        table_core::palette::game::spells(info)
+    } else {
+        items(table, pack, panel.tab, info)
+    };
     let chip_list = chips(&all);
     let list = shown(&all, &panel.filter, &panel.search, &panel.favorites);
     (all, list, chip_list)
@@ -213,6 +219,7 @@ fn panel_layout(
         &table.session,
         pack.and_then(|p| p.def.props.get(table.session.prop)),
     )
+    .with_game(&table.session, side, panel.list_offset)
 }
 
 fn favorites_path(library: Option<&Library>) -> Option<std::path::PathBuf> {
@@ -326,6 +333,7 @@ pub(super) fn handle_panel(
         WallPalette::Standard
     };
     if follow != panel.followed || panel.walls != walls {
+        panel.list_offset = 0;
         panel.followed = follow;
         if let Some(tab) = follow {
             open_tab(&mut panel, tab, walls);
@@ -466,15 +474,19 @@ pub(super) fn handle_panel(
         let rows = panel.wheel_rest - delta;
         let whole = rows.trunc();
         panel.wheel_rest = rows - whole;
-        let max = layout.max_first_row(list.len());
+        let (max, offset) = if layout.hide_materials {
+            (layout.list_max, &mut panel.list_offset)
+        } else {
+            (layout.max_first_row(list.len()), &mut panel.first_row)
+        };
         // Small: a few rows a frame.
         #[allow(clippy::cast_possible_truncation)]
         let step = whole as i64;
-        let first = i64::try_from(panel.first_row)
+        let first = i64::try_from((*offset).min(max))
             .unwrap_or(0)
             .saturating_add(step)
             .clamp(0, i64::try_from(max).unwrap_or(0));
-        panel.first_row = usize::try_from(first).unwrap_or(0);
+        *offset = usize::try_from(first).unwrap_or(0);
     }
     let hover = layout.at(cursor.x, cursor.y).filter(|_| !menu.is_open());
     if hover != panel.hover {
@@ -534,9 +546,32 @@ pub(super) fn handle_panel(
             menu.swallow_click();
         }
         Some(PanelHit::Setting(i)) => {
-            if let Some(cmd) = layout.settings[i].command {
-                apply(&mut table, pack, cmd);
+            use table_core::game_tools::{GameAction as A, fog_confirmation};
+            match layout.settings[i].command {
+                Some(Command::Game(A::AskFog(reveal))) => {
+                    menu.open_at(fog_confirmation(reveal), cursor.x, cursor.y, window);
+                }
+                Some(Command::Game(A::Scroll(first))) => panel.list_offset = first,
+                Some(cmd) => {
+                    if matches!(cmd, Command::Game(A::List(_))) {
+                        panel.list_offset = 0;
+                    }
+                    apply(&mut table, pack, cmd);
+                }
+                None => (),
             }
+        }
+        Some(PanelHit::Tab(tab @ (Tab::Fog | Tab::Spells))) => {
+            use table_core::tools::Mode;
+            apply(
+                &mut table,
+                pack,
+                Command::SetMode(if tab == Tab::Fog {
+                    Mode::FogBrush
+                } else {
+                    Mode::SpellCast
+                }),
+            );
         }
         Some(PanelHit::Tab(tab)) => open_tab(&mut panel, tab, WallPalette::Standard),
         Some(PanelHit::Chip(i)) => {
@@ -762,7 +797,9 @@ fn tooltip(
         }
         PanelHit::Setting(i) => {
             let field = layout.settings.get(i)?;
-            (field.command.is_some() || label_width(&field.text, 12.) > field.rect.w)
+            (field.command.is_some()
+                || field.hint != field.text
+                || label_width(&field.text, 12.) > field.rect.w)
                 .then(|| (field.hint.clone(), field.rect))
         }
         PanelHit::Tab(_) | PanelHit::Search | PanelHit::Chip(_) => None,
@@ -1134,7 +1171,7 @@ pub(super) fn redraw_panel(
                 Anchor::CENTER_LEFT,
             );
         }
-        let empty = if pack.is_none() {
+        let empty = if pack.is_none() && panel.tab != Tab::Spells {
             Some(crate::tr!("Нет набора текстур", "No texture pack"))
         } else if list.is_empty() && panel.filter == Filter::Favorites && panel.search.is_empty() {
             Some(crate::tr!(

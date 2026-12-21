@@ -224,10 +224,19 @@ pub(super) fn left_button(table: &Table, pack: Option<&Pack>) -> String {
         )
         .to_owned(),
         ModeAction::FogBrush | ModeAction::FogRoom => {
+            let action = if table.session.tools.fog_hide {
+                crate::tr!("скрыть", "hide")
+            } else {
+                crate::tr!("показать", "reveal")
+            };
+            let target = if mode == table_core::tools::Mode::FogRoom {
+                crate::tr!("комнату", "room")
+            } else {
+                crate::tr!("область", "area")
+            };
             crate::tr_format!(
-                "{}, с Shift скрывает",
-                "{}, hold Shift to hide",
-                mode.name().to_lowercase()
+                "{action} {target} · Shift меняет действие",
+                "{action} {target} · Shift reverses action"
             )
         }
         _ => mode.name().to_lowercase(),

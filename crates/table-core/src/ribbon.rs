@@ -1,5 +1,6 @@
 //! The GM ribbon groups the tool selector, modes, tool actions and view controls.
 
+use crate::game_tools::GameAction;
 use crate::menu::{Command, MenuInfo};
 use crate::toolbar::label_width;
 use crate::tools::{MAX_BRUSH, MIN_BRUSH, Mode, ToolKind};
@@ -197,14 +198,14 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
         }
         ToolKind::Light => vec![button(
             Face::Text(crate::tr_format!(
-                "Сцена: {}",
-                "Scene: {}",
+                "Этаж · {}",
+                "Floor · {}",
                 crate::palette::level_name(info.ambient)
             )),
             "N",
             crate::tr!(
-                "Переключить общее освещение сцены. Клавиша N.",
-                "Cycle scene lighting. Press N."
+                "Переключить общее освещение этажа. Клавиша N.",
+                "Cycle floor lighting. Press N."
             ),
             Command::NextLight,
             false,
@@ -214,34 +215,47 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
                 Face::Icon(Icon::Eye),
                 "",
                 crate::tr!(
-                    "Показать всю карту игрокам.",
-                    "Reveal the entire map to players."
+                    "Показать · Shift временно скрывает",
+                    "Reveal · Shift temporarily hides"
                 ),
-                Command::RevealAll,
-                false,
+                Command::Game(GameAction::FogHide(false)),
+                !info.tools.fog_hide,
             ),
             button(
                 Face::Icon(Icon::EyeOff),
                 "",
                 crate::tr!(
-                    "Скрыть всю карту туманом войны.",
-                    "Hide the entire map with fog of war."
+                    "Скрыть · Shift временно показывает",
+                    "Hide · Shift temporarily reveals"
                 ),
-                Command::HideAll,
+                Command::Game(GameAction::FogHide(true)),
+                info.tools.fog_hide,
+            ),
+        ],
+        ToolKind::Spells => vec![
+            button(
+                Face::Text(crate::tr_format!(
+                    "На карте · {}",
+                    "Active · {}",
+                    info.spells
+                )),
+                "",
+                crate::tr!("Список действующих заклинаний", "Active spells"),
+                Command::Game(GameAction::List(!info.tools.on_map)),
+                info.tools.on_map,
+            ),
+            button(
+                Face::Icon(Icon::Trash),
+                "",
+                &crate::tr_format!(
+                    "Убрать все заклинания с карты ({}).",
+                    "Remove all spells from the map ({}).",
+                    info.spells
+                ),
+                Command::ClearSpells,
                 false,
             ),
         ],
-        ToolKind::Spells => vec![button(
-            Face::Icon(Icon::Trash),
-            "",
-            &crate::tr_format!(
-                "Убрать все заклинания с карты ({}).",
-                "Remove all spells from the map ({}).",
-                info.spells
-            ),
-            Command::ClearSpells,
-            false,
-        )],
         _ => Vec::new(),
     }
 }
@@ -626,10 +640,10 @@ mod tests {
     }
 
     #[test]
-    fn fog_of_war_shows_and_hides_the_whole_map_at_once() {
+    fn fog_has_both_directions() {
         let got = commands(&ribbon(&with_mode(Mode::FogRoom)));
-        assert!(got.contains(&Command::RevealAll));
-        assert!(got.contains(&Command::HideAll));
+        assert!(got.contains(&Command::Game(GameAction::FogHide(false))));
+        assert!(got.contains(&Command::Game(GameAction::FogHide(true))));
         assert!(!commands(&ribbon(&info())).contains(&Command::RevealAll));
     }
 
@@ -646,7 +660,7 @@ mod tests {
             let button = ribbon(&info).into_iter().find(|b| b.key == "N").unwrap();
             assert_eq!(
                 button.face,
-                Face::Text(format!("Сцена: {}", crate::palette::level_name(ambient)))
+                Face::Text(format!("Этаж · {}", crate::palette::level_name(ambient)))
             );
             assert_eq!(button.command, command_for_key(Key::Letter('N'), false));
         }
@@ -705,6 +719,7 @@ mod tests {
             [
                 Command::SetToolKind(ToolKind::Fog),
                 Command::SetMode(Mode::FogBrush),
+                Command::Game(GameAction::FogHide(false)),
                 Command::ToggleGrid,
                 Command::ToggleTableFrame
             ]
