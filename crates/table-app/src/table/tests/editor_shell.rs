@@ -728,6 +728,16 @@ fn floating_minimap_owns_mouse_until_collapsed_and_remembers_view() {
     }
     click(&mut app, window, mini.fold_button(false));
     assert!(app.world().resource::<panel::GmPanel>().mini.collapsed);
+    {
+        let world = app.world_mut();
+        world.run_system_once(panel::redraw_panel).unwrap();
+        let label = "Развернуть мини-карту";
+        assert!(world.query::<&Text2d>().iter(world).any(|t| t.0 == label));
+        let button = mini.fold_button(true);
+        assert!(button.w >= table_core::toolbar::label_width(label, 12.));
+        let layout = super::super::editor_layout(world.get::<Window>(window).unwrap());
+        assert!(button.y + button.h <= layout.map.y);
+    }
     click(&mut app, window, mini.fold_button(true));
     assert_eq!(app.world().resource::<panel::GmPanel>().mini, state);
     assert_eq!(app.world().resource::<Table>().session.scene, original);
