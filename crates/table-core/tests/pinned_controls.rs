@@ -18,7 +18,7 @@ fn pinned_keyboard_controls_take_focus_from_the_campaign_dock() {
         &table_core::tools::ToolState::default()
     ));
     assert!(!layout.takes_editor_focus(
-        side.x - 10.0,
+        side.x + side.w + 10.0,
         240.0,
         &table_core::tools::ToolState::default()
     ));

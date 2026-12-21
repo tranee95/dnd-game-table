@@ -4,7 +4,10 @@ use table_core::layout::SIDE_WIDTH;
 #[test]
 fn live_panel_leaves_the_palette_and_footer_accessible() {
     let layout = PanelLayout::new(1280.0, 720.0, Some(90.0), true);
-    assert!((layout.bounds.x + layout.bounds.w - (1280.0 - SIDE_WIDTH)).abs() < f32::EPSILON);
+    assert!((layout.bounds.x + layout.bounds.w - 1280.).abs() < 0.01);
+    assert!(layout.bounds.w > 0. && layout.bounds.x >= SIDE_WIDTH);
+    assert!(layout.preview.frame.x >= SIDE_WIDTH);
+    assert!(layout.preview.frame.x + layout.preview.frame.w <= layout.bounds.x);
     assert!(layout.bounds.y > 0.0);
     assert!(layout.bounds.y + layout.bounds.h <= layout.tab.y);
     assert!(layout.preview.frame.y >= layout.bounds.y);

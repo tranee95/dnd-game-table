@@ -240,22 +240,22 @@ mod tests {
                 assert!(!overlap(*a, *b), "{a:?} and {b:?}");
             }
         }
-        assert!(
-            (side.x + side.w - 1600.0).abs() < 0.01,
-            "panel on the right"
-        );
+        assert!(side.x.abs() < 0.01, "panel against the left edge");
+        assert!((l.ruler_left.x - side.w).abs() < 0.01);
+        assert!((l.ruler_top.x - l.map.x).abs() < 0.01);
+        assert!((l.ruler_top.w - l.map.w).abs() < 0.01);
         assert!(
             (l.status.y + l.status.h - 900.0).abs() < 0.01,
             "status at the bottom"
         );
         assert!(
-            (l.map.x - l.ruler_left.w).abs() < 0.01,
+            (l.map.x - l.ruler_left.x - l.ruler_left.w).abs() < 0.01,
             "ruler left of the map"
         );
         assert!((l.map.y - (l.ruler_top.y + l.ruler_top.h)).abs() < 0.01);
         assert!(
-            (l.map.x + l.map.w - side.x).abs() < 0.01,
-            "map up to the panel"
+            (l.map.x + l.map.w - window.w).abs() < 0.01,
+            "map up to the right edge"
         );
         assert!(
             (l.map.y + l.map.h - l.status.y).abs() < 0.01,
@@ -268,6 +268,7 @@ mod tests {
     fn a_narrow_window_gives_the_map_the_whole_width() {
         let l = EditorLayout::new(700.0, 500.0, 90.0);
         assert!(l.side.is_none());
+        assert!(l.ruler_left.x.abs() < 0.01);
         assert!((l.map.x + l.map.w - 700.0).abs() < 0.01);
     }
 

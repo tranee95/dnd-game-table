@@ -18,6 +18,13 @@ fn ui01_panels_leave_a_searchable_palette_and_floor_commands_below_the_hint() {
                 !panel.in_sight().is_empty(),
                 "no room for a prop at {w} x {h}"
             );
+            assert!(side.x.abs() < 0.01);
+            for r in [panel.minimap, panel.search, panel.tiles_area] {
+                assert!(r.x >= side.x && r.x + r.w <= side.x + side.w);
+            }
+            let preview = panel.comparison();
+            assert!(preview.w > 0. && preview.x >= side.x + side.w);
+            assert!(preview.x + preview.w <= w && preview.y + preview.h <= layout.status.y);
             let map = layout.map;
             assert!(map.contains(map.x, map.y));
             assert!(!map.contains(side.x, map.y));
