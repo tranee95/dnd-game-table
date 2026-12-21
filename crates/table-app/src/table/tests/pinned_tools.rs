@@ -79,8 +79,7 @@ fn floor_shortcuts_work_once_and_keep_each_live_campaign_tab_open() {
     }
 }
 
-#[test]
-fn audio_dock_allows_palette_clicks_and_yields_focus_to_palette_search() {
+fn dock_editor() -> (App, Entity, tempfile::TempDir) {
     let (mut app, gm) = editor();
     let mut campaign = Campaign::new("Pinned controls");
     let id = campaign.add_scene_copy(&app.world().resource::<Table>().session.scene, None);
@@ -105,6 +104,50 @@ fn audio_dock_allows_palette_clicks_and_yields_focus_to_palette_search() {
                 .after(input::place_on_click),
         );
     app.update();
+    (app, gm, directory)
+}
+
+#[test]
+fn floating_minimap_ignores_click_that_closed_scene_preview() {
+    let (mut app, gm, _directory) = dock_editor();
+    app.world_mut()
+        .get_mut::<Window>(gm)
+        .unwrap()
+        .resolution
+        .set(1366., 768.);
+    app.update();
+    let dock = super::super::campaign_panel::layout(1366., 768., true, true);
+    click_rect(&mut app, gm, dock.tab);
+    let library = &mut app.world_mut().resource_mut::<library::Library>();
+    let Some(library::Opened::Campaign { id, .. }) = library.open.clone() else {
+        panic!()
+    };
+    super::super::campaign_panel::select(library, id);
+    app.update();
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .scene_panel
+            .selection
+            .selected()
+            .is_some()
+    );
+    let before = app.world().resource::<panel::GmPanel>().mini;
+    click_rect(&mut app, gm, dock.preview.close);
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .scene_panel
+            .selection
+            .selected()
+            .is_none()
+    );
+    assert_eq!(app.world().resource::<panel::GmPanel>().mini, before);
+}
+
+#[test]
+fn audio_dock_allows_palette_clicks_and_yields_focus_to_palette_search() {
+    let (mut app, gm, _directory) = dock_editor();
     let dock = super::super::campaign_panel::layout(1280.0, 720.0, true, false);
     click_rect(&mut app, gm, dock.audio);
     let side = super::super::editor_layout(app.world().get::<Window>(gm).unwrap())

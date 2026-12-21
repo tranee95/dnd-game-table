@@ -666,6 +666,42 @@ fn ui04_notes_switch_scope_and_center_without_sending_the_floor() {
 }
 
 #[test]
+fn floating_minimap_interrupts_a_running_brush() {
+    let (mut app, window) = editor();
+    app.init_resource::<Time>().add_systems(
+        Update,
+        super::super::editor::draw_scene.after(input::place_on_click),
+    );
+    app.world_mut().resource_mut::<GmView>().zoom.zoom = 2.;
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .set_mode(Command::SetMode(Mode::TerrainBrush));
+    let mini = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false).minimap;
+    let move_to = |app: &mut App, x: f32, y: f32| {
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(x, y)))
+    };
+    move_to(&mut app, mini.x - 20., mini.y + 60.);
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    assert!(app.world().resource::<Table>().session.brush_last.is_some());
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .clear_just_pressed(MouseButton::Left);
+    move_to(&mut app, mini.x + 120., mini.y + 60.);
+    app.update();
+    assert!(app.world().resource::<Table>().session.brush_last.is_none());
+    move_to(&mut app, mini.x + 120., mini.y + mini.h + 30.);
+    app.update();
+    assert!(app.world().resource::<Table>().session.brush_last.is_some());
+}
+
+#[test]
 fn floating_minimap_owns_mouse_until_collapsed_and_remembers_view() {
     let (mut app, window) = editor();
     let mini = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false);
