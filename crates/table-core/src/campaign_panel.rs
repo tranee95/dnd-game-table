@@ -177,7 +177,7 @@ impl PanelLayout {
         let width = (workspace * 0.55).min(432.0);
         let left = right - width;
         let top = bars.unwrap_or(108.0);
-        let bottom = if bars.is_some() { h - 38.0 } else { h };
+        let bottom = editor.map_or(h, |e| e.status.y);
         let bounds = rect(left, top, width, (bottom - top).max(1.0));
         let body_top = if bars.is_some() { top + 76.0 } else { top };
         let body = if bars.is_some() {

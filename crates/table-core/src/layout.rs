@@ -85,11 +85,13 @@ pub struct EditorLayout {
 }
 
 impl EditorLayout {
-    /// Return focus to the editor for ribbon, search and whole-floor confirmation.
+    /// Return focus to the editor for the ribbon, undo, search and whole-floor confirmation.
     /// The remaining palette controls use pointer input while the campaign dock stays open.
     #[must_use]
     pub fn takes_editor_focus(&self, x: f32, y: f32, tools: &crate::tools::ToolState) -> bool {
-        if y < self.ruler_top.y {
+        if y < self.ruler_top.y
+            || undo_button(self.status.w, self.status.y + self.status.h).contains(x, y)
+        {
             return true;
         }
         let Some(side) = self.side.filter(|s| s.contains(x, y)) else {
