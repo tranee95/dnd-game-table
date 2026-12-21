@@ -326,6 +326,55 @@ mod tests {
     };
     use std::time::Duration;
 
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn frame_pacing_resize_rebinds_the_player_camera_and_display_once() {
+        use bevy::camera::{RenderTarget, visibility::RenderLayers};
+        use table_core::preferences::DisplayId;
+
+        let mut app = App::new();
+        app.init_resource::<Assets<Image>>()
+            .init_resource::<super::Settings>()
+            .insert_resource(super::Displays {
+                ids: vec![DisplayId {
+                    name: "Test".into(),
+                    position: [0, 0],
+                    size: [1280, 720],
+                }],
+                entities: vec![Entity::PLACEHOLDER],
+                primary: Some(0),
+            })
+            .add_systems(Startup, super::open_table_window)
+            .add_systems(Update, super::follow_table_size);
+        app.update();
+        let initial = app.world().resource::<super::PlayerFrame>().0.clone();
+        let table = app.world().resource::<super::Table>();
+        let (window, camera) = (table.window, table.camera);
+        app.world_mut()
+            .get_mut::<Window>(window)
+            .unwrap()
+            .resolution
+            .set_physical_resolution(2560, 1440);
+        app.update();
+        let current = app.world().resource::<super::PlayerFrame>().0.clone();
+        assert_ne!(
+            current, initial,
+            "display can keep sampling the old GPU texture"
+        );
+        let Some(RenderTarget::Image(target)) = app.world().get::<RenderTarget>(camera) else {
+            panic!("player camera has no image");
+        };
+        assert_eq!(target.handle, current);
+        let images = app.world().resource::<Assets<Image>>();
+        assert_eq!(images.get(&current).unwrap().size(), UVec2::new(2560, 1440));
+        let mut sprites = app.world_mut().query::<(&Sprite, &RenderLayers)>();
+        assert!(sprites.iter(app.world()).any(|(sprite, layers)| {
+            layers.intersects(&RenderLayers::layer(super::PRESENT_LAYER)) && sprite.image == current
+        }));
+        app.update();
+        assert_eq!(app.world().resource::<super::PlayerFrame>().0, current);
+    }
+
     fn display(rate: Option<u32>) -> Monitor {
         Monitor {
             name: None,
