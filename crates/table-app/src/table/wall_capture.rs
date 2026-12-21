@@ -300,12 +300,10 @@ fn paved_passage(frame: u32, table: &mut Table, script: &mut Capture, window: &W
         _ => {}
     }
     if frame == 846 {
-        script.0 = table
-            .session
-            .wall_controls(
-                window.width(),
-                super::gm_bar::bars_bottom(window.width()) - 32.,
-            )
+        use table_core::ribbon::rows::{action_end, bars, wall_buttons};
+        let buttons = table_core::ribbon::ribbon(&super::gm_menu::menu_info(table, None));
+        let (_, tools) = bars(window.width(), &buttons);
+        script.0 = wall_buttons(&table.session, window.width(), action_end(&buttons, &tools))
             .iter()
             .find(|b| b.action == WallControl::RemoveDividers)
             .map(|b| Vec2::new(b.rect.x + 12., b.rect.y + 10.));

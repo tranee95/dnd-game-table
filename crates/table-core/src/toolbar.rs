@@ -7,13 +7,13 @@ use crate::scene::Scene;
 use crate::spells::{SPELLS, describe};
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 5] = ["Файл", "Карта", "Сцена", "Заметки", "Вид"];
+pub const MENU_TITLES: [&str; 5] = ["Файл", "Карта", "Сцена", "Заметки сцены", "Вид"];
 
 #[must_use]
 pub fn menu_titles() -> [&'static str; 5] {
     match crate::preferences::language() {
         crate::preferences::Language::Russian => MENU_TITLES,
-        crate::preferences::Language::English => ["File", "Map", "Scene", "Notes", "View"],
+        crate::preferences::Language::English => ["File", "Map", "Scene", "Scene notes", "View"],
     }
 }
 
@@ -190,6 +190,7 @@ pub fn floor_popup(scene: &Scene, manage: bool) -> Vec<MenuEntry> {
     if manage {
         return [
             FloorAction::Preview,
+            FloorAction::Rename,
             FloorAction::Add,
             FloorAction::AddBelow,
             FloorAction::Delete,
@@ -241,6 +242,7 @@ pub fn floor_popup(scene: &Scene, manage: bool) -> Vec<MenuEntry> {
         });
     }
     items.push(arrow(false, "↓"));
+    items.extend(floor_popup(scene, true));
     items
 }
 
@@ -313,6 +315,10 @@ pub struct BarLayout {
 }
 
 impl BarLayout {
+    pub(crate) const fn from_rects(rects: Vec<Rect>, top: f32) -> Self {
+        Self { rects, top }
+    }
+
     #[must_use]
     pub fn place(widths: &[f32], groups: &[bool], left: f32, top: f32, max_width: f32) -> Self {
         Self::place_high(widths, groups, left, top, max_width, BAR_HEIGHT)
@@ -456,7 +462,7 @@ mod tests {
         assert_eq!(titles, MENU_TITLES);
         for m in &menus {
             assert!(!m.entries.is_empty(), "{}", m.title);
-            if m.title != "Заметки" {
+            if m.title != "Заметки сцены" {
                 assert!(m.entries.iter().any(|e| e.command.is_some()), "{}", m.title);
             }
         }
@@ -543,7 +549,10 @@ mod tests {
         let cell = crate::grid::CellPos::new(2, 3);
         scene.add_note(cell, "Рычаг за алтарём").unwrap();
         let menus = menu_bar(&scene, &info());
-        let notes = menus.iter().find(|menu| menu.title == "Заметки").unwrap();
+        let notes = menus
+            .iter()
+            .find(|menu| menu.title == "Заметки сцены")
+            .unwrap();
         assert!(notes.entries.iter().any(|item| {
             item.label.contains("Рычаг за алтарём")
                 && item.command == Some(Command::CenterGmOn(cell))

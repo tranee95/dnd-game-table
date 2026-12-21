@@ -463,6 +463,28 @@ pub struct PaletteLayout {
     pub tiles_area: Rect,
 }
 
+fn tab_rows(panel: Rect, inner: f32, y: f32) -> (Vec<Rect>, f32) {
+    let tab_height = if panel.h < 430. { 23. } else { TAB_HEIGHT };
+    let per_row = Tab::ALL.len().div_ceil(TAB_ROWS);
+    #[allow(clippy::cast_precision_loss)]
+    let tabs = (0..Tab::ALL.len())
+        .map(|i| {
+            let row = i / per_row;
+            let count = (Tab::ALL.len() - row * per_row).min(per_row);
+            let width = inner / count as f32;
+            Rect {
+                x: panel.x + PAD + (i % per_row) as f32 * width,
+                y: y + row as f32 * tab_height,
+                w: width,
+                h: tab_height,
+            }
+        })
+        .collect();
+    #[allow(clippy::cast_precision_loss)]
+    let total = TAB_ROWS as f32 * tab_height;
+    (tabs, y + total + GAP + 2.0)
+}
+
 impl PaletteLayout {
     /// Lays the panel out for chips with these labels and this many shown tiles, scrolled to
     /// `first_row` (cut to the last row worth scrolling to).
@@ -473,27 +495,11 @@ impl PaletteLayout {
             x: panel.x + PAD,
             y: panel.y + PAD,
             w: inner,
-            h: MINIMAP_HEIGHT,
+            h: (panel.h - 246.).clamp(60., MINIMAP_HEIGHT),
         };
         let mut y = minimap.y + minimap.h + GAP;
-        let per_row = Tab::ALL.len().div_ceil(TAB_ROWS);
-        #[allow(clippy::cast_precision_loss)]
-        let tabs = (0..Tab::ALL.len())
-            .map(|i| {
-                let row = i / per_row;
-                let count = (Tab::ALL.len() - row * per_row).min(per_row);
-                let width = inner / count as f32;
-                Rect {
-                    x: panel.x + PAD + (i % per_row) as f32 * width,
-                    y: y + row as f32 * TAB_HEIGHT,
-                    w: width,
-                    h: TAB_HEIGHT,
-                }
-            })
-            .collect();
-        #[allow(clippy::cast_precision_loss)]
-        let tabs_height = TAB_ROWS as f32 * TAB_HEIGHT;
-        y += tabs_height + GAP + 2.0;
+        let (tabs, search_y) = tab_rows(panel, inner, y);
+        y = search_y;
         let search = Rect {
             x: panel.x + PAD,
             y,
@@ -501,6 +507,8 @@ impl PaletteLayout {
             h: SEARCH_HEIGHT,
         };
         y += SEARCH_HEIGHT + GAP;
+        let bottom = panel.y + panel.h - PAD;
+        let chip_top = y;
         let mut chips = Vec::with_capacity(chip_labels.len());
         let mut x = panel.x + PAD;
         for label in chip_labels {
@@ -518,10 +526,19 @@ impl PaletteLayout {
             x += w + 5.0;
         }
         y += CHIP_HEIGHT + GAP;
+        // When filters would push the last row out of view, one button cycles them.
+        if y + CAPTION_HEIGHT + TILE_HEIGHT > bottom && chips.len() > 1 {
+            chips.truncate(1);
+            chips[0].w = inner;
+            y = chip_top + CHIP_HEIGHT + GAP;
+        }
         let recent_caption = y;
-        y += CAPTION_HEIGHT;
+        let show_recent = y + 2. * CAPTION_HEIGHT + RECENT_SIDE + GAP + TILE_HEIGHT <= bottom;
+        if show_recent {
+            y += CAPTION_HEIGHT;
+        }
         #[allow(clippy::cast_precision_loss)]
-        let recent = (0..RECENT_MAX)
+        let recent = (0..if show_recent { RECENT_MAX } else { 0 })
             .map(|i| Rect {
                 x: panel.x + PAD + i as f32 * (RECENT_SIDE + 5.0),
                 y,
@@ -529,7 +546,9 @@ impl PaletteLayout {
                 h: RECENT_SIDE,
             })
             .collect();
-        y += RECENT_SIDE + GAP;
+        if show_recent {
+            y += RECENT_SIDE + GAP;
+        }
         let caption = y;
         y += CAPTION_HEIGHT;
         let tiles_area = Rect {
@@ -654,7 +673,7 @@ impl PaletteLayout {
     pub fn table_scale_buttons(&self) -> [(PanelHit, Rect); 2] {
         let button = Rect {
             x: self.minimap.x + 6.0,
-            y: self.minimap.y + 6.0,
+            y: self.minimap.y + ((self.minimap.h - 56.) / 2.).clamp(0., 6.),
             w: 26.0,
             h: 26.0,
         };

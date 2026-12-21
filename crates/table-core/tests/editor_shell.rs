@@ -1,7 +1,8 @@
 use table_core::layout::{EditorLayout, STATUS_LINE_HEIGHT, floor_buttons, floor_command_at};
 use table_core::menu::{Command, MenuInfo};
 use table_core::palette::PaletteLayout;
-use table_core::ribbon::{ribbon, ribbon_layout};
+use table_core::ribbon::ribbon;
+use table_core::ribbon::rows::{bars, bars_bottom};
 use table_core::tools::{Mode, ToolKind};
 
 #[test]
@@ -9,20 +10,23 @@ fn ui01_panels_leave_a_searchable_palette_and_floor_commands_below_the_hint() {
     for (width, height) in [(1366., 768.), (1920., 1080.)] {
         for scale in [1., 1.25, 1.5] {
             let (w, h) = (width / scale, height / scale);
-            let layout = EditorLayout::new(w, h, 148.);
+            let layout = EditorLayout::new(w, h, bars_bottom(w));
             let side = layout.side.expect("pinned panel");
             let panel = PaletteLayout::place(side, &["Все".into(), "Избранное".into()], 40, 0);
             assert!(panel.minimap.h >= 60. && panel.minimap.y + panel.minimap.h <= panel.search.y);
-            assert!(!panel.in_sight().is_empty(), "no room for a prop at {w} x {h}");
+            assert!(
+                !panel.in_sight().is_empty(),
+                "no room for a prop at {w} x {h}"
+            );
             let map = layout.map;
             assert!(map.contains(map.x, map.y));
             assert!(!map.contains(side.x, map.y));
             assert!(!map.contains(map.x, layout.status.y));
             assert!(!map.contains(map.x, map.y - 0.5));
-            for (command, r) in floor_buttons(h) {
+            for (command, r) in floor_buttons(w, h) {
                 assert!(r.y >= h - STATUS_LINE_HEIGHT);
-                assert_eq!(floor_command_at(h, r.x, r.y), Some(command));
-                assert_ne!(floor_command_at(h, r.x + r.w, r.y), Some(command));
+                assert_eq!(floor_command_at(w, h, r.x, r.y), Some(command));
+                assert_ne!(floor_command_at(w, h, r.x + r.w, r.y), Some(command));
             }
         }
     }
@@ -34,9 +38,11 @@ fn ui01_object_tools_are_reachable_below_the_seven_sections_and_quick_tools() {
     info.tools.set_mode(Mode::PropPlace);
     let buttons = ribbon(&info);
     for w in [910., 1092., 1280., 1366., 1536., 1920.] {
-        let layout = ribbon_layout(&buttons, 12., 38., w - 24.);
+        let (_, layout) = bars(w, &buttons);
         let rect = |cmd| {
-            let i = buttons.iter().position(|b| b.command == Some(cmd))
+            let i = buttons
+                .iter()
+                .position(|b| b.command == Some(cmd))
                 .unwrap_or_else(|| panic!("missing {cmd:?}"));
             let r = layout.rect(i);
             assert_eq!(layout.at(r.x, r.y), Some(i));
@@ -61,5 +67,52 @@ fn ui01_object_tools_are_reachable_below_the_seven_sections_and_quick_tools() {
             assert!(rect(Command::SetMode(mode)).y >= props.y + props.h);
         }
         assert!(rect(Command::TurnProp).y >= props.y + props.h);
+    }
+}
+
+#[test]
+fn ui01_every_mode_fits_between_menu_and_map_in_both_entry_paths() {
+    use table_core::layout::palette_search;
+    for width in [420., 910., 1092.8, 1280., 1366., 1536., 1920.] {
+        let bottom = bars_bottom(width);
+        assert!(
+            bottom <= if width < 860. { 200. } else { 148. },
+            "width {width}: {bottom}"
+        );
+        for &mode in ToolKind::ALL.iter().flat_map(|t| t.modes()) {
+            for in_campaign in [false, true] {
+                let mut info = MenuInfo {
+                    in_campaign,
+                    curtain: in_campaign,
+                    prop_turn: 270,
+                    ..MenuInfo::default()
+                };
+                info.tools.set_mode(mode);
+                let buttons = ribbon(&info);
+                let (menu, tools) = bars(width, &buttons);
+                if let Some(search) = palette_search(width) {
+                    let last = menu.rect(menu.len() - 1);
+                    assert!(last.x + last.w < search.x);
+                }
+                for i in 0..buttons.len() {
+                    let r = tools.rect(i);
+                    assert!(
+                        r.y + r.h <= bottom && r.x + r.w <= width,
+                        "{mode:?} {width} {r:?}"
+                    );
+                    assert_eq!(tools.at(r.x + r.w / 2., r.y + r.h / 2.), Some(i));
+                    assert_eq!(menu.at(r.x, r.y), None);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn ui01_floor_management_is_visible_on_left_click_too() {
+    let scene = table_core::demo::demo_tavern();
+    let menu = table_core::toolbar::floor_popup(&scene, false);
+    for entry in table_core::toolbar::floor_popup(&scene, true) {
+        assert!(menu.contains(&entry));
     }
 }

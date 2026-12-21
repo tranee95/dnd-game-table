@@ -217,7 +217,8 @@ pub(super) fn input(
     {
         let left = mouse.just_pressed(MouseButton::Left);
         let right = mouse.just_pressed(MouseButton::Right);
-        let button = table_core::layout::floor_command_at(window.height(), at.x, at.y);
+        let button =
+            table_core::layout::floor_command_at(window.width(), window.height(), at.x, at.y);
         if (left || right) && (button.is_some() || menu.floor_popup) {
             if button == Some(table_core::menu::Command::CycleFloor) {
                 if menu.floor_popup && left {

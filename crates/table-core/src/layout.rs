@@ -13,28 +13,49 @@ pub const RULER: f32 = 22.0;
 pub const STATUS_HEIGHT: f32 = 64.0;
 pub const STATUS_LINE_HEIGHT: f32 = 32.0;
 
-/// Floor shortcuts occupy the upper row of the footer, outside the map.
+/// The hint occupies the first row, floor controls share the second with the campaign dock.
 #[must_use]
-pub fn floor_buttons(height: f32) -> [(crate::menu::Command, Rect); 3] {
-    let button = |x| Rect {
+pub fn floor_buttons(width: f32, height: f32) -> [(crate::menu::Command, Rect); 3] {
+    let button = |x, w| Rect {
         x,
-        y: height - STATUS_HEIGHT + 3.0,
-        w: 38.0,
+        y: height - STATUS_LINE_HEIGHT + 3.0,
+        w,
         h: 26.0,
     };
+    if width < 820. {
+        return [
+            (crate::menu::Command::CycleFloor, button(8., 32.)),
+            (crate::menu::Command::CycleFloorContours, button(44., 32.)),
+            (crate::menu::Command::ShowFloor, button(80., 32.)),
+        ];
+    }
     [
-        (crate::menu::Command::CycleFloor, button(8.0)),
-        (crate::menu::Command::CycleFloorContours, button(50.0)),
-        (crate::menu::Command::ShowFloor, button(92.0)),
+        (crate::menu::Command::CycleFloor, button(8.0, 208.)),
+        (
+            crate::menu::Command::CycleFloorContours,
+            button(220.0, 100.),
+        ),
+        (crate::menu::Command::ShowFloor, button(324.0, 110.)),
     ]
 }
 
 #[must_use]
-pub fn floor_command_at(height: f32, x: f32, y: f32) -> Option<crate::menu::Command> {
-    floor_buttons(height)
+pub fn floor_command_at(width: f32, height: f32, x: f32, y: f32) -> Option<crate::menu::Command> {
+    floor_buttons(width, height)
         .into_iter()
         .find(|(_, button)| button.contains(x, y))
         .map(|(command, _)| command)
+}
+
+/// A shortcut to the current palette's search field, also usable from the keyboard focus dock.
+#[must_use]
+pub fn palette_search(width: f32) -> Option<Rect> {
+    (width >= SIDE_WIDTH + MIN_MAP_WIDTH).then_some(Rect {
+        x: width - 206.,
+        y: 4.,
+        w: 190.,
+        h: 28.,
+    })
 }
 
 /// A window narrower than the panel and this much map hides the panel.

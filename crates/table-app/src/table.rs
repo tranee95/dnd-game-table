@@ -86,7 +86,6 @@ const TABLE_BACKGROUND: Color = Color::srgb(0.03, 0.03, 0.04);
 const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
 const UI_FONTS: &str = "Segoe UI, Segoe UI Symbol, Arial, DejaVu Sans, sans-serif";
 const GM_STATUS_FONT: f32 = 14.0;
-const GM_MARGIN: f32 = 16.0;
 const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
 /// A GM note's mark on the GM map, and its dark edge.
 const NOTE_COLOR: Color = Color::srgb(1.0, 0.82, 0.25);

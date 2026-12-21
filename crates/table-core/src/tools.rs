@@ -651,6 +651,7 @@ pub const fn brush_radius(size: u32) -> u32 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolState {
     tool: ToolKind,
+    section: ToolKind,
     modes: [Mode; ToolKind::ALL.len()],
     brushes: [u32; ToolKind::ALL.len()],
     pub vegetation_density: VegetationDensity,
@@ -662,6 +663,7 @@ impl Default for ToolState {
     fn default() -> Self {
         Self {
             tool: ToolKind::Terrain,
+            section: ToolKind::Terrain,
             modes: ToolKind::ALL.map(|t| t.modes()[0]),
             brushes: [3; ToolKind::ALL.len()],
             vegetation_density: VegetationDensity::default(),
@@ -690,7 +692,27 @@ impl ToolState {
     }
 
     pub const fn set_tool(&mut self, tool: ToolKind) {
+        if !matches!(tool, ToolKind::Select) {
+            self.section = tool;
+        }
         self.tool = tool;
+    }
+
+    /// Repeating a quick tool returns to the most recent editing section.
+    /// Explicit commands from the palette, context menu and Escape stay idempotent.
+    #[must_use]
+    pub fn quick_action(&self, command: crate::menu::Command) -> crate::menu::Command {
+        use crate::menu::Command;
+        let mode = match command {
+            Command::SetToolKind(ToolKind::Select) => Mode::Select,
+            Command::SetMode(m) if m.tool() == ToolKind::Select => m,
+            _ => return command,
+        };
+        if self.mode() == mode {
+            Command::SetToolKind(self.section)
+        } else {
+            Command::SetMode(mode)
+        }
     }
 
     /// Chooses a mode and its tool.

@@ -83,10 +83,14 @@ impl GmMenu {
         window: &Window,
     ) {
         let entries = table_core::toolbar::floor_popup(scene, manage);
-        let (_, button) = table_core::layout::floor_buttons(window.height())[0];
+        let (_, button) = table_core::layout::floor_buttons(window.width(), window.height())[0];
         #[allow(clippy::cast_precision_loss)]
         let y = button.y - entries.len() as f32 * ROW_HEIGHT;
-        let width = if manage { 266.0 } else { 208.0 };
+        let width = entries
+            .iter()
+            .map(|e| table_core::toolbar::label_width(&e.label, 16.) + 24.)
+            .fold(266., f32::max)
+            .min(window.width());
         let layout = MenuLayout::place_with_width(
             button.x,
             y,
@@ -108,7 +112,7 @@ impl GmMenu {
         let selection = self.open.as_ref().and_then(|o| {
             let row = o.layout.row_at(cursor.x, cursor.y)?;
             let entry = o.entries.get(row)?;
-            Some((entry.command, row == 0 || row + 1 == o.entries.len()))
+            Some((entry.command, matches!(entry.label.as_str(), "↑" | "↓")))
         });
         if matches!(selection, Some((None, _))) {
             self.swallow_click();
@@ -320,13 +324,13 @@ pub(super) fn handle_menu(
         }
         return;
     };
+    let floor_command =
+        table_core::layout::floor_command_at(window.width(), window.height(), cursor.x, cursor.y);
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
         if backtrack(&mut table, &menu, window, &gm_view, cursor) {
             return;
         }
-        if table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y)
-            == Some(Command::CycleFloor)
-        {
+        if floor_command == Some(Command::CycleFloor) {
             menu.open_floor_popup(&table.session.scene, true, window);
             return;
         }
@@ -354,9 +358,7 @@ pub(super) fn handle_menu(
         return;
     }
     if menu.floor_popup && mouse.just_pressed(MouseButton::Left) {
-        if let Some(command) =
-            table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y)
-        {
+        if let Some(command) = floor_command {
             menu.close();
             if command != Command::CycleFloor {
                 table.session.apply(None, command);

@@ -168,7 +168,8 @@ pub(super) fn handle_keys(
     commands.extend(
         keys.get_just_pressed()
             .filter_map(|&code| key_of(code))
-            .filter_map(|key| command_for_key(key, ctrl)),
+            .filter_map(|key| command_for_key(key, ctrl))
+            .map(|cmd| table.session.tools.quick_action(cmd)),
     );
     for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
         .into_iter()

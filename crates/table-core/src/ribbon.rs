@@ -1,7 +1,7 @@
 //! The GM ribbon groups the tool selector, modes, tool actions and view controls.
 
 use crate::menu::{Command, MenuInfo};
-use crate::toolbar::{BarLayout, label_width};
+use crate::toolbar::label_width;
 use crate::tools::{MAX_BRUSH, MIN_BRUSH, Mode, ToolKind};
 
 /// Side of a square ribbon button.
@@ -251,21 +251,46 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
 #[allow(clippy::too_many_lines)]
 pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     let tools = &info.tools;
-    let mut out = vec![caption(crate::tr!("ИНСТР.", "TOOLS"))];
+    let mut out = Vec::new();
+    for mode in [Mode::Select, Mode::Hand, Mode::Pointer, Mode::Route] {
+        let key = match mode {
+            Mode::Hand => "H",
+            Mode::Select => "S",
+            _ => "",
+        };
+        out.push(button(
+            Face::Icon(mode_icon(mode)),
+            key,
+            mode.hint(),
+            Command::SetMode(mode),
+            tools.mode() == mode,
+        ));
+    }
     for tool in ToolKind::ALL
         .into_iter()
-        .filter(|&tool| tool != ToolKind::Doors)
+        .filter(|t| !matches!(t, ToolKind::Select | ToolKind::Doors))
     {
         out.push(button(
             Face::Icon(tool_icon(tool)),
             tool.key(),
             &crate::tr_format!("{}. Клавиша {}.", "{}. Press {}.", tool.name(), tool.key()),
             Command::SetToolKind(tool),
-            tools.tool() == tool,
+            tools.tool() == tool || (tool == ToolKind::Walls && tools.tool() == ToolKind::Doors),
         ));
     }
-    out.push(caption(crate::tr!("РЕЖИМ", "MODE")));
+    if tools.tool() == ToolKind::Walls {
+        out.push(button(
+            Face::Icon(Icon::Door),
+            "O",
+            crate::tr!("Двери и окна · O", "Doors and windows · O"),
+            Command::SetToolKind(ToolKind::Doors),
+            false,
+        ));
+    }
     for &mode in tools.tool().modes() {
+        if tools.tool() == ToolKind::Select {
+            break;
+        }
         // These modes live in the contextual row, including while removing walls.
         if matches!(
             mode,
@@ -275,7 +300,7 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
         }
         out.push(button(
             Face::Icon(mode_icon(mode)),
-            if mode == Mode::Hand { "H" } else { "" },
+            "",
             &format!("{}: {}", mode.name(), mode.hint()),
             Command::SetMode(mode),
             tools.mode() == mode,
@@ -301,7 +326,19 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
             false,
         ));
     }
-    out.push(caption(crate::tr!("ВИД", "VIEW")));
+    if tools.mode() == Mode::PropPlace {
+        out.push(button(
+            Face::Text(crate::tr_format!(
+                "Повернуть · {}°",
+                "Rotate · {}°",
+                info.prop_turn
+            )),
+            "R",
+            crate::tr!("Повернуть предмет · R", "Rotate prop · R"),
+            Command::TurnProp,
+            false,
+        ));
+    }
     out.push(button(
         Face::Icon(Icon::Grid),
         "G",
@@ -333,10 +370,17 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
         false,
     ));
     let mut curtain = button(
-        Face::Text(crate::tr!("Шторка", "Curtain").to_owned()),
+        Face::Text(
+            if info.curtain {
+                crate::tr!("Открыть шторку", "Open curtain")
+            } else {
+                crate::tr!("Закрыть шторку", "Close curtain")
+            }
+            .to_owned(),
+        ),
         "",
         crate::tr!(
-            "Шторка: стол становится чёрным, игроки не видят карту; ещё раз открывает. Клавиша Пробел.",
+            "Открыть или закрыть карту шторкой. Клавиша Пробел.",
             "Toggle the curtain over the players’ map. Press Space."
         ),
         Command::ToggleCurtain,
@@ -409,20 +453,8 @@ pub fn button_width(face: &Face) -> f32 {
     }
 }
 
-/// Where each ribbon button lies, wrapping onto a new row in a narrow window; the buttons
-/// marked `right` move to the right end of their row when there is room.
-#[must_use]
-pub fn ribbon_layout(buttons: &[RibbonButton], left: f32, top: f32, max_width: f32) -> BarLayout {
-    let widths: Vec<f32> = buttons.iter().map(|b| button_width(&b.face)).collect();
-    let groups: Vec<bool> = buttons.iter().map(|b| b.group).collect();
-    let mut layout = BarLayout::place_high(&widths, &groups, left, top, max_width, RIBBON_BUTTON);
-    for (i, b) in buttons.iter().enumerate() {
-        if b.right {
-            layout.push_right(i, left + max_width);
-        }
-    }
-    layout
-}
+pub mod rows;
+pub use rows::{ROW_STEP, RibbonRow, ribbon_layout};
 
 /// The icon's SVG file in the `icons` folder of [`ICON_PACK`].
 #[must_use]
@@ -497,91 +529,39 @@ mod tests {
     }
 
     #[test]
-    fn upper_ribbon_preserves_every_control_in_order_for_each_mode() {
-        let tools = [
-            (ToolKind::Select, Icon::Select),
-            (ToolKind::Terrain, Icon::Terrain),
-            (ToolKind::Walls, Icon::Walls),
-            (ToolKind::Props, Icon::Props),
-            (ToolKind::Effects, Icon::Effects),
-            (ToolKind::Light, Icon::Lamp),
-            (ToolKind::Fog, Icon::Fog),
-            (ToolKind::Spells, Icon::Spells),
-        ];
-        for (tool, _) in tools {
+    fn editor_retains_modes_and_commands_for_every_section() {
+        for tool in ToolKind::ALL {
             for &mode in tool.modes() {
-                let info = with_mode(mode);
-                let mut expected = vec![(None, Face::Caption("ИНСТР."))];
-                expected.extend(
-                    tools.map(|(kind, icon)| (Some(Command::SetToolKind(kind)), Face::Icon(icon))),
-                );
-                expected.push((None, Face::Caption("РЕЖИМ")));
-                expected.extend(
-                    tool.modes()
-                        .iter()
-                        .filter(|m| {
-                            !matches!(
-                                m,
-                                Mode::WallRoom
-                                    | Mode::WallFreehand
-                                    | Mode::WallLine
-                                    | Mode::WallCorridor
-                            )
-                        })
-                        .map(|&m| (Some(Command::SetMode(m)), Face::Icon(m.spec().icon))),
-                );
-                match mode {
-                    Mode::Route => {
-                        expected.push((Some(Command::ClearRoute), Face::Icon(Icon::Trash)));
-                    }
-                    Mode::PropScatter => {
-                        let density = info.tools.vegetation_density;
-                        expected.push((
-                            Some(Command::SetVegetationDensity(density.next())),
-                            Face::Text(format!("{}/4", density as u8 + 1)),
-                        ));
-                    }
-                    Mode::FogBrush | Mode::FogRoom => expected.extend([
-                        (Some(Command::RevealAll), Face::Icon(Icon::Eye)),
-                        (Some(Command::HideAll), Face::Icon(Icon::EyeOff)),
-                    ]),
-                    Mode::SpellCast | Mode::SpellRemove => {
-                        expected.push((Some(Command::ClearSpells), Face::Icon(Icon::Trash)));
-                    }
-                    _ => {}
+                let buttons = ribbon(&with_mode(mode));
+                let got = commands(&buttons);
+                for cmd in [
+                    Command::ToggleGrid,
+                    Command::TurnCounterclockwise,
+                    Command::TurnClockwise,
+                    Command::ToggleCurtain,
+                    Command::ToggleTableFrame,
+                ] {
+                    assert!(got.contains(&cmd), "{mode:?}: {cmd:?}");
                 }
-                if tool == ToolKind::Light {
-                    expected.push((
-                        Some(Command::NextLight),
-                        Face::Text("Сцена: Темнота".into()),
-                    ));
+                for &m in tool.modes() {
+                    if !matches!(
+                        m,
+                        Mode::WallRoom | Mode::WallFreehand | Mode::WallLine | Mode::WallCorridor
+                    ) {
+                        assert!(got.contains(&Command::SetMode(m)), "{mode:?}: {m:?}");
+                    }
                 }
-                if mode.uses_brush() {
-                    let size = info.tools.brush();
-                    expected.extend([
-                        (None, Face::Caption("РАЗМЕР")),
-                        (Some(Command::SetBrush(size)), Face::Slider(size)),
-                    ]);
+                if tool == ToolKind::Walls {
+                    assert!(got.contains(&Command::SetToolKind(ToolKind::Doors)));
                 }
-                expected.extend([
-                    (None, Face::Caption("ВИД")),
-                    (Some(Command::ToggleGrid), Face::Icon(Icon::Grid)),
-                    (
-                        Some(Command::TurnCounterclockwise),
-                        Face::Icon(Icon::TurnLeft),
-                    ),
-                    (Some(Command::TurnClockwise), Face::Icon(Icon::TurnRight)),
-                    (Some(Command::ToggleCurtain), Face::Text("Шторка".into())),
-                    (
-                        Some(Command::ToggleTableFrame),
-                        Face::Text("▣ Рамка".into()),
-                    ),
-                ]);
-                let actual: Vec<_> = ribbon(&info)
-                    .into_iter()
-                    .map(|b| (b.command, b.face))
-                    .collect();
-                assert_eq!(actual, expected, "{mode:?}");
+                if mode == Mode::Route {
+                    assert!(got.contains(&Command::ClearRoute));
+                }
+                if mode == Mode::PropScatter {
+                    assert!(got.contains(&Command::SetVegetationDensity(
+                        with_mode(mode).tools.vegetation_density.next()
+                    )));
+                }
             }
         }
     }
@@ -715,7 +695,7 @@ mod tests {
                 .expect("a curtain button")
         };
         let open = curtain(&info());
-        assert_eq!(open.face, Face::Text("Шторка".into()));
+        assert_eq!(open.face, Face::Text("Закрыть шторку".into()));
         assert!(!open.active);
         assert!(open.group, "it stands apart");
         assert!(open.hint.contains("Пробел"));
@@ -732,21 +712,18 @@ mod tests {
         let layout = ribbon_layout(&r, 16.0, 40.0, 1568.0);
         let last = layout.rect(r.len() - 1);
         assert!((last.x + last.w - 1584.0).abs() < 0.01, "{last:?}");
-        assert!((layout.height() - RIBBON_BUTTON).abs() < 0.01, "one row");
+        assert!(layout.height() <= 3. * ROW_STEP);
         let before = layout.rect(r.len() - 2);
         assert!(before.x + before.w < last.x);
     }
 
     #[test]
-    fn every_tool_fits_one_row_of_a_laptop_window() {
+    fn every_tool_fits_three_rows_of_a_laptop_window() {
         for tool in ToolKind::ALL {
             for &mode in tool.modes() {
                 let r = ribbon(&with_mode(mode));
                 let layout = ribbon_layout(&r, 16.0, 40.0, 1568.0);
-                assert!(
-                    (layout.height() - RIBBON_BUTTON).abs() < 0.01,
-                    "{mode:?} wraps"
-                );
+                assert!(layout.height() <= 3. * ROW_STEP, "{mode:?} wraps");
             }
         }
     }

@@ -340,6 +340,17 @@ pub(super) fn handle_panel(
         }
         return;
     };
+    if mouse.just_pressed(MouseButton::Left)
+        && !menu.blocks_mouse()
+        && table_core::layout::palette_search(window.width())
+            .is_some_and(|r| r.contains(cursor.x, cursor.y))
+    {
+        panel.typing = true;
+        panel.first_row = 0;
+        panel.filter = Filter::All;
+        menu.swallow_click();
+        return;
+    }
     let over = side.contains(cursor.x, cursor.y);
     if !over {
         // The wheel over the map is the map's.
@@ -431,7 +442,16 @@ pub(super) fn handle_panel(
         }
         Some(PanelHit::Tab(tab)) => open_tab(&mut panel, tab),
         Some(PanelHit::Chip(i)) => {
-            if let Some((_, filter)) = chip_list.get(i) {
+            let index = if layout.chip(1).is_none() && chip_list.len() > 1 {
+                let current = chip_list
+                    .iter()
+                    .position(|(_, f)| *f == panel.filter)
+                    .unwrap_or(0);
+                (current + 1) % chip_list.len()
+            } else {
+                i
+            };
+            if let Some((_, filter)) = chip_list.get(index) {
                 panel.filter = filter.clone();
                 panel.first_row = 0;
             }
@@ -866,7 +886,19 @@ pub(super) fn redraw_panel(
         let Some(r) = layout.chip(i) else {
             continue;
         };
-        let on = *filter == panel.filter;
+        let compact = layout.chip(1).is_none() && chip_list.len() > 1;
+        let cycle;
+        let label = if compact {
+            cycle = crate::tr_format!(
+                "Фильтр: {}  ›",
+                "Filter: {}  ›",
+                caption(panel.tab, &panel.filter)
+            );
+            &cycle
+        } else {
+            label
+        };
+        let on = !compact && *filter == panel.filter;
         let hovered = panel.hover == Some(PanelHit::Chip(i));
         rect(
             &mut commands,
@@ -893,38 +925,39 @@ pub(super) fn redraw_panel(
     }
 
     // The recently chosen tiles.
-    text(
-        &mut commands,
-        crate::tr!("НЕДАВНИЕ", "RECENT"),
-        (side.x + PAD, layout.recent_caption + 10.0),
-        10.0,
-        DIM,
-        Anchor::CENTER_LEFT,
-    );
-    for i in 0..RECENT_MAX {
-        let Some(r) = layout.recent(i) else {
-            continue;
-        };
-        let hovered = panel.hover == Some(PanelHit::Recent(i));
-        rect(
+    if layout.recent(0).is_some() {
+        text(
             &mut commands,
-            r,
-            if hovered { TILE_HOVER } else { TILE },
-            Z_PANEL + 0.1,
+            crate::tr!("НЕДАВНИЕ", "RECENT"),
+            (side.x + PAD, layout.recent_caption + 10.0),
+            10.0,
+            DIM,
+            Anchor::CENTER_LEFT,
         );
-        if let Some(item) = panel.recent.get(i)
-            && let Some(sprite) =
-                picture_sprite(&item.picture, Vec2::new(r.w - 6.0, r.h - 6.0), pack, art)
-        {
-            let at = to_world(r.x + r.w / 2.0, r.y + r.h / 2.0);
-            commands.spawn((
-                PanelPart,
-                sprite,
-                Transform::from_xyz(at.x, at.y, Z_PANEL + 0.2),
-            ));
+        for i in 0..RECENT_MAX {
+            let Some(r) = layout.recent(i) else {
+                continue;
+            };
+            let hovered = panel.hover == Some(PanelHit::Recent(i));
+            rect(
+                &mut commands,
+                r,
+                if hovered { TILE_HOVER } else { TILE },
+                Z_PANEL + 0.1,
+            );
+            if let Some(item) = panel.recent.get(i)
+                && let Some(sprite) =
+                    picture_sprite(&item.picture, Vec2::new(r.w - 6.0, r.h - 6.0), pack, art)
+            {
+                let at = to_world(r.x + r.w / 2.0, r.y + r.h / 2.0);
+                commands.spawn((
+                    PanelPart,
+                    sprite,
+                    Transform::from_xyz(at.x, at.y, Z_PANEL + 0.2),
+                ));
+            }
         }
     }
-
     // The caption and the tiles.
     text(
         &mut commands,

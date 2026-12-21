@@ -30,7 +30,7 @@ pub(super) fn update_gm_status(
     let bar = editor_layout(window).status;
     let corner = Vec3::new(
         bar.x + 12.0 - window.width() / 2.0,
-        window.height() / 2.0 - (bar.y + bar.h - table_core::layout::STATUS_LINE_HEIGHT / 2.0),
+        window.height() / 2.0 - (bar.y + table_core::layout::STATUS_LINE_HEIGHT / 2.0),
         rulers::Z_RULERS + 0.2,
     );
     if transform.translation != corner {
@@ -112,13 +112,7 @@ pub(super) fn update_gm_status(
         )
     };
     // A narrow window drops the less needed parts instead of running past its edge.
-    let right = if table.session.in_campaign {
-        super::campaign_panel::layout(window.width(), window.height(), true, false)
-            .audio
-            .x
-    } else {
-        bar.w
-    };
+    let right = bar.w;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let fits = ((right - 24.0) / (GM_STATUS_FONT * 0.65)).max(1.0) as usize;
     // Shown in this order; dropped in `drop_order` first.

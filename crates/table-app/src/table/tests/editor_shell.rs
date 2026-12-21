@@ -1,0 +1,164 @@
+use super::super::gm_bar;
+use super::*;
+use bevy::ecs::system::RunSystemOnce;
+use table_core::palette::{PaletteLayout, Tab, chips, palette};
+use table_core::toolbar::Rect;
+
+fn click(app: &mut App, window: Entity, r: Rect) {
+    click_xy(app, window, r.x + r.w / 2., r.y + r.h / 2.);
+}
+
+fn tool(app: &mut App, window: Entity, command: Command) {
+    let world = app.world();
+    let info = gm_menu::menu_info(world.resource::<Table>(), world.get_resource::<Pack>());
+    let buttons = table_core::ribbon::ribbon(&info);
+    let index = buttons
+        .iter()
+        .position(|b| b.command == Some(command))
+        .unwrap();
+    let (_, layout) = gm_bar::bars(1280., &buttons);
+    click(app, window, layout.rect(index));
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn ui01_search_rotate_place_and_return_from_hand() {
+    let (mut app, window) = editor();
+    app.init_resource::<Assets<Image>>()
+        .init_resource::<gm_bar::GmBar>()
+        .add_systems(
+            Update,
+            gm_bar::handle_bar
+                .after(gm_menu::handle_menu)
+                .before(panel::handle_panel),
+        );
+    app.world_mut().run_system_once(load_pack).unwrap();
+    let viewport = app.world().resource::<Table>().session.viewport;
+    let original = app.world().resource::<Table>().session.scene.clone();
+    tool(&mut app, window, Command::SetToolKind(ToolKind::Props));
+    click(
+        &mut app,
+        window,
+        table_core::layout::palette_search(1280.).unwrap(),
+    );
+    assert!(app.world().resource::<panel::GmPanel>().typing());
+    for (code, text) in [
+        (KeyCode::Comma, "б"),
+        (KeyCode::KeyJ, "о"),
+        (KeyCode::KeyX, "ч"),
+        (KeyCode::KeyR, "к"),
+        (KeyCode::KeyF, "а"),
+    ] {
+        press(&mut app, window, code, text);
+    }
+    let world = app.world();
+    let table = world.resource::<Table>();
+    assert_eq!(table.session.tools.mode(), Mode::PropPlace);
+    assert_eq!(table.session.rotation, Rotation::R0);
+    assert_eq!(table.session.viewport, viewport);
+    let pack = world.resource::<Pack>();
+    let items = palette(
+        Tab::Props,
+        &pack.def,
+        ThemeId(0),
+        &gm_menu::menu_info(table, Some(pack)),
+        table.session.prop,
+    );
+    let labels = chips(&items)
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect::<Vec<_>>();
+    let side = super::super::editor_layout(world.get::<Window>(window).unwrap())
+        .side
+        .unwrap();
+    let found: Vec<_> = items
+        .iter()
+        .filter(|p| p.name.to_lowercase().contains("бочка"))
+        .collect();
+    let tile = found.iter().position(|p| p.name == "Бочка").unwrap();
+    let layout = PaletteLayout::place(side, &labels, found.len(), 0);
+    click(&mut app, window, layout.tile(tile).unwrap());
+    tool(&mut app, window, Command::TurnProp);
+    let world = app.world();
+    let table = world.resource::<Table>();
+    assert_eq!(table.session.scene, original);
+    assert_eq!(
+        world.resource::<Pack>().def.props[table.session.prop].id,
+        "barrel"
+    );
+    assert_eq!(table.session.rotation, Rotation::R90);
+    let prop = table.session.prop;
+    let (step, x, y) = super::super::gm_map_view(
+        world.get::<Window>(window).unwrap(),
+        world.resource::<GmView>(),
+    )
+    .fit(original.grid());
+    let cell = CellPos::new(6, 6);
+    click_xy(&mut app, window, x + step * 6.5, y + step * 6.5);
+    let placed = app.world().resource::<Table>().session.scene.clone();
+    let object = placed.object_at(cell).unwrap();
+    assert_eq!(object.prop, "barrel");
+    assert_eq!(object.rotation, Rotation::R90);
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    let target = app
+        .world()
+        .resource::<gm_menu::GmMenu>()
+        .command_point(Command::MenuFor(cell, table_core::cell_menu::Thing::Prop))
+        .unwrap();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset(MouseButton::Right);
+    click_xy(&mut app, window, target.x, target.y);
+    assert!(
+        app.world()
+            .resource::<gm_menu::GmMenu>()
+            .command_point(Command::RemovePropAt(cell))
+            .is_some()
+    );
+    tool(&mut app, window, Command::SetMode(Mode::Hand));
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.mode(),
+        Mode::Hand
+    );
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(420., 360.)));
+    wheel(&mut app, window, 8.);
+    let zoom = app.world().resource::<GmView>().zoom;
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    app.update();
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(515., 390.)));
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset(MouseButton::Left);
+    app.update();
+    assert_ne!(app.world().resource::<GmView>().zoom, zoom);
+    tool(&mut app, window, Command::SetToolKind(ToolKind::Props));
+    let s = &app.world().resource::<Table>().session;
+    assert_eq!(
+        (s.tools.mode(), s.prop, s.rotation),
+        (Mode::PropPlace, prop, Rotation::R90)
+    );
+    assert_eq!(s.viewport, viewport);
+    assert_eq!(s.scene, placed);
+    for &mode in ToolKind::Select.modes() {
+        tool(&mut app, window, Command::SetMode(mode));
+        assert_eq!(app.world().resource::<Table>().session.tools.mode(), mode);
+        tool(&mut app, window, Command::SetMode(mode));
+        let session = &app.world().resource::<Table>().session;
+        assert_eq!(
+            (session.tools.mode(), session.prop, session.rotation),
+            (Mode::PropPlace, prop, Rotation::R90)
+        );
+    }
+}

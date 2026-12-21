@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+mod editor_shell;
 mod pinned_tools;
 
 use bevy::input::ButtonState;
@@ -135,7 +136,7 @@ fn quick_floor_buttons_switch_gm_then_show_the_floor_behind_the_curtain() {
     session.select_floor(0);
     session.curtain.close();
     let viewport = session.viewport;
-    let [(_, stack), _, (_, eye)] = table_core::layout::floor_buttons(720.0);
+    let [(_, stack), _, (_, eye)] = table_core::layout::floor_buttons(1280., 720.0);
     let click = |app: &mut App, r: table_core::toolbar::Rect| {
         app.world_mut()
             .get_mut::<Window>(window)
@@ -1100,7 +1101,7 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     press(&mut app, window, KeyCode::KeyG, "Gallery");
     press(&mut app, window, KeyCode::Enter, "");
     app.update();
-    let [_, (_, contour), _] = table_core::layout::floor_buttons(720.0);
+    let [_, (_, contour), _] = table_core::layout::floor_buttons(1280., 720.0);
     click_xy(
         &mut app,
         window,
@@ -1441,7 +1442,7 @@ fn click_rect(app: &mut App, window: Entity, r: table_core::registry::TileRect) 
 fn floor_button(app: &mut App, window: Entity, action: table_core::screens::FloorAction) {
     use table_core::screens::FloorAction;
     app.update();
-    let [(_, stack), _, (_, eye)] = table_core::layout::floor_buttons(720.0);
+    let [(_, stack), _, (_, eye)] = table_core::layout::floor_buttons(1280., 720.0);
     let command = Command::FloorAction(action);
     match action {
         FloorAction::ShowOnTable => {
@@ -1518,7 +1519,7 @@ fn click_floor_row(app: &mut App, window: Entity, command: Command, manage: bool
         .iter()
         .position(|e| e.command == Some(command) && e.label != "↑" && e.label != "↓")
         .unwrap();
-    let (_, button) = table_core::layout::floor_buttons(720.0)[0];
+    let (_, button) = table_core::layout::floor_buttons(1280., 720.0)[0];
     #[allow(clippy::cast_precision_loss)]
     let layout = MenuLayout::place(
         button.x,
