@@ -1,0 +1,261 @@
+use super::*;
+
+#[test]
+fn audit_search_rails() {
+    let (mut app, _) = editor();
+    app.world_mut().run_system_once(load_pack).unwrap();
+    let w = app.world();
+    let t = w.resource::<Table>();
+    let p = w.resource::<Pack>();
+    let catalog = table_core::search::catalog(
+        &gm_menu::menu_info(t, Some(p)),
+        Some(&p.def),
+        super::super::super::scene_theme(t),
+    );
+    for term in ["перила", "снять проём", "вырезать проём"] {
+        let hits = table_core::search::matches(&catalog, term);
+        assert!(!hits.is_empty(), "{term}");
+    }
+    assert!(
+        catalog
+            .iter()
+            .any(|c| c.commands.contains(&Command::SetMode(Mode::IronRail)))
+    );
+}
+
+#[test]
+fn audit_fog_cancel() {
+    use table_core::game_tools::GameAction as A;
+    let (mut app, window) = editor();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    s.set_mode(Command::SetMode(Mode::FogBrush));
+    let grid = s.scene.grid();
+    s.scene.fog_mut().set_all(grid, false);
+    if s.curtain.is_closed() {
+        s.curtain.toggle();
+    }
+    app.update();
+    let before = app.world().resource::<Table>().session.scene.clone();
+    let side = super::super::super::editor_layout(app.world().get::<Window>(window).unwrap())
+        .side
+        .unwrap();
+    let layout = PaletteLayout::place(side, &[], 0, 0).with_game(
+        &app.world().resource::<Table>().session,
+        side,
+        0,
+    );
+    click(
+        &mut app,
+        window,
+        layout
+            .settings
+            .iter()
+            .find(|v| v.command == Some(Command::Game(A::AskFog(true))))
+            .unwrap()
+            .rect,
+    );
+    assert!(app.world().resource::<gm_menu::GmMenu>().is_open());
+    for key in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3] {
+        press(&mut app, window, key, "");
+    }
+    assert!(app.world().resource::<gm_menu::GmMenu>().is_open());
+    press(&mut app, window, KeyCode::Escape, "");
+    assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
+    let after = &app.world().resource::<Table>().session.scene;
+    assert!(after == &before, "cells exposed with unconfirmed prompt");
+}
+
+#[test]
+fn audit_reopen_section_after_windows() {
+    let (mut app, window) = editor();
+    app.init_resource::<gm_bar::GmBar>().add_systems(
+        Update,
+        gm_bar::handle_bar
+            .after(gm_menu::handle_menu)
+            .before(panel::handle_panel),
+    );
+    tool(&mut app, window, Command::SetToolKind(ToolKind::Walls));
+    tool(&mut app, window, Command::SetToolKind(ToolKind::Doors));
+    tool(&mut app, window, Command::SetMode(Mode::Window));
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.mode(),
+        Mode::Window
+    );
+    tool(&mut app, window, Command::SetToolKind(ToolKind::Props));
+    tool(&mut app, window, Command::SetToolKind(ToolKind::Walls));
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.mode(),
+        Mode::Window,
+        "last mode of Walls and openings lost"
+    );
+}
+
+#[test]
+fn audit_hand_returns_to_active_spell_list() {
+    use table_core::game_tools::GameAction as A;
+    let (mut app, window) = editor();
+    app.init_resource::<gm_bar::GmBar>().add_systems(
+        Update,
+        gm_bar::handle_bar
+            .after(gm_menu::handle_menu)
+            .before(panel::handle_panel),
+    );
+    tool(&mut app, window, Command::SetToolKind(ToolKind::Spells));
+    tool(&mut app, window, Command::Game(A::List(true)));
+    assert!(app.world().resource::<Table>().session.tools.on_map);
+    tool(&mut app, window, Command::SetMode(Mode::Hand));
+    tool(&mut app, window, Command::SetMode(Mode::Hand));
+    assert!(
+        app.world().resource::<Table>().session.tools.on_map,
+        "active spell list was closed"
+    );
+}
+
+#[test]
+fn audit_fog_direction() {
+    let (mut app, window) = editor();
+    app.add_systems(Update, input::paint_fog.after(panel::handle_panel));
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    s.apply(None, Command::SetMode(Mode::FogBrush));
+    s.apply(
+        None,
+        Command::Game(table_core::game_tools::GameAction::FogHide(true)),
+    );
+    let grid = s.scene.grid();
+    s.scene.fog_mut().set_all(grid, true);
+    let before = s.scene.clone();
+    click(
+        &mut app,
+        window,
+        table_core::layout::palette_search(1280.).unwrap(),
+    );
+    press(&mut app, window, KeyCode::KeyG, "показать кистью");
+    press(&mut app, window, KeyCode::Enter, "");
+    assert!(!app.world().resource::<gm_menu::GmMenu>().searching());
+    click_xy(&mut app, window, 420., 360.);
+    assert!(
+        app.world().resource::<Table>().session.scene == before,
+        "Reveal with brush actually hid previously visible cells"
+    );
+}
+
+#[test]
+fn audit_old_scene_lights() {
+    let (mut app, window) = editor();
+    app.world_mut().run_system_once(load_pack).unwrap();
+    let scene = table_core::demo::starter::starter_scenes(&app.world().resource::<Pack>().def)
+        .unwrap()
+        .into_iter()
+        .find(|s| s.name.contains("Шахта семи"))
+        .unwrap();
+    let side = super::super::super::editor_layout(app.world().get::<Window>(window).unwrap())
+        .side
+        .unwrap();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    s.scene = scene;
+    s.set_mode(Command::SetMode(Mode::LightSource));
+    s.apply(
+        None,
+        Command::Game(table_core::game_tools::GameAction::List(true)),
+    );
+    let controls = PaletteLayout::place(side, &[], 0, 0).with_game(s, side, 0);
+    let p = CellPos::new(17, 10);
+    assert!(
+        controls
+            .settings
+            .iter()
+            .any(|field| field.command == Some(Command::CenterGmOn(p)))
+    );
+    assert!(s.scene.lights().iter().any(|l| l.source.pos == p));
+    s.set_mode(Command::SetMode(Mode::Select));
+    s.select_at(&[], p);
+    assert!(s.carrying.is_some(), "plain light could not be picked up");
+}
+
+#[test]
+fn audit_stacked_lights() {
+    let (mut app, _) = editor();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    let p = CellPos::new(6, 6);
+    for _ in 0..2 {
+        s.scene
+            .add_light(table_core::light::LightSource::torch(p))
+            .unwrap();
+    }
+    let count = s.scene.lights().len();
+    s.apply(None, Command::RemoveLightAt(p));
+    assert_eq!(
+        count - s.scene.lights().len(),
+        1,
+        "single removal affected several lights"
+    );
+}
+
+#[test]
+fn audit_filter_barrel() {
+    let (mut app, window) = editor();
+    app.world_mut().run_system_once(load_pack).unwrap();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    s.set_mode(Command::SetMode(Mode::PropPlace));
+    app.update();
+    let side = super::super::super::editor_layout(app.world().get::<Window>(window).unwrap())
+        .side
+        .unwrap();
+    click(
+        &mut app,
+        window,
+        PaletteLayout::place(side, &[], 0, 0).search,
+    );
+    press(&mut app, window, KeyCode::KeyC, "стол");
+    press(&mut app, window, KeyCode::Enter, "");
+    find_barrel(&mut app, window);
+    let w = app.world_mut();
+    assert_eq!(
+        w.resource::<Pack>().def.props[w.resource::<Table>().session.prop].id,
+        "barrel"
+    );
+    w.run_system_once(panel::redraw_panel).unwrap();
+    let labels = w
+        .query::<&Text2d>()
+        .iter(w)
+        .map(|x| x.0.clone())
+        .collect::<Vec<_>>();
+    assert!(
+        labels
+            .iter()
+            .skip_while(|v| !v.starts_with("ПРЕДМЕТЫ ·"))
+            .any(|v| v == "Бочка"),
+        "active barrel is not among visible tiles"
+    );
+}
+
+#[test]
+fn audit_corridor_right_click() {
+    let (mut app, window) = editor();
+    app.init_resource::<Time>().add_systems(
+        Update,
+        (
+            super::super::super::begin_edit,
+            super::super::super::editor::grow_map,
+            super::super::super::editor::draw_scene,
+            super::super::super::finish_edit,
+        )
+            .chain()
+            .after(input::place_on_click),
+    );
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .apply(None, Command::SetMode(Mode::WallCorridor));
+    click_xy(&mut app, window, 420., 360.);
+    assert!(app.world().resource::<Table>().session.wall_active());
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    assert!(!app.world().resource::<Table>().session.wall_active());
+    assert!(
+        !app.world().resource::<gm_menu::GmMenu>().is_open(),
+        "first right click opened the menu while cancelling a corridor"
+    );
+}

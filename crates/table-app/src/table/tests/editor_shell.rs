@@ -1,3 +1,5 @@
+mod audit;
+
 use super::super::gm_bar;
 use super::*;
 use bevy::ecs::system::RunSystemOnce;
