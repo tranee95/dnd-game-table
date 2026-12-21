@@ -501,7 +501,7 @@ pub(super) fn panel_input(
     library: &mut ResMut<Library>,
     table: Option<&mut Table>,
     (entity, window, icon): (Entity, &Window, Option<&CursorIcon>),
-    mouse: &ButtonInput<MouseButton>,
+    mouse: &mut ButtonInput<MouseButton>,
     keys: &mut MessageReader<KeyboardInput>,
     wheel: &mut MessageReader<MouseWheel>,
     commands: &mut Commands,
@@ -566,6 +566,9 @@ pub(super) fn panel_input(
             .layout(library, campaign, window.width(), window.height())
             .max_top;
         if let Some(action) = click {
+            if matches!(action, Action::ClosePreview) {
+                mouse.reset(MouseButton::Left);
+            }
             stay = panel.activate(action, library, table, max_top);
         } else if scroll > 0.0 {
             panel.top = panel.top.saturating_sub(1).min(max_top);

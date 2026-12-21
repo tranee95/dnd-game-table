@@ -852,7 +852,6 @@ fn tooltip(
     list: &[usize],
 ) -> Option<(String, Rect)> {
     match panel.hover? {
-        PanelHit::FoldMini => None,
         PanelHit::Item(place) => {
             let item = &all[*list.get(place)?];
             let size = item.cells.map_or_else(String::new, |(w, h)| {
@@ -934,7 +933,7 @@ fn tooltip(
                 || label_width(&field.text, 12.) > field.rect.w)
                 .then(|| (field.hint.clone(), field.rect))
         }
-        PanelHit::Tab(_) | PanelHit::Search | PanelHit::Chip(_) => None,
+        PanelHit::FoldMini | PanelHit::Tab(_) | PanelHit::Search | PanelHit::Chip(_) => None,
     }
 }
 

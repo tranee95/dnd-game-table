@@ -1408,7 +1408,7 @@ pub(super) fn screen_input(
             &mut library,
             table.as_deref_mut(),
             (entity, window, icon),
-            &mouse,
+            &mut mouse,
             &mut keys,
             &mut wheel,
             &mut commands,

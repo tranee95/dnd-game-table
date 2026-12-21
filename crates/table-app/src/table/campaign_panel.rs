@@ -496,6 +496,8 @@ pub(super) fn input(
             };
         }
     } else if library.scene_panel.selection.selected().is_some() && hit(layout.preview.close, at) {
+        // The minimap becomes visible behind this control in the same update.
+        mouse.reset(MouseButton::Left);
         library.scene_panel.selection.cancel();
         library.scene_panel.error = None;
     } else {
