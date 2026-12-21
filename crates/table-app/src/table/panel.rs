@@ -940,6 +940,8 @@ pub(super) fn redraw_panel(
     let shown_cells = table.session.viewport.shown(grid);
     let mini_state = (
         panel.mini,
+        // A recreated player frame can have the same dimensions as the old one.
+        player.as_ref().map(|frame| frame.0.id()),
         table.session.viewport.calibration().cell_px(),
         table.session.viewport.turn(),
         table.session.viewport.screen(),
