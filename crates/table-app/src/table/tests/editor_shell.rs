@@ -355,17 +355,19 @@ fn ui03_context_removes_smoke_without_touching_lamp_barrel_or_web() {
     let (mut app, window) = editor();
     app.world_mut().run_system_once(load_pack).unwrap();
     let cell = CellPos::new(8, 7);
+    find_barrel(&mut app, window);
+    let world = app.world();
+    let (step, x, y) = super::super::gm_map_view(
+        world.get::<Window>(window).unwrap(),
+        world.resource::<GmView>(),
+    )
+    .fit(world.resource::<Table>().session.scene.grid());
+    click_xy(&mut app, window, x + step * 8.5, y + step * 7.5);
     let world = app.world_mut();
-    let pack = world.resource::<Pack>();
-    let barrel = pack
-        .def
-        .props
-        .iter()
-        .find(|p| p.id == "barrel")
-        .unwrap()
-        .place(cell, Rotation::R0);
     let s = &mut world.resource_mut::<Table>().session;
-    let object = s.scene.add_object(barrel).unwrap();
+    let barrel = s.scene.object_at(cell).unwrap();
+    assert_eq!(barrel.prop, "barrel");
+    let object = barrel.id;
     let smoke = s.scene.add_effect(EffectKind::Smoke, cell).unwrap();
     let lamp = s.scene.add_effect(EffectKind::Lamp, cell).unwrap();
     let web = SPELLS.iter().position(|s| s.name == "Паутина").unwrap();
@@ -381,16 +383,7 @@ fn ui03_context_removes_smoke_without_touching_lamp_barrel_or_web() {
         1.
     ));
     assert!(s.spells[0].cells.contains(&cell));
-    let grid = s.scene.grid();
-    let (step, x, y) = super::super::gm_map_view(
-        world.get::<Window>(window).unwrap(),
-        world.resource::<GmView>(),
-    )
-    .fit(grid);
-    world
-        .get_mut::<Window>(window)
-        .unwrap()
-        .set_cursor_position(Some(Vec2::new(x + step * 8.5, y + step * 7.5)));
+
     world
         .resource_mut::<ButtonInput<MouseButton>>()
         .press(MouseButton::Right);
@@ -486,18 +479,12 @@ fn ui03_reselecting_a_directional_spell_resets_only_the_pending_aim() {
     assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
 }
 
-#[test]
-fn ui04_global_search_from_fog_selects_a_prop_without_triggering_shortcuts() {
-    let (mut app, window) = editor();
-    app.world_mut().run_system_once(load_pack).unwrap();
-    let s = &mut app.world_mut().resource_mut::<Table>().session;
-    s.apply(None, Command::SetMode(Mode::FogRoom));
-    let original = s.scene.clone();
-    let table = s.viewport;
+fn find_barrel(app: &mut App, window: Entity) {
+    let initial = app.world().resource::<Table>().session.tools.mode();
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::ControlLeft);
-    press(&mut app, window, KeyCode::KeyK, "л");
+    press(app, window, KeyCode::KeyK, "л");
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .reset(KeyCode::ControlLeft);
@@ -509,13 +496,24 @@ fn ui04_global_search_from_fog_selects_a_prop_without_triggering_shortcuts() {
         (KeyCode::KeyR, "к"),
         (KeyCode::KeyF, "а"),
     ] {
-        press(&mut app, window, key, text);
+        press(app, window, key, text);
     }
     assert_eq!(
         app.world().resource::<Table>().session.tools.mode(),
-        Mode::FogRoom
+        initial
     );
-    press(&mut app, window, KeyCode::Enter, "");
+    press(app, window, KeyCode::Enter, "");
+}
+
+#[test]
+fn ui04_global_search_from_fog_selects_a_prop_without_triggering_shortcuts() {
+    let (mut app, window) = editor();
+    app.world_mut().run_system_once(load_pack).unwrap();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    s.apply(None, Command::SetMode(Mode::FogRoom));
+    let original = s.scene.clone();
+    let table = s.viewport;
+    find_barrel(&mut app, window);
     let s = &app.world().resource::<Table>().session;
     assert_eq!(s.tools.mode(), Mode::PropPlace);
     assert_eq!(
@@ -717,4 +715,45 @@ fn ui04_shortcuts_cannot_change_cells_behind_the_player_preview() {
     let scene = &app.world().resource::<Table>().session.scene;
     assert_eq!(scene.object_at(cell).map(|o| o.id), Some(id));
     assert_eq!(scene.cell(cell).unwrap().kind, gate);
+}
+
+#[test]
+fn ui05_context_menu_and_escape_work_at_every_corner_and_scale() {
+    let (mut app, window) = editor();
+    let original = app.world().resource::<Table>().session.scene.clone();
+    for (width, height) in [(1366, 768), (1920, 1080)] {
+        for scale in [1., 1.25, 1.5] {
+            let mut w = app.world_mut().get_mut::<Window>(window).unwrap();
+            w.resolution.set_scale_factor_override(Some(scale));
+            w.resolution.set_physical_resolution(width, height);
+            let world = app.world();
+            let (step, x, y) = super::super::gm_map_view(
+                world.get::<Window>(window).unwrap(),
+                world.resource::<GmView>(),
+            )
+            .fit(original.grid());
+            for col in [0.5, 23.5] {
+                for row in [0.5, 13.5] {
+                    app.world_mut()
+                        .get_mut::<Window>(window)
+                        .unwrap()
+                        .set_cursor_position(Some(Vec2::new(x + step * col, y + step * row)));
+                    app.world_mut()
+                        .resource_mut::<ButtonInput<MouseButton>>()
+                        .press(MouseButton::Right);
+                    app.update();
+                    app.world_mut()
+                        .resource_mut::<ButtonInput<MouseButton>>()
+                        .reset(MouseButton::Right);
+                    assert!(
+                        app.world().resource::<gm_menu::GmMenu>().is_open(),
+                        "{width} {scale} {col} {row}"
+                    );
+                    press(&mut app, window, KeyCode::Escape, "");
+                    assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
+                    assert_eq!(app.world().resource::<Table>().session.scene, original);
+                }
+            }
+        }
+    }
 }
