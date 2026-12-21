@@ -76,11 +76,11 @@ fn open_campaign(dir: &Path) -> Campaign {
 fn ui05_legacy_campaign_edits_preserve_other_content() {
     copies("campaign_", |dir, file| {
         let mut campaign = open_campaign(dir);
-        let id = campaign
-            .scenes()
-            .first()
-            .map(|entry| entry.id)
-            .unwrap_or_else(|| campaign.add_scene_copy(&table_core::demo::demo_tavern(), None));
+        let id = if let Some(entry) = campaign.scenes().first() {
+            entry.id
+        } else {
+            campaign.add_scene_copy(&table_core::demo::demo_tavern(), None)
+        };
         let scene = campaign.scene_mut(id).unwrap();
         *scene = change_setting(scene.clone());
         save_campaign(dir, file, &campaign).unwrap();

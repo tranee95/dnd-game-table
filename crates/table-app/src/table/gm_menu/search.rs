@@ -236,7 +236,10 @@ impl GmMenu {
                 apply(table, pack, cmd);
             }
             self.close();
-            self.swallow_click();
+            // Enter can be followed by a new map click on the very next frame.
+            if left || mouse.pressed(MouseButton::Left) {
+                self.swallow_click();
+            }
         } else if refresh {
             self.open = Some(s.show(window));
             self.dirty = true;
