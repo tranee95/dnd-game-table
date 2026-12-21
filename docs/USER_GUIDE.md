@@ -87,7 +87,7 @@
 
 **Маршрут, заметки и указатель.** В режиме **Маршрут** щёлкайте точки по порядку. Программа ищет проходимый путь, а диагонали стоят попеременно 5 и 10 футов. Нажмите `Esc` или значок корзины, чтобы очистить маршрут. В режиме **Указатель** щёлкните раскрытую клетку, чтобы показать её игрокам. Через правую кнопку на клетке добавляйте, меняйте или удаляйте заметку мастера. Пункт в меню **Заметки** центрирует карту мастера на этой клетке.
 
-**Вид мастера.** Колесо приближает карту к курсору, `Home` показывает сцену целиком. Перетаскивайте карту средней кнопкой, левой с `Alt` или левой в режиме **Рука** (`H`). `G` управляет его сеткой. Мини-карта показывает рамки обоих видов. Чтобы работать с клетками под ней, нажмите **Свернуть**. Вернуть прежний режим можно кнопкой **Мини-карта** на верхней линейке.
+**Вид мастера.** Колесо приближает карту к курсору, `Home` показывает сцену целиком. Перетаскивайте карту средней кнопкой, левой с `Alt` или левой в режиме **Рука** (`H`). `G` управляет его сеткой. Мини-карта показывает рамки обоих видов. Чтобы работать с клетками под ней, нажмите **Свернуть**. Вернуть прежний режим можно кнопкой **Развернуть мини-карту** на верхней линейке.
 
 ### Изображение для игроков
 
@@ -199,7 +199,7 @@ Templates include Fireball, Darkness, Fog Cloud, Stinking Cloud, Spirit Guardian
 
 **Routes, notes and pointer.** In Route mode, click waypoints in order. The route avoids obstacles and diagonal steps alternate between 5 and 10 feet. Clear it with `Esc` or the Route trash button. In Pointer mode, click a revealed cell to mark it on the player display. Use the cell menu to add, edit or remove a private GM note. Choose a note under **Заметки** (Notes) to center the GM map on it.
 
-**GM view.** Scroll to zoom toward the cursor and use `Home` to fit the map. Pan with the middle button, `Alt` + left drag or left drag in Hand mode (`H`). `G` toggles the GM grid. The minimap shows the frames of the GM and table views. Use **Collapse** to edit cells underneath it and **Minimap** on the top ruler to restore the previous view.
+**GM view.** Scroll to zoom toward the cursor and use `Home` to fit the map. Pan with the middle button, `Alt` + left drag or left drag in Hand mode (`H`). `G` toggles the GM grid. The minimap shows the frames of the GM and table views. Use **Collapse** to edit cells underneath it and **Expand minimap** on the top ruler to restore the previous view.
 
 ### Player image
 

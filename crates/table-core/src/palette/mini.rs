@@ -64,13 +64,23 @@ impl MiniLayout {
     }
 
     #[must_use]
+    pub fn fold_label(collapsed: bool) -> &'static str {
+        if collapsed {
+            crate::tr!("Развернуть мини-карту", "Expand minimap")
+        } else {
+            crate::tr!("Свернуть", "Collapse")
+        }
+    }
+
+    #[must_use]
     pub fn fold_button(&self, collapsed: bool) -> Rect {
         let m = self.minimap;
         if collapsed {
+            let width = crate::toolbar::label_width(Self::fold_label(true), 12.).ceil();
             Rect {
-                x: m.x + m.w - 94.,
+                x: m.x + m.w - width,
                 y: self.workspace.y - crate::layout::RULER,
-                w: 94.,
+                w: width,
                 h: crate::layout::RULER,
             }
         } else {

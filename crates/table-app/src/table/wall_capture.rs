@@ -172,6 +172,7 @@ fn gesture(
 
 fn capture(
     mut commands: Commands,
+    mut panel: ResMut<super::panel::GmPanel>,
     mut frame: Local<u32>,
     table: Res<Table>,
     mut exit: MessageWriter<AppExit>,
@@ -179,6 +180,9 @@ fn capture(
 ) {
     *frame += 1;
     let s = &table.session;
+    if matches!(*frame, 613 | 618) {
+        panel.mini.collapsed = *frame == 613;
+    }
     let label = match *frame {
         12 => "empty",
         27 => "draft",
@@ -219,6 +223,7 @@ fn capture(
         584 => "points",
         598 => "terrain-preview",
         612 => "terrain",
+        617 => "minimap-collapsed",
         630 => "base-room",
         644 => "build-overlap",
         660 => "merge-preview",

@@ -1084,12 +1084,9 @@ pub(super) fn redraw_panel(
 
     if show_mini {
         let button = floating.fold_button(panel.mini.collapsed);
-        let label = if panel.mini.collapsed {
-            crate::tr!("Мини-карта", "Minimap")
-        } else {
-            crate::tr!("Свернуть", "Collapse")
-        };
-        rect(&mut commands, button, EDGE, Z_PANEL + 0.21);
+        let label = MiniLayout::fold_label(panel.mini.collapsed);
+        let background = if panel.mini.collapsed { CHIP_ON } else { EDGE };
+        rect(&mut commands, button, background, Z_PANEL + 0.21);
         text(
             &mut commands,
             label,
