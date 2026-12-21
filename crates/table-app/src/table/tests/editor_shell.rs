@@ -401,3 +401,64 @@ fn ui03_context_removes_smoke_without_touching_lamp_barrel_or_web() {
     assert!(!s.scene.effects().iter().any(|e| e.id == smoke));
     assert_eq!(s.spells[0].spell, web);
 }
+
+#[test]
+fn ui03_fog_action_label_fits_next_to_the_count() {
+    let (mut app, _) = editor();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    s.set_mode(Command::SetMode(Mode::FogBrush));
+    let grid = s.scene.grid();
+    s.scene.fog_mut().set_all(grid, false);
+    let side = Rect {
+        x: 570.,
+        y: 144.,
+        w: 340.,
+        h: 240.,
+    };
+    let layout = PaletteLayout::place(side, &[], 0, 0).with_game(s, side, 0);
+    let label = layout
+        .settings
+        .iter()
+        .find(|f| matches!(f.command, Some(Command::ToggleArea(_))))
+        .unwrap();
+    assert_eq!(
+        super::super::library_draw::fitted_label(&label.text, label.rect.w + 10., 12.),
+        label.text
+    );
+}
+
+#[test]
+fn ui03_reselecting_a_directional_spell_resets_only_the_pending_aim() {
+    use super::super::spells::{SpellAim, aim_spell};
+    let (mut app, window) = editor();
+    app.init_resource::<Time>()
+        .init_resource::<SpellAim>()
+        .add_systems(
+            Update,
+            aim_spell.after(input::place_on_click).run_if(in_edit),
+        );
+    let index = table_core::spells::SPELLS
+        .iter()
+        .position(|s| s.name == "Стена огня")
+        .unwrap();
+    let select = |app: &mut App, cmd| {
+        app.world_mut()
+            .resource_mut::<Table>()
+            .session
+            .apply(None, cmd)
+    };
+    select(&mut app, Command::ArmSpell(index));
+    app.update();
+    click_xy(&mut app, window, 420., 360.);
+    let origin = app.world().resource::<SpellAim>().origin;
+    assert!(origin.is_some());
+    select(&mut app, Command::BrushBigger);
+    app.update();
+    assert_eq!(app.world().resource::<SpellAim>().origin, origin);
+    select(&mut app, Command::ArmSpell(index));
+    app.update();
+    assert!(app.world().resource::<SpellAim>().origin.is_none());
+    click_xy(&mut app, window, 470., 360.);
+    assert!(app.world().resource::<Table>().session.spells.is_empty());
+    assert!(app.world().resource::<SpellAim>().origin.is_some());
+}

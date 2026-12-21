@@ -156,3 +156,68 @@ fn audio_dock_allows_palette_clicks_and_yields_focus_to_palette_search() {
     );
     assert!(app.world().resource::<panel::GmPanel>().typing());
 }
+
+#[test]
+fn ui03_scene_dock_preserves_undo_and_yields_to_fog_confirmation() {
+    use table_core::game_tools::GameAction;
+    let (mut app, gm) = editor();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    s.set_mode(Command::SetMode(Mode::FogRoom));
+    let original = s.scene.clone();
+    let mut campaign = Campaign::new("Pinned fog");
+    let id = campaign.add_scene_copy(&original, None);
+    let directory = tempfile::tempdir().unwrap();
+    let mut library = library::Library::new(directory.path());
+    library.campaign = Some("dock".into());
+    library.open = Some(library::Opened::Campaign {
+        file: "dock".into(),
+        id,
+    });
+    library.campaigns.push(("dock".into(), campaign));
+    app.insert_resource(library)
+        .init_resource::<Time>()
+        .add_systems(
+            Update,
+            super::super::campaign_panel::input.before(library::screen_input),
+        )
+        .add_systems(Update, super::super::finish_edit.after(panel::handle_panel));
+    app.update();
+    let dock = super::super::campaign_panel::layout(1280., 720., true, false);
+    let side = super::super::editor_layout(app.world().get::<Window>(gm).unwrap())
+        .side
+        .unwrap();
+    let layout = PaletteLayout::place(side, &[], 0, 0).with_game(
+        &app.world().resource::<Table>().session,
+        side,
+        0,
+    );
+    let click_action = |app: &mut App, cmd| {
+        if !super::super::dock_open(app.world().resource::<library::Library>()) {
+            click_rect(app, gm, dock.tab);
+        }
+        assert!(super::super::dock_open(
+            app.world().resource::<library::Library>()
+        ));
+        let r = layout
+            .settings
+            .iter()
+            .find(|f| f.command == Some(cmd))
+            .unwrap()
+            .rect;
+        click_xy(app, gm, r.x + r.w / 2., r.y + r.h / 2.);
+    };
+    click_action(&mut app, Command::ToggleArea(original.fog().areas()[0].id));
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    assert_ne!(s.scene, original);
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, original, "area edit must be undoable");
+    click_action(&mut app, Command::Game(GameAction::AskFog(true)));
+    app.update();
+    assert!(
+        app.world()
+            .resource::<gm_menu::GmMenu>()
+            .command_point(Command::RevealAll)
+            .is_some()
+    );
+    assert_eq!(app.world().resource::<Table>().session.scene, original);
+}

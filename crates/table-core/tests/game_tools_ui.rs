@@ -198,3 +198,26 @@ fn ui03_back_to_catalog_from_removal_restores_placement() {
         assert!(!s.tools.on_map);
     }
 }
+
+#[test]
+fn ui03_hidden_catalog_never_offers_numeric_shortcuts() {
+    use table_core::{game_tools::GameAction, palette::PaletteLayout, toolbar::Rect};
+    let mut s = game();
+    let side = Rect {
+        x: 570.,
+        y: 144.,
+        w: 340.,
+        h: 540.,
+    };
+    s.apply(None, Command::SetMode(Mode::SpellCast));
+    let visible = |s: &Session| {
+        PaletteLayout::place(side, &[], 14, 0)
+            .with_game(s, side, 0)
+            .in_sight()
+    };
+    assert!(!visible(&s).is_empty());
+    s.apply(None, Command::Game(GameAction::List(true)));
+    assert!(visible(&s).is_empty());
+    s.apply(None, Command::SetMode(Mode::LightRemove));
+    assert!(visible(&s).is_empty());
+}
