@@ -213,10 +213,17 @@ fn here_at(table: &Table, pack: Option<&Pack>, cell: CellPos) -> Here {
     let scene = &table.session.scene;
     Here {
         active: Some(table.session.tools.tool()),
-        prop_name: scene.object_at(cell).map(|object| {
-            pack.and_then(|p| p.def.prop(&object.prop))
-                .map_or_else(|| object.prop.clone(), |p| p.display_name().to_owned())
-        }),
+        props: scene
+            .objects()
+            .iter()
+            .filter(|o| o.covers(cell))
+            .map(|object| {
+                let name = pack
+                    .and_then(|p| p.def.prop(&object.prop))
+                    .map_or_else(|| object.prop.clone(), |p| p.display_name().to_owned());
+                (object.id, name)
+            })
+            .collect(),
         casts: table
             .session
             .spells
@@ -317,6 +324,7 @@ fn backtrack(
 /// Right click opens the menu, a left click on a line does it, anything else closes it.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn handle_menu(
+    mut aim: Option<ResMut<super::spells::SpellAim>>,
     panel: Res<super::panel::GmPanel>,
     mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
     mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
@@ -335,14 +343,7 @@ pub(super) fn handle_menu(
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    menu.over_comparison = panel.mini.view == table_core::palette::mini::MiniView::Compare
-        && window.cursor_position().is_some_and(|cursor| {
-            super::editor_layout(window).side.is_some_and(|side| {
-                table_core::palette::PaletteLayout::place(side, &[], 0, 0)
-                    .comparison()
-                    .contains(cursor.x, cursor.y)
-            })
-        });
+    menu.over_comparison = panel.over_comparison(window);
     if menu.search_input(
         &mut table,
         pack.as_deref(),
@@ -395,6 +396,16 @@ pub(super) fn handle_menu(
             .side
             .is_some_and(|s| s.contains(cursor.x, cursor.y))
         {
+            return;
+        }
+        if !menu.is_open()
+            && let Some(aim) = aim.as_deref_mut()
+            && aim.origin.is_some()
+            && super::gm_map_view(window, &gm_view)
+                .cell_at(cursor.x, cursor.y, table.session.scene.grid())
+                .is_some()
+        {
+            *aim = default();
             return;
         }
         // What the select tool carries is put back by the right button.

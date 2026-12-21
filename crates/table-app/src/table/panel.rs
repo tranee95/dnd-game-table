@@ -125,6 +125,17 @@ pub(super) struct GmPanel {
 }
 
 impl GmPanel {
+    pub(super) fn over_comparison(&self, window: &Window) -> bool {
+        self.mini.view == MiniView::Compare
+            && window.cursor_position().is_some_and(|cursor| {
+                editor_layout(window).side.is_some_and(|side| {
+                    PaletteLayout::place(side, &[], 0, 0)
+                        .comparison()
+                        .contains(cursor.x, cursor.y)
+                })
+            })
+    }
+
     fn visible_recent<'a>(
         &'a self,
         all: &'a [PaletteItem],
@@ -893,7 +904,7 @@ pub(super) fn redraw_panel(
     let new_picture = pack_changed
         || cached.is_none_or(|previous| table.is_changed() && !previous.same_minimap(&world));
     let fog_changed = new_picture
-        || cached.is_none_or(|previous| table.is_changed() && previous.fog() != world.fog());
+        || cached.is_none_or(|previous| table.is_changed() && !previous.same_floor_fog(&world));
     if new_picture {
         let image = make_minimap(&world, pack);
         if let Some(handle) = &panel.minimap {
@@ -929,6 +940,7 @@ pub(super) fn redraw_panel(
     let shown_cells = table.session.viewport.shown(grid);
     let mini_state = (
         panel.mini,
+        table.session.viewport.calibration().cell_px(),
         table.session.viewport.turn(),
         table.session.viewport.screen(),
         table.session.scene.active_floor(),

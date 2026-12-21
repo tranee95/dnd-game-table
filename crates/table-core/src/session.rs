@@ -1271,7 +1271,9 @@ impl Session {
                 "За границей кадра стола",
                 "Outside the player frame"
             ))
-        } else if !self.scene.fog().is_revealed(grid, cell) {
+        } else if crate::render::TavernView::new(&self.scene, self.table_floor).cell(cell)
+            == crate::render::FloorProjection::Hidden
+        {
             Some(crate::tr!("Клетка скрыта туманом", "Cell hidden by fog"))
         } else {
             None
@@ -1669,14 +1671,17 @@ impl Session {
             }
             Command::TurnPropAt { cell, clockwise } => {
                 if let Some(id) = self.scene.object_at(cell).map(|o| o.id) {
-                    // A prop that cannot stand turned here keeps its place.
-                    let before = self.scene.clone();
-                    let _ = self.scene.turn_object(id, clockwise);
-                    if let Some(pack) = pack
-                        && breaks_rules(&self.scene, &pack.props, id)
-                    {
-                        self.scene = before;
-                    }
+                    self.apply(pack, Command::TurnObject(id, clockwise));
+                }
+            }
+            Command::TurnObject(id, clockwise) => {
+                // A prop that cannot stand turned here keeps its place.
+                let before = self.scene.clone();
+                let _ = self.scene.turn_object(id, clockwise);
+                if let Some(pack) = pack
+                    && breaks_rules(&self.scene, &pack.props, id)
+                {
+                    self.scene = before;
                 }
             }
             Command::TurnEffectAt { cell, clockwise } => {
@@ -1688,6 +1693,9 @@ impl Session {
                 if let Some(id) = self.scene.effect_at(cell).map(|e| e.id) {
                     self.scene.remove_effect(id);
                 }
+            }
+            Command::RemoveObject(id) => {
+                self.scene.remove_object(id);
             }
             Command::RemovePropAt(cell) => {
                 if let Some(id) = self.scene.object_at(cell).map(|o| o.id) {

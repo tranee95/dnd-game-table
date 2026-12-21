@@ -154,6 +154,7 @@ pub(super) fn handle_keys(
         && !menu.is_open()
         && keys.just_pressed(KeyCode::KeyD)
         && let Ok(window) = windows.single()
+        && !panel.over_comparison(window)
         && let Some(cursor) = window.cursor_position()
         && let Some(cell) =
             gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, table.session.scene.grid())
@@ -391,13 +392,15 @@ pub(super) fn select_at(table: &mut Table, props: &[Prop], cell: CellPos) {
 /// Shift and the right mouse button over the GM map remove the prop there at once; the
 /// right button alone opens the menu.
 pub(super) fn remove_props(
+    menu: Res<gm_menu::GmMenu>,
     gm_view: Res<GmView>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     mut table: ResMut<Table>,
 ) {
-    if !mouse.just_pressed(MouseButton::Right)
+    if menu.blocks_mouse()
+        || !mouse.just_pressed(MouseButton::Right)
         || !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
     {
         return;

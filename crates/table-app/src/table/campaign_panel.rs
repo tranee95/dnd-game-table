@@ -210,6 +210,20 @@ pub(super) fn input(
     if live
         && opened
         && window.focused
+        && library.dialog.is_none()
+        && shortcuts.just_pressed(KeyCode::Escape)
+        && let Some(menu) = menu.as_deref_mut()
+        && menu.floor_popup
+    {
+        menu.close();
+        library.bypass_change_detection().scene_panel.input = FrameInput::Panel;
+        keys.clear();
+        wheel.clear();
+        return;
+    }
+    if live
+        && opened
+        && window.focused
         && !screen.is_changed()
         && super::input::ctrl_active(&shortcuts)
         && shortcuts.just_pressed(KeyCode::KeyK)

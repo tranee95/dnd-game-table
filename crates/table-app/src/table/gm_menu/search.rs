@@ -148,6 +148,9 @@ impl GmMenu {
             || !window.focused
         {
             self.close();
+            if mouse.just_pressed(MouseButton::Right) {
+                self.swallow_click();
+            }
             return true;
         }
         let mut refresh = s.size != window.size();

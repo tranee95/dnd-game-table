@@ -1384,6 +1384,10 @@ pub(super) fn screen_input(
     if *screen != Screen::Edit && library.load_due(screen.is_changed()) {
         library.reload();
     }
+    // A floor popup over a live dock can consume Escape before the dock's own reader.
+    if library.scene_panel.consumed() {
+        keys.clear();
+    }
     if audio_panel_input(
         &mut library,
         &mut audio_preview,

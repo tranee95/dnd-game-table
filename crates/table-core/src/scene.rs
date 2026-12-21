@@ -706,6 +706,17 @@ impl Scene {
         std::borrow::Cow::Owned(scene)
     }
 
+    /// Openings can expose the fog of any lower level.
+    #[must_use]
+    pub fn same_floor_fog(&self, other: &Self) -> bool {
+        self.floors.len() == other.floors.len()
+            && self
+                .floors
+                .iter()
+                .zip(&other.floors)
+                .all(|(a, b)| Arc::ptr_eq(&a.fog, &b.fog) || a.fog == b.fog)
+    }
+
     /// Whether the private navigation minimap can reuse its rasterized image.
     /// The minimap reveals all fog and supplies its own ambient light, but
     /// authored per-cell light zones still affect its terrain and prop colors.

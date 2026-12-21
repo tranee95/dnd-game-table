@@ -5,13 +5,13 @@
 use crate::grid::CellPos;
 use crate::light::LightLevel;
 use crate::menu::{Command, MenuEntry};
-use crate::scene::{BalconyCell, BalconyEdge, BalconyMark, CellKind, GateSide, Scene};
+use crate::scene::{BalconyCell, BalconyEdge, BalconyMark, CellKind, GateSide, ObjectId, Scene};
 
 /// Something in a cell the right-click menu acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Thing {
     Cast(crate::game_tools::CastKey),
-    Prop,
+    Prop(ObjectId),
     Effect(crate::effects::EffectId),
     /// A light source with a radius.
     Light,
@@ -29,8 +29,8 @@ pub enum Thing {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Here {
     pub active: Option<crate::tools::ToolKind>,
-    /// Name of the prop standing in the cell.
-    pub prop_name: Option<String>,
+    /// Display names of the objects covering the cell.
+    pub props: Vec<(ObjectId, String)>,
     /// Name of a spell covering the cell.
     pub spell: Option<String>,
     pub casts: Vec<(crate::game_tools::CastKey, String)>,
@@ -47,9 +47,14 @@ pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
         return Vec::new();
     };
     let mut things = Vec::new();
-    if scene.object_at(cell).is_some() {
-        things.push(Thing::Prop);
-    }
+    things.extend(
+        scene
+            .objects()
+            .iter()
+            .rev()
+            .filter(|o| o.covers(cell))
+            .map(|o| Thing::Prop(o.id)),
+    );
     things.extend(
         scene
             .effects()
@@ -80,7 +85,7 @@ pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
         use crate::tools::ToolKind as T;
         things.sort_by_key(|thing| {
             let group = match thing {
-                Thing::Prop => T::Props,
+                Thing::Prop(_) => T::Props,
                 Thing::Light | Thing::Zone => T::Light,
                 Thing::Effect(id)
                     if scene
@@ -404,14 +409,11 @@ pub fn balcony_menu(scene: &Scene, cell: CellPos, side: Option<GateSide>) -> Vec
 pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Vec<MenuEntry> {
     let mut menu = vec![title(&name(scene, cell, thing, here))];
     match thing {
-        Thing::Prop => {
-            turns(&mut menu, |clockwise| Command::TurnPropAt {
-                cell,
-                clockwise,
-            });
+        Thing::Prop(id) => {
+            turns(&mut menu, |clockwise| Command::TurnObject(id, clockwise));
             menu.push(item(
                 crate::tr!("Убрать предмет", "Remove prop"),
-                Command::RemovePropAt(cell),
+                Command::RemoveObject(id),
             ));
         }
         Thing::Effect(id) => {
@@ -563,8 +565,8 @@ fn name(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> String {
             "Change this cell’s texture…"
         )
         .into(),
-        Thing::Prop => match &here.prop_name {
-            Some(prop) => crate::tr_format!("Предмет «{prop}»", "Prop “{prop}”"),
+        Thing::Prop(id) => match here.props.iter().find(|(key, _)| *key == id) {
+            Some((_, prop)) => crate::tr_format!("Предмет «{prop}»", "Prop “{prop}”"),
             None => crate::tr!("Предмет", "Prop").to_owned(),
         },
         Thing::Effect(id) => scene.effects().iter().find(|e| e.id == id).map_or_else(
@@ -717,18 +719,24 @@ mod tests {
         let scene = demo_tavern();
         let cell = scene.objects()[0].pos;
         let at = Here {
-            prop_name: Some("Стол".into()),
+            props: vec![(scene.objects()[0].id, "Стол".into())],
             ..here()
         };
         let entries = context_menu(&scene, Some(cell), &at);
         assert_eq!(
             commands(&entries),
             [
-                Command::MenuFor(cell, Thing::Prop),
+                Command::MenuFor(cell, Thing::Prop(scene.objects()[0].id)),
                 Command::MenuFor(cell, Thing::Ground)
             ]
         );
-        assert!(label_of(&entries, Command::MenuFor(cell, Thing::Prop)).contains("Стол"));
+        assert!(
+            label_of(
+                &entries,
+                Command::MenuFor(cell, Thing::Prop(scene.objects()[0].id))
+            )
+            .contains("Стол")
+        );
         assert!(label_of(&entries, Command::MenuFor(cell, Thing::Ground)).contains("Пол"));
     }
 
@@ -736,19 +744,14 @@ mod tests {
     fn a_prop_turns_both_ways_and_goes_away() {
         let scene = demo_tavern();
         let cell = scene.objects()[0].pos;
-        let entries = thing_menu(&scene, cell, Thing::Prop, &here());
+        let id = scene.objects()[0].id;
+        let entries = thing_menu(&scene, cell, Thing::Prop(id), &here());
         assert_eq!(
             commands(&entries),
             [
-                Command::TurnPropAt {
-                    cell,
-                    clockwise: true
-                },
-                Command::TurnPropAt {
-                    cell,
-                    clockwise: false
-                },
-                Command::RemovePropAt(cell),
+                Command::TurnObject(id, true),
+                Command::TurnObject(id, false),
+                Command::RemoveObject(id),
             ]
         );
     }

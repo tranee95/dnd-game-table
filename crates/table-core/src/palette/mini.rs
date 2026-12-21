@@ -94,15 +94,26 @@ pub fn direction(frame: Rect, turn: u8) -> (f32, f32) {
 /// Only the lightweight, transparent hatch changes when the GM paints fog.
 #[must_use]
 pub fn fog_mask(scene: &Scene) -> Picture {
+    use crate::render::{FloorProjection, TavernView};
+    let view = TavernView::new(scene, scene.active_floor());
     let grid = scene.grid();
     let longest = grid.cols().max(grid.rows());
     let width = (grid.cols() * 480 / longest).max(1);
     let height = (grid.rows() * 480 / longest).max(1);
     let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+    let mut visible = vec![false; width as usize];
+    let mut last_row = None;
     for y in 0..height {
+        let row = y * grid.rows() / height;
+        if last_row != Some(row) {
+            for x in 0..width {
+                let p = CellPos::new(x * grid.cols() / width, row);
+                visible[x as usize] = view.cell(p) != FloorProjection::Hidden;
+            }
+            last_row = Some(row);
+        }
         for x in 0..width {
-            let p = CellPos::new(x * grid.cols() / width, y * grid.rows() / height);
-            let rgba = if scene.fog().is_revealed(grid, p) {
+            let rgba = if visible[x as usize] {
                 [0, 0, 0, 0]
             } else if (x + y) % 15 < 3 {
                 [125, 137, 151, 165]

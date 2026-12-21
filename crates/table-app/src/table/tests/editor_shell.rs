@@ -117,7 +117,10 @@ fn ui01_search_rotate_place_and_return_from_hand() {
     let target = app
         .world()
         .resource::<gm_menu::GmMenu>()
-        .command_point(Command::MenuFor(cell, table_core::cell_menu::Thing::Prop))
+        .command_point(Command::MenuFor(
+            cell,
+            table_core::cell_menu::Thing::Prop(object.id),
+        ))
         .unwrap();
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
@@ -126,7 +129,7 @@ fn ui01_search_rotate_place_and_return_from_hand() {
     assert!(
         app.world()
             .resource::<gm_menu::GmMenu>()
-            .command_point(Command::RemovePropAt(cell))
+            .command_point(Command::RemoveObject(object.id))
             .is_some()
     );
     tool(&mut app, window, Command::SetMode(Mode::Hand));

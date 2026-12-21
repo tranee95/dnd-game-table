@@ -33,6 +33,8 @@ pub enum Command {
     NextLight,
     PlacePropAt(CellPos),
     RemovePropAt(CellPos),
+    RemoveObject(crate::scene::ObjectId),
+    TurnObject(crate::scene::ObjectId, bool),
     NextProp,
     PrevProp,
     TurnProp,
