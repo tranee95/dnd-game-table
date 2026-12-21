@@ -1,5 +1,5 @@
 use table_core::campaign_panel::{PanelAction, PanelLayout, Tab};
-use table_core::layout::SIDE_WIDTH;
+use table_core::layout::{EditorLayout, SIDE_WIDTH};
 
 #[test]
 fn live_panel_leaves_the_palette_and_footer_accessible() {
@@ -9,7 +9,9 @@ fn live_panel_leaves_the_palette_and_footer_accessible() {
     assert!(layout.preview.frame.x >= SIDE_WIDTH);
     assert!(layout.preview.frame.x + layout.preview.frame.w <= layout.bounds.x);
     assert!(layout.bounds.y > 0.0);
-    assert!(layout.bounds.y + layout.bounds.h <= layout.tab.y);
+    let editor = EditorLayout::new(1280., 720., 90.);
+    assert!(layout.bounds.y + layout.bounds.h <= editor.status.y);
+    assert!(layout.body.y + layout.body.h <= editor.status.y);
     assert!(layout.preview.frame.y >= layout.bounds.y);
     assert!(layout.preview.show.y + layout.preview.show.h <= layout.bounds.y + layout.bounds.h);
 }
