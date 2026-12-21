@@ -475,6 +475,12 @@ fn ui03_reselecting_a_directional_spell_resets_only_the_pending_aim() {
     click_xy(&mut app, window, 470., 360.);
     assert!(app.world().resource::<Table>().session.spells.is_empty());
     assert!(app.world().resource::<SpellAim>().origin.is_some());
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    assert!(app.world().resource::<SpellAim>().origin.is_none());
+    assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
 }
 
 #[test]
@@ -648,4 +654,64 @@ fn ui04_notes_switch_scope_and_center_without_sending_the_floor() {
     assert_eq!(s.scene.active_floor(), cellar);
     assert_eq!(s.table_floor(), first);
     assert!(s.view_wants.contains(&Command::CenterGmOn(cell)));
+}
+
+#[test]
+fn ui04_shortcuts_cannot_change_cells_behind_the_player_preview() {
+    let (mut app, window) = editor();
+    app.add_systems(Update, input::remove_props.after(panel::handle_panel));
+    let side = super::super::editor_layout(app.world().get::<Window>(window).unwrap())
+        .side
+        .unwrap();
+    let layout = PaletteLayout::place(side, &[], 0, 0);
+    click(&mut app, window, layout.mini_buttons()[1].1);
+    let r = layout.comparison();
+    let cursor = Vec2::new(r.x + r.w / 2., r.y + r.h / 2.);
+    let world = app.world_mut();
+    let cell = super::super::gm_map_view(
+        world.get::<Window>(window).unwrap(),
+        world.resource::<GmView>(),
+    )
+    .cell_at(
+        cursor.x,
+        cursor.y,
+        world.resource::<Table>().session.scene.grid(),
+    )
+    .unwrap();
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(cursor));
+    let gate = CellKind::Gate { open: false };
+    let scene = &mut world.resource_mut::<Table>().session.scene;
+    scene
+        .set_cell(
+            cell,
+            Cell {
+                kind: gate,
+                ..default()
+            },
+        )
+        .unwrap();
+    let id = scene
+        .add_object(NewObject {
+            prop: "barrel".into(),
+            pos: cell,
+            width: 1,
+            height: 1,
+            rotation: Rotation::R0,
+            blocks: Blocks::NONE,
+        })
+        .unwrap();
+    press(&mut app, window, KeyCode::KeyD, "в");
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ShiftLeft);
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    let scene = &app.world().resource::<Table>().session.scene;
+    assert_eq!(scene.object_at(cell).map(|o| o.id), Some(id));
+    assert_eq!(scene.cell(cell).unwrap().kind, gate);
 }

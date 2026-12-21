@@ -162,3 +162,58 @@ fn ui04_legend_mask_is_transparent_over_revealed_cells_only() {
     assert_eq!(mask.pixels[3], 0);
     assert!(mask.pixels.last().unwrap() > &0);
 }
+
+#[test]
+fn ui04_opening_respects_fog_of_the_floor_visible_below() {
+    let mut s = game();
+    s.apply(None, Command::HideAll);
+    s.try_insert_floor("Верх", true, |_| Ok::<_, ()>(()))
+        .unwrap();
+    s.apply(None, Command::ShowFloor);
+    s.apply(None, Command::RevealAll);
+    if s.curtain.is_closed() {
+        s.curtain.toggle();
+    }
+    let cell = CellPos::new(0, 0);
+    assert!(!table_core::render::TavernView::new(&s.scene, s.table_floor()).active_surface(cell));
+    s.apply(None, Command::PointAt(cell));
+    assert_eq!(s.visible_pointer(), None);
+    assert_ne!(table_core::palette::mini::fog_mask(&s.scene).pixels[3], 0);
+    let upper = s.scene.active_floor();
+    s.select_floor(s.scene.adjacent_floor(false).unwrap());
+    s.apply(None, Command::RevealAll);
+    s.select_floor(upper);
+    assert_eq!(s.visible_pointer(), None);
+    s.apply(None, Command::PointAt(cell));
+    assert_eq!(s.visible_pointer(), Some(cell));
+    assert_eq!(table_core::palette::mini::fog_mask(&s.scene).pixels[3], 0);
+}
+
+#[test]
+fn ui04_choosing_a_lower_prop_targets_only_that_object() {
+    use table_core::{
+        cell_menu::{thing_menu, things_at},
+        scene::{Blocks, NewObject, Rotation},
+    };
+    let mut s = game();
+    let pos = CellPos::new(2, 2);
+    let add = |prop: &str| NewObject {
+        prop: prop.into(),
+        pos,
+        width: 1,
+        height: 1,
+        rotation: Rotation::R0,
+        blocks: Blocks::NONE,
+    };
+    let rug = s.scene.add_object(add("rug")).unwrap();
+    let cup = s.scene.add_object(add("cup")).unwrap();
+    let here = Here::default();
+    let things = things_at(&s.scene, pos, &here);
+    assert!(things.len() >= 3);
+    let actions = thing_menu(&s.scene, pos, things[1], &here);
+    s.apply(None, actions[1].command.unwrap());
+    assert_eq!(s.scene.object_at(pos).unwrap().rotation, Rotation::R0);
+    s.apply(None, actions.last().unwrap().command.unwrap());
+    assert_eq!(s.scene.object_at(pos).unwrap().id, cup);
+    assert!(!s.scene.objects().iter().any(|o| o.id == rug));
+}
