@@ -332,6 +332,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn frame_pacing_keeps_diagnostic_benchmarks_uncapped() {
+        let mut app = App::new();
+        app.insert_resource(WinitSettings::continuous())
+            .add_plugins(super::super::TablePlugin);
+        let world = app.world_mut();
+        let id = world.spawn(Window::default()).id();
+        world.run_schedule(Last);
+        let settings = world.resource::<WinitSettings>();
+        assert_eq!(settings.focused_mode, UpdateMode::Continuous);
+        assert_eq!(settings.unfocused_mode, UpdateMode::Continuous);
+        assert_eq!(
+            world.get::<Window>(id).map(|w| w.present_mode),
+            Some(PresentMode::Mailbox)
+        );
+    }
+
     fn check_rate(world: &mut World, rate: f64) {
         world.run_schedule(Last);
         let settings = world.resource::<WinitSettings>();
