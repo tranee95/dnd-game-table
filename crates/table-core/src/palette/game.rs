@@ -269,10 +269,27 @@ impl PaletteLayout {
             .collect();
         let start = self.tabs[0].y;
         let y = start + self.tabs[0].h;
-        self.settings_row(start, effect_header(s, items.len()));
+        let sources = if lights { s.scene.lights() } else { &[] };
+        let count = items.len() + sources.len();
+        self.settings_row(start, effect_header(s, count));
         if s.tools.on_map {
-            self.rows(y + 4., bottom, offset, items.len(), |i| {
-                let e = items[i];
+            self.rows(y + 4., bottom, offset, count, |i| {
+                let Some(e) = items.get(i) else {
+                    let light = sources[i - items.len()];
+                    return vec![
+                        center(crate::game_tools::light_name(light.id), light.source.pos).wide(3.4),
+                        button(
+                            crate::tr!("Перенести", "Move"),
+                            C::Game(A::MoveLight(light.id)),
+                        )
+                        .wide(1.85),
+                        button(
+                            crate::tr!("Убрать", "Remove"),
+                            C::Game(A::RemoveLight(light.id)),
+                        )
+                        .wide(1.3),
+                    ];
+                };
                 let angle = u16::from(e.rotation.quarter_turns()) * 90;
                 vec![
                     center(e.kind.name().into(), e.pos).wide(2.4),

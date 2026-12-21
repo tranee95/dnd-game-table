@@ -20,6 +20,7 @@ use crate::viewport::Viewport;
 pub enum Carry {
     Object(ObjectId),
     Effect(EffectId),
+    Light(crate::scene::LightId),
 }
 
 /// A drawing tool and the material and texture it draws with.
@@ -1771,15 +1772,8 @@ impl Session {
                 }
             }
             Command::RemoveLightAt(cell) => {
-                let ids: Vec<_> = self
-                    .scene
-                    .lights()
-                    .iter()
-                    .filter(|l| l.source.pos == cell)
-                    .map(|l| l.id)
-                    .collect();
-                for id in ids {
-                    let _ = self.scene.remove_light(id);
+                if let Some(id) = self.scene.light_at(cell).map(|light| light.id) {
+                    self.scene.remove_light(id);
                 }
             }
             Command::SetZoneAt(cell, level) => {
@@ -1868,6 +1862,10 @@ impl Session {
                     }
                 }
             }
+            Some(Carry::Light(id)) => {
+                self.scene.move_light(id, cell);
+                self.carrying = None;
+            }
             Some(Carry::Effect(id)) => {
                 // The cell came from the map, so it is inside the scene.
                 let _ = self.scene.move_effect(id, cell);
@@ -1877,7 +1875,11 @@ impl Session {
                 if let Some(id) = self.scene.object_at(cell).map(|o| o.id) {
                     self.pick_object(id);
                 } else {
-                    self.carrying = self.scene.effect_at(cell).map(|e| Carry::Effect(e.id));
+                    self.carrying = self
+                        .scene
+                        .effect_at(cell)
+                        .map(|e| Carry::Effect(e.id))
+                        .or_else(|| self.scene.light_at(cell).map(|l| Carry::Light(l.id)));
                 }
             }
         }

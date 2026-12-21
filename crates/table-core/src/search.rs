@@ -20,58 +20,106 @@ pub struct Choice {
     pub title: String,
     pub group: String,
     pub commands: Vec<Command>,
+    /// Stable palette key, independent of the current search, category and page.
+    pub tile: Option<String>,
+}
+
+fn fog_choice(mode: Mode, hide: bool) -> Choice {
+    let title = match (mode, hide) {
+        (Mode::FogRoom, true) => crate::tr!("Скрыть комнату", "Hide room"),
+        (_, true) => crate::tr!("Скрыть кистью", "Hide with brush"),
+        (_, false) => mode.name(),
+    };
+    Choice {
+        title: title.into(),
+        group: ToolKind::Fog.name().into(),
+        commands: vec![
+            Command::SetMode(mode),
+            Command::Game(crate::game_tools::GameAction::FogHide(hide)),
+        ],
+        tile: None,
+    }
 }
 
 #[must_use]
 pub fn catalog(info: &MenuInfo, pack: Option<&TexturePack>, theme: ThemeId) -> Vec<Choice> {
     let mut choices = Vec::new();
     for tool in ToolKind::ALL {
-        let title = match tool {
-            ToolKind::Terrain => crate::tr!("Поверхности", "Surfaces"),
-            ToolKind::Walls => crate::tr!("Стены и проёмы", "Walls and openings"),
-            ToolKind::Props => crate::tr!("Объекты и растительность", "Objects and vegetation"),
-            ToolKind::Effects => crate::tr!("Эффекты окружения", "Environment effects"),
-            _ => tool.name(),
-        };
+        let section = Command::SetToolKind(tool);
+        let title =
+            crate::ribbon::RibbonButton::command_label(section).unwrap_or_else(|| tool.name());
         if tool != ToolKind::Select {
             choices.push(Choice {
                 title: title.into(),
                 group: tool.key().into(),
-                commands: vec![Command::SetToolKind(tool)],
+                commands: vec![info.tools.quick_action(section)],
+                tile: None,
             });
         }
         for &mode in tool.modes() {
+            if tool == ToolKind::Fog {
+                for hide in [false, true] {
+                    choices.push(fog_choice(mode, hide));
+                }
+                continue;
+            }
+            let command = Command::SetMode(mode);
+            let label =
+                crate::ribbon::RibbonButton::command_label(command).unwrap_or_else(|| mode.name());
             choices.push(Choice {
-                title: mode.name().into(),
+                title: label.into(),
                 group: if tool == ToolKind::Select {
                     crate::tr!("Быстрые инструменты", "Quick tools")
                 } else {
                     title
                 }
                 .into(),
-                commands: vec![Command::SetMode(mode)],
+                commands: vec![command],
+                tile: None,
             });
         }
     }
+    let restore = Command::Construction(crate::construction::WallControl::Restore);
+    choices.push(Choice {
+        title: crate::ribbon::RibbonButton::command_label(restore)
+            .unwrap_or_default()
+            .into(),
+        group: crate::tr!("Двери и окна", "Doors and windows").into(),
+        // Selecting a specific opening resets the toggle before enabling removal.
+        commands: vec![
+            Command::SetMode(info.tools.mode_of(ToolKind::Doors)),
+            restore,
+        ],
+        tile: None,
+    });
     let mut standard = info.clone();
     standard.tools.set_mode(Mode::WallFreehand);
     for tab in Tab::ALL {
-        let tiles = if tab == Tab::Spells {
+        let mut tiles = if tab == Tab::Spells {
             crate::palette::game::spells(info)
         } else if let Some(pack) = pack {
             palette(tab, pack, theme, &standard, 0)
         } else {
             continue;
         };
+        if tab == Tab::Walls
+            && let Some(pack) = pack
+        {
+            let mut rails = standard.clone();
+            rails.tools.set_mode(Mode::WoodRail);
+            tiles.extend(palette(tab, pack, theme, &rails, 0));
+        }
         for tile in tiles {
-            if choices
-                .iter()
-                .any(|c| c.title == tile.name && c.commands == tile.commands)
+            if let Some(choice) = choices
+                .iter_mut()
+                .find(|c| c.title == tile.name && c.commands == tile.commands)
             {
+                choice.tile = Some(tile.key);
                 continue;
             }
+            let railing = tile.group == "railing";
             let mut commands = tile.commands;
-            if tab == Tab::Walls {
+            if tab == Tab::Walls && !railing {
                 commands.insert(0, Command::SetMode(Mode::WallFreehand));
             }
             if tab == Tab::Terrain {
@@ -79,7 +127,10 @@ pub fn catalog(info: &MenuInfo, pack: Option<&TexturePack>, theme: ThemeId) -> V
             }
             choices.push(Choice {
                 title: tile.name,
-                group: if tab == Tab::Spells {
+                tile: Some(tile.key),
+                group: if railing {
+                    crate::tr!("Перила", "Railings")
+                } else if tab == Tab::Spells {
                     ToolKind::Spells.name()
                 } else {
                     tab.name()
@@ -112,6 +163,7 @@ pub fn notes(scene: &Scene, scope: Scope) -> Vec<Choice> {
                     note.text.split_whitespace().collect::<Vec<_>>().join(" ")
                 ),
                 group: floor.name.clone(),
+                tile: None,
                 commands,
             });
         }
@@ -131,7 +183,21 @@ pub fn matches(choices: &[Choice], query: &str) -> Vec<usize> {
         .enumerate()
         .filter_map(|(i, c)| {
             let title = fold(&c.title);
-            let whole = format!("{} {}", title, fold(&c.group));
+            let alias = match c.commands.as_slice() {
+                [Command::SetMode(mode)] if mode.tool() != ToolKind::Fog => mode.name(),
+                _ => "",
+            };
+            let label = match c.commands.as_slice() {
+                [cmd] => crate::ribbon::RibbonButton::command_label(*cmd).unwrap_or_default(),
+                _ => "",
+            };
+            let whole = format!(
+                "{} {} {} {}",
+                title,
+                fold(&c.group),
+                fold(alias),
+                fold(label)
+            );
             if !q.split_whitespace().all(|word| whole.contains(word)) {
                 return None;
             }

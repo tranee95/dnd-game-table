@@ -652,6 +652,8 @@ pub const fn brush_radius(size: u32) -> u32 {
 pub struct ToolState {
     tool: ToolKind,
     section: ToolKind,
+    construction_group: ToolKind,
+    suspended_list: Option<ToolKind>,
     pub(crate) last_wall: Mode,
     pub(crate) last_rail: Mode,
     modes: [Mode; ToolKind::ALL.len()],
@@ -670,6 +672,8 @@ impl Default for ToolState {
         Self {
             tool: ToolKind::Terrain,
             section: ToolKind::Terrain,
+            construction_group: ToolKind::Walls,
+            suspended_list: None,
             last_wall: Mode::WallFreehand,
             last_rail: Mode::WoodRail,
             modes: ToolKind::ALL.map(|t| t.modes()[0]),
@@ -703,10 +707,18 @@ impl ToolState {
         self.modes[tool.index()]
     }
 
-    pub const fn set_tool(&mut self, tool: ToolKind) {
-        self.on_map = false;
-        if !matches!(tool, ToolKind::Select) {
+    pub fn set_tool(&mut self, tool: ToolKind) {
+        if tool == ToolKind::Select {
+            if self.on_map {
+                self.suspended_list = Some(self.tool);
+            }
+            self.on_map = false;
+        } else {
+            self.on_map = self.suspended_list.take() == Some(tool);
             self.section = tool;
+            if matches!(tool, ToolKind::Walls | ToolKind::Doors) {
+                self.construction_group = tool;
+            }
         }
         self.tool = tool;
     }
@@ -717,6 +729,9 @@ impl ToolState {
     pub fn quick_action(&self, command: crate::menu::Command) -> crate::menu::Command {
         use crate::menu::Command;
         let mode = match command {
+            Command::SetToolKind(ToolKind::Walls) => {
+                return Command::SetToolKind(self.construction_group);
+            }
             Command::SetToolKind(ToolKind::Select) => Mode::Select,
             Command::SetMode(m) if m.tool() == ToolKind::Select => m,
             _ => return command,
@@ -729,7 +744,7 @@ impl ToolState {
     }
 
     /// Chooses a mode and its tool.
-    pub const fn set_mode(&mut self, mode: Mode) {
+    pub fn set_mode(&mut self, mode: Mode) {
         match mode {
             Mode::WoodRail | Mode::IronRail | Mode::StoneRail => self.last_rail = mode,
             _ if matches!(mode.tool(), ToolKind::Walls) => self.last_wall = mode,
@@ -737,6 +752,8 @@ impl ToolState {
             _ => {}
         }
         self.set_tool(mode.tool());
+        // Choosing a specific mode or item always leaves the active list.
+        self.on_map = false;
         self.modes[mode.tool().index()] = mode;
     }
 

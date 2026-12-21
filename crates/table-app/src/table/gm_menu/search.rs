@@ -231,6 +231,7 @@ impl GmMenu {
             }
         }
         if accept && let Some(&i) = s.hits.get(s.index) {
+            self.chosen_tile = s.choices[i].tile.clone();
             for &cmd in &s.choices[i].commands {
                 apply(table, pack, cmd);
             }

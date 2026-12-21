@@ -28,9 +28,16 @@ pub enum GameAction {
     Scroll(usize),
     Turn(EffectId, bool),
     Move(EffectId),
+    MoveLight(crate::scene::LightId),
+    RemoveLight(crate::scene::LightId),
     Remove(EffectId),
     RemoveCast(CastKey),
     Height(bool),
+}
+
+#[must_use]
+pub fn light_name(id: crate::scene::LightId) -> String {
+    crate::tr_format!("Свет №{}", "Light #{}", id.0)
 }
 
 #[must_use]
@@ -107,6 +114,17 @@ impl Session {
             A::Height(up) => {
                 if let Some(armed) = &mut self.armed_spell {
                     armed.adjust_height(up);
+                }
+            }
+            A::MoveLight(id) => {
+                if self.scene.lights().iter().any(|l| l.id == id) {
+                    self.set_mode(Command::SetMode(Mode::Select));
+                    self.carrying = Some(Carry::Light(id));
+                }
+            }
+            A::RemoveLight(id) => {
+                if self.scene.remove_light(id) && self.carrying == Some(Carry::Light(id)) {
+                    self.carrying = None;
                 }
             }
             A::Move(id) => {

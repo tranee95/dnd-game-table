@@ -14,7 +14,7 @@ pub enum Thing {
     Prop(ObjectId),
     Effect(crate::effects::EffectId),
     /// A light source with a radius.
-    Light,
+    Light(crate::scene::LightId),
     Spell,
     Note,
     Door,
@@ -63,9 +63,14 @@ pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
             .filter(|e| e.pos == cell)
             .map(|e| Thing::Effect(e.id)),
     );
-    if light_at(scene, cell) {
-        things.push(Thing::Light);
-    }
+    things.extend(
+        scene
+            .lights()
+            .iter()
+            .rev()
+            .filter(|l| l.source.pos == cell)
+            .map(|l| Thing::Light(l.id)),
+    );
     things.extend(here.casts.iter().map(|(key, _)| Thing::Cast(*key)));
     if here.casts.is_empty() && here.spell.is_some() {
         things.push(Thing::Spell);
@@ -86,7 +91,7 @@ pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
         things.sort_by_key(|thing| {
             let group = match thing {
                 Thing::Prop(_) => T::Props,
-                Thing::Light | Thing::Zone => T::Light,
+                Thing::Light(_) | Thing::Zone => T::Light,
                 Thing::Effect(id)
                     if scene
                         .effects()
@@ -428,10 +433,21 @@ pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Ve
                 Command::Game(A::Remove(id)),
             ));
         }
-        Thing::Light => menu.push(item(
-            crate::tr!("Убрать свет", "Remove light"),
-            Command::RemoveLightAt(cell),
-        )),
+        Thing::Light(id) => {
+            use crate::game_tools::GameAction as A;
+            menu.push(item(
+                crate::tr!("Перенести", "Move"),
+                Command::Game(A::MoveLight(id)),
+            ));
+            menu.push(item(
+                crate::tr_format!(
+                    "Убрать: {}",
+                    "Remove: {}",
+                    crate::game_tools::light_name(id)
+                ),
+                Command::Game(A::RemoveLight(id)),
+            ));
+        }
         Thing::Spell | Thing::Cast(_) => {
             let command = if let Thing::Cast(key) = thing {
                 Command::Game(crate::game_tools::GameAction::RemoveCast(key))
@@ -553,10 +569,6 @@ fn turns(menu: &mut Vec<MenuEntry>, command: impl Fn(bool) -> Command) {
     }
 }
 
-fn light_at(scene: &Scene, cell: CellPos) -> bool {
-    scene.lights().iter().any(|l| l.source.pos == cell)
-}
-
 /// How the menu calls the thing: its kind and, where it has one, its name.
 fn name(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> String {
     match thing {
@@ -579,7 +591,7 @@ fn name(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> String {
                 }
             },
         ),
-        Thing::Light => crate::tr!("Источник света", "Light source").to_owned(),
+        Thing::Light(id) => crate::game_tools::light_name(id),
         Thing::Cast(key) => here
             .casts
             .iter()
@@ -800,17 +812,24 @@ mod tests {
 
     #[test]
     fn a_light_source_can_be_taken_away() {
+        use crate::game_tools::GameAction as A;
         let mut scene = demo_tavern();
-        scene
+        let id = scene
             .add_light(LightSource {
                 pos: EMPTY,
                 bright_ft: 20,
                 dim_ft: 20,
             })
             .unwrap();
-        assert!(things_at(&scene, EMPTY, &here()).contains(&Thing::Light));
-        let got = commands(&thing_menu(&scene, EMPTY, Thing::Light, &here()));
-        assert_eq!(got, [Command::RemoveLightAt(EMPTY)]);
+        assert!(things_at(&scene, EMPTY, &here()).contains(&Thing::Light(id)));
+        let got = commands(&thing_menu(&scene, EMPTY, Thing::Light(id), &here()));
+        assert_eq!(
+            got,
+            [
+                Command::Game(A::MoveLight(id)),
+                Command::Game(A::RemoveLight(id))
+            ]
+        );
     }
 
     #[test]

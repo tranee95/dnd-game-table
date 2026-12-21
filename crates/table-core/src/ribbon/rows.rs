@@ -33,7 +33,11 @@ impl RibbonButton {
     /// Visible name next to the icon. The full explanation stays in the tooltip.
     #[must_use]
     pub fn label(&self) -> Option<&'static str> {
-        match self.command? {
+        Self::command_label(self.command?)
+    }
+
+    pub(crate) fn command_label(command: Command) -> Option<&'static str> {
+        match command {
             Command::SetToolKind(t) => Some(match t {
                 ToolKind::Terrain => crate::tr!("Поверхности", "Surfaces"),
                 ToolKind::Walls => crate::tr!("Стены и проёмы", "Walls and openings"),

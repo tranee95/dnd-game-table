@@ -1210,6 +1210,22 @@ impl Scene {
         Ok(id)
     }
 
+    #[must_use]
+    pub fn light_at(&self, pos: CellPos) -> Option<&PlacedLight> {
+        self.lights.iter().rev().find(|l| l.source.pos == pos)
+    }
+
+    pub fn move_light(&mut self, id: LightId, to: CellPos) -> bool {
+        if !self.grid.contains(to) {
+            return false;
+        }
+        let Some(light) = self.lights.iter_mut().find(|l| l.id == id) else {
+            return false;
+        };
+        light.source.pos = to;
+        true
+    }
+
     /// Returns false if there is no such light.
     pub fn remove_light(&mut self, id: LightId) -> bool {
         let before = self.lights.len();

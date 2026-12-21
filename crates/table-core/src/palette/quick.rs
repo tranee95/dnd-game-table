@@ -201,6 +201,11 @@ impl PaletteLayout {
                         cancel,
                     ],
                 );
+            } else if let Carry::Light(id) = carry {
+                self.settings_row(
+                    y,
+                    vec![Field::label(crate::game_tools::light_name(id)), cancel],
+                );
             } else if let Carry::Effect(id) = carry
                 && let Some(e) = scene.effects().iter().find(|e| e.id == id)
             {
@@ -234,13 +239,19 @@ impl PaletteLayout {
             y + step,
             bottom,
             offset,
-            objects.len() + effects.len(),
+            objects.len() + effects.len() + scene.lights().len(),
             |i| {
                 let (p, name, cmd) = if let Some(o) = objects.get(i) {
                     (o.pos, prop_name(&o.prop), C::Game(A::Pick(o.id)))
-                } else {
-                    let e = &effects[i - objects.len()];
+                } else if let Some(e) = effects.get(i - objects.len()) {
                     (e.pos, e.kind.name().into(), C::Game(A::Move(e.id)))
+                } else {
+                    let light = scene.lights()[i - objects.len() - effects.len()];
+                    (
+                        light.source.pos,
+                        crate::game_tools::light_name(light.id),
+                        C::Game(A::MoveLight(light.id)),
+                    )
                 };
                 vec![
                     button(cell_name(p), C::CenterGmOn(p)),

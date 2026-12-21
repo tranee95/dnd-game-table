@@ -12,15 +12,32 @@ fn audit_search_rails() {
         Some(&p.def),
         super::super::super::scene_theme(t),
     );
-    for term in ["перила", "снять проём", "вырезать проём"] {
+    for term in [
+        "перила",
+        "снять проём",
+        "от руки",
+        "вырезать проём",
+        "каменные перила",
+    ] {
         let hits = table_core::search::matches(&catalog, term);
         assert!(!hits.is_empty(), "{term}");
     }
-    assert!(
-        catalog
-            .iter()
-            .any(|c| c.commands.contains(&Command::SetMode(Mode::IronRail)))
-    );
+    for mode in [Mode::WoodRail, Mode::IronRail, Mode::StoneRail] {
+        assert!(
+            catalog
+                .iter()
+                .any(|c| c.commands.contains(&Command::SetMode(mode)))
+        );
+    }
+    let commands = &catalog[table_core::search::matches(&catalog, "снять проем")[0]].commands;
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    for _ in 0..2 {
+        for &command in commands {
+            s.apply(None, command);
+        }
+        assert_eq!(s.tools.tool(), ToolKind::Doors);
+        assert!(s.tools.restore_opening);
+    }
 }
 
 #[test]
@@ -137,6 +154,21 @@ fn audit_fog_direction() {
         app.world().resource::<Table>().session.scene == before,
         "Reveal with brush actually hid previously visible cells"
     );
+    for (query, mode, hide) in [
+        ("скрыть комнату", Mode::FogRoom, true),
+        ("показать комнату", Mode::FogRoom, false),
+        ("скрыть кистью", Mode::FogBrush, true),
+    ] {
+        click(
+            &mut app,
+            window,
+            table_core::layout::palette_search(1280.).unwrap(),
+        );
+        press(&mut app, window, KeyCode::KeyG, query);
+        press(&mut app, window, KeyCode::Enter, "");
+        let tools = &app.world().resource::<Table>().session.tools;
+        assert_eq!((tools.mode(), tools.fog_hide), (mode, hide));
+    }
 }
 
 #[test]
@@ -169,11 +201,23 @@ fn audit_old_scene_lights() {
     assert!(s.scene.lights().iter().any(|l| l.source.pos == p));
     s.set_mode(Command::SetMode(Mode::Select));
     s.select_at(&[], p);
-    assert!(s.carrying.is_some(), "plain light could not be picked up");
+    let id = s.scene.light_at(p).unwrap().id;
+    assert_eq!(s.carrying, Some(table_core::session::Carry::Light(id)));
+    let before = s.scene.clone();
+    s.begin_edit();
+    let target = CellPos::new(18, 10);
+    s.select_at(&[], target);
+    assert!(s.finish_edit());
+    assert_eq!(s.scene.light_at(target).unwrap().id, id);
+    assert_eq!(s.scene.light_at(p), None);
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, before);
 }
 
 #[test]
 fn audit_stacked_lights() {
+    use table_core::cell_menu::{Here, Thing, thing_menu, things_at};
+    use table_core::game_tools::GameAction as A;
     let (mut app, _) = editor();
     let s = &mut app.world_mut().resource_mut::<Table>().session;
     let p = CellPos::new(6, 6);
@@ -183,6 +227,25 @@ fn audit_stacked_lights() {
             .unwrap();
     }
     let count = s.scene.lights().len();
+    let before = s.scene.clone();
+    let first = s.scene.lights()[count - 2].id;
+    let top = s.scene.lights()[count - 1].id;
+    let here = Here::default();
+    let targets = things_at(&s.scene, p, &here);
+    assert!(targets.contains(&Thing::Light(first)) && targets.contains(&Thing::Light(top)));
+    let remove = Command::Game(A::RemoveLight(first));
+    assert!(
+        thing_menu(&s.scene, p, Thing::Light(first), &here)
+            .iter()
+            .any(|e| e.command == Some(remove))
+    );
+    s.begin_edit();
+    s.apply(None, remove);
+    assert!(s.finish_edit());
+    assert_eq!(s.scene.light_at(p).unwrap().id, top);
+    assert_eq!(s.scene.lights().len(), count - 1);
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, before);
     s.apply(None, Command::RemoveLightAt(p));
     assert_eq!(
         count - s.scene.lights().len(),
@@ -258,4 +321,9 @@ fn audit_corridor_right_click() {
         !app.world().resource::<gm_menu::GmMenu>().is_open(),
         "first right click opened the menu while cancelling a corridor"
     );
+    let mut mouse = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+    mouse.reset(MouseButton::Right);
+    mouse.press(MouseButton::Right);
+    app.update();
+    assert!(app.world().resource::<gm_menu::GmMenu>().is_open());
 }

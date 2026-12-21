@@ -106,6 +106,11 @@ pub fn cursor_look(
                         scene
                             .effect_at(cell)
                             .map(|_| crate::tr!("Взять эффект", "Pick up effect"))
+                    })
+                    .or_else(|| {
+                        scene
+                            .light_at(cell)
+                            .map(|_| crate::tr!("Взять источник света", "Pick up light"))
                     });
                 look(
                     Pointer::Arrow,

@@ -360,6 +360,16 @@ pub(super) fn handle_panel(
             open_tab(&mut panel, Tab::Walls, WallPalette::Standard);
         }
     }
+    if let Some(key) = menu.chosen_tile.take() {
+        let (all, _, _) = listing(&table, pack, &panel, &info);
+        if let Some(index) = all.iter().position(|item| item.key == key) {
+            panel.filter = Filter::All;
+            panel.search.clear();
+            panel.first_row = index / COLUMNS;
+            panel.typing = false;
+            remember(&mut panel.recent, &all[index]);
+        }
+    }
     if menu.searching() || !shows_materials(&info.tools) {
         panel.typing = false;
     }
@@ -588,7 +598,12 @@ pub(super) fn handle_panel(
                         && matches!(
                             cmd,
                             Command::ToggleArea(_)
-                                | Command::Game(A::Turn(..) | A::Remove(_) | A::RemoveCast(_))
+                                | Command::Game(
+                                    A::Turn(..)
+                                        | A::Remove(_)
+                                        | A::RemoveLight(_)
+                                        | A::RemoveCast(_)
+                                )
                         )
                     {
                         table.session.begin_edit();

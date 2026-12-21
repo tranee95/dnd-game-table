@@ -33,6 +33,7 @@ const KEY: Color = Color::srgb(0.6, 0.58, 0.54);
 pub(super) struct GmMenu {
     open: Option<OpenMenu>,
     search: Option<search::Search>,
+    pub(super) chosen_tile: Option<String>,
     /// The left button chose from or closed the menu: fog painting waits until it is let go.
     swallow: bool,
     over_comparison: bool,
@@ -68,7 +69,15 @@ impl GmMenu {
         self.open.is_some()
     }
 
-    /// True while the mouse belongs to the menu, not to the map.
+    pub(super) fn confirming_fog(&self) -> bool {
+        self.open.as_ref().is_some_and(|m| {
+            m.entries
+                .iter()
+                .any(|e| matches!(e.command, Some(Command::RevealAll | Command::HideAll)))
+        })
+    }
+
+    /// True while the mouse belongs to the menu.
     pub(super) fn blocks_mouse(&self) -> bool {
         self.open.is_some() || self.swallow || self.over_comparison
     }
@@ -202,6 +211,7 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
                         .map_or_else(|| object.prop.clone(), |p| p.display_name().to_owned()),
                 )
             }
+            Carry::Light(id) => Some(table_core::game_tools::light_name(id)),
             Carry::Effect(id) => {
                 let effect = table.session.scene.effects().iter().find(|e| e.id == id)?;
                 Some(effect.kind.name().to_owned())
@@ -352,15 +362,24 @@ pub(super) fn handle_menu(
         return;
     };
     menu.over_comparison = panel.over_comparison(window);
-    if menu.search_input(
-        &mut table,
-        pack.as_deref(),
-        window,
-        &keys,
-        &mouse,
-        &mut typed,
-        &mut wheel,
-    ) {
+    let confirming = menu.confirming_fog();
+    if confirming && (keys.just_pressed(KeyCode::Escape) || mouse.just_pressed(MouseButton::Right))
+    {
+        menu.close();
+        menu.swallow_click();
+        return;
+    }
+    if !confirming
+        && menu.search_input(
+            &mut table,
+            pack.as_deref(),
+            window,
+            &keys,
+            &mouse,
+            &mut typed,
+            &mut wheel,
+        )
+    {
         return;
     }
     if menu.over_comparison && !menu.is_open() {
@@ -385,6 +404,15 @@ pub(super) fn handle_menu(
         table_core::layout::floor_command_at(window.width(), window.height(), cursor.x, cursor.y);
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
         if backtrack(&mut table, &menu, window, &gm_view, cursor) {
+            return;
+        }
+        if !menu.is_open()
+            && table.session.wall_active()
+            && super::gm_map_view(window, &gm_view)
+                .cell_coordinate(cursor.x, cursor.y, table.session.scene.grid())
+                .is_some()
+        {
+            table.session.cancel_wall_gesture();
             return;
         }
         if floor_command == Some(Command::CycleFloor) {
@@ -473,7 +501,7 @@ pub(super) fn handle_menu(
         // A click on the menu bar closes this list and goes on to the bar, so another
         // title or a button works at once; anywhere else the click ends here.
         let on_bar = cursor.y < super::gm_bar::bars_bottom(window.width());
-        if command.is_some() || !on_bar {
+        if confirming || command.is_some() || !on_bar {
             menu.swallow = true;
         }
     }
