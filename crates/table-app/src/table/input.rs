@@ -130,7 +130,7 @@ pub(super) fn handle_keys(
     mut table: ResMut<Table>,
 ) {
     // Letters typed into the palette's search are not commands.
-    if panel.typing() {
+    if panel.typing() || menu.searching() {
         return;
     }
     let step = |code| i32::from(keys.just_pressed(code));

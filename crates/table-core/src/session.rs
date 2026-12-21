@@ -84,6 +84,8 @@ pub struct Session {
     pub(crate) wall_gesture: crate::construction::WallGesture,
     edit_growth: Growth,
     pub route: Vec<CellPos>,
+    /// Exclusive end of each user waypoint in the expanded obstacle-aware route.
+    pub(crate) route_ends: Vec<usize>,
     pub measures: Vec<crate::route::Measure>,
     pub route_preview: Option<(CellPos, Option<crate::route::RouteLeg>)>,
     pub resumed_stair: Option<(usize, String)>,
@@ -168,6 +170,7 @@ impl Session {
             wall_gesture: crate::construction::WallGesture::default(),
             edit_growth: Growth::default(),
             route: Vec::new(),
+            route_ends: Vec::new(),
             measures: Vec::new(),
             resumed_stair: None,
             pending_stair: None,
@@ -221,6 +224,7 @@ impl Session {
         self.history.clear();
         self.resumed_stair = None;
         self.route.clear();
+        self.route_ends.clear();
         self.measures.clear();
         self.route_preview = None;
         self.route_unreachable = None;
@@ -412,6 +416,7 @@ impl Session {
         self.resumed_stair = None;
         self.pending_stair = None;
         self.route.clear();
+        self.route_ends.clear();
         self.route_preview = None;
         self.measures.clear();
         true
@@ -675,6 +680,11 @@ impl Session {
         if self.before_edit.is_some() && self.before_inactive.is_none() {
             self.before_inactive = Some(self.inactive_floor_spells.clone());
         }
+    }
+
+    #[must_use]
+    pub fn can_undo(&self) -> bool {
+        !self.history.is_empty()
     }
 
     pub fn begin_edit(&mut self) {
@@ -968,6 +978,12 @@ impl Session {
             )
     }
 
+    fn record_waypoint(&mut self) {
+        let end = self.route.len();
+        if end > 0 && self.route_ends.last() != Some(&end) {
+            self.route_ends.push(end);
+        }
+    }
     fn extend_route(&mut self, pack: Option<&TexturePack>, cell: CellPos) -> bool {
         let leg = self.route_leg(pack, cell);
         self.route_unreachable = leg.is_none().then_some(cell);
@@ -1238,11 +1254,34 @@ impl Session {
     }
 
     #[must_use]
+    pub fn ping_blocked(&self, cell: CellPos) -> Option<&'static str> {
+        let grid = self.scene.grid();
+        let shown = self.viewport.shown(grid);
+        if self.curtain.is_closed() {
+            Some(crate::tr!("Шторка закрыта", "Curtain closed"))
+        } else if self.scene.active_floor() != self.table_floor {
+            Some(crate::tr!(
+                "На столе другой этаж",
+                "Players are on another floor"
+            ))
+        } else if !(shown.first.x..shown.first.x + shown.cols).contains(&cell.x)
+            || !(shown.first.y..shown.first.y + shown.rows).contains(&cell.y)
+        {
+            Some(crate::tr!(
+                "За границей кадра стола",
+                "Outside the player frame"
+            ))
+        } else if !self.scene.fog().is_revealed(grid, cell) {
+            Some(crate::tr!("Клетка скрыта туманом", "Cell hidden by fog"))
+        } else {
+            None
+        }
+    }
+
+    #[must_use]
     pub fn visible_pointer(&self) -> Option<CellPos> {
-        self.pointer.filter(|&cell| {
-            self.scene.active_floor() == self.table_floor
-                && self.scene.fog().is_revealed(self.scene.grid(), cell)
-        })
+        self.pointer
+            .filter(|&cell| self.ping_blocked(cell).is_none())
     }
 
     /// Does one GM command.
@@ -1296,6 +1335,7 @@ impl Session {
                     } else {
                         self.resumed_stair = None;
                         self.route.clear();
+                        self.route_ends.clear();
                         self.measures.clear();
                         self.route_preview = None;
                         self.route_unreachable = None;
@@ -1306,11 +1346,13 @@ impl Session {
                 }
             }
             Command::PointAt(cell) => {
-                self.pointer = Some(cell).filter(|&pos| self.scene.fog().is_revealed(grid, pos));
+                self.pointer = self.ping_blocked(cell).is_none().then_some(cell);
                 self.pointer_generation = self.pointer_generation.wrapping_add(1);
             }
             Command::RoutePoint(cell) => {
-                self.extend_route(pack, cell);
+                if self.extend_route(pack, cell) {
+                    self.record_waypoint();
+                }
             }
             Command::LinkStair(cell, above) => {
                 let Some(floor) = self.scene.adjacent_floor(above) else {
@@ -1405,8 +1447,10 @@ impl Session {
                             measured
                         };
                         arrival.floor = other.floor;
+                        self.record_waypoint();
                         self.route.push(other.cell);
                         self.measures.push(arrival);
+                        self.record_waypoint();
                     }
                     self.select_floor(other.floor);
                     self.view_wants.push(Command::CenterGmOn(other.cell));
@@ -1484,12 +1528,16 @@ impl Session {
             Command::ClearRoute => {
                 self.resumed_stair = None;
                 self.route.clear();
+                self.route_ends.clear();
                 self.measures.clear();
                 self.route_preview = None;
                 self.route_unreachable = None;
             }
 
-            Command::ToggleCurtain => self.curtain.toggle(),
+            Command::ToggleCurtain => {
+                self.pointer = None;
+                self.curtain.toggle();
+            }
             Command::ToggleImageBoard => {
                 self.active_handout = None;
                 self.showing_image = !self.showing_image;
@@ -2042,6 +2090,9 @@ mod tests {
     #[test]
     fn route_counts_each_leg_and_ping_respects_fog() {
         let mut s = session();
+        if s.curtain.is_closed() {
+            s.curtain.toggle();
+        }
         let cell = CellPos::new(2, 3);
         for pos in [CellPos::new(0, 0), CellPos::new(2, 0), cell] {
             s.apply(None, Command::RoutePoint(pos));

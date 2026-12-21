@@ -42,6 +42,7 @@ pub mod ribbon;
 pub mod route;
 pub mod scene;
 pub mod screens;
+pub mod search;
 pub mod session;
 pub mod spells;
 pub mod store;

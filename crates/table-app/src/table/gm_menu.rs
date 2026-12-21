@@ -2,6 +2,7 @@
 //! What the menu holds and where it lies comes from `table-core`; this only draws it and
 //! passes the chosen command on.
 
+mod search;
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
@@ -28,10 +29,13 @@ const LABEL: Color = Color::srgb(0.93, 0.91, 0.86);
 const KEY: Color = Color::srgb(0.6, 0.58, 0.54);
 
 #[derive(Resource, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct GmMenu {
     open: Option<OpenMenu>,
+    search: Option<search::Search>,
     /// The left button chose from or closed the menu: fog painting waits until it is let go.
     swallow: bool,
+    over_comparison: bool,
     /// The drawing is out of date.
     dirty: bool,
     pub(super) floor_popup: bool,
@@ -61,7 +65,7 @@ impl GmMenu {
 
     /// True while the mouse belongs to the menu, not to the map.
     pub(super) fn blocks_mouse(&self) -> bool {
-        self.open.is_some() || self.swallow
+        self.open.is_some() || self.swallow || self.over_comparison
     }
 
     /// Opens a list of entries with its top-left corner here, as a menu-bar title does.
@@ -142,6 +146,7 @@ impl GmMenu {
     }
 
     pub(super) fn close(&mut self) {
+        self.search = None;
         self.floor_popup = false;
         if self.open.take().is_some() {
             self.dirty = true;
@@ -207,6 +212,7 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
 fn here_at(table: &Table, pack: Option<&Pack>, cell: CellPos) -> Here {
     let scene = &table.session.scene;
     Here {
+        active: Some(table.session.tools.tool()),
         prop_name: scene.object_at(cell).map(|object| {
             pack.and_then(|p| p.def.prop(&object.prop))
                 .map_or_else(|| object.prop.clone(), |p| p.display_name().to_owned())
@@ -309,7 +315,11 @@ fn backtrack(
 }
 
 /// Right click opens the menu, a left click on a line does it, anything else closes it.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn handle_menu(
+    panel: Res<super::panel::GmPanel>,
+    mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
     gm_view: Res<GmView>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -321,12 +331,38 @@ pub(super) fn handle_menu(
     if menu.swallow && !mouse.pressed(MouseButton::Left) {
         menu.release_click();
     }
-    if keys.just_pressed(KeyCode::Escape) {
-        menu.close();
-    }
+
     let Ok(window) = gm_windows.single() else {
         return;
     };
+    menu.over_comparison = panel.mini.view == table_core::palette::mini::MiniView::Compare
+        && window.cursor_position().is_some_and(|cursor| {
+            super::editor_layout(window).side.is_some_and(|side| {
+                table_core::palette::PaletteLayout::place(side, &[], 0, 0)
+                    .comparison()
+                    .contains(cursor.x, cursor.y)
+            })
+        });
+    if menu.search_input(
+        &mut table,
+        pack.as_deref(),
+        window,
+        &keys,
+        &mouse,
+        &mut typed,
+        &mut wheel,
+    ) {
+        return;
+    }
+    if menu.over_comparison && !menu.is_open() {
+        if mouse.just_pressed(MouseButton::Left) {
+            menu.swallow_click();
+        }
+        return;
+    }
+    if keys.just_pressed(KeyCode::Escape) {
+        menu.close();
+    }
     let Some(cursor) = window.cursor_position() else {
         // Nothing stays lit once the mouse leaves the window.
         if let Some(open) = menu.open.as_mut()
@@ -424,8 +460,39 @@ pub(super) fn handle_menu(
     }
 }
 
+fn entry_space(
+    menu: &GmMenu,
+    entry: &MenuEntry,
+    table: Option<&Table>,
+    width: f32,
+) -> (&'static str, f32) {
+    let key = if menu.floor_popup
+        && !matches!(entry.label.as_str(), "↑" | "↓")
+        && let Some(Command::SelectFloor(index)) = entry.command
+        && let Some(t) = table
+        && index == t.session.table_floor()
+    {
+        if t.session.curtain.is_closed() {
+            crate::tr!("Под шторкой", "Covered")
+        } else {
+            crate::tr!("На столе", "On table")
+        }
+    } else {
+        entry.key
+    };
+    let space = width
+        - if key.is_empty() {
+            0.
+        } else {
+            table_core::toolbar::label_width(key, 13.)
+        };
+    (key, space)
+}
+
 /// Draws the open menu over the GM window, again only when it changed.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn redraw_menu(
+    table: Option<Res<Table>>,
     mut commands: Commands,
     mut menu: ResMut<GmMenu>,
     old: Query<Entity, With<MenuPart>>,
@@ -483,14 +550,12 @@ pub(super) fn redraw_menu(
         } else {
             PAD
         };
+        let (key, space) =
+            entry_space(&menu, entry, table.as_deref(), layout.column_width - indent);
         let at = to_world(row_left + indent, middle);
         commands.spawn((
             MenuPart,
-            Text2d::new(if menu.floor_popup {
-                super::library_draw::fitted_label(&entry.label, layout.column_width - indent, size)
-            } else {
-                entry.label.clone()
-            }),
+            Text2d::new(super::library_draw::fitted_label(&entry.label, space, size)),
             ui_font(size),
             TextColor(color),
             Anchor::CENTER_LEFT,
@@ -517,11 +582,11 @@ pub(super) fn redraw_menu(
                 Transform::from_xyz(at.x, at.y, Z_MENU + 0.4),
             ));
         }
-        if !entry.key.is_empty() {
+        if !key.is_empty() {
             let at = to_world(row_left + layout.column_width - PAD, middle);
             commands.spawn((
                 MenuPart,
-                Text2d::new(entry.key),
+                Text2d::new(key),
                 ui_font(13.0),
                 TextColor(KEY),
                 Anchor::CENTER_RIGHT,

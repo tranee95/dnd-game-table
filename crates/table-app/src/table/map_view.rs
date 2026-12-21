@@ -179,7 +179,11 @@ pub(super) fn drag_table_frame(
         state.table_drag = None;
         return;
     };
-    if !window.focused || !gm_view.table_frame || menu.is_open() || (!held && !pressed && !released)
+    if !window.focused
+        || !gm_view.table_frame
+        || table.session.scene.active_floor() != table.session.table_floor()
+        || menu.is_open()
+        || (!held && !pressed && !released)
     {
         state.table_drag = None;
         return;
@@ -282,7 +286,7 @@ pub(super) fn zoom_and_drag(
         state.drag_from = Some(cursor);
         menu.swallow_click();
     }
-    if notches == 0.0 || !over_map || menu.is_open() {
+    if notches == 0.0 || !over_map || menu.blocks_mouse() {
         return;
     }
     if alt {
@@ -343,7 +347,7 @@ pub(super) fn redraw_gm_map(
         gm_view.zoom,
         gm_view.layers,
         gm_view.grid,
-        gm_view.table_frame,
+        gm_view.table_frame && table.session.scene.active_floor() == table.session.table_floor(),
         pack.is_some()
     );
     let frame_changed = redraw.0.viewport && gm_view.table_frame;
@@ -767,7 +771,7 @@ pub(super) fn redraw_gm_map(
         }
     }
     // What the table shows: a gold dashed frame, named in its corner.
-    if gm_view.table_frame {
+    if gm_view.table_frame && table.session.scene.active_floor() == table.session.table_floor() {
         let frame = table
             .session
             .viewport

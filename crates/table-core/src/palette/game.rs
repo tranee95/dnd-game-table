@@ -142,7 +142,7 @@ impl PaletteLayout {
         clippy::cast_sign_loss,
         clippy::cast_precision_loss
     )]
-    fn rows(
+    pub(super) fn rows(
         &mut self,
         start: f32,
         end: f32,
@@ -314,11 +314,23 @@ impl PaletteLayout {
     }
 
     #[must_use]
-    pub fn with_game(mut self, s: &Session, panel: Rect, offset: usize) -> Self {
+    pub fn with_game(self, s: &Session, panel: Rect, offset: usize) -> Self {
+        self.with_game_pack(s, panel, offset, None)
+    }
+
+    #[must_use]
+    pub fn with_game_pack(
+        mut self,
+        s: &Session,
+        panel: Rect,
+        offset: usize,
+        pack: Option<&crate::pack::TexturePack>,
+    ) -> Self {
         let y = self.tabs[0].y;
         let bottom = panel.y + panel.h - PAD;
         self.hide_materials = !super::building::shows_materials(&s.tools);
         match s.tools.tool() {
+            ToolKind::Select => self.quick(s, panel, offset, pack),
             ToolKind::Fog => self.fog_rows(s, panel, offset),
             ToolKind::Light | ToolKind::Effects => self.effect_rows(s, bottom, offset),
             ToolKind::Spells if s.tools.on_map => {

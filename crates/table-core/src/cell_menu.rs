@@ -20,6 +20,7 @@ pub enum Thing {
     Door,
     /// The cell's own texture: floor, wall or emptiness.
     Ground,
+    Textures,
     /// The cell's own painted light level.
     Zone,
 }
@@ -27,6 +28,7 @@ pub enum Thing {
 /// What the menu needs to know about the clicked cell besides the scene.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Here {
+    pub active: Option<crate::tools::ToolKind>,
     /// Name of the prop standing in the cell.
     pub prop_name: Option<String>,
     /// Name of a spell covering the cell.
@@ -74,6 +76,30 @@ pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
     } else {
         Thing::Ground
     });
+    if let Some(tool) = here.active {
+        use crate::tools::ToolKind as T;
+        things.sort_by_key(|thing| {
+            let group = match thing {
+                Thing::Prop => T::Props,
+                Thing::Light | Thing::Zone => T::Light,
+                Thing::Effect(id)
+                    if scene
+                        .effects()
+                        .iter()
+                        .any(|e| e.id == *id && e.kind.light(cell).is_some()) =>
+                {
+                    T::Light
+                }
+                Thing::Effect(_) => T::Effects,
+                Thing::Cast(_) | Thing::Spell => T::Spells,
+                Thing::Door => T::Doors,
+                Thing::Ground if kind == CellKind::Wall => T::Walls,
+                Thing::Ground | Thing::Textures => T::Terrain,
+                Thing::Note => return true,
+            };
+            tool != group
+        });
+    }
     things
 }
 
@@ -374,6 +400,7 @@ pub fn balcony_menu(scene: &Scene, cell: CellPos, side: Option<GateSide>) -> Vec
 
 /// The actions on one thing in the cell.
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Vec<MenuEntry> {
     let mut menu = vec![title(&name(scene, cell, thing, here))];
     match thing {
@@ -395,7 +422,7 @@ pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Ve
                 Command::Game(A::Move(id)),
             ));
             menu.push(item(
-                crate::tr!("Убрать", "Remove"),
+                crate::tr_format!("Убрать: {}", "Remove: {}", name(scene, cell, thing, here)),
                 Command::Game(A::Remove(id)),
             ));
         }
@@ -467,6 +494,14 @@ pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Ve
             }
             ground_actions(&mut menu, scene, cell, here);
         }
+        Thing::Textures => {
+            if let Some(at) = scene.cell(cell) {
+                for (i, look) in (0..=u8::MAX).zip(&here.looks) {
+                    let mark = if i == at.look { "•" } else { " " };
+                    menu.push(item(format!("{mark} {look}"), Command::SetLookAt(cell, i)));
+                }
+            }
+        }
         Thing::Ground => ground_actions(&mut menu, scene, cell, here),
     }
     menu
@@ -484,13 +519,10 @@ fn ground_actions(menu: &mut Vec<MenuEntry>, scene: &Scene, cell: CellPos, here:
         ));
     }
     if here.looks.len() > 1 {
-        for (i, look) in (0..=u8::MAX).zip(&here.looks) {
-            let mark = if i == at.look { "•" } else { " " };
-            menu.push(item(
-                crate::tr_format!("{mark} Текстура: {look}", "{mark} Texture: {look}"),
-                Command::SetLookAt(cell, i),
-            ));
-        }
+        menu.push(item(
+            name(scene, cell, Thing::Textures, here),
+            Command::MenuFor(cell, Thing::Textures),
+        ));
     }
     if scene.note_at(cell).is_none() {
         menu.push(item(
@@ -526,6 +558,11 @@ fn light_at(scene: &Scene, cell: CellPos) -> bool {
 /// How the menu calls the thing: its kind and, where it has one, its name.
 fn name(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> String {
     match thing {
+        Thing::Textures => crate::tr!(
+            "Изменить текстуру этой клетки…",
+            "Change this cell’s texture…"
+        )
+        .into(),
         Thing::Prop => match &here.prop_name {
             Some(prop) => crate::tr_format!("Предмет «{prop}»", "Prop “{prop}”"),
             None => crate::tr!("Предмет", "Prop").to_owned(),
@@ -650,7 +687,7 @@ mod tests {
         assert!(entries[0].label.contains("Пол"), "{:?}", entries[0]);
         let got = commands(&entries);
         assert!(got.contains(&Command::AddNoteAt(EMPTY)));
-        assert!(got.contains(&Command::SetLookAt(EMPTY, 1)));
+        assert!(got.contains(&Command::MenuFor(EMPTY, Thing::Textures)));
         assert!(got.contains(&Command::EraseCellAt(EMPTY)));
         for gone in [
             Command::ToggleCurtain,
@@ -669,7 +706,7 @@ mod tests {
     fn the_cell_texture_in_use_is_marked() {
         let scene = demo_tavern();
         let look = scene.cell(EMPTY).unwrap().look;
-        let entries = context_menu(&scene, Some(EMPTY), &here());
+        let entries = thing_menu(&scene, EMPTY, Thing::Textures, &here());
         assert!(label_of(&entries, Command::SetLookAt(EMPTY, look)).starts_with('•'));
         let other = 1 - look.min(1);
         assert!(!label_of(&entries, Command::SetLookAt(EMPTY, other)).starts_with('•'));

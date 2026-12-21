@@ -112,7 +112,7 @@ pub(super) fn update_gm_status(
         )
     };
     // A narrow window drops the less needed parts instead of running past its edge.
-    let right = bar.w;
+    let right = table_core::layout::undo_button(window.width(), window.height()).x;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let fits = ((right - 24.0) / (GM_STATUS_FONT * 0.65)).max(1.0) as usize;
     // Shown in this order; dropped in `drop_order` first.

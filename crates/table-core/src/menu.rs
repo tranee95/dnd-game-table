@@ -558,6 +558,9 @@ impl MenuLayout {
             column_width,
             per_column: rows.min(fit).max(1),
         };
+        #[allow(clippy::cast_precision_loss)]
+        let columns = layout.columns() as f32;
+        layout.column_width = column_width.min(window_width / columns);
         layout.left = x.min(window_width - layout.width()).max(0.0);
         layout.top = y.min(window_height - layout.height()).max(0.0);
         layout

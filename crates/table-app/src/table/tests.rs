@@ -521,7 +521,7 @@ fn the_table_label_and_minimap_move_the_same_player_viewport() {
     let window_ref = world.get::<Window>(window).unwrap();
     let (cell, left, top) = super::gm_map_view(window_ref, gm).fit(grid);
     let side = super::editor_layout(window_ref).side.unwrap();
-    let mini = PaletteLayout::place(side, &[], 0, 0).minimap;
+    let mini = PaletteLayout::place(side, &[], 0, 0).overview();
     let (mini_cell, mini_left, mini_top) = minimap_fit(mini, grid.cols(), grid.rows());
 
     let set_cursor = |app: &mut App, cursor| {
@@ -2712,8 +2712,9 @@ fn minimap_reuses_pixels_for_ambient_light_and_fog() {
     let id = app
         .world()
         .resource::<Assets<Image>>()
-        .ids()
-        .next()
+        .iter()
+        .find(|(_, i)| i.texture_descriptor.label == Some("dnd_scene_preview"))
+        .map(|(id, _)| id)
         .unwrap();
     app.world_mut()
         .resource_mut::<Assets<Image>>()

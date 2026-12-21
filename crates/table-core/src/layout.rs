@@ -47,7 +47,17 @@ pub fn floor_command_at(width: f32, height: f32, x: f32, y: f32) -> Option<crate
         .map(|(command, _)| command)
 }
 
-/// A shortcut to the current palette's search field, also usable from the keyboard focus dock.
+#[must_use]
+pub fn undo_button(width: f32, height: f32) -> Rect {
+    Rect {
+        x: (width - 116.).max(0.),
+        y: height - STATUS_HEIGHT + 3.,
+        w: 108.,
+        h: 26.,
+    }
+}
+
+/// Opens global tool and catalog search, even when the current section has no tiles.
 #[must_use]
 pub fn palette_search(width: f32) -> Option<Rect> {
     (width >= SIDE_WIDTH + MIN_MAP_WIDTH).then_some(Rect {

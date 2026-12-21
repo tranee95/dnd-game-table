@@ -14,6 +14,7 @@ use table_core::files::atomic_write;
 use table_core::grid::CellPos;
 use table_core::menu::{Command, MenuInfo};
 use table_core::palette::building::shows_materials;
+use table_core::palette::mini::{MiniState, MiniView};
 use table_core::palette::{
     CHIP_FONT, COLUMNS, FAVORITES_FILE, Filter, HOTKEYS, PAD, PaletteItem, PaletteLayout, PanelHit,
     Picture, RECENT_MAX, TAB_FONT, Tab, caption, chips, favorites_from_text, favorites_to_text,
@@ -116,6 +117,8 @@ pub(super) struct GmPanel {
     wheel_rest: f32,
     /// The minimap's picture and the scene it shows.
     minimap: Option<Handle<Image>>,
+    fog_mask: Option<Handle<Image>>,
+    pub(super) mini: MiniState,
     minimap_scene: Option<Scene>,
     /// What the drawing shows.
     drawn_for: Option<String>,
@@ -219,7 +222,12 @@ fn panel_layout(
         &table.session,
         pack.and_then(|p| p.def.props.get(table.session.prop)),
     )
-    .with_game(&table.session, side, panel.list_offset)
+    .with_game_pack(
+        &table.session,
+        side,
+        panel.list_offset,
+        pack.map(|p| &p.def),
+    )
 }
 
 fn favorites_path(library: Option<&Library>) -> Option<std::path::PathBuf> {
@@ -341,7 +349,7 @@ pub(super) fn handle_panel(
             open_tab(&mut panel, Tab::Walls, WallPalette::Standard);
         }
     }
-    if !shows_materials(&info.tools) {
+    if menu.searching() || !shows_materials(&info.tools) {
         panel.typing = false;
     }
     let dock_open = library.as_ref().is_some_and(|l| super::dock_open(l));
@@ -393,7 +401,8 @@ pub(super) fn handle_panel(
         }
     }
     let grid = table.session.scene.grid();
-    let projection @ (cell_px, left, top) = minimap_fit(layout.minimap, grid.cols(), grid.rows());
+    let projection @ (cell_px, left, top) =
+        minimap_fit(layout.overview(), grid.cols(), grid.rows());
     // A drag on the minimap goes on while its button is held, wherever the mouse is.
     if let Some(drag) = panel.drag {
         let held = match drag {
@@ -418,8 +427,13 @@ pub(super) fn handle_panel(
                     }
                 }
                 MinimapDrag::Gm => {
-                    let (fx, fy) =
-                        minimap_point(layout.minimap, grid.cols(), grid.rows(), cursor.x, cursor.y);
+                    let (fx, fy) = minimap_point(
+                        layout.overview(),
+                        grid.cols(),
+                        grid.rows(),
+                        cursor.x,
+                        cursor.y,
+                    );
                     let view = gm_map_view(window, &gm_view);
                     let zoom = gm_view.zoom.centered(view, grid, fx, fy);
                     if zoom != gm_view.zoom {
@@ -440,18 +454,6 @@ pub(super) fn handle_panel(
         }
         return;
     };
-    if mouse.just_pressed(MouseButton::Left)
-        && !menu.blocks_mouse()
-        && !layout.hide_materials
-        && table_core::layout::palette_search(window.width())
-            .is_some_and(|r| r.contains(cursor.x, cursor.y))
-    {
-        panel.typing = true;
-        panel.first_row = 0;
-        panel.filter = Filter::All;
-        menu.swallow_click();
-        return;
-    }
     let over = side.contains(cursor.x, cursor.y);
     if !over {
         // The wheel over the map is the map's.
@@ -506,7 +508,9 @@ pub(super) fn handle_panel(
                     }
                 }
             }
-            Some(PanelHit::Minimap) => panel.drag = Some(MinimapDrag::Gm),
+            Some(PanelHit::Minimap) if panel.mini.view != MiniView::Players => {
+                panel.drag = Some(MinimapDrag::Gm);
+            }
             _ => {}
         }
         return;
@@ -516,6 +520,16 @@ pub(super) fn handle_panel(
     }
     panel.typing = hover == Some(PanelHit::Search);
     match hover {
+        Some(hit @ (PanelHit::Lock | PanelHit::Players | PanelHit::Compare)) => {
+            panel.drag = None;
+            panel.mini.toggle(hit);
+            menu.swallow_click();
+        }
+        Some(PanelHit::TableLarger | PanelHit::TableSmaller | PanelHit::Minimap)
+            if !panel.mini.can_move_table() =>
+        {
+            menu.swallow_click();
+        }
         Some(hit @ (PanelHit::TableLarger | PanelHit::TableSmaller)) => {
             if let Some(command) = hit.calibration_command() {
                 apply(&mut table, pack, command);
@@ -525,9 +539,14 @@ pub(super) fn handle_panel(
             let mut viewport = table.session.viewport;
             let frame = viewport.shown(grid).projected(projection);
             let point = ((cursor.x - left) / cell_px, (cursor.y - top) / cell_px);
-            if !gm_view.table_frame || !frame.contains(cursor.x, cursor.y) {
-                let (fx, fy) =
-                    minimap_point(layout.minimap, grid.cols(), grid.rows(), cursor.x, cursor.y);
+            if !frame.contains(cursor.x, cursor.y) {
+                let (fx, fy) = minimap_point(
+                    layout.overview(),
+                    grid.cols(),
+                    grid.rows(),
+                    cursor.x,
+                    cursor.y,
+                );
                 #[allow(
                     clippy::cast_possible_truncation,
                     clippy::cast_sign_loss,
@@ -780,6 +799,37 @@ fn tooltip(
             panel.visible_recent(all).nth(i)?.name.clone(),
             layout.recent(i)?,
         )),
+        hit @ (PanelHit::Lock | PanelHit::Players | PanelHit::Compare) => {
+            let rect = layout
+                .mini_buttons()
+                .into_iter()
+                .find(|(h, _)| *h == hit)?
+                .1;
+            let description = match hit {
+                PanelHit::Lock => crate::tr!(
+                    "Блокировать сдвиг и масштаб стола на мини-карте",
+                    "Lock table movement and scale on this panel"
+                ),
+                PanelHit::Players => crate::tr!(
+                    "Переключить обзор и вид игроков",
+                    "Switch overview and player view"
+                ),
+                _ => crate::tr!(
+                    "Сравнить обзор с экраном игроков",
+                    "Compare overview with player display"
+                ),
+            };
+            Some((description.into(), rect))
+        }
+        PanelHit::Minimap if panel.mini.view == MiniView::Players => None,
+        PanelHit::Minimap if panel.mini.locked => Some((
+            crate::tr!(
+                "Стол заблокирован · ПКМ — камера мастера",
+                "Table locked · right drag moves GM"
+            )
+            .into(),
+            layout.minimap,
+        )),
         PanelHit::Minimap => Some((
             crate::tr!(
                 "ЛКМ — перейти или потянуть рамку стола\nПКМ — двигать вид ведущего",
@@ -819,6 +869,7 @@ fn tooltip(
 /// Draws the panel again when anything it shows changed.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn redraw_panel(
+    player: Option<Res<super::window::PlayerFrame>>,
     mut commands: Commands,
     table: Res<Table>,
     gm_view: Res<GmView>,
@@ -836,19 +887,31 @@ pub(super) fn redraw_panel(
     let pack_changed = pack.as_ref().is_some_and(Res::is_changed);
     let pack = pack.as_deref();
     let art = art.as_deref();
+    let shown_floor = table.session.table_floor();
+    let world = table.session.scene.at_floor(shown_floor);
+    let cached = panel.minimap_scene.as_ref();
     let new_picture = pack_changed
-        || panel
-            .minimap_scene
-            .as_ref()
-            .is_none_or(|old| table.is_changed() && !old.same_minimap(&table.session.scene));
+        || cached.is_none_or(|previous| table.is_changed() && !previous.same_minimap(&world));
+    let fog_changed = new_picture
+        || cached.is_none_or(|previous| table.is_changed() && previous.fog() != world.fog());
     if new_picture {
-        let image = make_minimap(&table.session.scene, pack);
+        let image = make_minimap(&world, pack);
         if let Some(handle) = &panel.minimap {
             let _ = images.insert(handle, image);
         } else {
             panel.minimap = Some(images.add(image));
         }
-        panel.minimap_scene = Some(table.session.scene.clone());
+    }
+    if fog_changed {
+        let mut image =
+            super::library_draw::preview_image(table_core::palette::mini::fog_mask(&world));
+        image.texture_descriptor.label = Some("dnd_minimap_fog");
+        if let Some(handle) = &panel.fog_mask {
+            let _ = images.insert(handle, image);
+        } else {
+            panel.fog_mask = Some(images.add(image));
+        }
+        panel.minimap_scene = Some(world.into_owned());
     }
     let Some(side) = editor_layout(window).side else {
         if panel.drawn_for.take().is_some() {
@@ -864,8 +927,16 @@ pub(super) fn redraw_panel(
     let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let shown_cells = table.session.viewport.shown(grid);
+    let mini_state = (
+        panel.mini,
+        table.session.viewport.turn(),
+        table.session.viewport.screen(),
+        table.session.scene.active_floor(),
+        shown_floor,
+        table.session.curtain.is_closed(),
+    );
     let key = format!(
-        "{}x{} {:?} {:?} {:?} {:?} {} {} {:?} {:?} {:?} {:?} {:?} {:?} {} {} {}",
+        "{mini_state:?} {}x{} {:?} {:?} {:?} {:?} {} {} {:?} {:?} {:?} {:?} {:?} {:?} {} {} {}",
         window.width(),
         window.height(),
         layout.settings,
@@ -922,45 +993,169 @@ pub(super) fn redraw_panel(
     rect(&mut commands, side, PANEL_BACK, Z_PANEL);
     rect(&mut commands, Rect { w: 1.0, ..side }, EDGE, Z_PANEL + 0.05);
 
-    // The minimap: the whole scene, the GM window's part in white, the table's in gold.
     let mini = layout.minimap;
     rect(&mut commands, mini, MINIMAP_BACK, Z_PANEL + 0.05);
-    let (cell, left, top) = minimap_fit(mini, grid.cols(), grid.rows());
-    #[allow(clippy::cast_precision_loss)]
-    let (map_w, map_h) = (grid.cols() as f32 * cell, grid.rows() as f32 * cell);
-    if let Some(image) = panel.minimap.clone() {
-        let at = to_world(left + map_w / 2.0, top + map_h / 2.0);
+    let image_at = |commands: &mut Commands, image: Handle<Image>, r: Rect, z: f32| {
+        let at = to_world(r.x + r.w / 2., r.y + r.h / 2.);
         commands.spawn((
             PanelPart,
             Sprite {
                 image,
-                custom_size: Some(Vec2::new(map_w, map_h)),
+                custom_size: Some(Vec2::new(r.w, r.h)),
                 ..default()
             },
-            Transform::from_xyz(at.x, at.y, Z_PANEL + 0.1),
+            Transform::from_xyz(at.x, at.y, z),
         ));
-    }
-    let (x0, y0, x1, y1) = view.visible(grid);
-    let gm = Rect {
-        x: left + x0 * cell,
-        y: top + y0 * cell,
-        w: (x1 - x0) * cell,
-        h: (y1 - y0) * cell,
     };
-    for r in frame(grown(gm, 1.0), 4.0) {
-        rect(&mut commands, r, GM_FRAME_OUTLINE, Z_PANEL + 0.15);
-    }
-    for r in frame(gm, 2.0) {
-        rect(&mut commands, r, GM_FRAME, Z_PANEL + 0.16);
-    }
-    if gm_view.table_frame {
-        let t = shown_cells.projected((cell, left, top));
-        for r in dashed(t, 2.0, 6.0, 4.0) {
+    let same = shown_floor == table.session.scene.active_floor();
+    if panel.mini.view != MiniView::Players {
+        let (cell, left, top) = minimap_fit(layout.overview(), grid.cols(), grid.rows());
+        #[allow(clippy::cast_precision_loss)]
+        let picture = Rect {
+            x: left,
+            y: top,
+            w: grid.cols() as f32 * cell,
+            h: grid.rows() as f32 * cell,
+        };
+        if let Some(image) = panel.minimap.clone() {
+            image_at(&mut commands, image, picture, Z_PANEL + 0.1);
+        }
+        if let Some(mask) = panel.fog_mask.clone() {
+            image_at(&mut commands, mask, picture, Z_PANEL + 0.12);
+        }
+        if same {
+            let (x0, y0, x1, y1) = view.visible(grid);
+            let gm = Rect {
+                x: left + x0 * cell,
+                y: top + y0 * cell,
+                w: (x1 - x0) * cell,
+                h: (y1 - y0) * cell,
+            };
+            for r in frame(grown(gm, 1.), 4.) {
+                rect(&mut commands, r, GM_FRAME_OUTLINE, Z_PANEL + 0.15);
+            }
+            for r in frame(gm, 2.) {
+                rect(&mut commands, r, GM_FRAME, Z_PANEL + 0.16);
+            }
+        }
+        let tabletop = shown_cells.projected((cell, left, top));
+        for r in dashed(tabletop, 2., 6., 4.) {
             rect(&mut commands, r, TABLE_FRAME, Z_PANEL + 0.17);
         }
+        let turn = table.session.viewport.turn();
+        let (x, y) = table_core::palette::mini::direction(tabletop, turn);
+        // Rasterize the triangle in logical pixels so it works without symbol fonts.
+        for n in 0_u8..7 {
+            let d = f32::from(n);
+            let w = 13. - d * 2.;
+            let marker = match turn {
+                0 => Rect {
+                    x: x - w / 2.,
+                    y: y + 5. - d,
+                    w,
+                    h: 1.2,
+                },
+                1 => Rect {
+                    x: x + 5. - d,
+                    y: y - w / 2.,
+                    w: 1.2,
+                    h: w,
+                },
+                2 => Rect {
+                    x: x - w / 2.,
+                    y: y - 5. + d,
+                    w,
+                    h: 1.2,
+                },
+                _ => Rect {
+                    x: x - 5. + d,
+                    y: y - w / 2.,
+                    w: 1.2,
+                    h: w,
+                },
+            };
+            rect(&mut commands, marker, TABLE_FRAME, Z_PANEL + 0.2);
+        }
+    }
+    if panel.mini.view != MiniView::Overview
+        && let Some(source) = player
+    {
+        let area = if panel.mini.view == MiniView::Compare {
+            layout.comparison()
+        } else {
+            layout.overview()
+        };
+        let screen = table.session.viewport.screen();
+        let (px, x, y) = minimap_fit(area, screen.width_px, screen.height_px);
+        #[allow(clippy::cast_precision_loss)]
+        let preview_bounds = Rect {
+            x,
+            y,
+            w: px * screen.width_px as f32,
+            h: px * screen.height_px as f32,
+        };
+        rect(&mut commands, grown(area, 2.), EDGE, Z_PANEL + 0.08);
+        rect(&mut commands, area, Color::BLACK, Z_PANEL + 0.09);
+        image_at(
+            &mut commands,
+            source.0.clone(),
+            preview_bounds,
+            Z_PANEL + 0.12,
+        );
+    }
+    for (hit, button) in layout.mini_buttons() {
+        let (name, on) = match hit {
+            PanelHit::Players => (
+                if panel.mini.view == MiniView::Players {
+                    crate::tr!("Обзор", "Overview")
+                } else {
+                    crate::tr!("Игроки", "Players")
+                },
+                panel.mini.view == MiniView::Players,
+            ),
+            PanelHit::Compare => (
+                crate::tr!("Рядом", "Compare"),
+                panel.mini.view == MiniView::Compare,
+            ),
+            _ => (crate::tr!("Замок", "Lock"), panel.mini.locked),
+        };
+        rect(
+            &mut commands,
+            button,
+            if on {
+                Color::srgb(0.46, 0.32, 0.11)
+            } else {
+                EDGE
+            },
+            Z_PANEL + 0.21,
+        );
+        text(
+            &mut commands,
+            name,
+            (button.x + button.w / 2., button.y + button.h / 2.),
+            12.,
+            if on || panel.hover == Some(hit) {
+                Color::WHITE
+            } else {
+                LABEL
+            },
+            Anchor::CENTER,
+        );
+    }
+    if mini.h >= 112. {
+        let px = table.session.viewport.calibration().cell_px();
+        let stats = crate::tr_format!("{px} пкс", "{px} px");
+        text(
+            &mut commands,
+            &stats,
+            (mini.x + mini.w - 35., mini.y + 98.),
+            11.,
+            DIM,
+            Anchor::CENTER,
+        );
     }
     for (hit, button) in layout.table_scale_buttons() {
-        rect(&mut commands, button, SCALE_BUTTON_BACK, Z_PANEL + 0.3);
+        rect(&mut commands, button, SCALE_BUTTON_BACK, Z_PANEL + 0.2);
         text(
             &mut commands,
             if hit == PanelHit::TableLarger {
@@ -970,7 +1165,13 @@ pub(super) fn redraw_panel(
             },
             (button.x + button.w / 2.0, button.y + button.h / 2.0),
             20.0,
-            if panel.hover == Some(hit) { LIT } else { LABEL },
+            if !panel.mini.can_move_table() {
+                DIM
+            } else if panel.hover == Some(hit) {
+                LIT
+            } else {
+                LABEL
+            },
             Anchor::CENTER,
         );
     }

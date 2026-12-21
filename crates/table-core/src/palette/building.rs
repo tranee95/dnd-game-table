@@ -22,7 +22,7 @@ pub struct Setting {
 #[must_use]
 pub fn shows_materials(tools: &ToolState) -> bool {
     !(tools.on_map
-        || tools.tool() == ToolKind::Fog
+        || matches!(tools.tool(), ToolKind::Fog | ToolKind::Select)
         || matches!(
             tools.mode(),
             Mode::TerrainErase

@@ -39,7 +39,18 @@ fn ui01_search_rotate_place_and_return_from_hand() {
     click(
         &mut app,
         window,
-        table_core::layout::palette_search(1280.).unwrap(),
+        PaletteLayout::place(
+            super::super::editor_layout(&Window {
+                resolution: (1280, 720).into(),
+                ..default()
+            })
+            .side
+            .unwrap(),
+            &[],
+            0,
+            0,
+        )
+        .search,
     );
     assert!(app.world().resource::<panel::GmPanel>().typing());
     for (code, text) in [
@@ -464,4 +475,177 @@ fn ui03_reselecting_a_directional_spell_resets_only_the_pending_aim() {
     click_xy(&mut app, window, 470., 360.);
     assert!(app.world().resource::<Table>().session.spells.is_empty());
     assert!(app.world().resource::<SpellAim>().origin.is_some());
+}
+
+#[test]
+fn ui04_global_search_from_fog_selects_a_prop_without_triggering_shortcuts() {
+    let (mut app, window) = editor();
+    app.world_mut().run_system_once(load_pack).unwrap();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    s.apply(None, Command::SetMode(Mode::FogRoom));
+    let original = s.scene.clone();
+    let table = s.viewport;
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ControlLeft);
+    press(&mut app, window, KeyCode::KeyK, "л");
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset(KeyCode::ControlLeft);
+    assert!(app.world().resource::<gm_menu::GmMenu>().searching());
+    for (key, text) in [
+        (KeyCode::Comma, "б"),
+        (KeyCode::KeyJ, "о"),
+        (KeyCode::KeyX, "ч"),
+        (KeyCode::KeyR, "к"),
+        (KeyCode::KeyF, "а"),
+    ] {
+        press(&mut app, window, key, text);
+    }
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.mode(),
+        Mode::FogRoom
+    );
+    press(&mut app, window, KeyCode::Enter, "");
+    let s = &app.world().resource::<Table>().session;
+    assert_eq!(s.tools.mode(), Mode::PropPlace);
+    assert_eq!(
+        app.world().resource::<Pack>().def.props[s.prop].id,
+        "barrel"
+    );
+    assert_eq!(s.rotation, Rotation::R0);
+    assert_eq!(s.scene, original);
+    assert_eq!(s.viewport, table);
+    click(
+        &mut app,
+        window,
+        table_core::layout::palette_search(1280.).unwrap(),
+    );
+    assert!(app.world().resource::<gm_menu::GmMenu>().searching());
+    press(&mut app, window, KeyCode::Escape, "");
+    assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.mode(),
+        Mode::PropPlace
+    );
+}
+
+#[test]
+fn ui04_locked_overview_passive_player_view_and_compare_do_not_edit_the_map() {
+    use table_core::palette::mini::MiniView;
+    let (mut app, window) = editor();
+    let side = super::super::editor_layout(app.world().get::<Window>(window).unwrap())
+        .side
+        .unwrap();
+    let layout = PaletteLayout::place(side, &[], 0, 0);
+    let [(_, players), (_, both), (_, lock)] = layout.mini_buttons();
+    let scale = layout.table_scale_buttons()[0].1;
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    s.viewport.set_screen(
+        ScreenSize {
+            width_px: 320,
+            height_px: 240,
+        },
+        s.scene.grid(),
+    );
+    s.apply(None, Command::SetMode(Mode::TerrainBrush));
+    let original = s.scene.clone();
+    let viewport = s.viewport;
+    click(&mut app, window, lock);
+    assert!(app.world().resource::<panel::GmPanel>().mini.locked);
+    click(&mut app, window, scale);
+    click(&mut app, window, layout.overview());
+    assert_eq!(app.world().resource::<Table>().session.viewport, viewport);
+    click(&mut app, window, lock);
+    click(&mut app, window, players);
+    click(&mut app, window, scale);
+    click(&mut app, window, layout.overview());
+    assert_eq!(app.world().resource::<Table>().session.viewport, viewport);
+    click(&mut app, window, both);
+    assert_eq!(
+        app.world().resource::<panel::GmPanel>().mini.view,
+        MiniView::Compare
+    );
+    click(&mut app, window, layout.comparison());
+    assert_eq!(app.world().resource::<Table>().session.scene, original);
+    click(&mut app, window, scale);
+    assert_eq!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .viewport
+            .calibration()
+            .cell_px(),
+        viewport.calibration().cell_px() + 16
+    );
+}
+
+#[test]
+fn ui04_lock_allows_gm_drag_and_global_calibration() {
+    let (mut app, window) = editor();
+    let side = super::super::editor_layout(app.world().get::<Window>(window).unwrap())
+        .side
+        .unwrap();
+    let layout = PaletteLayout::place(side, &[], 0, 0);
+    click(&mut app, window, layout.mini_buttons()[2].1);
+    let before = app.world().resource::<Table>().session.viewport;
+    app.world_mut().resource_mut::<GmView>().zoom.zoom = 3.;
+    let first = app.world().resource::<GmView>().zoom;
+    let r = layout.overview();
+    app.world_mut()
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(r.x + 10., r.y + r.h * 0.75)));
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .clear_just_pressed(MouseButton::Right);
+    app.update();
+    app.world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .reset(MouseButton::Right);
+    assert_ne!(app.world().resource::<GmView>().zoom, first);
+    assert_eq!(app.world().resource::<Table>().session.viewport, before);
+    press(&mut app, window, KeyCode::Equal, "+");
+    assert_eq!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .viewport
+            .calibration()
+            .cell_px(),
+        before.calibration().cell_px() + 16
+    );
+}
+
+#[test]
+fn ui04_notes_switch_scope_and_center_without_sending_the_floor() {
+    let (mut app, window) = editor();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    let first = s.table_floor();
+    s.try_insert_floor("Подвал", false, |_| Ok::<_, ()>(()))
+        .unwrap();
+    let cellar = s.scene.active_floor();
+    let cell = CellPos::new(7, 7);
+    s.scene.add_note(cell, "Узор мёда").unwrap();
+    s.select_floor(first);
+    app.world_mut()
+        .resource_scope(|world, mut menu: Mut<gm_menu::GmMenu>| {
+            menu.start_search(
+                table_core::search::Scope::Floor,
+                world.resource::<Table>(),
+                None,
+                world.get::<Window>(window).unwrap(),
+            );
+        });
+    press(&mut app, window, KeyCode::Tab, "");
+    press(&mut app, window, KeyCode::KeyH, "h8 меда");
+    press(&mut app, window, KeyCode::Enter, "");
+    let s = &app.world().resource::<Table>().session;
+    assert_eq!(s.scene.active_floor(), cellar);
+    assert_eq!(s.table_floor(), first);
+    assert!(s.view_wants.contains(&Command::CenterGmOn(cell)));
 }

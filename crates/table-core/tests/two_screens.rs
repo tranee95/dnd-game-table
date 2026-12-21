@@ -130,3 +130,35 @@ fn ui04_white_and_gold_frame_directions_follow_quarter_turns() {
         [(50., 20.), (10., 45.), (50., 70.), (90., 45.)]
     );
 }
+
+#[test]
+fn ui04_context_prioritizes_active_layer_even_with_stacked_effects() {
+    use table_core::{
+        cell_menu::{Thing, things_at},
+        effects::EffectKind,
+        tools::ToolKind,
+    };
+    let mut s = game();
+    let p = CellPos::new(8, 7);
+    let lamp = s.scene.add_effect(EffectKind::Lamp, p).unwrap();
+    let smoke = s.scene.add_effect(EffectKind::Smoke, p).unwrap();
+    for (tool, id) in [(ToolKind::Light, lamp), (ToolKind::Effects, smoke)] {
+        let here = Here {
+            active: Some(tool),
+            ..Here::default()
+        };
+        assert_eq!(things_at(&s.scene, p, &here)[0], Thing::Effect(id));
+    }
+}
+#[test]
+fn ui04_legend_mask_is_transparent_over_revealed_cells_only() {
+    let mut s = game();
+    s.apply(None, Command::HideAll);
+    let grid = s.scene.grid();
+    s.scene
+        .fog_mut()
+        .set_revealed(grid, CellPos::new(0, 0), true);
+    let mask = table_core::palette::mini::fog_mask(&s.scene);
+    assert_eq!(mask.pixels[3], 0);
+    assert!(mask.pixels.last().unwrap() > &0);
+}

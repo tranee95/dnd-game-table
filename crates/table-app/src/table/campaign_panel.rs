@@ -168,6 +168,7 @@ fn clear_search(panel: &mut ScenePanel) {
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn input(
+    shortcuts: Res<ButtonInput<KeyCode>>,
     mut library: ResMut<Library>,
     mut screen: ResMut<Screen>,
     mut table: Option<ResMut<Table>>,
@@ -206,6 +207,32 @@ pub(super) fn input(
         library.scene_panel.selection.selected().is_some(),
     );
     let cursor = window.cursor_position();
+    if live
+        && opened
+        && window.focused
+        && !screen.is_changed()
+        && super::input::ctrl_active(&shortcuts)
+        && shortcuts.just_pressed(KeyCode::KeyK)
+        && library.dialog.is_none()
+        && !library
+            .audio_panel
+            .as_ref()
+            .is_some_and(super::audio::Panel::importing)
+        && !library
+            .handouts
+            .panel
+            .as_ref()
+            .is_some_and(super::handouts::Panel::importing)
+    {
+        if tab == Tab::Audio {
+            audio_preview.stop();
+        }
+        switch(&mut library, None, true);
+        library.scene_panel.input = FrameInput::EditorTools;
+        keys.clear();
+        wheel.clear();
+        return;
+    }
     if live
         && opened
         && !screen.is_changed()

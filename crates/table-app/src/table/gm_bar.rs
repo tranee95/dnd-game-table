@@ -53,6 +53,7 @@ const EYE_ICON_PX: f32 = 18.0;
 const ICON_RENDER: u32 = 64;
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Hover {
+    Undo,
     Back,
     Floor(Command),
     Title(usize),
@@ -211,6 +212,11 @@ pub(super) fn handle_bar(
         table_core::layout::floor_command_at(window.width(), window.height(), cursor.x, cursor.y)
             .map(Hover::Floor)
     });
+    let hover = hover.or_else(|| {
+        table_core::layout::undo_button(window.width(), window.height())
+            .contains(cursor.x, cursor.y)
+            .then_some(Hover::Undo)
+    });
     if hover != bar.hover {
         bar.hover = hover;
     }
@@ -219,6 +225,12 @@ pub(super) fn handle_bar(
         return;
     }
     match hover {
+        Some(Hover::Undo) => {
+            if table.session.can_undo() {
+                apply(&mut table, pack.as_deref(), Command::Undo);
+            }
+            menu.swallow_click();
+        }
         Some(Hover::Wall(_, action)) => {
             apply(&mut table, pack.as_deref(), Command::Construction(action));
             menu.swallow_click();
@@ -235,6 +247,12 @@ pub(super) fn handle_bar(
             apply(&mut table, pack.as_deref(), back_button(&info).command);
             menu.swallow_click();
         }
+        Some(Hover::Title(3)) => menu.start_search(
+            table_core::search::Scope::Floor,
+            &table,
+            pack.as_deref(),
+            window,
+        ),
         Some(Hover::Title(i)) => {
             let all = menu_bar(&table.session.scene, &info);
             if let Some(list) = all.into_iter().nth(i) {
@@ -334,7 +352,30 @@ pub(super) fn redraw_bar(
     };
     let title = super::library_draw::fitted_label(gm, 118., 13.);
     let floor_button = crate::tr_format!("Этаж · {title} ▴", "Floor · {title} ▴");
-    let room = right - eye.x - eye.w - 16.;
+    let available = right - eye.x - eye.w - 16.;
+    let can_undo = table.session.can_undo();
+    let viewport = table.session.viewport;
+    let frame = viewport.shown(scene.grid());
+    let angle = u16::from(viewport.turn()) * 90;
+    let ambient = match scene.ambient {
+        table_core::light::LightLevel::Bright => crate::tr!("День", "Day"),
+        table_core::light::LightLevel::Dim => crate::tr!("Сумерки", "Dusk"),
+        table_core::light::LightLevel::Dark => crate::tr!("Тьма", "Dark"),
+    };
+    let stats = if available > if same { 215. } else { 360. } {
+        crate::tr_format!(
+            "Свет · {ambient}      Кадр {} × {}    {angle}°",
+            "Light · {ambient}      Frame {} × {}    {angle}°",
+            frame.cols,
+            frame.rows
+        )
+    } else if available > if same { 126. } else { 244. } {
+        format!("{ambient}   {}×{}  {angle}°", frame.cols, frame.rows)
+    } else {
+        String::new()
+    };
+    let room = available - label_width(&stats, 13.);
+
     let prefix = if info.curtain {
         crate::tr!("Под шторкой", "Covered")
     } else {
@@ -433,7 +474,7 @@ pub(super) fn redraw_bar(
         window.width() as u32,
         window.height() as u32,
         format!(
-            "{buttons:?}{controls:?}{:?}{}{:?}{line}{floor_line}{full_floors}{same}{contour_hint}{hint}",
+            "{buttons:?}{controls:?}{:?}{}{:?}{line}{floor_line}{full_floors}{stats}{can_undo}{same}{contour_hint}{hint}",
             bar.hover, table.session.look, table.session.paint
         ),
     );
@@ -617,14 +658,12 @@ pub(super) fn redraw_bar(
     // The scene and its size at the menu bar's right end, if there is room.
     let last = menus.rect(titles.len());
     let mut right_edge = window.width();
-    if table_core::palette::building::shows_materials(&info.tools)
-        && let Some(search) = table_core::layout::palette_search(window.width())
-    {
+    if let Some(search) = table_core::layout::palette_search(window.width()) {
         right_edge = search.x;
         rect(&mut commands, search, BUTTON, Z_BAR + 0.1);
         text(
             &mut commands,
-            crate::tr!("Поиск в палитре…", "Search palette…"),
+            crate::tr!("Поиск    Ctrl+K", "Search    Ctrl+K"),
             search.x + 12.,
             search.y + search.h / 2.,
             13.,
@@ -696,6 +735,37 @@ pub(super) fn redraw_bar(
         };
         icon(&mut commands, picture, at.x, at.y, EYE_ICON_PX, ICON_INK);
     }
+    if !stats.is_empty() {
+        text(
+            &mut commands,
+            &stats,
+            right - 10.,
+            eye.y + eye.h / 2.,
+            13.,
+            LABEL,
+            Anchor::CENTER_RIGHT,
+        );
+    }
+    let undo = table_core::layout::undo_button(window.width(), window.height());
+    rect(
+        &mut commands,
+        undo,
+        if can_undo && bar.hover == Some(Hover::Undo) {
+            BUTTON_HOVER
+        } else {
+            BUTTON
+        },
+        Z_BAR + 0.1,
+    );
+    text(
+        &mut commands,
+        crate::tr!("Отмена Ctrl+Z", "Undo Ctrl+Z"),
+        undo.x + undo.w / 2.,
+        undo.y + undo.h / 2.,
+        12.,
+        if can_undo { LABEL } else { KEY },
+        Anchor::CENTER,
+    );
     if !floor_line.is_empty() && room > 60. {
         text(
             &mut commands,
@@ -864,17 +934,19 @@ pub(super) fn redraw_bar(
                 .find(|(c, _)| *c == command)
                 .map(|(_, r)| {
                     (
-                        if command == Command::CycleFloor {
-                            full_floors.as_str()
-                        } else if command == Command::CycleFloorContours {
+                        if command == Command::CycleFloorContours {
                             contour_hint
                         } else {
-                            crate::tr!("Показать этаж на столе", "Show floor on table")
+                            full_floors.as_str()
                         },
                         r,
                     )
                 })
         }
+        Some(Hover::Undo) => Some((
+            crate::tr!("Отменить изменение · Ctrl+Z", "Undo edit · Ctrl+Z"),
+            undo,
+        )),
         Some(Hover::Back) => Some((way_back.hint.as_str(), menus.rect(0))),
         _ => None,
     };

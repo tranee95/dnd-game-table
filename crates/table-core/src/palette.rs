@@ -5,6 +5,8 @@
 
 pub mod building;
 pub mod game;
+pub mod mini;
+mod quick;
 use crate::edit::Paint;
 use crate::effects::EffectKind;
 use crate::grid::CellPos;
@@ -441,6 +443,9 @@ pub fn favorites_from_text(text: &str) -> Vec<String> {
 pub enum PanelHit {
     Setting(usize),
     Minimap,
+    Players,
+    Compare,
+    Lock,
     TableLarger,
     TableSmaller,
     Tab(Tab),
@@ -719,6 +724,7 @@ impl PaletteLayout {
         if let Some((hit, _)) = self
             .table_scale_buttons()
             .into_iter()
+            .chain(self.mini_buttons())
             .find(|(_, rect)| rect.contains(x, y))
         {
             return Some(hit);

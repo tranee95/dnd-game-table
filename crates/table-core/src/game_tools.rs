@@ -18,6 +18,9 @@ impl From<&PlacedSpell> for CastKey {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameAction {
+    Pick(crate::scene::ObjectId),
+    TurnSelectionLeft,
+    UndoPoint,
     FogHide(bool),
     AskFog(bool),
     Cancel,
@@ -71,6 +74,25 @@ impl Session {
     pub(crate) fn game_action(&mut self, action: GameAction) {
         use GameAction as A;
         match action {
+            A::Pick(id) => {
+                self.pick_object(id);
+            }
+            A::TurnSelectionLeft => {
+                self.turn_carried(false);
+            }
+            A::UndoPoint => {
+                if self.route_ends.pop().is_some() {
+                    let len = self.route_ends.last().copied().unwrap_or_default();
+                    self.route.truncate(len);
+                    self.measures.truncate(len);
+                    self.route_unreachable = None;
+                    if let Some(m) = self.measures.last().copied()
+                        && m.floor != self.scene.active_floor()
+                    {
+                        self.select_floor(m.floor);
+                    }
+                }
+            }
             A::FogHide(hide) => self.tools.fog_hide = hide,
             A::List(true) => self.tools.on_map = true,
             A::List(false) => {

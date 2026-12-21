@@ -6,6 +6,24 @@ use super::settings::{Displays, Settings};
 #[allow(clippy::wildcard_imports)]
 use super::*;
 
+/// Only this layer presents the finished player frame to the physical display.
+const PRESENT_LAYER: usize = 3;
+
+#[derive(Resource)]
+pub(super) struct PlayerFrame(pub Handle<Image>);
+
+fn player_texture(width: u32, height: u32) -> Image {
+    use bevy::render::render_resource::TextureFormat;
+    let mut image = Image::new_target_texture(
+        width,
+        height,
+        TextureFormat::Rgba8Unorm,
+        Some(TextureFormat::Rgba8UnormSrgb),
+    );
+    image.sampler = bevy::image::ImageSampler::nearest();
+    image
+}
+
 pub(super) fn setup_gm_window(mut commands: Commands) {
     commands.spawn((
         Camera2d,
@@ -62,10 +80,27 @@ pub(super) fn open_table_window(
             ..default()
         })
         .id();
+    // Draw the public world once. Both the unscaled display and the small GM
+    // preview sample that result, including the curtain and particle layers.
+    let frame = images.add(player_texture(width, height));
+    commands.insert_resource(PlayerFrame(frame.clone()));
+    commands.spawn((
+        Camera2d,
+        RenderTarget::Window(WindowRef::Entity(window)),
+        RenderLayers::layer(PRESENT_LAYER),
+    ));
+    commands.spawn((
+        Sprite::from_image(frame.clone()),
+        RenderLayers::layer(PRESENT_LAYER),
+    ));
     let camera = commands
         .spawn((
             Camera2d,
-            RenderTarget::Window(WindowRef::Entity(window)),
+            Camera {
+                order: -1,
+                ..default()
+            },
+            RenderTarget::Image(frame.into()),
             RenderLayers::layer(TABLE_LAYER),
         ))
         .id();
@@ -167,6 +202,8 @@ pub(super) fn apply_display_settings(
 }
 
 pub(super) fn follow_table_size(
+    frame: Res<PlayerFrame>,
+    mut images: ResMut<Assets<Image>>,
     mut table: ResMut<Table>,
     windows: Query<&Window>,
     mut cameras: Query<&mut Transform, With<Camera2d>>,
@@ -178,6 +215,12 @@ pub(super) fn follow_table_size(
         width_px: window.physical_width().max(1),
         height_px: window.physical_height().max(1),
     };
+    if images
+        .get(&frame.0)
+        .is_some_and(|i| i.width() != screen.width_px || i.height() != screen.height_px)
+    {
+        let _ = images.insert(&frame.0, player_texture(screen.width_px, screen.height_px));
+    }
     if screen != table.session.viewport.screen() {
         let grid = table.session.scene.grid();
         table.session.viewport.set_screen(screen, grid);
