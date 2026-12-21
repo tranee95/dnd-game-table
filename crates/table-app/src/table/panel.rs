@@ -553,6 +553,16 @@ pub(super) fn handle_panel(
                 }
                 Some(Command::Game(A::Scroll(first))) => panel.list_offset = first,
                 Some(cmd) => {
+                    // The open campaign dock bypasses the editor's normal begin_edit system.
+                    if dock_open
+                        && matches!(
+                            cmd,
+                            Command::ToggleArea(_)
+                                | Command::Game(A::Turn(..) | A::Remove(_) | A::RemoveCast(_))
+                        )
+                    {
+                        table.session.begin_edit();
+                    }
                     if matches!(cmd, Command::Game(A::List(_))) {
                         panel.list_offset = 0;
                     }

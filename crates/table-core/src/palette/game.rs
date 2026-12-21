@@ -188,7 +188,17 @@ impl PaletteLayout {
         }
     }
 
-    fn fog_rows(&mut self, s: &Session, bottom: f32, offset: usize) {
+    pub(crate) fn fog_footer(&self, panel: Rect) -> Rect {
+        let step = self.tabs[0].h;
+        Rect {
+            x: self.minimap.x,
+            y: panel.y + panel.h - PAD - step,
+            w: self.minimap.w,
+            h: step - 2.,
+        }
+    }
+
+    fn fog_rows(&mut self, s: &Session, panel: Rect, offset: usize) {
         let scene = &s.scene;
         let fog = scene.fog();
         let areas = fog.areas();
@@ -204,10 +214,10 @@ impl PaletteLayout {
             vec![
                 Field::label(title).wide(2.15),
                 Field::label(crate::tr!("Открыто", "Open")).wide(0.95),
-                Field::label(""),
+                Field::label("").wide(1.12),
             ],
         );
-        let footer = bottom - step;
+        let footer = self.fog_footer(panel).y;
         self.rows(start + step, footer - 5., offset, areas.len(), |i| {
             let a = &areas[i];
             let count = a
@@ -229,7 +239,9 @@ impl PaletteLayout {
             vec![
                 Field::label(name).wide(2.15),
                 Field::label(format!("{count}/{}", a.cells.len())).wide(0.95),
-                Field::label(action).action(C::ToggleArea(a.id), &a.name, all),
+                Field::label(action)
+                    .action(C::ToggleArea(a.id), &a.name, all)
+                    .wide(1.12),
             ]
         });
         self.settings_row(
@@ -307,7 +319,7 @@ impl PaletteLayout {
         let bottom = panel.y + panel.h - PAD;
         self.hide_materials = !super::building::shows_materials(&s.tools);
         match s.tools.tool() {
-            ToolKind::Fog => self.fog_rows(s, bottom, offset),
+            ToolKind::Fog => self.fog_rows(s, panel, offset),
             ToolKind::Light | ToolKind::Effects => self.effect_rows(s, bottom, offset),
             ToolKind::Spells if s.tools.on_map => {
                 self.settings_row(

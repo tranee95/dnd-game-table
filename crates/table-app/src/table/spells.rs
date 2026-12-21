@@ -85,7 +85,7 @@ pub(super) struct SpellAim {
     /// Where a cone or a line starts, after the first click.
     pub origin: Option<Point>,
     preview: Option<Area>,
-    target: Option<(usize, usize)>,
+    target: Option<(usize, u64)>,
 }
 
 /// A drawn cell of a spell; the placed ones breathe.
@@ -127,9 +127,10 @@ pub(super) fn aim_spell(
         return;
     };
     let floor = table.session.scene.active_floor();
-    if aim.target != Some((floor, armed.spell)) {
+    let target = Some((floor, table.session.spell_selection));
+    if aim.target != target {
         *aim = SpellAim {
-            target: Some((floor, armed.spell)),
+            target,
             ..default()
         };
     }

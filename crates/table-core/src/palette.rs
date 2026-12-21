@@ -706,6 +706,9 @@ impl PaletteLayout {
     /// the keys 1 to 9.
     #[must_use]
     pub fn in_sight(&self) -> Vec<usize> {
+        if self.hide_materials {
+            return Vec::new();
+        }
         (0..self.tiles.len())
             .filter(|&i| self.tiles[i].is_some())
             .collect()

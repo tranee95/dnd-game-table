@@ -444,10 +444,20 @@ mod tests {
         assert_eq!(open.pointer, Pointer::Crosshair);
         assert_eq!(open.mark, Mark::Reveal);
         assert_eq!(open.cells, brush_cells(s.grid(), CellPos::new(5, 5), 1));
-        assert!(open.tag.contains("Открыть"), "{}", open.tag);
+        assert!(open.tag.contains("Показать"), "{}", open.tag);
         let hide = cursor_look(&s, &info(), at(5, 5), true, None, None);
         assert_eq!(hide.mark, Mark::Hide);
         assert!(hide.tag.contains("Скрыть"), "{}", hide.tag);
+        let mut inverse = in_mode(Mode::FogBrush);
+        inverse.tools.fog_hide = true;
+        assert_eq!(
+            cursor_look(&s, &inverse, at(5, 5), false, None, None).mark,
+            Mark::Hide
+        );
+        assert_eq!(
+            cursor_look(&s, &inverse, at(5, 5), true, None, None).mark,
+            Mark::Reveal
+        );
     }
 
     #[test]

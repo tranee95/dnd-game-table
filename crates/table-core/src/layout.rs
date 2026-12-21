@@ -75,18 +75,21 @@ pub struct EditorLayout {
 }
 
 impl EditorLayout {
-    /// A click on the ribbon or the palette search gives keyboard focus back to the editor.
+    /// Return focus to the editor for ribbon, search and whole-floor confirmation.
     /// The remaining palette controls use pointer input while the campaign dock stays open.
     #[must_use]
     pub fn takes_editor_focus(&self, x: f32, y: f32, tools: &crate::tools::ToolState) -> bool {
-        y < self.ruler_top.y
-            || crate::palette::building::shows_materials(tools)
-                && self.side.is_some_and(|side| {
-                    side.contains(x, y)
-                        && crate::palette::PaletteLayout::place(side, &[], 0, 0)
-                            .search
-                            .contains(x, y)
-                })
+        if y < self.ruler_top.y {
+            return true;
+        }
+        let Some(side) = self.side.filter(|s| s.contains(x, y)) else {
+            return false;
+        };
+        let palette = crate::palette::PaletteLayout::place(side, &[], 0, 0);
+        if tools.tool() == crate::tools::ToolKind::Fog {
+            return palette.fog_footer(side).contains(x, y);
+        }
+        crate::palette::building::shows_materials(tools) && palette.search.contains(x, y)
     }
 
     /// The parts of a window this big whose bars on top end at `bars_bottom`.

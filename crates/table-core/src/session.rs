@@ -106,6 +106,8 @@ pub struct Session {
     pub light_effect: EffectKind,
     /// The spell the spells tool lays.
     pub spell: usize,
+    /// Changes on explicit reselection, even for the same spell. Size changes retain the aim.
+    pub spell_selection: u64,
     /// Brush radius in cells of the chosen tool.
     pub brush: u32,
     /// The left button draws the scene with `tool` and `paint` instead of painting fog.
@@ -182,6 +184,7 @@ impl Session {
             effect: EffectKind::Smoke,
             light_effect: EffectKind::Campfire,
             spell: 0,
+            spell_selection: 0,
             brush: 1,
             editing: false,
             tool: Tool::Brush,
@@ -598,6 +601,7 @@ impl Session {
                 }
             }
             Command::ArmSpell(i) => {
+                self.spell_selection = self.spell_selection.wrapping_add(1);
                 self.spell = i;
                 self.tools.set_mode(Mode::SpellCast);
                 self.armed_spell = None;

@@ -445,7 +445,7 @@ fn ui03_reselecting_a_directional_spell_resets_only_the_pending_aim() {
         app.world_mut()
             .resource_mut::<Table>()
             .session
-            .apply(None, cmd)
+            .apply(None, cmd);
     };
     select(&mut app, Command::ArmSpell(index));
     app.update();
