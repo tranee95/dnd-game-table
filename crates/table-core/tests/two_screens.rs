@@ -65,3 +65,68 @@ fn ui04_materials_do_not_crowd_the_first_level() {
             .any(|e| matches!(e.command, Some(Command::SetLookAt(..))))
     );
 }
+
+#[test]
+fn ui04_quick_actions_replace_the_previous_catalog_and_undo_a_whole_leg() {
+    use table_core::{palette::PaletteLayout, toolbar::Rect, tools::Mode};
+    let mut s = game();
+    let side = Rect {
+        x: 570.,
+        y: 144.,
+        w: 340.,
+        h: 304.,
+    };
+    for m in [Mode::Select, Mode::Hand, Mode::Pointer, Mode::Route] {
+        s.apply(None, Command::SetMode(m));
+        let l = PaletteLayout::place(side, &[], 5, 0).with_game(&s, side, 0);
+        assert!(l.hide_materials && !l.settings.is_empty(), "{m:?}");
+    }
+    s.apply(None, Command::RoutePoint(CellPos::new(4, 6)));
+    s.apply(None, Command::RoutePoint(CellPos::new(9, 6)));
+    assert!(s.route.len() > 2);
+    let l = PaletteLayout::place(side, &[], 0, 0).with_game(&s, side, 0);
+    let undo = l
+        .settings
+        .iter()
+        .find(|f| f.text == "Убрать точку")
+        .unwrap()
+        .command
+        .unwrap();
+    s.apply(None, undo);
+    assert_eq!(s.route, [CellPos::new(4, 6)]);
+    assert_eq!(s.route_feet(), 0);
+}
+#[test]
+fn ui04_note_search_changes_only_the_gm_floor() {
+    use table_core::search::{Scope, matches, notes};
+    let mut s = game();
+    let first = s.table_floor();
+    s.try_insert_floor("Подвал", false, |_| Ok::<_, ()>(()))
+        .unwrap();
+    let cellar = s.scene.active_floor();
+    s.scene.add_note(CellPos::new(7, 7), "Секрет мёда").unwrap();
+    s.select_floor(first);
+    assert!(matches(&notes(&s.scene, Scope::Floor), "секрет меда").is_empty());
+    let all = notes(&s.scene, Scope::Scene);
+    let ids = matches(&all, "h8 МЕДА");
+    assert_eq!(ids.len(), 1);
+    for &cmd in &all[ids[0]].commands {
+        s.apply(None, cmd);
+    }
+    assert_eq!(s.scene.active_floor(), cellar);
+    assert_eq!(s.table_floor(), first);
+}
+#[test]
+fn ui04_white_and_gold_frame_directions_follow_quarter_turns() {
+    use table_core::{palette::mini::direction, toolbar::Rect};
+    let r = Rect {
+        x: 10.,
+        y: 20.,
+        w: 80.,
+        h: 50.,
+    };
+    assert_eq!(
+        [0, 1, 2, 3].map(|i| direction(r, i)),
+        [(50., 20.), (10., 45.), (50., 70.), (90., 45.)]
+    );
+}
