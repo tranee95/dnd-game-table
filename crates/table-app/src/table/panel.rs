@@ -1323,4 +1323,29 @@ mod tests {
         open_tab(&mut p, Tab::Walls, true);
         assert_eq!(p.filter, Filter::Favorites);
     }
+
+    #[test]
+    fn ui02_hand_keeps_room_floor_filter() {
+        use crate::table::tests::editor;
+        use table_core::tools::Mode;
+        let (mut app, _) = editor();
+        app.world_mut()
+            .resource_mut::<Table>()
+            .session
+            .set_mode(Command::SetMode(Mode::WallRoom));
+        app.update();
+        let mut panel = app.world_mut().resource_mut::<GmPanel>();
+        panel.filter = Filter::Group("floor".into());
+        panel.first_row = 2;
+        for mode in [Mode::Hand, Mode::WallRoom] {
+            app.world_mut()
+                .resource_mut::<Table>()
+                .session
+                .set_mode(Command::SetMode(mode));
+            app.update();
+        }
+        let panel = app.world().resource::<GmPanel>();
+        assert_eq!(panel.filter, Filter::Group("floor".into()));
+        assert_eq!(panel.first_row, 2);
+    }
 }

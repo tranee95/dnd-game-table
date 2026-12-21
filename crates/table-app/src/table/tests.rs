@@ -32,7 +32,7 @@ fn editor_condition_waits_for_the_player_window() {
     app.update();
 }
 
-fn editor() -> (App, Entity) {
+pub(super) fn editor() -> (App, Entity) {
     let mut app = App::new();
     let screen = ScreenSize {
         width_px: 1280,

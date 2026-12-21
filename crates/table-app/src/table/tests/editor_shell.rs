@@ -264,3 +264,34 @@ fn ui02_settings_and_groups_are_reachable_without_painting_the_map() {
     assert!(s.tools.brush() > 1);
     assert_eq!(s.scene, original);
 }
+
+#[test]
+fn ui02_shape_hint_updates_without_hovering_the_ribbon() {
+    use table_core::construction::WallShape;
+    let (mut app, window) = editor();
+    app.init_resource::<gm_bar::GmBar>();
+    let world = app.world_mut();
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .resolution
+        .set(1920., 1080.);
+    world
+        .resource_mut::<Table>()
+        .session
+        .set_mode(Command::SetMode(Mode::WallRoom));
+    for (shape, expected) in [
+        (WallShape::Rectangle, "От угла к углу"),
+        (WallShape::Polygon, "От центра к вершине"),
+    ] {
+        world.resource_mut::<Table>().session.set_wall_shape(shape);
+        world.run_system_once(gm_bar::redraw_bar).unwrap();
+        assert!(
+            world
+                .query::<&Text2d>()
+                .iter(world)
+                .any(|t| t.0.starts_with(expected)),
+            "missing {expected}"
+        );
+    }
+}
