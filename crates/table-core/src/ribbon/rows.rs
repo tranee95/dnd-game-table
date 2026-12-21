@@ -39,9 +39,27 @@ impl RibbonButton {
                 ToolKind::Walls => crate::tr!("Стены и проёмы", "Walls and openings"),
                 ToolKind::Props => crate::tr!("Объекты и растительность", "Objects and vegetation"),
                 ToolKind::Effects => crate::tr!("Эффекты окружения", "Environment effects"),
-                ToolKind::Doors => crate::tr!("Проёмы", "Openings"),
+                ToolKind::Doors => crate::tr!("Двери и окна", "Doors and windows"),
                 _ => t.name(),
             }),
+            Command::Construction(crate::construction::WallControl::Mode(
+                Mode::WoodRail | Mode::IronRail | Mode::StoneRail,
+            )) => Some(crate::tr!("Перила", "Railings")),
+            Command::Construction(crate::construction::WallControl::Mode(_)) => {
+                Some(crate::tr!("Стены", "Walls"))
+            }
+            Command::Construction(crate::construction::WallControl::Restore) => {
+                Some(crate::tr!("Снять проём", "Remove opening"))
+            }
+            Command::SetMode(Mode::WallFreehand) => Some(crate::tr!("От руки", "Freehand")),
+            Command::SetMode(Mode::WallLine) => Some(crate::tr!("По точкам", "Polyline")),
+            Command::SetMode(Mode::WoodRail) => Some(crate::tr!("Деревянные", "Wood")),
+            Command::SetMode(Mode::IronRail) => Some(crate::tr!("Кованые", "Iron")),
+            Command::SetMode(Mode::StoneRail) => Some(crate::tr!("Каменные", "Stone")),
+            Command::SetMode(Mode::CutFloor) => Some(crate::tr!("Вырезать проём", "Cut opening")),
+            Command::SetMode(Mode::TerrainErase) => {
+                Some(crate::tr!("Стереть покрытие", "Erase surface"))
+            }
             Command::SetMode(Mode::PropPlace) => {
                 Some(crate::tr!("Поставить объект", "Place object"))
             }
@@ -127,7 +145,11 @@ pub fn ribbon_layout(buttons: &[RibbonButton], left: f32, top: f32, max_width: f
                 *width += bonus;
             }
         }
-        let line = BarLayout::place(&widths, &[], left, y, max_width);
+        let mut groups = vec![false; indices.len()];
+        if row == RibbonRow::Actions && indices.len() > 3 && buttons[indices[0]].group {
+            groups[3] = true;
+        }
+        let line = BarLayout::place(&widths, &groups, left, y, max_width);
         let mut shift = 0.;
         for (j, &i) in indices.iter().enumerate() {
             let mut r = line.rect(j);
@@ -218,12 +240,26 @@ pub fn wall_buttons(
     width: f32,
     start: f32,
 ) -> Vec<crate::construction::WallButton> {
-    let mut controls = session.wall_controls(
-        (width - start - GM_MARGIN).max(1.),
-        bars_bottom(width) - CONTEXT_HEIGHT - 2.,
-    );
+    if width >= crate::layout::SIDE_WIDTH + crate::layout::MIN_MAP_WIDTH
+        || !(session.building_walls()
+            || session.tools.tool() == ToolKind::Doors && !session.tools.restore_opening)
+    {
+        return Vec::new();
+    }
+    let mut controls = session.wall_controls(f32::MAX, bars_bottom(width) - CONTEXT_HEIGHT - 2.);
+    controls.retain(|b| {
+        !matches!(
+            b.action,
+            crate::construction::WallControl::Mode(_) | crate::construction::WallControl::Restore
+        )
+    });
+    let total = controls.iter().map(|b| b.rect.w + 3.).sum::<f32>();
+    let scale = ((width - start - GM_MARGIN).max(1.) / total.max(1.)).min(1.);
+    let mut x = start;
     for b in &mut controls {
-        b.rect.x += start;
+        b.rect.x = x;
+        b.rect.w *= scale;
+        x += b.rect.w + 3. * scale;
     }
     controls
 }

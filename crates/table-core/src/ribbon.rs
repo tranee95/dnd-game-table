@@ -246,6 +246,38 @@ fn tool_actions(tool: ToolKind, info: &MenuInfo) -> Vec<RibbonButton> {
     }
 }
 
+fn construction_groups(tools: &crate::tools::ToolState) -> Vec<RibbonButton> {
+    use crate::construction::WallControl;
+    let doors = tools.tool() == ToolKind::Doors;
+    let mut groups = vec![
+        button(
+            Face::Icon(Icon::Walls),
+            "",
+            crate::tr!("Вернуться к построению стен", "Resume building walls"),
+            Command::Construction(WallControl::Mode(tools.last_wall)),
+            !doors && !tools.railing(),
+        ),
+        button(
+            Face::Icon(Icon::Door),
+            "O",
+            crate::tr!("Двери и окна · O", "Doors and windows · O"),
+            Command::SetToolKind(ToolKind::Doors),
+            doors,
+        ),
+        button(
+            Face::Icon(Icon::Line),
+            "",
+            crate::tr!("Выбрать вид перил", "Choose a railing finish"),
+            Command::Construction(WallControl::Mode(tools.last_rail)),
+            tools.railing(),
+        ),
+    ];
+    for group in &mut groups {
+        group.group = true;
+    }
+    groups
+}
+
 /// The ribbon's buttons, left to right.
 #[must_use]
 #[allow(clippy::too_many_lines)]
@@ -278,32 +310,35 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
             tools.tool() == tool || (tool == ToolKind::Walls && tools.tool() == ToolKind::Doors),
         ));
     }
-    if tools.tool() == ToolKind::Walls {
-        out.push(button(
-            Face::Icon(Icon::Door),
-            "O",
-            crate::tr!("Двери и окна · O", "Doors and windows · O"),
-            Command::SetToolKind(ToolKind::Doors),
-            false,
-        ));
+    if matches!(tools.tool(), ToolKind::Walls | ToolKind::Doors) {
+        out.extend(construction_groups(tools));
     }
-    for &mode in tools.tool().modes() {
-        if tools.tool() == ToolKind::Select {
-            break;
-        }
-        // These modes live in the contextual row, including while removing walls.
-        if matches!(
-            mode,
-            Mode::WallFreehand | Mode::WallRoom | Mode::WallLine | Mode::WallCorridor
-        ) {
-            continue;
-        }
+    let modes = if tools.railing() {
+        &[Mode::WoodRail, Mode::IronRail, Mode::StoneRail][..]
+    } else if tools.tool() == ToolKind::Select {
+        &[]
+    } else {
+        tools.tool().modes()
+    };
+    for &mode in modes {
         out.push(button(
             Face::Icon(mode_icon(mode)),
             "",
             &format!("{}: {}", mode.name(), mode.hint()),
             Command::SetMode(mode),
-            tools.mode() == mode,
+            tools.mode() == mode && !(tools.tool() == ToolKind::Doors && tools.restore_opening),
+        ));
+    }
+    if tools.tool() == ToolKind::Doors {
+        out.push(button(
+            Face::Icon(Icon::WallRemove),
+            "",
+            crate::tr!(
+                "Восстановить стену вместо проёма",
+                "Replace an opening with a wall"
+            ),
+            Command::Construction(crate::construction::WallControl::Restore),
+            tools.restore_opening,
         ));
     }
     out.extend(tool_actions(tools.tool(), info));
@@ -544,12 +579,7 @@ mod tests {
                     assert!(got.contains(&cmd), "{mode:?}: {cmd:?}");
                 }
                 for &m in tool.modes() {
-                    if !matches!(
-                        m,
-                        Mode::WallRoom | Mode::WallFreehand | Mode::WallLine | Mode::WallCorridor
-                    ) {
-                        assert!(got.contains(&Command::SetMode(m)), "{mode:?}: {m:?}");
-                    }
+                    assert!(got.contains(&Command::SetMode(m)), "{mode:?}: {m:?}");
                 }
                 if tool == ToolKind::Walls {
                     assert!(got.contains(&Command::SetToolKind(ToolKind::Doors)));
@@ -656,7 +686,14 @@ mod tests {
                 .filter_map(|b| b.command)
                 .collect()
         };
-        assert_eq!(lit(&info()), [Command::SetToolKind(ToolKind::Walls)]);
+        assert_eq!(
+            lit(&info()),
+            [
+                Command::SetToolKind(ToolKind::Walls),
+                Command::Construction(crate::construction::WallControl::Mode(Mode::WallRoom)),
+                Command::SetMode(Mode::WallRoom)
+            ]
+        );
         let mut fog = MenuInfo {
             grid: true,
             table_frame: true,

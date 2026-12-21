@@ -131,6 +131,22 @@ fn audio_dock_allows_palette_clicks_and_yields_focus_to_palette_search() {
     let curtain = app.world().resource::<Table>().session.curtain;
     press(&mut app, gm, KeyCode::Space, " ");
     assert_eq!(app.world().resource::<Table>().session.curtain, curtain);
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .set_mode(Command::SetMode(Mode::TerrainErase));
+    click_rect(&mut app, gm, tile(palette.search));
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .audio_panel
+            .is_some()
+    );
+    assert!(!app.world().resource::<panel::GmPanel>().typing());
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .set_mode(Command::SetMode(Mode::TerrainBrush));
     click_rect(&mut app, gm, tile(palette.search));
     assert!(
         app.world()

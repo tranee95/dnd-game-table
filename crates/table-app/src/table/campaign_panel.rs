@@ -254,8 +254,10 @@ pub(super) fn input(
         let editor_click = navigation.is_none()
             && live
             && opened
-            && table.as_ref().is_some_and(|t| !t.session.showing_image)
-            && super::editor_layout(window).takes_editor_focus(at.x, at.y);
+            && table.as_ref().is_some_and(|t| {
+                !t.session.showing_image
+                    && super::editor_layout(window).takes_editor_focus(at.x, at.y, &t.session.tools)
+            });
         if let Some(action) = navigation.or(editor_click.then_some(PanelAction::Close)) {
             let leaves = matches!(action, PanelAction::Close)
                 || matches!(action,PanelAction::Open(target) if target!=tab);

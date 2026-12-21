@@ -3,6 +3,7 @@
 //! tiles of the open tab with their pictures. A click on a tile chooses what the left button
 //! puts on the map; the first nine shown tiles also answer to keys 1 to 9.
 
+pub mod building;
 use crate::edit::Paint;
 use crate::effects::EffectKind;
 use crate::grid::CellPos;
@@ -213,7 +214,10 @@ pub fn palette(
             items
         }
         Tab::Walls => {
-            let mut items = materials(CellKind::Wall, Paint::Wall, "wall");
+            if !info.tools.railing() {
+                return materials(CellKind::Wall, Paint::Wall, "wall");
+            }
+            let mut items = Vec::new();
             for (rail, id) in [
                 (Mode::WoodRail, "rail-wood"),
                 (Mode::IronRail, "rail-iron"),
@@ -422,6 +426,7 @@ pub fn favorites_from_text(text: &str) -> Vec<String> {
 /// What lies under a point of the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelHit {
+    Setting(usize),
     Minimap,
     TableLarger,
     TableSmaller,
@@ -449,6 +454,8 @@ impl PanelHit {
 /// or past the panel's bottom are not shown.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PaletteLayout {
+    pub settings: Vec<building::Setting>,
+    pub hide_materials: bool,
     pub minimap: Rect,
     tabs: Vec<Rect>,
     pub search: Rect,
@@ -540,6 +547,18 @@ impl PaletteLayout {
     /// `first_row` (cut to the last row worth scrolling to).
     #[must_use]
     pub fn place(panel: Rect, chip_labels: &[String], items: usize, first_row: usize) -> Self {
+        Self::place_with_recent(panel, chip_labels, items, first_row, RECENT_MAX)
+    }
+
+    /// Only reserve a recent strip when it can offer a tile for this tool.
+    #[must_use]
+    pub fn place_with_recent(
+        panel: Rect,
+        chip_labels: &[String],
+        items: usize,
+        first_row: usize,
+        recent_count: usize,
+    ) -> Self {
         let inner = panel.w - 2.0 * PAD;
         let minimap = Rect {
             x: panel.x + PAD,
@@ -562,12 +581,17 @@ impl PaletteLayout {
         let (chips, after_chips) = filter_buttons(panel, chip_labels, search, bottom);
         let mut y = after_chips;
         let recent_caption = y;
-        let show_recent = y + 2. * CAPTION_HEIGHT + RECENT_SIDE + GAP + TILE_HEIGHT <= bottom;
+        let show_recent =
+            recent_count > 0 && y + 2. * CAPTION_HEIGHT + RECENT_SIDE + GAP + TILE_HEIGHT <= bottom;
         if show_recent {
             y += CAPTION_HEIGHT;
         }
         #[allow(clippy::cast_precision_loss)]
-        let recent = (0..if show_recent { RECENT_MAX } else { 0 })
+        let recent = (0..if show_recent {
+            recent_count.min(RECENT_MAX)
+        } else {
+            0
+        })
             .map(|i| Rect {
                 x: panel.x + PAD + i as f32 * (RECENT_SIDE + 5.0),
                 y,
@@ -607,6 +631,8 @@ impl PaletteLayout {
             .collect();
         Self {
             minimap,
+            settings: Vec::new(),
+            hide_materials: false,
             tabs,
             search,
             chips,
@@ -682,7 +708,19 @@ impl PaletteLayout {
         if self.minimap.contains(x, y) {
             return Some(PanelHit::Minimap);
         }
-        if let Some(i) = self.tabs.iter().position(|r| r.contains(x, y)) {
+        if let Some(i) = self
+            .settings
+            .iter()
+            .position(|item| item.rect.contains(x, y))
+        {
+            return Some(PanelHit::Setting(i));
+        }
+        if self.hide_materials {
+            return None;
+        }
+        if self.settings.is_empty()
+            && let Some(i) = self.tabs.iter().position(|r| r.contains(x, y))
+        {
             return Some(PanelHit::Tab(Tab::ALL[i]));
         }
         if self.search.contains(x, y) {
@@ -793,7 +831,8 @@ mod tests {
 
     #[test]
     fn wall_palette_offers_three_railing_finishes() {
-        let walls = items(Tab::Walls, &info());
+        let walls = items(Tab::Walls, &with_mode(Mode::WoodRail));
+        assert_eq!(walls.len(), 3);
         assert_eq!(
             walls
                 .iter()

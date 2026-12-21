@@ -59,6 +59,9 @@ impl Session {
         {
             return (Some(theme), look);
         }
+        if let Some((theme, look)) = self.wall_gesture.building_floor {
+            return (Some(theme), look);
+        }
         if self.terrain == Paint::Floor {
             (self.terrain_theme, self.terrain_look)
         } else {

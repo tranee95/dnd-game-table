@@ -1520,6 +1520,14 @@ impl Session {
                     LightLevel::Bright => LightLevel::Dark,
                 };
             }
+            Command::Construction(action) => {
+                self.wall_control(action);
+                if self.room_kind() == crate::construction::RoomKind::Natural
+                    && let Some(pack) = pack
+                {
+                    self.init_natural_materials(pack);
+                }
+            }
             Command::ChooseProp(i) => {
                 self.prop = i.min(props - 1);
                 self.set_mode(Command::ArmProp);

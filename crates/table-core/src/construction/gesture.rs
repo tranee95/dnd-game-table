@@ -28,6 +28,22 @@ pub enum WallEvent {
     Release(Point),
 }
 
+#[derive(Debug, Clone, Copy)]
+pub(super) struct ShapeOptions {
+    pub(super) sides: u8,
+    pub(super) roughness: u8,
+    rounded: bool,
+}
+impl Default for ShapeOptions {
+    fn default() -> Self {
+        Self {
+            sides: 6,
+            roughness: 3,
+            rounded: true,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct WallGesture {
     pub(super) moving: Option<super::reposition::MovingCircle>,
@@ -36,15 +52,15 @@ pub(crate) struct WallGesture {
     pub(super) corridor_kind: RoomKind,
     pub(crate) natural_wall: Option<(crate::scene::ThemeId, u8)>,
     pub(crate) natural_floor: Option<(crate::scene::ThemeId, u8)>,
+    pub(super) building_floor: Option<(crate::scene::ThemeId, u8)>,
     terrain_shape: WallShape,
-    pub(super) sides: u8,
-    pub(super) roughness: u8,
+    walls: ShapeOptions,
+    surfaces: ShapeOptions,
     floor: bool,
     pub(super) operation: RoomOperation,
     pub(super) width: u8,
     previous: Option<Point>,
     passage: super::corridor::Passage,
-    rounded: bool,
     trail: Vec<Point>,
     start: Option<Point>,
     end: Option<Point>,
@@ -61,15 +77,15 @@ impl Default for WallGesture {
             corridor_kind: RoomKind::Building,
             natural_wall: None,
             natural_floor: None,
+            building_floor: None,
             terrain_shape: WallShape::Rectangle,
-            sides: 6,
-            roughness: 3,
+            walls: ShapeOptions::default(),
+            surfaces: ShapeOptions::default(),
             floor: true,
             operation: RoomOperation::Merge,
             width: 1,
             previous: None,
             passage: super::corridor::Passage::default(),
-            rounded: true,
             trail: Vec::new(),
             moving: None,
             start: None,
@@ -88,9 +104,7 @@ impl Session {
             self.wall_gesture.natural_floor = Some((theme, look));
             return;
         }
-        self.terrain = Paint::Floor;
-        self.terrain_theme = Some(theme);
-        self.terrain_look = look;
+        self.wall_gesture.building_floor = Some((theme, look));
     }
     #[must_use]
     pub fn building_walls(&self) -> bool {
@@ -113,7 +127,14 @@ impl Session {
     }
     #[must_use]
     pub const fn wall_rounded(&self) -> bool {
-        self.wall_gesture.rounded
+        self.wall_gesture.options(self.tools.mode()).rounded
+    }
+    pub(super) fn shape_options_mut(&mut self) -> &mut ShapeOptions {
+        if self.tools.mode() == Mode::TerrainRect {
+            &mut self.wall_gesture.surfaces
+        } else {
+            &mut self.wall_gesture.walls
+        }
     }
     #[must_use]
     pub fn corridor_anchor(&self) -> Option<Point> {
@@ -206,7 +227,7 @@ impl Session {
 
     pub fn toggle_wall_rounding(&mut self) {
         self.cancel_wall_gesture();
-        self.wall_gesture.rounded = !self.wall_gesture.rounded;
+        self.shape_options_mut().rounded = !self.wall_rounded();
     }
 
     pub fn cancel_wall_gesture(&mut self) {
@@ -217,13 +238,13 @@ impl Session {
             corridor_kind: self.wall_gesture.corridor_kind,
             natural_wall: self.wall_gesture.natural_wall,
             natural_floor: self.wall_gesture.natural_floor,
+            building_floor: self.wall_gesture.building_floor,
             terrain_shape: self.wall_gesture.terrain_shape,
-            sides: self.wall_gesture.sides,
-            roughness: self.wall_gesture.roughness,
+            walls: self.wall_gesture.walls,
+            surfaces: self.wall_gesture.surfaces,
             floor: self.wall_gesture.floor,
             operation: self.wall_gesture.operation,
             width: self.wall_gesture.width,
-            rounded: self.wall_rounded(),
             ..WallGesture::default()
         };
     }
@@ -695,6 +716,13 @@ impl WallGesture {
         }
         points
     }
+    pub(super) const fn options(&self, mode: Mode) -> ShapeOptions {
+        if matches!(mode, Mode::TerrainRect) {
+            self.surfaces
+        } else {
+            self.walls
+        }
+    }
     fn build(
         &self,
         a: Point,
@@ -703,8 +731,9 @@ impl WallGesture {
         floor: Cell,
         mode: Mode,
     ) -> Option<(Construction, Point)> {
+        let options = self.options(mode);
         if mode == Mode::WallFreehand {
-            return freehand(&self.trail, wall, self.rounded);
+            return freehand(&self.trail, wall, options.rounded);
         }
         let (dx, dy) = extents(a, b)?;
         if mode == Mode::WallCorridor {
@@ -713,7 +742,7 @@ impl WallGesture {
                 b,
                 self.width,
                 self.previous,
-                self.rounded,
+                options.rounded,
                 wall,
                 floor,
             );
@@ -727,7 +756,7 @@ impl WallGesture {
                 ))
             };
             return Some((
-                Construction::line(local(a)?, local(b)?, wall, self.rounded)?,
+                Construction::line(local(a)?, local(b)?, wall, options.rounded)?,
                 origin,
             ));
         }
@@ -747,7 +776,7 @@ impl WallGesture {
                             wall,
                             floor,
                             if shape == WallShape::Cave {
-                                self.roughness
+                                options.roughness
                             } else {
                                 0
                             },
@@ -758,10 +787,10 @@ impl WallGesture {
                 }
                 WallShape::Polygon => {
                     return super::area::polygon(
-                        &super::area::regular(a, b, self.sides),
+                        &super::area::regular(a, b, options.sides),
                         wall,
                         floor,
-                        self.rounded,
+                        options.rounded,
                         terrain,
                     );
                 }
@@ -770,7 +799,7 @@ impl WallGesture {
                         &self.vertices(b),
                         wall,
                         floor,
-                        self.rounded,
+                        options.rounded,
                         terrain,
                     );
                 }
@@ -792,7 +821,7 @@ impl WallGesture {
                 dy,
                 wall,
                 floor,
-                self.rounded,
+                options.rounded,
                 terrain
                     || mode == Mode::WallRoom
                         && (self.floor || self.operation != RoomOperation::Build),

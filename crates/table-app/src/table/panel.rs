@@ -12,7 +12,8 @@ use bevy::text::{Justify, LineBreak, TextBounds, TextLayout};
 use bevy::window::PrimaryWindow;
 use table_core::files::atomic_write;
 use table_core::grid::CellPos;
-use table_core::menu::MenuInfo;
+use table_core::menu::{Command, MenuInfo};
+use table_core::palette::building::shows_materials;
 use table_core::palette::{
     CHIP_FONT, COLUMNS, FAVORITES_FILE, Filter, HOTKEYS, PAD, PaletteItem, PaletteLayout, PanelHit,
     Picture, RECENT_MAX, TAB_FONT, Tab, caption, chips, favorites_from_text, favorites_to_text,
@@ -74,8 +75,18 @@ enum MinimapDrag {
     Gm,
 }
 
+#[derive(Default)]
+struct PaletteState {
+    filter: Filter,
+    search: String,
+    first_row: usize,
+    recent: Vec<PaletteItem>,
+}
+
 #[derive(Resource, Default)]
 pub(super) struct GmPanel {
+    saved: std::collections::HashMap<(Tab, bool), PaletteState>,
+    rail: bool,
     tab: Tab,
     filter: Filter,
     search: String,
@@ -100,6 +111,27 @@ pub(super) struct GmPanel {
 }
 
 impl GmPanel {
+    fn visible_recent<'a>(
+        &'a self,
+        all: &'a [PaletteItem],
+    ) -> impl Iterator<Item = &'a PaletteItem> {
+        self.recent
+            .iter()
+            .filter_map(|r| all.iter().find(|it| it.key == r.key))
+    }
+
+    fn caption(&self) -> String {
+        if self.filter == Filter::All {
+            match self.tab {
+                Tab::Walls if self.rail => return crate::tr!("ПЕРИЛА", "RAILINGS").into(),
+                Tab::Terrain => return crate::tr!("ПОВЕРХНОСТИ", "SURFACES").into(),
+                Tab::Doors => return crate::tr!("ДВЕРИ И ОКНА", "DOORS AND WINDOWS").into(),
+                _ => (),
+            }
+        }
+        caption(self.tab, &self.filter)
+    }
+
     /// Keys go to the search line, not to the map's tools.
     pub(super) const fn typing(&self) -> bool {
         self.typing
@@ -139,22 +171,63 @@ fn items(table: &Table, pack: Option<&Pack>, tab: Tab, info: &MenuInfo) -> Vec<P
 type Listing = (Vec<PaletteItem>, Vec<usize>, Vec<(String, Filter)>);
 
 fn listing(table: &Table, pack: Option<&Pack>, panel: &GmPanel, info: &MenuInfo) -> Listing {
+    if !shows_materials(&info.tools) {
+        return (vec![], vec![], vec![]);
+    }
     let all = items(table, pack, panel.tab, info);
     let chip_list = chips(&all);
     let list = shown(&all, &panel.filter, &panel.search, &panel.favorites);
     (all, list, chip_list)
 }
 
+fn panel_layout(
+    side: Rect,
+    table: &Table,
+    pack: Option<&Pack>,
+    panel: &GmPanel,
+    all: &[PaletteItem],
+    count: usize,
+    chip_list: &[(String, Filter)],
+) -> PaletteLayout {
+    let labels: Vec<String> = chip_list.iter().map(|(l, _)| l.clone()).collect();
+    PaletteLayout::place_with_recent(
+        side,
+        &labels,
+        count,
+        panel.first_row,
+        panel.visible_recent(all).count(),
+    )
+    .with_settings(
+        &table.session,
+        pack.and_then(|p| p.def.props.get(table.session.prop)),
+    )
+}
+
 fn favorites_path(library: Option<&Library>) -> Option<std::path::PathBuf> {
     library.map(|l| l.dir.join(FAVORITES_FILE))
 }
 
-fn open_tab(panel: &mut GmPanel, tab: Tab) {
-    if panel.tab != tab {
-        panel.tab = tab;
-        panel.filter = Filter::All;
-        panel.first_row = 0;
+fn open_tab(panel: &mut GmPanel, tab: Tab, rail: bool) {
+    if (panel.tab, panel.rail) == (tab, rail) {
+        return;
     }
+    let previous = PaletteState {
+        filter: std::mem::take(&mut panel.filter),
+        search: std::mem::take(&mut panel.search),
+        first_row: panel.first_row,
+        recent: std::mem::take(&mut panel.recent),
+    };
+    panel.saved.insert((panel.tab, panel.rail), previous);
+    let state = panel.saved.remove(&(tab, rail)).unwrap_or_default();
+    panel.tab = tab;
+    panel.rail = rail;
+    panel.filter = state.filter;
+    panel.search = state.search;
+    panel.first_row = state.first_row;
+    panel.recent = state.recent;
+    panel.typing = false;
+    panel.hover = None;
+    panel.wheel_rest = 0.;
 }
 
 /// Does a tile's commands and keeps it among the recent ones.
@@ -221,6 +294,7 @@ pub(super) fn handle_panel(
     let language = table_core::preferences::language();
     if panel.language != language || panel.favorites_file != favorites_file {
         panel.recent.clear();
+        panel.saved.clear();
         panel.language = language;
     }
     if panel.favorites_file != favorites_file {
@@ -232,18 +306,23 @@ pub(super) fn handle_panel(
     }
     let info = menu_info(&table, pack);
     let follow = tab_of(&info);
+    if follow != panel.followed || panel.rail != info.tools.railing() {
+        panel.followed = follow;
+        if let Some(tab) = follow {
+            open_tab(&mut panel, tab, info.tools.railing());
+        } else if panel.rail {
+            open_tab(&mut panel, Tab::Walls, false);
+        }
+    }
+    if !shows_materials(&info.tools) {
+        panel.typing = false;
+    }
     if panel.tab == Tab::Walls
         && matches!(&panel.filter,Filter::Group(g) if g=="floor")
         && !table.session.creating_room_floor()
     {
         panel.filter = Filter::All;
         panel.first_row = 0;
-    }
-    if follow != panel.followed {
-        panel.followed = follow;
-        if let Some(tab) = follow {
-            open_tab(&mut panel, tab);
-        }
     }
     let dock_open = library.as_ref().is_some_and(|l| super::dock_open(l));
     if dock_open {
@@ -270,11 +349,12 @@ pub(super) fn handle_panel(
     let Some(side) = editor_layout(window).side else {
         wheel.clear();
         panel.drag = None;
+        panel.typing = false;
         return;
     };
     let (all, list, chip_list) = listing(&table, pack, &panel, &info);
-    let labels: Vec<String> = chip_list.iter().map(|(l, _)| l.clone()).collect();
-    let layout = PaletteLayout::place(side, &labels, list.len(), panel.first_row);
+    let layout = panel_layout(side, &table, pack, &panel, &all, list.len(), &chip_list);
+
     let ctrl = keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
     if !dock_open
         && !panel.typing
@@ -342,6 +422,7 @@ pub(super) fn handle_panel(
     };
     if mouse.just_pressed(MouseButton::Left)
         && !menu.blocks_mouse()
+        && !layout.hide_materials
         && table_core::layout::palette_search(window.width())
             .is_some_and(|r| r.contains(cursor.x, cursor.y))
     {
@@ -440,7 +521,12 @@ pub(super) fn handle_panel(
             panel.drag = Some(MinimapDrag::Table(TableFrameDrag::new(viewport, point)));
             menu.swallow_click();
         }
-        Some(PanelHit::Tab(tab)) => open_tab(&mut panel, tab),
+        Some(PanelHit::Setting(i)) => {
+            if let Some(cmd) = layout.settings[i].command {
+                apply(&mut table, pack, cmd);
+            }
+        }
+        Some(PanelHit::Tab(tab)) => open_tab(&mut panel, tab, false),
         Some(PanelHit::Chip(i)) => {
             let index = if layout.chip(1).is_none() && chip_list.len() > 1 {
                 let current = chip_list
@@ -457,14 +543,8 @@ pub(super) fn handle_panel(
             }
         }
         Some(PanelHit::Recent(i)) => {
-            if let Some(item) = panel.recent.get(i).cloned() {
-                if let Some(tab) = Tab::ALL.into_iter().find(|&t| {
-                    items(&table, pack, t, &info)
-                        .iter()
-                        .any(|x| x.key == item.key)
-                }) {
-                    open_tab(&mut panel, tab);
-                }
+            let recent = panel.visible_recent(&all).nth(i).cloned();
+            if let Some(item) = recent {
                 choose(&mut table, pack, &mut panel, &item);
             }
         }
@@ -639,7 +719,10 @@ fn tooltip(
                 layout.tile(place)?,
             ))
         }
-        PanelHit::Recent(i) => Some((panel.recent.get(i)?.name.clone(), layout.recent(i)?)),
+        PanelHit::Recent(i) => Some((
+            panel.visible_recent(all).nth(i)?.name.clone(),
+            layout.recent(i)?,
+        )),
         PanelHit::Minimap => Some((
             crate::tr!(
                 "ЛКМ — перейти или потянуть рамку стола\nПКМ — двигать вид ведущего",
@@ -665,6 +748,11 @@ fn tooltip(
             };
             Some((description.to_owned(), rect))
         }
+        PanelHit::Setting(i) => {
+            let field = layout.settings.get(i)?;
+            (field.command.is_some() || label_width(&field.text, 12.) > field.rect.w)
+                .then(|| (field.hint.clone(), field.rect))
+        }
         PanelHit::Tab(_) | PanelHit::Search | PanelHit::Chip(_) => None,
     }
 }
@@ -677,6 +765,7 @@ pub(super) fn redraw_panel(
     gm_view: Res<GmView>,
     pack: Option<Res<Pack>>,
     art: Option<Res<Art>>,
+    icons: Option<Res<super::gm_bar::Icons>>,
     mut images: ResMut<Assets<Image>>,
     mut panel: ResMut<GmPanel>,
     old: Query<Entity, With<PanelPart>>,
@@ -712,13 +801,15 @@ pub(super) fn redraw_panel(
     };
     let info = menu_info(&table, pack);
     let (all, list, chip_list) = listing(&table, pack, &panel, &info);
+    let layout = panel_layout(side, &table, pack, &panel, &all, list.len(), &chip_list);
     let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let shown_cells = table.session.viewport.shown(grid);
     let key = format!(
-        "{}x{} {:?} {:?} {:?} {} {} {:?} {:?} {:?} {:?} {:?} {:?} {} {} {}",
+        "{}x{} {:?} {:?} {:?} {:?} {} {} {:?} {:?} {:?} {:?} {:?} {:?} {} {} {}",
         window.width(),
         window.height(),
+        layout.settings,
         panel.tab,
         panel.filter,
         panel.search,
@@ -771,8 +862,6 @@ pub(super) fn redraw_panel(
     };
     rect(&mut commands, side, PANEL_BACK, Z_PANEL);
     rect(&mut commands, Rect { w: 1.0, ..side }, EDGE, Z_PANEL + 0.05);
-    let labels: Vec<String> = chip_list.iter().map(|(l, _)| l.clone()).collect();
-    let layout = PaletteLayout::place(side, &labels, list.len(), panel.first_row);
 
     // The minimap: the whole scene, the GM window's part in white, the table's in gold.
     let mini = layout.minimap;
@@ -827,283 +916,350 @@ pub(super) fn redraw_panel(
         );
     }
 
-    // The tabs.
-    for tab in Tab::ALL {
-        let r = layout.tab(tab);
-        let open = tab == panel.tab;
-        let hovered = panel.hover == Some(PanelHit::Tab(tab));
-        text(
-            &mut commands,
-            tab.name(),
-            (r.x + r.w / 2.0, r.y + r.h / 2.0),
-            TAB_FONT,
-            if open || hovered { LIT } else { DIM },
-            Anchor::CENTER,
-        );
-        let underline = Rect {
-            y: r.y + r.h - 2.0,
-            h: 2.0,
-            ..r
-        };
-        rect(
-            &mut commands,
-            underline,
-            if open { LIT } else { EDGE },
-            Z_PANEL + 0.1,
-        );
-    }
-
-    // The search line.
-    let s = layout.search;
-    rect(
-        &mut commands,
-        s,
-        if panel.typing { LIT } else { EDGE },
-        Z_PANEL + 0.08,
-    );
-    rect(&mut commands, grown(s, -1.0), FIELD, Z_PANEL + 0.1);
-    let (search_text, search_color) = if panel.typing {
-        (format!("{}|", panel.search), LABEL)
-    } else if panel.search.is_empty() {
-        (
-            if s.w < 200. {
-                crate::tr!("Поиск…", "Search…")
-            } else {
-                crate::tr!("Поиск: бочка, стол, дерево…", "Search items…")
-            }
-            .to_owned(),
-            DIM,
-        )
-    } else {
-        (panel.search.clone(), LABEL)
-    };
-    text(
-        &mut commands,
-        &super::library_draw::fitted_label(&search_text, s.w - 8., 12.),
-        (s.x + 10.0, s.y + s.h / 2.0),
-        12.0,
-        search_color,
-        Anchor::CENTER_LEFT,
-    );
-
-    // The chips.
-    for (i, (label, filter)) in chip_list.iter().enumerate() {
-        let Some(r) = layout.chip(i) else {
-            continue;
-        };
-        let compact = layout.chip(1).is_none() && chip_list.len() > 1;
-        let cycle;
-        let label = if compact {
-            cycle = if r.w < 200. {
-                format!(
-                    "{} ›",
-                    super::library_draw::fitted_label(
-                        &caption(panel.tab, &panel.filter),
-                        r.w - 10.,
-                        CHIP_FONT
-                    )
-                )
-            } else {
-                crate::tr_format!(
-                    "Фильтр: {}  ›",
-                    "Filter: {}  ›",
-                    caption(panel.tab, &panel.filter)
-                )
+    if layout.settings.is_empty() {
+        // The tabs.
+        for tab in Tab::ALL {
+            let r = layout.tab(tab);
+            let open = tab == panel.tab;
+            let hovered = panel.hover == Some(PanelHit::Tab(tab));
+            text(
+                &mut commands,
+                tab.name(),
+                (r.x + r.w / 2.0, r.y + r.h / 2.0),
+                TAB_FONT,
+                if open || hovered { LIT } else { DIM },
+                Anchor::CENTER,
+            );
+            let underline = Rect {
+                y: r.y + r.h - 2.0,
+                h: 2.0,
+                ..r
             };
-            &cycle
-        } else {
-            label
-        };
-        let on = !compact && *filter == panel.filter;
-        let hovered = panel.hover == Some(PanelHit::Chip(i));
+            rect(
+                &mut commands,
+                underline,
+                if open { LIT } else { EDGE },
+                Z_PANEL + 0.1,
+            );
+        }
+    } else {
+        for (i, field) in layout.settings.iter().enumerate() {
+            let r = field.rect;
+            let center = (r.x + r.w / 2., r.y + r.h / 2.);
+            let ink = if field.active { LIT } else { LABEL };
+            if field.command.is_some() {
+                let hover = panel.hover == Some(PanelHit::Setting(i));
+                rect(
+                    &mut commands,
+                    r,
+                    if field.active { LIT } else { EDGE },
+                    Z_PANEL + 0.08,
+                );
+                rect(
+                    &mut commands,
+                    grown(r, -1.),
+                    if field.active {
+                        CHIP_ON
+                    } else if hover {
+                        TILE_HOVER
+                    } else {
+                        TILE
+                    },
+                    Z_PANEL + 0.1,
+                );
+            }
+            if field.text.is_empty()
+                && let Some(Command::Construction(action)) = field.command
+                && let Some((_, image)) = icons
+                    .as_ref()
+                    .and_then(|icons| icons.1.iter().find(|(a, _)| *a == action))
+            {
+                let at = to_world(center.0, center.1);
+                commands.spawn((
+                    PanelPart,
+                    Sprite {
+                        image: image.clone(),
+                        color: ink,
+                        custom_size: Some(Vec2::splat((r.h - 4.).min(21.))),
+                        ..default()
+                    },
+                    Transform::from_xyz(at.x, at.y, Z_PANEL + 0.2),
+                ));
+            } else {
+                let label = super::library_draw::fitted_label(&field.text, r.w + 10., 12.);
+                text(&mut commands, &label, center, 12., ink, Anchor::CENTER);
+            }
+        }
+    }
+    if !layout.hide_materials {
+        // The search line.
+        let s = layout.search;
         rect(
             &mut commands,
-            r,
-            if on { LIT } else { EDGE },
+            s,
+            if panel.typing { LIT } else { EDGE },
             Z_PANEL + 0.08,
         );
-        let back = if on {
-            CHIP_ON
-        } else if hovered {
-            TILE_HOVER
+        rect(&mut commands, grown(s, -1.0), FIELD, Z_PANEL + 0.1);
+        let (search_text, search_color) = if panel.typing {
+            (format!("{}|", panel.search), LABEL)
+        } else if panel.search.is_empty() {
+            (
+                if s.w < 200. {
+                    crate::tr!("Поиск…", "Search…")
+                } else {
+                    match panel.tab {
+                        Tab::Terrain | Tab::Walls if !panel.rail => {
+                            crate::tr!("Поиск материала…", "Search materials…")
+                        }
+                        Tab::Props => crate::tr!("Поиск предмета…", "Search objects…"),
+                        _ => crate::tr!("Поиск по названию…", "Search by name…"),
+                    }
+                }
+                .to_owned(),
+                DIM,
+            )
         } else {
-            TILE
+            (panel.search.clone(), LABEL)
         };
-        rect(&mut commands, grown(r, -1.0), back, Z_PANEL + 0.1);
         text(
             &mut commands,
-            label,
-            (r.x + r.w / 2.0, r.y + r.h / 2.0),
-            CHIP_FONT,
-            if on { LIT } else { LABEL },
-            Anchor::CENTER,
-        );
-    }
-
-    // The recently chosen tiles.
-    if layout.recent(0).is_some() {
-        text(
-            &mut commands,
-            crate::tr!("НЕДАВНИЕ", "RECENT"),
-            (side.x + PAD, layout.recent_caption + 10.0),
-            10.0,
-            DIM,
+            &super::library_draw::fitted_label(&search_text, s.w - 8., 12.),
+            (s.x + 10.0, s.y + s.h / 2.0),
+            12.0,
+            search_color,
             Anchor::CENTER_LEFT,
         );
-        for i in 0..RECENT_MAX {
-            let Some(r) = layout.recent(i) else {
+
+        // The chips.
+        for (i, (label, filter)) in chip_list.iter().enumerate() {
+            let Some(r) = layout.chip(i) else {
                 continue;
             };
-            let hovered = panel.hover == Some(PanelHit::Recent(i));
+            let compact = layout.chip(1).is_none() && chip_list.len() > 1;
+            let cycle;
+            let label = if compact {
+                cycle = if r.w < 200. {
+                    format!(
+                        "{} ›",
+                        super::library_draw::fitted_label(&panel.caption(), r.w - 10., CHIP_FONT)
+                    )
+                } else {
+                    crate::tr_format!("Фильтр: {}  ›", "Filter: {}  ›", panel.caption())
+                };
+                &cycle
+            } else {
+                label
+            };
+            let on = !compact && *filter == panel.filter;
+            let hovered = panel.hover == Some(PanelHit::Chip(i));
+            rect(
+                &mut commands,
+                r,
+                if on { LIT } else { EDGE },
+                Z_PANEL + 0.08,
+            );
+            let back = if on {
+                CHIP_ON
+            } else if hovered {
+                TILE_HOVER
+            } else {
+                TILE
+            };
+            rect(&mut commands, grown(r, -1.0), back, Z_PANEL + 0.1);
+            text(
+                &mut commands,
+                label,
+                (r.x + r.w / 2.0, r.y + r.h / 2.0),
+                CHIP_FONT,
+                if on { LIT } else { LABEL },
+                Anchor::CENTER,
+            );
+        }
+
+        // The recently chosen tiles.
+        if layout.recent(0).is_some() {
+            text(
+                &mut commands,
+                crate::tr!("НЕДАВНИЕ", "RECENT"),
+                (side.x + PAD, layout.recent_caption + 10.0),
+                10.0,
+                DIM,
+                Anchor::CENTER_LEFT,
+            );
+            for i in 0..RECENT_MAX {
+                let Some(r) = layout.recent(i) else {
+                    continue;
+                };
+                let hovered = panel.hover == Some(PanelHit::Recent(i));
+                rect(
+                    &mut commands,
+                    r,
+                    if hovered { TILE_HOVER } else { TILE },
+                    Z_PANEL + 0.1,
+                );
+                if let Some(item) = panel.visible_recent(&all).nth(i)
+                    && let Some(sprite) =
+                        picture_sprite(&item.picture, Vec2::new(r.w - 6.0, r.h - 6.0), pack, art)
+                {
+                    let at = to_world(r.x + r.w / 2.0, r.y + r.h / 2.0);
+                    commands.spawn((
+                        PanelPart,
+                        sprite,
+                        Transform::from_xyz(at.x, at.y, Z_PANEL + 0.2),
+                    ));
+                }
+            }
+        }
+        // The caption and the tiles.
+        if layout.caption < layout.tiles_area.y {
+            text(
+                &mut commands,
+                &format!("{} · {}", panel.caption(), list.len()),
+                (side.x + PAD, layout.caption + 10.0),
+                10.0,
+                DIM,
+                Anchor::CENTER_LEFT,
+            );
+        }
+        let empty = if pack.is_none() {
+            Some(crate::tr!("Нет набора текстур", "No texture pack"))
+        } else if list.is_empty() && panel.filter == Filter::Favorites && panel.search.is_empty() {
+            Some(crate::tr!(
+                "ПКМ по плитке — в избранное",
+                "Right click a tile to favorite it"
+            ))
+        } else if list.is_empty() {
+            Some(crate::tr!("Ничего не нашлось", "No results"))
+        } else {
+            None
+        };
+        if let Some(note) = empty {
+            text(
+                &mut commands,
+                note,
+                (side.x + side.w / 2.0, layout.tiles_area.y + 30.0),
+                12.0,
+                DIM,
+                Anchor::CENTER,
+            );
+        }
+        let sight = layout.in_sight();
+        for (place, &at) in list.iter().enumerate() {
+            let Some(r) = layout.tile(place) else {
+                continue;
+            };
+            let item = &all[at];
+            let hovered = panel.hover == Some(PanelHit::Item(place));
+            if item.active {
+                rect(&mut commands, grown(r, 2.0), LIT, Z_PANEL + 0.08);
+            }
             rect(
                 &mut commands,
                 r,
                 if hovered { TILE_HOVER } else { TILE },
                 Z_PANEL + 0.1,
             );
-            if let Some(item) = panel.recent.get(i)
-                && let Some(sprite) =
-                    picture_sprite(&item.picture, Vec2::new(r.w - 6.0, r.h - 6.0), pack, art)
-            {
-                let at = to_world(r.x + r.w / 2.0, r.y + r.h / 2.0);
+            let room = Vec2::new(r.w - 10.0, r.h - NAME_HEIGHT - 8.0);
+            if let Some(sprite) = picture_sprite(&item.picture, room, pack, art) {
+                let center = to_world(r.x + r.w / 2.0, r.y + 4.0 + room.y / 2.0);
                 commands.spawn((
                     PanelPart,
                     sprite,
-                    Transform::from_xyz(at.x, at.y, Z_PANEL + 0.2),
+                    Transform::from_xyz(center.x, center.y, Z_PANEL + 0.2),
                 ));
             }
-        }
-    }
-    // The caption and the tiles.
-    if layout.caption < layout.tiles_area.y {
-        text(
-            &mut commands,
-            &format!("{} · {}", caption(panel.tab, &panel.filter), list.len()),
-            (side.x + PAD, layout.caption + 10.0),
-            10.0,
-            DIM,
-            Anchor::CENTER_LEFT,
-        );
-    }
-    let empty = if pack.is_none() {
-        Some(crate::tr!("Нет набора текстур", "No texture pack"))
-    } else if list.is_empty() && panel.filter == Filter::Favorites && panel.search.is_empty() {
-        Some(crate::tr!(
-            "ПКМ по плитке — в избранное",
-            "Right click a tile to favorite it"
-        ))
-    } else if list.is_empty() {
-        Some(crate::tr!("Ничего не нашлось", "No results"))
-    } else {
-        None
-    };
-    if let Some(note) = empty {
-        text(
-            &mut commands,
-            note,
-            (side.x + side.w / 2.0, layout.tiles_area.y + 30.0),
-            12.0,
-            DIM,
-            Anchor::CENTER,
-        );
-    }
-    let sight = layout.in_sight();
-    for (place, &at) in list.iter().enumerate() {
-        let Some(r) = layout.tile(place) else {
-            continue;
-        };
-        let item = &all[at];
-        let hovered = panel.hover == Some(PanelHit::Item(place));
-        if item.active {
-            rect(&mut commands, grown(r, 2.0), LIT, Z_PANEL + 0.08);
-        }
-        rect(
-            &mut commands,
-            r,
-            if hovered { TILE_HOVER } else { TILE },
-            Z_PANEL + 0.1,
-        );
-        let room = Vec2::new(r.w - 10.0, r.h - NAME_HEIGHT - 8.0);
-        if let Some(sprite) = picture_sprite(&item.picture, room, pack, art) {
-            let center = to_world(r.x + r.w / 2.0, r.y + 4.0 + room.y / 2.0);
+            let name_at = to_world(r.x + r.w / 2.0, r.y + r.h - NAME_HEIGHT / 2.0 - 2.0);
             commands.spawn((
                 PanelPart,
-                sprite,
-                Transform::from_xyz(center.x, center.y, Z_PANEL + 0.2),
+                Text2d::new(item.name.clone()),
+                ui_font(NAME_FONT),
+                TextColor(if item.active { LIT } else { LABEL }),
+                TextLayout::new(Justify::Center, LineBreak::WordBoundary),
+                TextBounds::new(r.w - 4.0, NAME_HEIGHT),
+                Anchor::CENTER,
+                Transform::from_xyz(name_at.x, name_at.y, Z_PANEL + 0.3),
             ));
+            if let Some(n) = sight
+                .iter()
+                .position(|&s| s == place)
+                .filter(|&n| n < HOTKEYS)
+            {
+                text(
+                    &mut commands,
+                    &(n + 1).to_string(),
+                    (r.x + 4.0, r.y + 3.0),
+                    10.0,
+                    DIM,
+                    Anchor::TOP_LEFT,
+                );
+            }
+            if let Some((w, h)) = item.cells {
+                text(
+                    &mut commands,
+                    &format!("{w}×{h}"),
+                    (r.x + r.w - 4.0, r.y + 3.0),
+                    10.0,
+                    DIM,
+                    Anchor::TOP_RIGHT,
+                );
+            }
+            if panel.favorites.contains(&item.key) {
+                text(
+                    &mut commands,
+                    "★",
+                    (r.x + r.w - 4.0, r.y + r.h - NAME_HEIGHT - 2.0),
+                    12.0,
+                    LIT,
+                    Anchor::BOTTOM_RIGHT,
+                );
+            }
         }
-        let name_at = to_world(r.x + r.w / 2.0, r.y + r.h - NAME_HEIGHT / 2.0 - 2.0);
-        commands.spawn((
-            PanelPart,
-            Text2d::new(item.name.clone()),
-            ui_font(NAME_FONT),
-            TextColor(if item.active { LIT } else { LABEL }),
-            TextLayout::new(Justify::Center, LineBreak::WordBoundary),
-            TextBounds::new(r.w - 4.0, NAME_HEIGHT),
-            Anchor::CENTER,
-            Transform::from_xyz(name_at.x, name_at.y, Z_PANEL + 0.3),
-        ));
-        if let Some(n) = sight
-            .iter()
-            .position(|&s| s == place)
-            .filter(|&n| n < HOTKEYS)
-        {
-            text(
+        // More tiles below or above: a thin bar on the panel's right edge shows where the
+        // shown rows are among all.
+        let max = layout.max_first_row(list.len());
+        if max > 0 {
+            let rows = list.len().div_ceil(COLUMNS);
+            let area = layout.tiles_area;
+            let first = panel.first_row.min(max);
+            #[allow(clippy::cast_precision_loss)]
+            let (h, y) = (
+                area.h * layout.rows_shown() as f32 / rows as f32,
+                area.y + area.h * first as f32 / rows as f32,
+            );
+            rect(
                 &mut commands,
-                &(n + 1).to_string(),
-                (r.x + 4.0, r.y + 3.0),
-                10.0,
+                Rect {
+                    x: side.x + side.w - 5.0,
+                    y,
+                    w: 3.0,
+                    h,
+                },
                 DIM,
-                Anchor::TOP_LEFT,
+                Z_PANEL + 0.2,
             );
         }
-        if let Some((w, h)) = item.cells {
-            text(
-                &mut commands,
-                &format!("{w}×{h}"),
-                (r.x + r.w - 4.0, r.y + 3.0),
-                10.0,
-                DIM,
-                Anchor::TOP_RIGHT,
-            );
-        }
-        if panel.favorites.contains(&item.key) {
-            text(
-                &mut commands,
-                "★",
-                (r.x + r.w - 4.0, r.y + r.h - NAME_HEIGHT - 2.0),
-                12.0,
-                LIT,
-                Anchor::BOTTOM_RIGHT,
-            );
-        }
-    }
-    // More tiles below or above: a thin bar on the panel's right edge shows where the
-    // shown rows are among all.
-    let max = layout.max_first_row(list.len());
-    if max > 0 {
-        let rows = list.len().div_ceil(COLUMNS);
-        let area = layout.tiles_area;
-        let first = panel.first_row.min(max);
-        #[allow(clippy::cast_precision_loss)]
-        let (h, y) = (
-            area.h * layout.rows_shown() as f32 / rows as f32,
-            area.y + area.h * first as f32 / rows as f32,
-        );
-        rect(
-            &mut commands,
-            Rect {
-                x: side.x + side.w - 5.0,
-                y,
-                w: 3.0,
-                h,
-            },
-            DIM,
-            Z_PANEL + 0.2,
-        );
     }
     // The hovered part's full name or what it does.
     if let Some((label, r)) = tooltip(&panel, &layout, &all, &list) {
+        let mut wrapped = String::new();
+        for line in label.lines() {
+            let mut row = String::new();
+            for word in line.split_whitespace() {
+                if !row.is_empty() && label_width(&format!("{row} {word}"), 12.) > side.w - 12. {
+                    wrapped.push_str(&row);
+                    wrapped.push('\n');
+                    row.clear();
+                }
+                if !row.is_empty() {
+                    row.push(' ');
+                }
+                row.push_str(word);
+            }
+            wrapped.push_str(&row);
+            wrapped.push('\n');
+        }
+        let label = wrapped.trim_end();
         let width = label
             .lines()
             .map(|l| label_width(l, 12.0))
@@ -1114,7 +1270,11 @@ pub(super) fn redraw_panel(
         let left = (r.x + r.w / 2.0 - width / 2.0)
             .min(side.x + side.w - width - 4.0)
             .max(side.x + 4.0);
-        let top = r.y + r.h + 2.0;
+        let top = if r.y + r.h + 2. + height > side.y + side.h {
+            r.y - height - 2.
+        } else {
+            r.y + r.h + 2.
+        };
         rect(
             &mut commands,
             Rect {
@@ -1135,5 +1295,32 @@ pub(super) fn redraw_panel(
             Anchor::CENTER_LEFT,
             Transform::from_xyz(at.x, at.y, Z_PANEL + 1.1),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ui02_group_switch_restores_filter_search_and_scroll_without_focus() {
+        let mut p = GmPanel::default();
+        open_tab(&mut p, Tab::Walls, false);
+        p.filter = Filter::Group("floor".into());
+        p.search = "доски".into();
+        p.typing = true;
+        p.first_row = 2;
+        open_tab(&mut p, Tab::Walls, true);
+        assert_eq!(p.filter, Filter::All);
+        assert!(p.search.is_empty() && !p.typing);
+        p.filter = Filter::Favorites;
+        open_tab(&mut p, Tab::Doors, false);
+        open_tab(&mut p, Tab::Walls, false);
+        assert_eq!(p.first_row, 2);
+        assert_eq!(p.filter, Filter::Group("floor".into()));
+        assert_eq!(p.search, "доски");
+        assert!(!p.typing);
+        open_tab(&mut p, Tab::Walls, true);
+        assert_eq!(p.filter, Filter::Favorites);
     }
 }

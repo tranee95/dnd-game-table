@@ -72,7 +72,7 @@ pub(super) struct GmBar {
 #[derive(Resource)]
 pub(super) struct Icons(
     HashMap<Icon, Handle<Image>>,
-    Vec<(WallControl, Handle<Image>)>,
+    pub(super) Vec<(WallControl, Handle<Image>)>,
 );
 
 /// Renders each icon's SVG from the icon pack into a picture: white where drawn, so a
@@ -219,12 +219,7 @@ pub(super) fn handle_bar(
     }
     match hover {
         Some(Hover::Wall(_, action)) => {
-            table.session.wall_control(action);
-            if table.session.room_kind() == table_core::construction::RoomKind::Natural
-                && let Some(pack) = pack.as_deref()
-            {
-                table.session.init_natural_materials(&pack.def);
-            }
+            apply(&mut table, pack.as_deref(), Command::Construction(action));
             menu.swallow_click();
         }
         Some(Hover::Floor(Command::CycleFloor)) => {
@@ -533,7 +528,9 @@ pub(super) fn redraw_bar(
             "Drag between corners  ·  Esc to cancel"
         )
     };
-    if next + label_width(hint, 13.0) < window.width() {
+    if next + label_width(hint, 13.0) < window.width()
+        && !(info.tools.railing() && super::editor_layout(window).side.is_some())
+    {
         text(
             &mut commands,
             hint,
@@ -609,7 +606,9 @@ pub(super) fn redraw_bar(
     // The scene and its size at the menu bar's right end, if there is room.
     let last = menus.rect(titles.len());
     let mut right_edge = window.width();
-    if let Some(search) = table_core::layout::palette_search(window.width()) {
+    if table_core::palette::building::shows_materials(&info.tools)
+        && let Some(search) = table_core::layout::palette_search(window.width())
+    {
         right_edge = search.x;
         rect(&mut commands, search, BUTTON, Z_BAR + 0.1);
         text(
@@ -714,7 +713,8 @@ pub(super) fn redraw_bar(
             ));
             continue;
         }
-        let tab = button.row() == table_core::ribbon::RibbonRow::Sections;
+        let tab = button.row() == table_core::ribbon::RibbonRow::Sections
+            || (button.group && button.row() == table_core::ribbon::RibbonRow::Actions);
         let back = if tab && !hovered {
             BAR_BACK
         } else if button.active {

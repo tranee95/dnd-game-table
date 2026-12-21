@@ -76,7 +76,7 @@ fn ui01_search_rotate_place_and_return_from_hand() {
         .filter(|p| p.name.to_lowercase().contains("бочка"))
         .collect();
     let tile = found.iter().position(|p| p.name == "Бочка").unwrap();
-    let layout = PaletteLayout::place(side, &labels, found.len(), 0);
+    let layout = PaletteLayout::place_with_recent(side, &labels, found.len(), 0, 0);
     click(&mut app, window, layout.tile(tile).unwrap());
     tool(&mut app, window, Command::TurnProp);
     let world = app.world();
@@ -183,4 +183,84 @@ fn ui01_tall_floor_menu_never_shares_a_hit_target_with_send_to_table() {
         .unwrap();
     let buttons = table_core::layout::floor_buttons(910., 512.);
     assert!(point.y < buttons[0].1.y && point.x < 910., "{point:?}");
+}
+
+fn setting(app: &mut App, window: Entity, cmd: Command) {
+    let world = app.world();
+    let s = &world.resource::<Table>().session;
+    let side = super::super::editor_layout(world.get::<Window>(window).unwrap())
+        .side
+        .unwrap();
+    let layout = PaletteLayout::place(side, &[], 0, 0).with_settings(s, None);
+    let button = layout
+        .settings
+        .into_iter()
+        .find(|f| f.command == Some(cmd))
+        .unwrap_or_else(|| panic!("missing {cmd:?}"));
+    click(app, window, button.rect);
+}
+
+#[test]
+fn ui02_settings_and_groups_are_reachable_without_painting_the_map() {
+    use table_core::construction::{WallControl as C, WallShape};
+    use table_core::placement::VegetationDensity;
+    let (mut app, window) = editor();
+    app.init_resource::<gm_bar::GmBar>().add_systems(
+        Update,
+        gm_bar::handle_bar
+            .after(gm_menu::handle_menu)
+            .before(panel::handle_panel),
+    );
+    app.world_mut().run_system_once(load_pack).unwrap();
+    let original = app.world().resource::<Table>().session.scene.clone();
+    tool(&mut app, window, Command::SetToolKind(ToolKind::Walls));
+    tool(&mut app, window, Command::SetMode(Mode::WallRoom));
+    setting(
+        &mut app,
+        window,
+        Command::Construction(C::Shape(WallShape::Polygon)),
+    );
+    setting(&mut app, window, Command::Construction(C::RemoveDividers));
+    tool(
+        &mut app,
+        window,
+        Command::Construction(C::Mode(Mode::WoodRail)),
+    );
+    tool(&mut app, window, Command::SetMode(Mode::IronRail));
+    tool(&mut app, window, Command::SetToolKind(ToolKind::Doors));
+    let axis = Some(table_core::walls::WallAxis::Vertical);
+    setting(&mut app, window, Command::Construction(C::Axis(axis)));
+    tool(
+        &mut app,
+        window,
+        Command::Construction(C::Mode(Mode::WallRoom)),
+    );
+    let s = &app.world().resource::<Table>().session;
+    assert_eq!(s.wall_shape(), WallShape::Polygon);
+    assert_eq!(
+        s.room_operation(),
+        table_core::construction::RoomOperation::Build
+    );
+    assert_eq!(s.tools.opening_axis, axis);
+    tool(
+        &mut app,
+        window,
+        Command::Construction(C::Mode(Mode::IronRail)),
+    );
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.mode(),
+        Mode::IronRail
+    );
+    tool(&mut app, window, Command::SetToolKind(ToolKind::Props));
+    tool(&mut app, window, Command::SetMode(Mode::PropScatter));
+    setting(
+        &mut app,
+        window,
+        Command::SetVegetationDensity(VegetationDensity::Dense),
+    );
+    setting(&mut app, window, Command::BrushBigger);
+    let s = &app.world().resource::<Table>().session;
+    assert_eq!(s.tools.vegetation_density, VegetationDensity::Dense);
+    assert!(s.tools.brush() > 1);
+    assert_eq!(s.scene, original);
 }

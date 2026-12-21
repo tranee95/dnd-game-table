@@ -652,6 +652,8 @@ pub const fn brush_radius(size: u32) -> u32 {
 pub struct ToolState {
     tool: ToolKind,
     section: ToolKind,
+    pub(crate) last_wall: Mode,
+    pub(crate) last_rail: Mode,
     modes: [Mode; ToolKind::ALL.len()],
     brushes: [u32; ToolKind::ALL.len()],
     pub vegetation_density: VegetationDensity,
@@ -664,6 +666,8 @@ impl Default for ToolState {
         Self {
             tool: ToolKind::Terrain,
             section: ToolKind::Terrain,
+            last_wall: Mode::WallFreehand,
+            last_rail: Mode::WoodRail,
             modes: ToolKind::ALL.map(|t| t.modes()[0]),
             brushes: [3; ToolKind::ALL.len()],
             vegetation_density: VegetationDensity::default(),
@@ -717,9 +721,22 @@ impl ToolState {
 
     /// Chooses a mode and its tool.
     pub const fn set_mode(&mut self, mode: Mode) {
-        self.restore_opening = false;
+        match mode {
+            Mode::WoodRail | Mode::IronRail | Mode::StoneRail => self.last_rail = mode,
+            _ if matches!(mode.tool(), ToolKind::Walls) => self.last_wall = mode,
+            _ if matches!(mode.tool(), ToolKind::Doors) => self.restore_opening = false,
+            _ => {}
+        }
         self.set_tool(mode.tool());
         self.modes[mode.tool().index()] = mode;
+    }
+
+    #[must_use]
+    pub const fn railing(&self) -> bool {
+        matches!(
+            self.mode(),
+            Mode::WoodRail | Mode::IronRail | Mode::StoneRail
+        )
     }
 
     /// The chosen tool's brush, in cells across.

@@ -163,6 +163,25 @@ pub(super) fn left_button(table: &Table, pack: Option<&Pack>) -> String {
             .map_or_else(String::new, |p| p.display_name().to_owned())
     };
     let mode = table.session.tools.mode();
+    if table.session.tools.railing() {
+        return mode.name().to_owned();
+    }
+    if table.session.tools.tool() == table_core::tools::ToolKind::Doors
+        && table.session.tools.restore_opening
+    {
+        return crate::tr!(
+            "снять проём и восстановить стену",
+            "remove opening and restore wall"
+        )
+        .into();
+    }
+    if mode == table_core::tools::Mode::TerrainBrush {
+        return crate::tr_format!(
+            "Поверхности · кисть {}",
+            "Surfaces · brush {}",
+            table.session.tools.brush()
+        );
+    }
     let size = if mode.uses_brush() {
         crate::tr_format!(", кисть {}", ", brush {}", table.session.tools.brush())
     } else {

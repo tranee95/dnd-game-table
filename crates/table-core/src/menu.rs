@@ -51,6 +51,7 @@ pub enum Command {
     SetToolKind(ToolKind),
     /// Chooses a mode, and with it its tool.
     SetMode(Mode),
+    Construction(crate::construction::WallControl),
     /// Reveals the whole map to the players.
     RevealAll,
     /// Hides the whole map under the fog of war.
