@@ -35,7 +35,11 @@ pub(super) fn redraw_rulers(
     gm_view: Res<GmView>,
     mut commands: Commands,
     table: Res<Table>,
-    menu: Res<GmMenu>,
+    (menu, panel, library): (
+        Res<GmMenu>,
+        Res<super::panel::GmPanel>,
+        Option<Res<super::library::Library>>,
+    ),
     mut rulers: ResMut<GmRulers>,
     old: Query<Entity, With<RulerPart>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
@@ -43,6 +47,14 @@ pub(super) fn redraw_rulers(
     let Ok(window) = gm_windows.single() else {
         return;
     };
+    let layout = editor_layout(window);
+    let button = (panel.mini.collapsed
+        && layout.side.is_some()
+        && !super::panel::private_preview(library.as_deref()))
+    .then(|| {
+        let dock = library.as_deref().is_some_and(super::dock_open);
+        super::panel::mini_layout(window, dock).fold_button(true)
+    });
     let grid = table.session.scene.grid();
     let view = gm_map_view(window, &gm_view);
     let cell = window
@@ -56,7 +68,7 @@ pub(super) fn redraw_rulers(
         grid.cols(),
         grid.rows(),
         cell,
-        format!("{:?}", gm_view.zoom),
+        format!("{:?} {button:?}", gm_view.zoom),
     );
     if rulers.drawn_for.as_ref() == Some(&key) {
         return;
@@ -65,7 +77,6 @@ pub(super) fn redraw_rulers(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    let layout = editor_layout(window);
     let to_world = |x: f32, y: f32| Vec2::new(x - window.width() / 2.0, window.height() / 2.0 - y);
     let rect = |commands: &mut Commands, r: Rect, color: Color, z: f32| {
         if r.w <= 0.0 || r.h <= 0.0 {
@@ -116,6 +127,13 @@ pub(super) fn redraw_rulers(
     );
     let (side, map_left, map_top) = view.fit(grid);
     let label = |commands: &mut Commands, text: String, x: f32, y: f32, lit: bool| {
+        // Keep both highlighted and ordinary column labels clear of the expand button.
+        if let Some(r) = button {
+            let gap = table_core::layout::RULER_GAP / 2.;
+            if y < top.y + top.h && x + gap > r.x && x - gap < r.x + r.w {
+                return;
+            }
+        }
         let at = to_world(x, y);
         commands.spawn((
             RulerPart,

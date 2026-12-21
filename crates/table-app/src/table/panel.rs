@@ -135,7 +135,7 @@ pub(super) fn mini_layout(window: &Window, dock: bool) -> MiniLayout {
     MiniLayout::new(map)
 }
 
-fn private_preview(library: Option<&Library>) -> bool {
+pub(super) fn private_preview(library: Option<&Library>) -> bool {
     library.is_some_and(|l| {
         (l.scene_panel.is_open() && l.scene_panel.selection.selected().is_some())
             || l.handouts
