@@ -143,6 +143,7 @@ impl Plugin for TablePlugin {
                 .after(bevy::sprite::update_text2d_layout)
                 .before(bevy::sprite::calculate_bounds_text2d),
         );
+        app.add_systems(Last, window::pace_windows);
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .insert_non_send(audio::Preview::default())
             .insert_non_send(audio::Playback::default())

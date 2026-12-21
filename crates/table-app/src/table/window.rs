@@ -261,6 +261,56 @@ pub(super) fn follow_gm_size(
     }
 }
 
+/// With two FIFO swapchains one slow present can stall the whole editor.
+/// Request the latest complete frame on both, then pace the shared event loop.
+pub(super) fn pace_windows(
+    mut windows: Query<(&mut Window, Option<&bevy::window::OnMonitor>)>,
+    monitors: Query<&bevy::window::Monitor>,
+    mut settings: ResMut<bevy::winit::WinitSettings>,
+) {
+    use bevy::window::PresentMode;
+    use bevy::winit::UpdateMode;
+    use std::time::Duration;
+
+    const MAX_MILLIHZ: u32 = 60_000;
+    const BACKGROUND_MILLIHZ: u32 = 30_000;
+    let mut fastest = 0;
+    for (mut window, display) in &mut windows {
+        if window.is_added() {
+            window.present_mode = PresentMode::Mailbox;
+        }
+        if let Some(rate) = display
+            .and_then(|id| monitors.get(id.0).ok())
+            .and_then(|monitor| monitor.refresh_rate_millihertz)
+        {
+            fastest = fastest.max(rate);
+        }
+    }
+    // OnMonitor can arrive after Window. Keep the UI responsive during setup.
+    let rate = if fastest == 0 {
+        MAX_MILLIHZ
+    } else {
+        fastest.clamp(BACKGROUND_MILLIHZ, MAX_MILLIHZ)
+    };
+    let paced = |millihertz: u32| UpdateMode::Reactive {
+        wait: Duration::from_secs_f64(1000.0 / f64::from(millihertz)),
+        // Queue input until the next tick, even on high polling rate mice.
+        react_to_device_events: false,
+        react_to_window_events: false,
+        react_to_user_events: true,
+    };
+    let focused = paced(rate);
+    let background = paced(BACKGROUND_MILLIHZ);
+    if settings.focused_mode != focused || settings.unfocused_mode != background {
+        settings.focused_mode = focused;
+        settings.unfocused_mode = background;
+        info!(
+            rate_millihertz = rate,
+            "Frame pacing: Mailbox requested for both windows"
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bevy::{
