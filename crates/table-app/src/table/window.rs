@@ -9,6 +9,9 @@ use super::*;
 /// Only this layer presents the finished player frame to the physical display.
 const PRESENT_LAYER: usize = 3;
 
+#[derive(Component)]
+pub(super) struct TableDisplay;
+
 #[derive(Resource)]
 pub(super) struct PlayerFrame(pub Handle<Image>);
 
@@ -90,6 +93,7 @@ pub(super) fn open_table_window(
         RenderLayers::layer(PRESENT_LAYER),
     ));
     commands.spawn((
+        TableDisplay,
         Sprite::from_image(frame.clone()),
         RenderLayers::layer(PRESENT_LAYER),
     ));
@@ -202,11 +206,12 @@ pub(super) fn apply_display_settings(
 }
 
 pub(super) fn follow_table_size(
-    frame: Res<PlayerFrame>,
+    mut frame: ResMut<PlayerFrame>,
+    mut display: Single<&mut Sprite, With<TableDisplay>>,
     mut images: ResMut<Assets<Image>>,
     mut table: ResMut<Table>,
     windows: Query<&Window>,
-    mut cameras: Query<&mut Transform, With<Camera2d>>,
+    mut cameras: Query<(&mut Transform, &mut RenderTarget), With<Camera2d>>,
 ) {
     let Ok(window) = windows.get(table.window) else {
         return;
@@ -215,11 +220,18 @@ pub(super) fn follow_table_size(
         width_px: window.physical_width().max(1),
         height_px: window.physical_height().max(1),
     };
+    let Ok((mut transform, mut target)) = cameras.get_mut(table.camera) else {
+        return;
+    };
     if images
         .get(&frame.0)
-        .is_some_and(|i| i.width() != screen.width_px || i.height() != screen.height_px)
+        .is_none_or(|i| i.width() != screen.width_px || i.height() != screen.height_px)
     {
-        let _ = images.insert(&frame.0, player_texture(screen.width_px, screen.height_px));
+        // A sprite can keep sampling the old GPU texture when its asset ID
+        // is reused. Switch the camera, display and preview to one new image.
+        frame.0 = images.add(player_texture(screen.width_px, screen.height_px));
+        *target = RenderTarget::Image(frame.0.clone().into());
+        display.image = frame.0.clone();
     }
     if screen != table.session.viewport.screen() {
         let grid = table.session.scene.grid();
@@ -227,21 +239,19 @@ pub(super) fn follow_table_size(
     }
     // Put world (0, 0) at the top-left pixel of the map's turned frame, y going down as -y,
     // and turn the camera so the map turns clockwise on the table.
-    if let Ok(mut transform) = cameras.get_mut(table.camera) {
-        let view = table.session.viewport.view_size();
-        #[allow(clippy::cast_precision_loss)]
-        let target = Vec3::new(
-            view.width_px as f32 / 2.0,
-            -(view.height_px as f32) / 2.0,
-            0.0,
-        );
-        let turn = Quat::from_rotation_z(
-            f32::from(table.session.viewport.turn()) * std::f32::consts::FRAC_PI_2,
-        );
-        if transform.translation != target || transform.rotation != turn {
-            transform.translation = target;
-            transform.rotation = turn;
-        }
+    let view = table.session.viewport.view_size();
+    #[allow(clippy::cast_precision_loss)]
+    let target = Vec3::new(
+        view.width_px as f32 / 2.0,
+        -(view.height_px as f32) / 2.0,
+        0.0,
+    );
+    let turn = Quat::from_rotation_z(
+        f32::from(table.session.viewport.turn()) * std::f32::consts::FRAC_PI_2,
+    );
+    if transform.translation != target || transform.rotation != turn {
+        transform.translation = target;
+        transform.rotation = turn;
     }
 }
 
