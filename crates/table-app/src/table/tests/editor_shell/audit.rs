@@ -18,6 +18,7 @@ fn audit_search_rails() {
         "от руки",
         "вырезать проём",
         "каменные перила",
+        "туман комната",
     ] {
         let hits = table_core::search::matches(&catalog, term);
         assert!(!hits.is_empty(), "{term}");
@@ -80,6 +81,20 @@ fn audit_fog_cancel() {
     assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
     let after = &app.world().resource::<Table>().session.scene;
     assert!(after == &before, "cells exposed with unconfirmed prompt");
+    click(
+        &mut app,
+        window,
+        layout
+            .settings
+            .iter()
+            .find(|v| v.command == Some(Command::Game(A::AskFog(true))))
+            .unwrap()
+            .rect,
+    );
+    assert!(app.world().resource::<gm_menu::GmMenu>().is_open());
+    click_xy(&mut app, window, 420., 360.);
+    assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
+    assert_eq!(app.world().resource::<Table>().session.scene, before);
 }
 
 #[test]
@@ -105,6 +120,17 @@ fn audit_reopen_section_after_windows() {
         Mode::Window,
         "last mode of Walls and openings lost"
     );
+    for (key, expected) in [
+        (KeyCode::KeyP, ToolKind::Props),
+        (KeyCode::KeyO, ToolKind::Doors),
+        (KeyCode::KeyW, ToolKind::Walls),
+    ] {
+        press(&mut app, window, key, "");
+        assert_eq!(
+            app.world().resource::<Table>().session.tools.tool(),
+            expected
+        );
+    }
 }
 
 #[test]
@@ -326,4 +352,59 @@ fn audit_corridor_right_click() {
     mouse.press(MouseButton::Right);
     app.update();
     assert!(app.world().resource::<gm_menu::GmMenu>().is_open());
+}
+#[test]
+fn audit_hand_returns_to_second_page_of_lights() {
+    use table_core::game_tools::GameAction as A;
+    let (mut app, window) = editor();
+    let side = super::super::super::editor_layout(app.world().get::<Window>(window).unwrap())
+        .side
+        .unwrap();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    s.set_mode(Command::SetMode(Mode::LightSource));
+    for _ in 0..30 {
+        s.scene
+            .add_light(table_core::light::LightSource::torch(CellPos::new(6, 6)))
+            .unwrap();
+    }
+    s.apply(None, Command::Game(A::List(true)));
+    app.update();
+    let layout = |app: &App, offset| {
+        PaletteLayout::place(side, &[], 0, 0).with_game(
+            &app.world().resource::<Table>().session,
+            side,
+            offset,
+        )
+    };
+    let (page, button) = layout(&app, 0)
+        .settings
+        .iter()
+        .find_map(|field| match field.command {
+            Some(Command::Game(A::Scroll(first))) if first > 0 => Some((first, field.rect)),
+            _ => None,
+        })
+        .unwrap();
+    click(&mut app, window, button);
+    let (target, remove) = layout(&app, page)
+        .settings
+        .iter()
+        .find_map(|field| match field.command {
+            Some(Command::Game(A::RemoveLight(id))) => Some((id, field.rect)),
+            _ => None,
+        })
+        .unwrap();
+    for _ in 0..2 {
+        press(&mut app, window, KeyCode::KeyH, "");
+    }
+    assert!(app.world().resource::<Table>().session.tools.on_map);
+    click(&mut app, window, remove);
+    assert!(
+        !app.world()
+            .resource::<Table>()
+            .session
+            .scene
+            .lights()
+            .iter()
+            .any(|l| l.id == target)
+    );
 }
