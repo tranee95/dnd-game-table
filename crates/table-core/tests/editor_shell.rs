@@ -1,0 +1,65 @@
+use table_core::layout::{EditorLayout, STATUS_LINE_HEIGHT, floor_buttons, floor_command_at};
+use table_core::menu::{Command, MenuInfo};
+use table_core::palette::PaletteLayout;
+use table_core::ribbon::{ribbon, ribbon_layout};
+use table_core::tools::{Mode, ToolKind};
+
+#[test]
+fn ui01_panels_leave_a_searchable_palette_and_floor_commands_below_the_hint() {
+    for (width, height) in [(1366., 768.), (1920., 1080.)] {
+        for scale in [1., 1.25, 1.5] {
+            let (w, h) = (width / scale, height / scale);
+            let layout = EditorLayout::new(w, h, 148.);
+            let side = layout.side.expect("pinned panel");
+            let panel = PaletteLayout::place(side, &["Все".into(), "Избранное".into()], 40, 0);
+            assert!(panel.minimap.h >= 60. && panel.minimap.y + panel.minimap.h <= panel.search.y);
+            assert!(!panel.in_sight().is_empty(), "no room for a prop at {w} x {h}");
+            let map = layout.map;
+            assert!(map.contains(map.x, map.y));
+            assert!(!map.contains(side.x, map.y));
+            assert!(!map.contains(map.x, layout.status.y));
+            assert!(!map.contains(map.x, map.y - 0.5));
+            for (command, r) in floor_buttons(h) {
+                assert!(r.y >= h - STATUS_LINE_HEIGHT);
+                assert_eq!(floor_command_at(h, r.x, r.y), Some(command));
+                assert_ne!(floor_command_at(h, r.x + r.w, r.y), Some(command));
+            }
+        }
+    }
+}
+
+#[test]
+fn ui01_object_tools_are_reachable_below_the_seven_sections_and_quick_tools() {
+    let mut info = MenuInfo::default();
+    info.tools.set_mode(Mode::PropPlace);
+    let buttons = ribbon(&info);
+    for w in [910., 1092., 1280., 1366., 1536., 1920.] {
+        let layout = ribbon_layout(&buttons, 12., 38., w - 24.);
+        let rect = |cmd| {
+            let i = buttons.iter().position(|b| b.command == Some(cmd))
+                .unwrap_or_else(|| panic!("missing {cmd:?}"));
+            let r = layout.rect(i);
+            assert_eq!(layout.at(r.x, r.y), Some(i));
+            assert_ne!(layout.at(r.x, r.y + r.h), Some(i));
+            assert!(r.x + r.w <= w && r.y + r.h <= 148.);
+            r
+        };
+        let props = rect(Command::SetToolKind(ToolKind::Props));
+        for &mode in ToolKind::Select.modes() {
+            let r = rect(Command::SetMode(mode));
+            assert!(r.y + r.h <= props.y);
+        }
+        let mut tabs = 0;
+        for button in &buttons {
+            if let Some(cmd @ Command::SetToolKind(_)) = button.command {
+                assert!((rect(cmd).y - props.y).abs() < 0.01);
+                tabs += 1;
+            }
+        }
+        assert_eq!(tabs, 7);
+        for &mode in ToolKind::Props.modes() {
+            assert!(rect(Command::SetMode(mode)).y >= props.y + props.h);
+        }
+        assert!(rect(Command::TurnProp).y >= props.y + props.h);
+    }
+}
