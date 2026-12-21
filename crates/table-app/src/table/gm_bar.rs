@@ -321,9 +321,12 @@ pub(super) fn redraw_bar(
     let floor_name = |index| scene.floors().nth(index).map_or("", |f| f.name.as_str());
     let gm = floor_name(scene.active_floor());
     let shown = floor_name(table.session.table_floor());
-    let full_floors =
-        crate::tr_format!("Мастер: {gm} · Стол: {shown}", "GM: {gm} · Table: {shown}");
-    let title = super::library_draw::clip(gm, 14);
+    let full_floors = if same {
+        gm.to_owned()
+    } else {
+        crate::tr_format!("Мастер: {gm}\nСтол: {shown}", "GM: {gm}\nTable: {shown}")
+    };
+    let title = super::library_draw::fitted_label(gm, 118., 13.);
     let floor_button = crate::tr_format!("Этаж · {title} ▴", "Floor · {title} ▴");
     let room = right - eye.x - eye.w - 16.;
     let prefix = if info.curtain {
@@ -331,15 +334,19 @@ pub(super) fn redraw_bar(
     } else {
         crate::tr!("На столе", "On table")
     };
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    let limit = ((room - label_width(prefix, 13.)) / 8.5).max(1.) as usize;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let floor_line = if eye.w < 40. {
-        super::library_draw::clip(&full_floors, (room.max(0.) / 9.) as usize)
+        if same {
+            super::library_draw::fitted_label(gm, room, 13.)
+        } else {
+            let half = (room - 42.) / 2.;
+            let first = super::library_draw::fitted_label(gm, half, 13.);
+            let second = super::library_draw::fitted_label(shown, half, 13.);
+            crate::tr_format!("М: {first}  И: {second}", "G: {first}  P: {second}")
+        }
     } else if same {
         String::new()
     } else {
-        let name = super::library_draw::clip(shown, limit);
+        let name = super::library_draw::fitted_label(shown, room - label_width(prefix, 13.), 13.);
         format!("{prefix} · {name}")
     };
     let contour_hint = match (
@@ -799,8 +806,8 @@ pub(super) fn redraw_bar(
                 };
                 let color = if button.active && !button.right {
                     MODE_ON_TEXT
-                } else if button.right {
-                    LIT
+                } else if button.active {
+                    ICON_LIT
                 } else {
                     LABEL
                 };
@@ -861,10 +868,33 @@ pub(super) fn redraw_bar(
         _ => None,
     };
     if let Some((hint, r)) = hinted {
-        let width = label_width(hint, 13.0);
+        let max_width = window.width() - 2. * GM_MARGIN;
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let limit = ((max_width - 20.) / 13.).max(1.) as usize;
+        let mut lines = Vec::new();
+        for line in hint.lines() {
+            if label_width(line, 13.) <= max_width && !matches!(bar.hover, Some(Hover::Floor(_))) {
+                lines.push(line.to_owned());
+            } else {
+                let chars: Vec<_> = line.chars().collect();
+                lines.extend(
+                    chars
+                        .chunks(limit)
+                        .map(|chunk| chunk.iter().collect::<String>()),
+                );
+            }
+        }
+        #[allow(clippy::cast_precision_loss)]
+        let height = 24. + 18. * lines.len().saturating_sub(1) as f32;
+        let width = lines
+            .iter()
+            .map(|l| label_width(l, 13.))
+            .fold(0., f32::max)
+            .min(max_width);
+        let hint = lines.join("\n");
         let left = r.x.min(window.width() - width - GM_MARGIN).max(0.0);
         let top = if matches!(bar.hover, Some(Hover::Floor(_))) {
-            r.y - 28.0
+            r.y - height - 4.
         } else {
             r.y + r.h + 4.0
         };
@@ -874,15 +904,15 @@ pub(super) fn redraw_bar(
                 x: left,
                 y: top,
                 w: width,
-                h: 24.0,
+                h: height,
             },
             HINT_BACK,
             Z_BAR + 1.0,
         );
-        let at = to_world(left + 10.0, top + 12.0);
+        let at = to_world(left + 10.0, top + height / 2.);
         commands.spawn((
             BarPart,
-            Text2d::new(hint.to_owned()),
+            Text2d::new(hint),
             ui_font(13.0),
             TextColor(LABEL),
             Anchor::CENTER_LEFT,

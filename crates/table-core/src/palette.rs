@@ -485,6 +485,56 @@ fn tab_rows(panel: Rect, inner: f32, y: f32) -> (Vec<Rect>, f32) {
     (tabs, y + total + GAP + 2.0)
 }
 
+/// In very short client areas one filter button shares a line with the search field.
+fn filter_buttons(
+    panel: Rect,
+    chip_labels: &[String],
+    search: Rect,
+    bottom: f32,
+) -> (Vec<Rect>, f32) {
+    let inner = panel.w - 2. * PAD;
+    let mut y = search.y + search.h + GAP;
+    if search.w < inner {
+        let button = Rect {
+            x: search.x + search.w + GAP,
+            ..search
+        };
+        return (
+            if chip_labels.is_empty() {
+                Vec::new()
+            } else {
+                vec![button]
+            },
+            y,
+        );
+    }
+    let chip_top = y;
+    let mut chips = Vec::with_capacity(chip_labels.len());
+    let mut x = panel.x + PAD;
+    for label in chip_labels {
+        let w = label_width(label, CHIP_FONT);
+        if x > panel.x + PAD && x + w > panel.x + PAD + inner {
+            x = panel.x + PAD;
+            y += CHIP_HEIGHT + 5.0;
+        }
+        chips.push(Rect {
+            x,
+            y,
+            w,
+            h: CHIP_HEIGHT,
+        });
+        x += w + 5.0;
+    }
+    y += CHIP_HEIGHT + GAP;
+    // When filters would push the last row out of view, one button cycles them.
+    if y + CAPTION_HEIGHT + TILE_HEIGHT > bottom && chips.len() > 1 {
+        chips.truncate(1);
+        chips[0].w = inner;
+        y = chip_top + CHIP_HEIGHT + GAP;
+    }
+    (chips, y)
+}
+
 impl PaletteLayout {
     /// Lays the panel out for chips with these labels and this many shown tiles, scrolled to
     /// `first_row` (cut to the last row worth scrolling to).
@@ -497,41 +547,20 @@ impl PaletteLayout {
             w: inner,
             h: (panel.h - 246.).clamp(60., MINIMAP_HEIGHT),
         };
-        let mut y = minimap.y + minimap.h + GAP;
-        let (tabs, search_y) = tab_rows(panel, inner, y);
-        y = search_y;
+        let (tabs, search_y) = tab_rows(panel, inner, minimap.y + minimap.h + GAP);
         let search = Rect {
             x: panel.x + PAD,
-            y,
-            w: inner,
+            y: search_y,
+            w: if panel.h < 300. {
+                (inner - GAP) / 2.
+            } else {
+                inner
+            },
             h: SEARCH_HEIGHT,
         };
-        y += SEARCH_HEIGHT + GAP;
         let bottom = panel.y + panel.h - PAD;
-        let chip_top = y;
-        let mut chips = Vec::with_capacity(chip_labels.len());
-        let mut x = panel.x + PAD;
-        for label in chip_labels {
-            let w = label_width(label, CHIP_FONT);
-            if x > panel.x + PAD && x + w > panel.x + PAD + inner {
-                x = panel.x + PAD;
-                y += CHIP_HEIGHT + 5.0;
-            }
-            chips.push(Rect {
-                x,
-                y,
-                w,
-                h: CHIP_HEIGHT,
-            });
-            x += w + 5.0;
-        }
-        y += CHIP_HEIGHT + GAP;
-        // When filters would push the last row out of view, one button cycles them.
-        if y + CAPTION_HEIGHT + TILE_HEIGHT > bottom && chips.len() > 1 {
-            chips.truncate(1);
-            chips[0].w = inner;
-            y = chip_top + CHIP_HEIGHT + GAP;
-        }
+        let (chips, after_chips) = filter_buttons(panel, chip_labels, search, bottom);
+        let mut y = after_chips;
         let recent_caption = y;
         let show_recent = y + 2. * CAPTION_HEIGHT + RECENT_SIDE + GAP + TILE_HEIGHT <= bottom;
         if show_recent {
@@ -550,7 +579,9 @@ impl PaletteLayout {
             y += RECENT_SIDE + GAP;
         }
         let caption = y;
-        y += CAPTION_HEIGHT;
+        if y + CAPTION_HEIGHT + TILE_HEIGHT <= bottom {
+            y += CAPTION_HEIGHT;
+        }
         let tiles_area = Rect {
             x: panel.x + PAD,
             y,
@@ -570,7 +601,7 @@ impl PaletteLayout {
                     x: tiles_area.x + col as f32 * (tile_w + GAP),
                     y: tiles_area.y + shown as f32 * (TILE_HEIGHT + GAP),
                     w: tile_w,
-                    h: TILE_HEIGHT,
+                    h: TILE_HEIGHT.min(tiles_area.h),
                 })
             })
             .collect();
@@ -591,7 +622,7 @@ impl PaletteLayout {
         // Non-negative and small.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let rows = ((height + GAP) / (TILE_HEIGHT + GAP)).floor().max(0.0) as usize;
-        rows
+        rows.max(usize::from(height >= 60.))
     }
 
     /// The rows of tiles that fit.

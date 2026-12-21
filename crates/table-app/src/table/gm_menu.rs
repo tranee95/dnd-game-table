@@ -88,17 +88,21 @@ impl GmMenu {
         let y = button.y - entries.len() as f32 * ROW_HEIGHT;
         let width = entries
             .iter()
-            .map(|e| table_core::toolbar::label_width(&e.label, 16.) + 24.)
+            .map(|e| table_core::toolbar::label_width(&e.label, 19.) + 24.)
             .fold(266., f32::max)
             .min(window.width());
-        let layout = MenuLayout::place_with_width(
+        let mut layout = MenuLayout::place_with_width(
             button.x,
             y,
             entries.len(),
             window.width(),
-            window.height(),
+            button.y,
             width,
         );
+        // Keep the whole menu above the floor shortcuts, even when it wraps.
+        #[allow(clippy::cast_precision_loss)]
+        let columns = layout.columns() as f32;
+        layout.column_width = width.min(window.width() / columns);
         self.open = Some(OpenMenu {
             entries,
             layout,
@@ -474,7 +478,11 @@ pub(super) fn redraw_menu(
         let at = to_world(row_left + indent, middle);
         commands.spawn((
             MenuPart,
-            Text2d::new(entry.label.clone()),
+            Text2d::new(if menu.floor_popup {
+                super::library_draw::fitted_label(&entry.label, layout.column_width - indent, size)
+            } else {
+                entry.label.clone()
+            }),
             ui_font(size),
             TextColor(color),
             Anchor::CENTER_LEFT,

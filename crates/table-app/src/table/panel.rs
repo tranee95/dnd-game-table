@@ -866,7 +866,12 @@ pub(super) fn redraw_panel(
         (format!("{}|", panel.search), LABEL)
     } else if panel.search.is_empty() {
         (
-            crate::tr!("Поиск: бочка, стол, дерево…", "Search items…").to_owned(),
+            if s.w < 200. {
+                crate::tr!("Поиск…", "Search…")
+            } else {
+                crate::tr!("Поиск: бочка, стол, дерево…", "Search items…")
+            }
+            .to_owned(),
             DIM,
         )
     } else {
@@ -874,7 +879,7 @@ pub(super) fn redraw_panel(
     };
     text(
         &mut commands,
-        &search_text,
+        &super::library_draw::fitted_label(&search_text, s.w - 8., 12.),
         (s.x + 10.0, s.y + s.h / 2.0),
         12.0,
         search_color,
@@ -889,11 +894,22 @@ pub(super) fn redraw_panel(
         let compact = layout.chip(1).is_none() && chip_list.len() > 1;
         let cycle;
         let label = if compact {
-            cycle = crate::tr_format!(
-                "Фильтр: {}  ›",
-                "Filter: {}  ›",
-                caption(panel.tab, &panel.filter)
-            );
+            cycle = if r.w < 200. {
+                format!(
+                    "{} ›",
+                    super::library_draw::fitted_label(
+                        &caption(panel.tab, &panel.filter),
+                        r.w - 10.,
+                        CHIP_FONT
+                    )
+                )
+            } else {
+                crate::tr_format!(
+                    "Фильтр: {}  ›",
+                    "Filter: {}  ›",
+                    caption(panel.tab, &panel.filter)
+                )
+            };
             &cycle
         } else {
             label
@@ -959,14 +975,16 @@ pub(super) fn redraw_panel(
         }
     }
     // The caption and the tiles.
-    text(
-        &mut commands,
-        &format!("{} · {}", caption(panel.tab, &panel.filter), list.len()),
-        (side.x + PAD, layout.caption + 10.0),
-        10.0,
-        DIM,
-        Anchor::CENTER_LEFT,
-    );
+    if layout.caption < layout.tiles_area.y {
+        text(
+            &mut commands,
+            &format!("{} · {}", caption(panel.tab, &panel.filter), list.len()),
+            (side.x + PAD, layout.caption + 10.0),
+            10.0,
+            DIM,
+            Anchor::CENTER_LEFT,
+        );
+    }
     let empty = if pack.is_none() {
         Some(crate::tr!("Нет набора текстур", "No texture pack"))
     } else if list.is_empty() && panel.filter == Filter::Favorites && panel.search.is_empty() {
