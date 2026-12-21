@@ -13,18 +13,24 @@ fn ui01_panels_leave_a_searchable_palette_and_floor_commands_below_the_hint() {
             let layout = EditorLayout::new(w, h, bars_bottom(w));
             let side = layout.side.expect("pinned panel");
             let panel = PaletteLayout::place(side, &["Все".into(), "Избранное".into()], 40, 0);
-            assert!(panel.minimap.h >= 60. && panel.minimap.y + panel.minimap.h <= panel.search.y);
+            let mini = panel.minimap;
+            assert!(mini.x >= layout.map.x + layout.map.w * 0.45 && mini.x + mini.w <= w);
+            assert!(mini.y >= layout.map.y && mini.y + mini.h <= layout.status.y);
+            assert!(panel.tab(table_core::palette::Tab::Terrain).y <= side.y + 12.);
+            if h >= 720. {
+                assert!(panel.rows_shown() >= 3);
+            }
             assert!(
                 !panel.in_sight().is_empty(),
                 "no room for a prop at {w} x {h}"
             );
             assert!(side.x.abs() < 0.01);
-            for r in [panel.minimap, panel.search, panel.tiles_area] {
+            for r in [panel.search, panel.tiles_area] {
                 assert!(r.x >= side.x && r.x + r.w <= side.x + side.w);
             }
             let preview = panel.comparison();
             assert!(preview.w > 0. && preview.x >= side.x + side.w);
-            assert!(preview.x + preview.w <= w && preview.y + preview.h <= layout.status.y);
+            assert!(preview.x + preview.w <= mini.x && preview.y + preview.h <= layout.status.y);
             let map = layout.map;
             assert!(map.contains(map.x, map.y));
             assert!(!map.contains(side.x, map.y));
