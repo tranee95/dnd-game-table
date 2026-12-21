@@ -416,15 +416,18 @@ fn ui03_fog_action_label_fits_next_to_the_count() {
         h: 240.,
     };
     let layout = PaletteLayout::place(side, &[], 0, 0).with_game(s, side, 0);
-    let label = layout
-        .settings
-        .iter()
-        .find(|f| matches!(f.command, Some(Command::ToggleArea(_))))
-        .unwrap();
-    assert_eq!(
-        super::super::library_draw::fitted_label(&label.text, label.rect.w + 10., 12.),
-        label.text
+    assert!(
+        layout
+            .settings
+            .iter()
+            .any(|f| matches!(f.command, Some(Command::ToggleArea(_))))
     );
+    for label in &layout.settings {
+        assert_eq!(
+            super::super::library_draw::fitted_label(&label.text, label.rect.w + 10., 12.),
+            label.text
+        );
+    }
 }
 
 #[test]

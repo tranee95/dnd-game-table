@@ -205,7 +205,7 @@ impl PaletteLayout {
         let start = self.tabs[0].y;
         let step = self.tabs[0].h;
         let title = if s.curtain.is_closed() {
-            crate::tr!("Области · под шторкой", "Areas · curtain closed")
+            crate::tr!("Под шторкой", "Curtain closed")
         } else {
             crate::tr!("Области этажа", "Floor areas")
         };
@@ -213,7 +213,7 @@ impl PaletteLayout {
             start,
             vec![
                 Field::label(title).wide(2.15),
-                Field::label(crate::tr!("Открыто", "Open")).wide(0.95),
+                Field::label(crate::tr!("Открыто", "Open")).wide(1.04),
                 Field::label("").wide(1.12),
             ],
         );
@@ -238,7 +238,7 @@ impl PaletteLayout {
             };
             vec![
                 Field::label(name).wide(2.15),
-                Field::label(format!("{count}/{}", a.cells.len())).wide(0.95),
+                Field::label(format!("{count}/{}", a.cells.len())).wide(1.04),
                 Field::label(action)
                     .action(C::ToggleArea(a.id), &a.name, all)
                     .wide(1.12),
