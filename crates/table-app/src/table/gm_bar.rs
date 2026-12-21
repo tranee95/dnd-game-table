@@ -353,6 +353,65 @@ pub(super) fn redraw_bar(
         (false, true) => crate::tr!("Контуры стен: этаж выше", "Wall outlines: floor above"),
         (true, true) => crate::tr!("Контуры стен: оба этажа", "Wall outlines: both floors"),
     };
+    let hint = if table.session.tools.mode() == table_core::tools::Mode::PropPlace {
+        info.prop_name.as_deref().unwrap_or_default()
+    } else if table.session.tools.tool() == table_core::tools::ToolKind::Doors {
+        if table.session.tools.restore_opening {
+            crate::tr!(
+                "Выберите проём для восстановления стены",
+                "Choose an opening to restore the wall"
+            )
+        } else {
+            crate::tr!(
+                "Золотой — проём · серый — стена · зелёный — проход",
+                "Gold — opening · grey — wall · green — passage"
+            )
+        }
+    } else if !table.session.building_walls() {
+        table.session.tools.mode().hint()
+    } else if table.session.tools.mode() == table_core::tools::Mode::WallFreehand {
+        crate::tr!(
+            "Зажмите ЛКМ и ведите мышью  ·  Esc — отмена",
+            "Hold and drag to draw  ·  Esc to cancel"
+        )
+    } else if table.session.tools.mode() == table_core::tools::Mode::WallCorridor {
+        crate::tr!(
+            "Щелчок — точка · Esc — закончить",
+            "Click for next point · Esc to finish"
+        )
+    } else if table.session.tools.mode() == table_core::tools::Mode::WallLine {
+        crate::tr!(
+            "Щелчок — точка  ·  Esc — закончить",
+            "Click for next point  ·  Esc to finish"
+        )
+    } else if table.session.drawing_points() {
+        crate::tr!(
+            "Замкните на первой точке · ПКМ — назад · Esc — отмена",
+            "Close on first vertex · Right-click to undo · Esc to cancel"
+        )
+    } else if table.session.wall_shape() == table_core::construction::WallShape::Polygon {
+        crate::tr!(
+            "От центра к вершине · Esc — отмена",
+            "Center to vertex · Esc to cancel"
+        )
+    } else if table.session.wall_shape() == table_core::construction::WallShape::Circle
+        && !table.session.drawing_circle()
+    {
+        crate::tr!(
+            "От центра к краю · Esc — отмена",
+            "Center to rim · Esc to cancel"
+        )
+    } else if table.session.drawing_circle() {
+        crate::tr!(
+            "От центра к краю  ·  Shift — сдвиг  ·  Тяните за + для переноса  ·  Esc — отмена",
+            "Drag from center  ·  Shift to reposition  ·  Drag + to move  ·  Esc to cancel"
+        )
+    } else {
+        crate::tr!(
+            "От угла к углу  ·  Esc — отмена",
+            "Drag between corners  ·  Esc to cancel"
+        )
+    };
     // Everything drawn goes into the key: the buttons, the swatches' textures, the hover.
     let context_y = bars_bottom(window.width()) - CONTEXT_HEIGHT;
     let (menus, tools) = bars(window.width(), &buttons);
@@ -363,8 +422,8 @@ pub(super) fn redraw_bar(
         window.width() as u32,
         window.height() as u32,
         format!(
-            "{buttons:?}{controls:?}{:?}{}{:?}{line}{floor_line}{full_floors}{same}{contour_hint}{:?}",
-            bar.hover, table.session.look, table.session.paint, info.prop_name
+            "{buttons:?}{controls:?}{:?}{}{:?}{line}{floor_line}{full_floors}{same}{contour_hint}{hint}",
+            bar.hover, table.session.look, table.session.paint
         ),
     );
     if bar.drawn_for.as_ref() == Some(&key) {
@@ -469,65 +528,6 @@ pub(super) fn redraw_bar(
         }
         next = r.x + r.w + 16.0;
     }
-    let hint = if table.session.tools.mode() == table_core::tools::Mode::PropPlace {
-        info.prop_name.as_deref().unwrap_or_default()
-    } else if table.session.tools.tool() == table_core::tools::ToolKind::Doors {
-        if table.session.tools.restore_opening {
-            crate::tr!(
-                "Выберите проём для восстановления стены",
-                "Choose an opening to restore the wall"
-            )
-        } else {
-            crate::tr!(
-                "Золотой — проём · серый — стена · зелёный — проход",
-                "Gold — opening · grey — wall · green — passage"
-            )
-        }
-    } else if !table.session.building_walls() {
-        table.session.tools.mode().hint()
-    } else if table.session.tools.mode() == table_core::tools::Mode::WallFreehand {
-        crate::tr!(
-            "Зажмите ЛКМ и ведите мышью  ·  Esc — отмена",
-            "Hold and drag to draw  ·  Esc to cancel"
-        )
-    } else if table.session.tools.mode() == table_core::tools::Mode::WallCorridor {
-        crate::tr!(
-            "Щелчок — точка · Esc — закончить",
-            "Click for next point · Esc to finish"
-        )
-    } else if table.session.tools.mode() == table_core::tools::Mode::WallLine {
-        crate::tr!(
-            "Щелчок — точка  ·  Esc — закончить",
-            "Click for next point  ·  Esc to finish"
-        )
-    } else if table.session.drawing_points() {
-        crate::tr!(
-            "Замкните на первой точке · ПКМ — назад · Esc — отмена",
-            "Close on first vertex · Right-click to undo · Esc to cancel"
-        )
-    } else if table.session.wall_shape() == table_core::construction::WallShape::Polygon {
-        crate::tr!(
-            "От центра к вершине · Esc — отмена",
-            "Center to vertex · Esc to cancel"
-        )
-    } else if table.session.wall_shape() == table_core::construction::WallShape::Circle
-        && !table.session.drawing_circle()
-    {
-        crate::tr!(
-            "От центра к краю · Esc — отмена",
-            "Center to rim · Esc to cancel"
-        )
-    } else if table.session.drawing_circle() {
-        crate::tr!(
-            "От центра к краю  ·  Shift — сдвиг  ·  Тяните за + для переноса  ·  Esc — отмена",
-            "Drag from center  ·  Shift to reposition  ·  Drag + to move  ·  Esc to cancel"
-        )
-    } else {
-        crate::tr!(
-            "От угла к углу  ·  Esc — отмена",
-            "Drag between corners  ·  Esc to cancel"
-        )
-    };
     if next + label_width(hint, 13.0) < window.width()
         && !(info.tools.railing() && super::editor_layout(window).side.is_some())
     {

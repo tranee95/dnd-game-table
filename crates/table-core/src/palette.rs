@@ -141,6 +141,8 @@ pub fn group_name(group: &str) -> String {
         "structure" => crate::tr!("Лестницы и люки", "Stairs and hatches"),
         "portal" => crate::tr!("Порталы", "Portals"),
         "ruins" => crate::tr!("Руины", "Ruins"),
+        "inlay" => crate::tr!("Мозаика", "Inlays"),
+        "camp" => crate::tr!("Лагерь", "Camp"),
         "decor" => crate::tr!("Декор", "Decor"),
         "obstacle" => crate::tr!("Препятствия", "Obstacles"),
         "source" => crate::tr!("Огни", "Lights"),

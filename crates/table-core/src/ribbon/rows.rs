@@ -111,7 +111,14 @@ pub fn ribbon_layout(buttons: &[RibbonButton], left: f32, top: f32, max_width: f
                 if max_width < 560. && b.command == Some(Command::NextLight) {
                     return 112.;
                 }
-                if max_width < 820. && matches!(b.face, Face::Icon(_)) {
+                let railing = matches!(
+                    b.command,
+                    Some(Command::SetMode(
+                        Mode::WoodRail | Mode::IronRail | Mode::StoneRail
+                    ))
+                );
+                let group = row == RibbonRow::Actions && b.group && max_width >= 580.;
+                if max_width < 820. && matches!(b.face, Face::Icon(_)) && !railing && !group {
                     return 30.;
                 }
                 if max_width < 560.

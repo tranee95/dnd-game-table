@@ -75,6 +75,16 @@ enum MinimapDrag {
     Gm,
 }
 
+// A floor filter is only meaningful while this group offers room floors.
+// Temporary tools must not clear the saved room or railing palette.
+#[derive(Default, Clone, Copy, PartialEq, Eq, Hash)]
+enum WallPalette {
+    #[default]
+    Standard,
+    WithFloor,
+    Railings,
+}
+
 #[derive(Default)]
 struct PaletteState {
     filter: Filter,
@@ -85,8 +95,8 @@ struct PaletteState {
 
 #[derive(Resource, Default)]
 pub(super) struct GmPanel {
-    saved: std::collections::HashMap<(Tab, bool), PaletteState>,
-    rail: bool,
+    saved: std::collections::HashMap<(Tab, WallPalette), PaletteState>,
+    walls: WallPalette,
     tab: Tab,
     filter: Filter,
     search: String,
@@ -123,7 +133,9 @@ impl GmPanel {
     fn caption(&self) -> String {
         if self.filter == Filter::All {
             match self.tab {
-                Tab::Walls if self.rail => return crate::tr!("ПЕРИЛА", "RAILINGS").into(),
+                Tab::Walls if self.walls == WallPalette::Railings => {
+                    return crate::tr!("ПЕРИЛА", "RAILINGS").into();
+                }
                 Tab::Terrain => return crate::tr!("ПОВЕРХНОСТИ", "SURFACES").into(),
                 Tab::Doors => return crate::tr!("ДВЕРИ И ОКНА", "DOORS AND WINDOWS").into(),
                 _ => (),
@@ -207,8 +219,8 @@ fn favorites_path(library: Option<&Library>) -> Option<std::path::PathBuf> {
     library.map(|l| l.dir.join(FAVORITES_FILE))
 }
 
-fn open_tab(panel: &mut GmPanel, tab: Tab, rail: bool) {
-    if (panel.tab, panel.rail) == (tab, rail) {
+fn open_tab(panel: &mut GmPanel, tab: Tab, walls: WallPalette) {
+    if (panel.tab, panel.walls) == (tab, walls) {
         return;
     }
     let previous = PaletteState {
@@ -217,10 +229,10 @@ fn open_tab(panel: &mut GmPanel, tab: Tab, rail: bool) {
         first_row: panel.first_row,
         recent: std::mem::take(&mut panel.recent),
     };
-    panel.saved.insert((panel.tab, panel.rail), previous);
-    let state = panel.saved.remove(&(tab, rail)).unwrap_or_default();
+    panel.saved.insert((panel.tab, panel.walls), previous);
+    let state = panel.saved.remove(&(tab, walls)).unwrap_or_default();
     panel.tab = tab;
-    panel.rail = rail;
+    panel.walls = walls;
     panel.filter = state.filter;
     panel.search = state.search;
     panel.first_row = state.first_row;
@@ -306,23 +318,23 @@ pub(super) fn handle_panel(
     }
     let info = menu_info(&table, pack);
     let follow = tab_of(&info);
-    if follow != panel.followed || panel.rail != info.tools.railing() {
+    let walls = if info.tools.railing() {
+        WallPalette::Railings
+    } else if table.session.creating_room_floor() {
+        WallPalette::WithFloor
+    } else {
+        WallPalette::Standard
+    };
+    if follow != panel.followed || panel.walls != walls {
         panel.followed = follow;
         if let Some(tab) = follow {
-            open_tab(&mut panel, tab, info.tools.railing());
-        } else if panel.rail {
-            open_tab(&mut panel, Tab::Walls, false);
+            open_tab(&mut panel, tab, walls);
+        } else if panel.tab == Tab::Walls {
+            open_tab(&mut panel, Tab::Walls, WallPalette::Standard);
         }
     }
     if !shows_materials(&info.tools) {
         panel.typing = false;
-    }
-    if panel.tab == Tab::Walls
-        && matches!(&panel.filter,Filter::Group(g) if g=="floor")
-        && !table.session.creating_room_floor()
-    {
-        panel.filter = Filter::All;
-        panel.first_row = 0;
     }
     let dock_open = library.as_ref().is_some_and(|l| super::dock_open(l));
     if dock_open {
@@ -526,7 +538,7 @@ pub(super) fn handle_panel(
                 apply(&mut table, pack, cmd);
             }
         }
-        Some(PanelHit::Tab(tab)) => open_tab(&mut panel, tab, false),
+        Some(PanelHit::Tab(tab)) => open_tab(&mut panel, tab, WallPalette::Standard),
         Some(PanelHit::Chip(i)) => {
             let index = if layout.chip(1).is_none() && chip_list.len() > 1 {
                 let current = chip_list
@@ -1009,7 +1021,7 @@ pub(super) fn redraw_panel(
                     crate::tr!("Поиск…", "Search…")
                 } else {
                     match panel.tab {
-                        Tab::Terrain | Tab::Walls if !panel.rail => {
+                        Tab::Terrain | Tab::Walls if panel.walls != WallPalette::Railings => {
                             crate::tr!("Поиск материала…", "Search materials…")
                         }
                         Tab::Props => crate::tr!("Поиск предмета…", "Search objects…"),
@@ -1305,22 +1317,22 @@ mod tests {
     #[test]
     fn ui02_group_switch_restores_filter_search_and_scroll_without_focus() {
         let mut p = GmPanel::default();
-        open_tab(&mut p, Tab::Walls, false);
+        open_tab(&mut p, Tab::Walls, WallPalette::WithFloor);
         p.filter = Filter::Group("floor".into());
         p.search = "доски".into();
         p.typing = true;
         p.first_row = 2;
-        open_tab(&mut p, Tab::Walls, true);
+        open_tab(&mut p, Tab::Walls, WallPalette::Railings);
         assert_eq!(p.filter, Filter::All);
         assert!(p.search.is_empty() && !p.typing);
         p.filter = Filter::Favorites;
-        open_tab(&mut p, Tab::Doors, false);
-        open_tab(&mut p, Tab::Walls, false);
+        open_tab(&mut p, Tab::Doors, WallPalette::Standard);
+        open_tab(&mut p, Tab::Walls, WallPalette::WithFloor);
         assert_eq!(p.first_row, 2);
         assert_eq!(p.filter, Filter::Group("floor".into()));
         assert_eq!(p.search, "доски");
         assert!(!p.typing);
-        open_tab(&mut p, Tab::Walls, true);
+        open_tab(&mut p, Tab::Walls, WallPalette::Railings);
         assert_eq!(p.filter, Filter::Favorites);
     }
 

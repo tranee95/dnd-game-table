@@ -214,3 +214,25 @@ fn ui02_draw_refinish_install_door_and_restore_original_wall() {
     s.apply(None, Command::SetToolKind(ToolKind::Walls));
     assert_eq!(s.room_floor_material(), (Some(ThemeId(0)), 1));
 }
+
+#[test]
+fn ui02_railing_finishes_have_labels_without_a_side_panel() {
+    use table_core::ribbon::rows::bars;
+    let mut info = MenuInfo::default();
+    info.tools.set_mode(Mode::WoodRail);
+    let buttons = ribbon(&info);
+    for width in [420., 600., 800.] {
+        let (_, layout) = bars(width, &buttons);
+        for (i, b) in buttons.iter().enumerate() {
+            if matches!(
+                b.command,
+                Some(Command::SetMode(
+                    Mode::WoodRail | Mode::IronRail | Mode::StoneRail
+                ))
+            ) {
+                let r = layout.rect(i);
+                assert!(r.w > 31. && r.x + r.w <= width && b.label().is_some());
+            }
+        }
+    }
+}
