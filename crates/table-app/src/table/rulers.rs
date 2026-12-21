@@ -84,7 +84,7 @@ pub(super) fn redraw_rulers(
     rect(
         &mut commands,
         Rect {
-            x: 0.0,
+            x: left.x,
             y: top.y,
             w: left.w,
             h: top.h,

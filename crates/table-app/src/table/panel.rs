@@ -1,4 +1,4 @@
-//! The panel on the right of the GM window: the minimap with the laptop's and the table's
+//! The panel on the left of the GM window: the minimap with the laptop's and the table's
 //! frames, then the palette with its tabs, search, filter chips, recent tiles and the tiles
 //! of the open tab. What the palette holds and where each part lies comes from
 //! `table-core`; this draws it and passes the mouse and keys on.
@@ -1030,7 +1030,16 @@ pub(super) fn redraw_panel(
         ));
     };
     rect(&mut commands, side, PANEL_BACK, Z_PANEL);
-    rect(&mut commands, Rect { w: 1.0, ..side }, EDGE, Z_PANEL + 0.05);
+    rect(
+        &mut commands,
+        Rect {
+            x: side.x + side.w - 1.,
+            w: 1.0,
+            ..side
+        },
+        EDGE,
+        Z_PANEL + 0.05,
+    );
 
     let mini = layout.minimap;
     rect(&mut commands, mini, MINIMAP_BACK, Z_PANEL + 0.05);

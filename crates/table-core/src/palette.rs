@@ -1,4 +1,4 @@
-//! The palette on the right of the GM window, under the minimap: tabs of terrain, walls,
+//! The palette on the left of the GM window, under the minimap: tabs of terrain, walls,
 //! props, effects and light, a search line, filter chips, the recently chosen tiles and the
 //! tiles of the open tab with their pictures. A click on a tile chooses what the left button
 //! puts on the map; the first nine shown tiles also answer to keys 1 to 9.

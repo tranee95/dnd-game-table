@@ -69,11 +69,10 @@ impl PaletteLayout {
     #[must_use]
     pub fn comparison(&self) -> Rect {
         let m = self.minimap;
-        let w = (m.x - 30.).min(m.w + 20.);
         Rect {
-            x: m.x - w - 10.,
+            x: m.x + m.w + super::PAD + crate::layout::RULER,
             y: m.y,
-            w,
+            w: m.w + 2. * super::PAD,
             h: m.h.max(152.),
         }
     }

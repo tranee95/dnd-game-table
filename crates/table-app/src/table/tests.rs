@@ -318,10 +318,16 @@ fn double_click_selects_the_top_object_without_moving_it_and_ignores_bare_cells(
         world.get::<Window>(window).unwrap(),
         world.resource::<GmView>(),
     );
+    // Aim at the second column of the prop, independent of where the panel is docked.
+    let grid = world.resource::<Table>().session.scene.grid();
+    let (pitch, left, top) = view.fit(grid);
+    let cursor = Vec2::new(left + 10.5 * pitch, top + 5.5 * pitch);
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(cursor));
+    let cell = view.cell_at(cursor.x, cursor.y, grid).unwrap();
     let mut table = world.resource_mut::<Table>();
-    let cell = view
-        .cell_at(420.0, 360.0, table.session.scene.grid())
-        .unwrap();
     table
         .session
         .apply(None, Command::SetMode(Mode::TerrainBrush));

@@ -1,11 +1,11 @@
 //! Where the parts of the GM editor lie in its window: the menu bar and the ribbon on top,
-//! the palette panel on the right, rulers along the top and left of the map and the status
+//! the palette panel on the left, rulers along the top and left of the map and the status
 //! bar along the bottom. Logical pixels, origin at the window's top-left corner.
 
 use crate::grid::CellPos;
 use crate::toolbar::Rect;
 
-/// Width of the palette panel on the right.
+/// Width of the palette panel on the left.
 pub const SIDE_WIDTH: f32 = 340.0;
 /// Thickness of the rulers along the map.
 pub const RULER: f32 = 22.0;
@@ -110,31 +110,32 @@ impl EditorLayout {
         let status_top = (height - STATUS_HEIGHT).max(bars_bottom);
         let middle = (status_top - bars_bottom).max(0.0);
         let side = (width >= SIDE_WIDTH + MIN_MAP_WIDTH).then_some(Rect {
-            x: width - SIDE_WIDTH,
+            x: 0.0,
             y: bars_bottom,
             w: SIDE_WIDTH,
             h: middle,
         });
-        let right = side.map_or(width, |s| s.x);
-        let ruler = RULER.min(middle).min(right);
+        let left = side.map_or(0.0, |s| s.w);
+        let workspace = width - left;
+        let ruler = RULER.min(middle).min(workspace);
         Self {
             side,
             ruler_top: Rect {
-                x: ruler,
+                x: left + ruler,
                 y: bars_bottom,
-                w: (right - ruler).max(0.0),
+                w: (workspace - ruler).max(0.0),
                 h: ruler,
             },
             ruler_left: Rect {
-                x: 0.0,
+                x: left,
                 y: bars_bottom + ruler,
                 w: ruler,
                 h: (middle - ruler).max(0.0),
             },
             map: Rect {
-                x: ruler,
+                x: left + ruler,
                 y: bars_bottom + ruler,
-                w: (right - ruler).max(1.0),
+                w: (workspace - ruler).max(1.0),
                 h: (middle - ruler).max(1.0),
             },
             status: Rect {

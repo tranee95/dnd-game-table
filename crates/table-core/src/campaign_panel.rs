@@ -171,10 +171,10 @@ impl PanelLayout {
     pub fn with_page(w: f32, h: f32, bars: Option<f32>, _preview: bool, page: usize) -> Self {
         use crate::layout::EditorLayout;
         let rect = |x, y, w, h| TileRect { x, y, w, h };
-        let right = bars
-            .and_then(|top| EditorLayout::new(w, h, top).side)
-            .map_or(w, |side| side.x);
-        let width = (right * 0.55).min(432.0);
+        let editor = bars.map(|top| EditorLayout::new(w, h, top));
+        let right = w;
+        let workspace = w - editor.and_then(|e| e.side).map_or(0.0, |s| s.w);
+        let width = (workspace * 0.55).min(432.0);
         let left = right - width;
         let top = bars.unwrap_or(108.0);
         let bottom = if bars.is_some() { h - 38.0 } else { h };
@@ -190,14 +190,14 @@ impl PanelLayout {
         let bottom = body_top + content.h;
         let x = left + 14.0;
         let inner = width - 28.0;
-        let map = bars.map_or(
+        let map = editor.map_or(
             Rect {
                 x: 0.0,
                 y: top,
                 w,
                 h: bounds.h,
             },
-            |top| EditorLayout::new(w, h, top).map,
+            |e| e.map,
         );
         let preview = PrivatePreviewLayout::in_workspace(map, left);
         let list_top = body_top + 108.0;
