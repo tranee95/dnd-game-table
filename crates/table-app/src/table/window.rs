@@ -286,6 +286,12 @@ pub(super) fn pace_windows(
             fastest = fastest.max(rate);
         }
     }
+    // Debug captures measure raw throughput in explicitly continuous mode.
+    if settings.focused_mode == UpdateMode::Continuous
+        && settings.unfocused_mode == UpdateMode::Continuous
+    {
+        return;
+    }
     // OnMonitor can arrive after Window. Keep the UI responsive during setup.
     let rate = if fastest == 0 {
         MAX_MILLIHZ
