@@ -260,3 +260,78 @@ pub(super) fn follow_gm_size(
         table.set_changed();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bevy::{
+        prelude::*,
+        window::{Monitor, OnMonitor, PresentMode, PrimaryWindow},
+        winit::{UpdateMode, WinitSettings},
+    };
+    use std::time::Duration;
+
+    fn display(rate: Option<u32>) -> Monitor {
+        Monitor {
+            name: None,
+            physical_width: 2560,
+            physical_height: 1440,
+            physical_position: IVec2::ZERO,
+            refresh_rate_millihertz: rate,
+            scale_factor: 1.,
+            video_modes: vec![],
+        }
+    }
+
+    fn check_rate(world: &mut World, rate: f64) {
+        world.run_schedule(Last);
+        let settings = world.resource::<WinitSettings>();
+        for (mode, hz) in [
+            (settings.focused_mode, rate),
+            (settings.unfocused_mode, 30.),
+        ] {
+            let UpdateMode::Reactive {
+                wait,
+                react_to_device_events,
+                react_to_window_events,
+                ..
+            } = mode
+            else {
+                panic!("unbounded frame loop");
+            };
+            assert_eq!(wait, Duration::from_secs_f64(1. / hz));
+            assert!(!react_to_device_events && !react_to_window_events);
+        }
+    }
+
+    #[test]
+    fn frame_pacing_covers_both_windows_and_tracks_the_displays_in_use() {
+        let mut app = App::new();
+        app.init_resource::<WinitSettings>()
+            .add_plugins(super::super::TablePlugin);
+        let world = app.world_mut();
+        let slow = world.spawn(display(Some(32_000))).id();
+        let fast = world.spawn(display(Some(144_000))).id();
+        let gm = world
+            .spawn((Window::default(), PrimaryWindow, OnMonitor(slow)))
+            .id();
+        check_rate(world, 32.);
+        let table = world.spawn((Window::default(), OnMonitor(slow))).id();
+        check_rate(world, 32.);
+        for id in [gm, table] {
+            assert_eq!(
+                world.get::<Window>(id).map(|w| w.present_mode),
+                Some(PresentMode::Mailbox)
+            );
+        }
+        world.entity_mut(table).insert(OnMonitor(fast));
+        check_rate(world, 60.);
+        world.entity_mut(fast).insert(display(Some(59_940)));
+        check_rate(world, 59.94);
+        world.entity_mut(table).insert(OnMonitor(slow));
+        check_rate(world, 32.);
+        for rate in [None, Some(0)] {
+            world.entity_mut(slow).insert(display(rate));
+            check_rate(world, 60.);
+        }
+    }
+}
