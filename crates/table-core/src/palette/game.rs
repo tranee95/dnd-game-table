@@ -191,9 +191,9 @@ impl PaletteLayout {
     pub(crate) fn fog_footer(&self, panel: Rect) -> Rect {
         let step = self.tabs[0].h;
         Rect {
-            x: self.minimap.x,
+            x: self.tiles_area.x,
             y: panel.y + panel.h - PAD - step,
-            w: self.minimap.w,
+            w: self.tiles_area.w,
             h: step - 2.,
         }
     }

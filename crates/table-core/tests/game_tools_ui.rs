@@ -156,7 +156,7 @@ fn ui03_list_hit_regions_are_bounded_and_scroll_on_small_windows() {
             for (i, f) in layout.settings.iter().enumerate() {
                 let r = f.rect;
                 assert!(
-                    r.y >= layout.minimap.y + layout.minimap.h
+                    r.y >= side.y
                         && r.y + r.h <= side.y + side.h
                         && r.x >= side.x
                         && r.x + r.w <= side.x + side.w

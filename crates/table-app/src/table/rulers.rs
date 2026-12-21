@@ -47,7 +47,7 @@ pub(super) fn redraw_rulers(
     let view = gm_map_view(window, &gm_view);
     let cell = window
         .cursor_position()
-        .filter(|_| !menu.is_open())
+        .filter(|_| !menu.blocks_mouse())
         .and_then(|c| view.cell_at(c.x, c.y, grid));
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let key = (

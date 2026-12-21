@@ -154,7 +154,7 @@ pub(super) fn handle_keys(
         && !menu.is_open()
         && keys.just_pressed(KeyCode::KeyD)
         && let Ok(window) = windows.single()
-        && !panel.over_comparison(window)
+        && !panel.over_minimap(window)
         && let Some(cursor) = window.cursor_position()
         && let Some(cell) =
             gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, table.session.scene.grid())

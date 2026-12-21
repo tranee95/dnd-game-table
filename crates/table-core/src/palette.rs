@@ -1,4 +1,4 @@
-//! The palette on the left of the GM window, under the minimap: tabs of terrain, walls,
+//! The palette on the left of the GM window: tabs of terrain, walls,
 //! props, effects and light, a search line, filter chips, the recently chosen tiles and the
 //! tiles of the open tab with their pictures. A click on a tile chooses what the left button
 //! puts on the map; the first nine shown tiles also answer to keys 1 to 9.
@@ -18,7 +18,7 @@ use crate::scene::{CellKind, ThemeId};
 use crate::toolbar::{Rect, label_width};
 use crate::tools::{Mode, ToolKind};
 
-/// Height of the minimap at the top of the panel.
+/// Maximum height of the floating minimap.
 pub const MINIMAP_HEIGHT: f32 = 180.0;
 /// Height of a row of tabs, and how many rows they take.
 pub const TAB_HEIGHT: f32 = 30.0;
@@ -443,6 +443,7 @@ pub fn favorites_from_text(text: &str) -> Vec<String> {
 pub enum PanelHit {
     Setting(usize),
     Minimap,
+    FoldMini,
     Players,
     Compare,
     Lock,
@@ -467,7 +468,7 @@ impl PanelHit {
     }
 }
 
-/// Where everything lies in the panel, top to bottom: minimap, tabs, search, chips, recent
+/// Where everything lies in the panel, top to bottom: tabs, search, chips, recent
 /// tiles, caption and tiles. The tiles scroll by whole rows: those above the first shown row
 /// or past the panel's bottom are not shown.
 #[derive(Debug, Clone, PartialEq)]
@@ -475,7 +476,6 @@ pub struct PaletteLayout {
     pub list_max: usize,
     pub settings: Vec<building::Setting>,
     pub hide_materials: bool,
-    pub minimap: Rect,
     tabs: Vec<Rect>,
     pub search: Rect,
     chips: Vec<Rect>,
@@ -579,13 +579,7 @@ impl PaletteLayout {
         recent_count: usize,
     ) -> Self {
         let inner = panel.w - 2.0 * PAD;
-        let minimap = Rect {
-            x: panel.x + PAD,
-            y: panel.y + PAD,
-            w: inner,
-            h: (panel.h - 246.).clamp(60., MINIMAP_HEIGHT),
-        };
-        let (tabs, search_y) = tab_rows(panel, inner, minimap.y + minimap.h + GAP);
+        let (tabs, search_y) = tab_rows(panel, inner, panel.y + PAD);
         let search = Rect {
             x: panel.x + PAD,
             y: search_y,
@@ -649,7 +643,6 @@ impl PaletteLayout {
             })
             .collect();
         Self {
-            minimap,
             list_max: 0,
             settings: Vec::new(),
             hide_materials: false,
@@ -721,17 +714,6 @@ impl PaletteLayout {
 
     #[must_use]
     pub fn at(&self, x: f32, y: f32) -> Option<PanelHit> {
-        if let Some((hit, _)) = self
-            .table_scale_buttons()
-            .into_iter()
-            .chain(self.mini_buttons())
-            .find(|(_, rect)| rect.contains(x, y))
-        {
-            return Some(hit);
-        }
-        if self.minimap.contains(x, y) {
-            return Some(PanelHit::Minimap);
-        }
         if let Some(i) = self
             .settings
             .iter()
@@ -760,26 +742,6 @@ impl PaletteLayout {
             .iter()
             .position(|r| r.is_some_and(|r| r.contains(x, y)))
             .map(PanelHit::Item)
-    }
-
-    #[must_use]
-    pub fn table_scale_buttons(&self) -> [(PanelHit, Rect); 2] {
-        let button = Rect {
-            x: self.minimap.x + 6.0,
-            y: self.minimap.y + ((self.minimap.h - 56.) / 2.).clamp(0., 6.),
-            w: 26.0,
-            h: 26.0,
-        };
-        [
-            (PanelHit::TableLarger, button),
-            (
-                PanelHit::TableSmaller,
-                Rect {
-                    y: button.y + 30.0,
-                    ..button
-                },
-            ),
-        ]
     }
 }
 
@@ -1109,11 +1071,10 @@ mod tests {
             .to_vec();
         let l = PaletteLayout::place(panel(), &labels, 30, 0);
         let p = panel();
-        assert!(l.minimap.y >= p.y && (l.minimap.h - MINIMAP_HEIGHT).abs() < 0.01);
         let terrain = l.tab(Tab::Terrain);
         let doors = l.tab(Tab::Doors);
         let light = l.tab(Tab::Light);
-        assert!(terrain.y > l.minimap.y + l.minimap.h);
+        assert!((terrain.y - p.y - PAD).abs() < 0.01);
         assert!((terrain.y - doors.y).abs() < 0.01 && doors.x + doors.w <= p.x + p.w);
         assert!(light.y >= terrain.y + terrain.h, "a second row of tabs");
         assert!(l.search.y > light.y + light.h);
@@ -1137,7 +1098,6 @@ mod tests {
             assert!(r.y + r.h <= p.y + p.h + 0.01 && r.x + r.w <= p.x + p.w + 0.01);
         }
         let hits = [
-            (l.minimap, PanelHit::Minimap),
             (light, PanelHit::Tab(Tab::Light)),
             (l.search, PanelHit::Search),
             (l.chip(2).unwrap(), PanelHit::Chip(2)),

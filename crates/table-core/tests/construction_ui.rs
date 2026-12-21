@@ -91,7 +91,7 @@ fn ui02_returning_to_doors_preserves_restore_and_axis() {
 }
 
 #[test]
-fn ui02_settings_hit_only_visible_commands_and_keep_minimap_fixed() {
+fn ui02_settings_hit_only_visible_commands_and_keep_search_fixed() {
     use table_core::{
         palette::{PaletteLayout, PanelHit},
         toolbar::Rect,
@@ -122,14 +122,14 @@ fn ui02_settings_hit_only_visible_commands_and_keep_minimap_fixed() {
             }
             let base = PaletteLayout::place(panel, &[], 10, 0);
             let layout = base.clone().with_settings(&s, None);
-            assert_eq!(layout.minimap, base.minimap);
+            assert_eq!(layout.search, base.search);
             assert!(!layout.settings.is_empty());
             for (i, b) in layout.settings.iter().enumerate() {
                 let r = b.rect;
                 assert!(
                     r.w >= 30.
                         && r.h >= 20.
-                        && r.y >= layout.minimap.y + layout.minimap.h
+                        && r.y >= panel.y
                         && r.y + r.h <= layout.search.y
                         && r.x + r.w <= panel.x + panel.w
                 );

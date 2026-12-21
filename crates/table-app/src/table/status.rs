@@ -11,6 +11,7 @@ pub(super) struct GmStatus;
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn update_gm_status(
+    menu: Res<gm_menu::GmMenu>,
     gm_view: Res<GmView>,
     table: Res<Table>,
     screen: Res<Screen>,
@@ -46,6 +47,7 @@ pub(super) fn update_gm_status(
     }
     let cell = window
         .cursor_position()
+        .filter(|_| !menu.blocks_mouse())
         .and_then(|c| gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.session.scene.grid()));
     if !table.is_changed() && *fresh == 0 && *last_cell == cell && *last_width == bar.w.to_bits() {
         return;

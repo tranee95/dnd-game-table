@@ -506,7 +506,7 @@ fn the_hand_drags_only_the_gm_camera() {
 
 #[test]
 fn the_table_label_and_minimap_move_the_same_player_viewport() {
-    use table_core::palette::{PaletteLayout, minimap_fit};
+    use table_core::palette::minimap_fit;
 
     let (mut app, window) = editor();
     let grid = GridSize::new(30, 20).unwrap();
@@ -526,8 +526,7 @@ fn the_table_label_and_minimap_move_the_same_player_viewport() {
     let zoom = gm.zoom;
     let window_ref = world.get::<Window>(window).unwrap();
     let (cell, left, top) = super::gm_map_view(window_ref, gm).fit(grid);
-    let side = super::editor_layout(window_ref).side.unwrap();
-    let mini = PaletteLayout::place(side, &[], 0, 0).overview();
+    let mini = super::panel::mini_layout(window_ref, false).overview();
     let (mini_cell, mini_left, mini_top) = minimap_fit(mini, grid.cols(), grid.rows());
 
     let set_cursor = |app: &mut App, cursor| {
@@ -589,13 +588,10 @@ fn the_table_label_and_minimap_move_the_same_player_viewport() {
 
 #[test]
 fn minimap_plus_changes_table_calibration_by_one_step() {
-    use table_core::palette::PaletteLayout;
-
     let (mut app, window) = editor();
     let world = app.world_mut();
     let window_ref = world.get::<Window>(window).unwrap();
-    let side = super::editor_layout(window_ref).side.unwrap();
-    let layout = PaletteLayout::place(side, &[], 0, 0);
+    let layout = super::panel::mini_layout(window_ref, false);
     let (_, button) = layout.table_scale_buttons()[0];
     let old = world.resource::<Table>().session.viewport.calibration();
     world
@@ -2961,7 +2957,7 @@ fn terrain_point_events_keep_the_draft_private_until_the_closing_release() {
         app.world().resource::<GmView>(),
     );
     let (pitch, x, y) = view.fit(original.grid());
-    let mut click = |col: f32, row: f32, button: MouseButton| {
+    let click = |app: &mut App, col: f32, row: f32, button: MouseButton| {
         let mut w = app.world_mut().get_mut::<Window>(window).unwrap();
         w.focused = true;
         w.set_cursor_position(Some(Vec2::new(
@@ -2982,12 +2978,17 @@ fn terrain_point_events_keep_the_draft_private_until_the_closing_release() {
             .clear();
         app.world().resource::<Table>().session.wall_points().len()
     };
-    assert_eq!(click(2., 2., MouseButton::Left), 1);
-    assert_eq!(click(13., 2., MouseButton::Left), 2);
-    assert_eq!(click(13., 10., MouseButton::Left), 3);
-    assert_eq!(click(13., 10., MouseButton::Right), 2);
-    assert_eq!(click(2., 10., MouseButton::Left), 3);
-    assert_eq!(click(2., 2., MouseButton::Left), 0);
+    assert_eq!(click(&mut app, 2., 2., MouseButton::Left), 1);
+    // The minimap covers this cell. Its click must neither add nor discard a point.
+    assert_eq!(click(&mut app, 13., 2., MouseButton::Left), 1);
+    let fold = super::panel::mini_layout(app.world().get::<Window>(window).unwrap(), false)
+        .fold_button(false);
+    click_xy(&mut app, window, fold.x + 2., fold.y + 2.);
+    assert_eq!(click(&mut app, 13., 2., MouseButton::Left), 2);
+    assert_eq!(click(&mut app, 13., 10., MouseButton::Left), 3);
+    assert_eq!(click(&mut app, 13., 10., MouseButton::Right), 2);
+    assert_eq!(click(&mut app, 2., 10., MouseButton::Left), 3);
+    assert_eq!(click(&mut app, 2., 2., MouseButton::Left), 0);
     let s = &mut app.world_mut().resource_mut::<Table>().session;
     assert_eq!(
         s.scene.cell(CellPos::new(4, 4)).unwrap().kind,

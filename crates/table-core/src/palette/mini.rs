@@ -1,5 +1,5 @@
 //! Navigation uses editor axes even when the physical display is rotated.
-use super::{PaletteLayout, PanelHit, Rect};
+use super::{MINIMAP_HEIGHT, PAD, PanelHit, Rect};
 use crate::{grid::CellPos, preview::Picture, scene::Scene};
 
 #[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
@@ -14,6 +14,7 @@ pub enum MiniView {
 pub struct MiniState {
     pub view: MiniView,
     pub locked: bool,
+    pub collapsed: bool,
 }
 
 impl MiniState {
@@ -37,11 +38,98 @@ impl MiniState {
     }
 }
 
-impl PaletteLayout {
+/// Floating controls in the top right of the available map. The palette never reserves this space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MiniLayout {
+    pub minimap: Rect,
+    workspace: Rect,
+}
+
+impl MiniLayout {
+    #[must_use]
+    pub fn new(workspace: Rect) -> Self {
+        let w = (workspace.w - 2. * PAD).min((workspace.w * 0.52).clamp(220., 320.));
+        let h = (workspace.h * 0.36)
+            .clamp(106., MINIMAP_HEIGHT)
+            .min((workspace.h - 2. * PAD).max(0.));
+        Self {
+            minimap: Rect {
+                x: workspace.x + workspace.w - w - PAD,
+                y: workspace.y + PAD,
+                w,
+                h,
+            },
+            workspace,
+        }
+    }
+
+    #[must_use]
+    pub fn fold_button(&self, collapsed: bool) -> Rect {
+        let m = self.minimap;
+        if collapsed {
+            Rect {
+                x: m.x + m.w - 94.,
+                y: self.workspace.y - crate::layout::RULER,
+                w: 94.,
+                h: crate::layout::RULER,
+            }
+        } else {
+            Rect {
+                x: m.x + m.w - 70.,
+                y: m.y + 3. * (m.h / 4.).min(28.),
+                w: 70.,
+                h: (m.h / 4.).min(28.) - 1.,
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn at(&self, state: MiniState, x: f32, y: f32) -> Option<PanelHit> {
+        if self.fold_button(state.collapsed).contains(x, y) {
+            return Some(PanelHit::FoldMini);
+        }
+        if state.collapsed || !self.minimap.contains(x, y) {
+            return None;
+        }
+        self.table_scale_buttons()
+            .into_iter()
+            .chain(self.mini_buttons())
+            .find(|(_, r)| r.contains(x, y))
+            .map(|(hit, _)| hit)
+            .or(Some(PanelHit::Minimap))
+    }
+
+    #[must_use]
+    pub fn covers(&self, state: MiniState, x: f32, y: f32) -> bool {
+        self.at(state, x, y).is_some()
+            || (!state.collapsed
+                && state.view == MiniView::Compare
+                && self.comparison().contains(x, y))
+    }
+    #[must_use]
+    pub fn table_scale_buttons(&self) -> [(PanelHit, Rect); 2] {
+        let button = Rect {
+            x: self.minimap.x + 6.0,
+            y: self.minimap.y + ((self.minimap.h - 56.) / 2.).clamp(0., 6.),
+            w: 26.0,
+            h: 26.0,
+        };
+        [
+            (PanelHit::TableLarger, button),
+            (
+                PanelHit::TableSmaller,
+                Rect {
+                    y: button.y + 30.0,
+                    ..button
+                },
+            ),
+        ]
+    }
+
     #[must_use]
     pub fn mini_buttons(&self) -> [(PanelHit, Rect); 3] {
         let m = self.minimap;
-        let step = (m.h / 3.).min(28.);
+        let step = (m.h / 4.).min(28.);
         let button = |row: f32| Rect {
             x: m.x + m.w - 70.,
             y: m.y + step * row,
@@ -69,11 +157,21 @@ impl PaletteLayout {
     #[must_use]
     pub fn comparison(&self) -> Rect {
         let m = self.minimap;
-        Rect {
-            x: m.x + m.w + super::PAD + crate::layout::RULER,
-            y: m.y,
-            w: m.w + 2. * super::PAD,
-            h: m.h.max(152.),
+        let available = m.x - self.workspace.x - 2. * PAD;
+        if available >= 140. {
+            let w = available.min(m.w);
+            Rect {
+                x: m.x - PAD - w,
+                w,
+                ..m
+            }
+        } else {
+            let y = m.y + m.h + PAD;
+            Rect {
+                y,
+                h: m.h.min((self.workspace.y + self.workspace.h - y).max(0.)),
+                ..m
+            }
         }
     }
 }

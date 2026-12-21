@@ -13,7 +13,8 @@ fn ui01_panels_leave_a_searchable_palette_and_floor_commands_below_the_hint() {
             let layout = EditorLayout::new(w, h, bars_bottom(w));
             let side = layout.side.expect("pinned panel");
             let panel = PaletteLayout::place(side, &["Все".into(), "Избранное".into()], 40, 0);
-            let mini = panel.minimap;
+            let floating = table_core::palette::mini::MiniLayout::new(layout.map);
+            let mini = floating.minimap;
             assert!(mini.x >= layout.map.x + layout.map.w * 0.45 && mini.x + mini.w <= w);
             assert!(mini.y >= layout.map.y && mini.y + mini.h <= layout.status.y);
             assert!(panel.tab(table_core::palette::Tab::Terrain).y <= side.y + 12.);
@@ -28,7 +29,7 @@ fn ui01_panels_leave_a_searchable_palette_and_floor_commands_below_the_hint() {
             for r in [panel.search, panel.tiles_area] {
                 assert!(r.x >= side.x && r.x + r.w <= side.x + side.w);
             }
-            let preview = panel.comparison();
+            let preview = floating.comparison();
             assert!(preview.w > 0. && preview.x >= side.x + side.w);
             assert!(preview.x + preview.w <= mini.x && preview.y + preview.h <= layout.status.y);
             let map = layout.map;
@@ -145,13 +146,21 @@ fn ui01_short_client_area_keeps_search_filters_and_scrollable_results() {
         let side = layout.side.expect("pinned");
         let panel = PaletteLayout::place(side, &labels, 81, 0);
         assert!(panel.rows_shown() >= 1, "height {height}");
-        assert!(panel.minimap.h >= 60.);
+        assert!(
+            table_core::palette::mini::MiniLayout::new(layout.map)
+                .minimap
+                .h
+                >= 60.
+        );
         let chip = panel.chip(0).expect("filter");
         assert!(!panel.search.contains(chip.x, chip.y));
         let end = PaletteLayout::place(side, &labels, 81, usize::MAX);
         let tile = end.tile(80).expect("last prop");
         assert!(tile.y + tile.h <= layout.status.y);
-        assert_eq!(panel.minimap, end.minimap);
+        assert_eq!(
+            panel.tab(table_core::palette::Tab::Terrain),
+            end.tab(table_core::palette::Tab::Terrain)
+        );
         assert_eq!(panel.search, PaletteLayout::place(side, &[], 0, 0).search);
     }
 }

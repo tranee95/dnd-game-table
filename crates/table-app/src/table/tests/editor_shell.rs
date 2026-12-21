@@ -555,10 +555,7 @@ fn ui04_global_search_from_fog_selects_a_prop_without_triggering_shortcuts() {
 fn ui04_locked_overview_passive_player_view_and_compare_do_not_edit_the_map() {
     use table_core::palette::mini::MiniView;
     let (mut app, window) = editor();
-    let side = super::super::editor_layout(app.world().get::<Window>(window).unwrap())
-        .side
-        .unwrap();
-    let layout = PaletteLayout::place(side, &[], 0, 0);
+    let layout = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false);
     let [(_, players), (_, both), (_, lock)] = layout.mini_buttons();
     let scale = layout.table_scale_buttons()[0].1;
     let s = &mut app.world_mut().resource_mut::<Table>().session;
@@ -604,10 +601,7 @@ fn ui04_locked_overview_passive_player_view_and_compare_do_not_edit_the_map() {
 #[test]
 fn ui04_lock_allows_gm_drag_and_global_calibration() {
     let (mut app, window) = editor();
-    let side = super::super::editor_layout(app.world().get::<Window>(window).unwrap())
-        .side
-        .unwrap();
-    let layout = PaletteLayout::place(side, &[], 0, 0);
+    let layout = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false);
     click(&mut app, window, layout.mini_buttons()[2].1);
     let before = app.world().resource::<Table>().session.viewport;
     app.world_mut().resource_mut::<GmView>().zoom.zoom = 3.;
@@ -672,13 +666,42 @@ fn ui04_notes_switch_scope_and_center_without_sending_the_floor() {
 }
 
 #[test]
+fn floating_minimap_owns_mouse_until_collapsed_and_remembers_view() {
+    let (mut app, window) = editor();
+    let mini = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false);
+    let original = app.world().resource::<Table>().session.scene.clone();
+    let zoom = app.world().resource::<GmView>().zoom;
+    click(&mut app, window, mini.mini_buttons()[1].1);
+    click(&mut app, window, mini.mini_buttons()[2].1);
+    let state = app.world().resource::<panel::GmPanel>().mini;
+    assert_eq!(state.view, table_core::palette::mini::MiniView::Compare);
+    assert!(state.locked);
+    for rect in [mini.overview(), mini.comparison()] {
+        click(&mut app, window, rect);
+        wheel(&mut app, window, 1.);
+        assert_eq!(app.world().resource::<GmView>().zoom, zoom);
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Right);
+        app.update();
+        assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
+        app.world_mut()
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .reset(MouseButton::Right);
+        app.update();
+    }
+    click(&mut app, window, mini.fold_button(false));
+    assert!(app.world().resource::<panel::GmPanel>().mini.collapsed);
+    click(&mut app, window, mini.fold_button(true));
+    assert_eq!(app.world().resource::<panel::GmPanel>().mini, state);
+    assert_eq!(app.world().resource::<Table>().session.scene, original);
+}
+
+#[test]
 fn ui04_shortcuts_cannot_change_cells_behind_the_player_preview() {
     let (mut app, window) = editor();
     app.add_systems(Update, input::remove_props.after(panel::handle_panel));
-    let side = super::super::editor_layout(app.world().get::<Window>(window).unwrap())
-        .side
-        .unwrap();
-    let layout = PaletteLayout::place(side, &[], 0, 0);
+    let layout = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false);
     click(&mut app, window, layout.mini_buttons()[1].1);
     let r = layout.comparison();
     let cursor = Vec2::new(r.x + r.w / 2., r.y + r.h / 2.);
@@ -734,6 +757,9 @@ fn ui04_shortcuts_cannot_change_cells_behind_the_player_preview() {
 #[test]
 fn ui05_context_menu_and_escape_work_at_every_corner_and_scale() {
     let (mut app, window) = editor();
+    let mini = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false);
+    click(&mut app, window, mini.fold_button(false));
+    assert!(app.world().resource::<panel::GmPanel>().mini.collapsed);
     let original = app.world().resource::<Table>().session.scene.clone();
     for (width, height) in [(1366, 768), (1920, 1080)] {
         for scale in [1., 1.25, 1.5] {

@@ -146,6 +146,10 @@ pub(super) fn change_campaign(
 }
 
 impl Panel {
+    pub(super) const fn preview_open(&self) -> bool {
+        self.preview.is_some()
+    }
+
     pub(super) fn new(file: String, mode: Mode) -> Self {
         Self {
             file,

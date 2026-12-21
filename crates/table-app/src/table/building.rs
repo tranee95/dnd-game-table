@@ -79,6 +79,10 @@ pub(super) fn input(
     let left = MouseButton::Left;
     let pressed = mouse.just_pressed(left);
     let released = mouse.just_released(left);
+    // A point or corridor awaiting the next vertex survives minimap navigation.
+    if window.focused && menu.minimap_pointer() && !menu.is_open() && !table.session.wall_held() {
+        return;
+    }
     let Some((cursor, p)) = point.filter(|_| window.focused && !menu.blocks_mouse()) else {
         if table.session.wall_active()
             && (!window.focused

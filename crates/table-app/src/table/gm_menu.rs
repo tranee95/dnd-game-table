@@ -36,7 +36,9 @@ pub(super) struct GmMenu {
     pub(super) chosen_tile: Option<String>,
     /// The left button chose from or closed the menu: fog painting waits until it is let go.
     swallow: bool,
-    over_comparison: bool,
+    over_minimap: bool,
+    /// Keep the release with the minimap even if it folded away on press.
+    minimap_press: bool,
     /// The drawing is out of date.
     dirty: bool,
     pub(super) floor_popup: bool,
@@ -79,7 +81,15 @@ impl GmMenu {
 
     /// True while the mouse belongs to the menu.
     pub(super) fn blocks_mouse(&self) -> bool {
-        self.open.is_some() || self.swallow || self.over_comparison
+        self.blocks_panel() || self.minimap_pointer()
+    }
+
+    pub(super) fn minimap_pointer(&self) -> bool {
+        self.over_minimap || self.minimap_press
+    }
+
+    pub(super) fn blocks_panel(&self) -> bool {
+        self.open.is_some() || self.swallow
     }
 
     /// Opens a list of entries with its top-left corner here, as a menu-bar title does.
@@ -361,7 +371,12 @@ pub(super) fn handle_menu(
     let Ok(window) = gm_windows.single() else {
         return;
     };
-    menu.over_comparison = panel.over_comparison(window);
+    menu.over_minimap = panel.over_minimap(window);
+    if mouse.just_pressed(MouseButton::Left) {
+        menu.minimap_press = menu.over_minimap && !menu.is_open() && !menu.searching();
+    } else if !mouse.pressed(MouseButton::Left) && !mouse.just_released(MouseButton::Left) {
+        menu.minimap_press = false;
+    }
     let confirming = menu.confirming_fog();
     if confirming && (keys.just_pressed(KeyCode::Escape) || mouse.just_pressed(MouseButton::Right))
     {
@@ -382,10 +397,7 @@ pub(super) fn handle_menu(
     {
         return;
     }
-    if menu.over_comparison && !menu.is_open() {
-        if mouse.just_pressed(MouseButton::Left) {
-            menu.swallow_click();
-        }
+    if menu.over_minimap && !menu.is_open() {
         return;
     }
     if keys.just_pressed(KeyCode::Escape) {

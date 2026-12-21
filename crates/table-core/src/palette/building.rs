@@ -1,4 +1,4 @@
-//! The two rows below the minimap belong to the current construction tool.
+//! The two rows above the palette belong to the current construction tool.
 use super::{PaletteLayout, Rect};
 use crate::{
     construction::{RoomKind, WallControl as Control},
@@ -144,8 +144,8 @@ fn object_fields(s: &Session, prop: Option<&Prop>, top: &mut Vec<Field>, bottom:
 
 impl PaletteLayout {
     pub(super) fn settings_row(&mut self, y: f32, fields: Vec<Field>) {
-        let mut x = self.minimap.x;
-        let unit = (self.minimap.w + 3.) / fields.iter().map(|f| f.weight).sum::<f32>();
+        let mut x = self.tiles_area.x;
+        let unit = (self.tiles_area.w + 3.) / fields.iter().map(|f| f.weight).sum::<f32>();
         for f in fields {
             let rect = Rect {
                 x,
