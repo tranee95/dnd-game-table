@@ -723,15 +723,24 @@ impl ToolState {
         self.tool = tool;
     }
 
+    /// Only the combined ribbon tab and its search entry resume the last group.
+    /// Keyboard shortcuts W and O address separate groups directly.
+    #[must_use]
+    pub fn ribbon_action(&self, command: crate::menu::Command) -> crate::menu::Command {
+        use crate::menu::Command;
+        if command == Command::SetToolKind(ToolKind::Walls) {
+            Command::SetToolKind(self.construction_group)
+        } else {
+            self.quick_action(command)
+        }
+    }
+
     /// Repeating a quick tool returns to the most recent editing section.
     /// Explicit commands from the palette, context menu and Escape stay idempotent.
     #[must_use]
     pub fn quick_action(&self, command: crate::menu::Command) -> crate::menu::Command {
         use crate::menu::Command;
         let mode = match command {
-            Command::SetToolKind(ToolKind::Walls) => {
-                return Command::SetToolKind(self.construction_group);
-            }
             Command::SetToolKind(ToolKind::Select) => Mode::Select,
             Command::SetMode(m) if m.tool() == ToolKind::Select => m,
             _ => return command,

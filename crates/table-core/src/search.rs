@@ -52,7 +52,7 @@ pub fn catalog(info: &MenuInfo, pack: Option<&TexturePack>, theme: ThemeId) -> V
             choices.push(Choice {
                 title: title.into(),
                 group: tool.key().into(),
-                commands: vec![info.tools.quick_action(section)],
+                commands: vec![info.tools.ribbon_action(section)],
                 tile: None,
             });
         }
@@ -188,7 +188,11 @@ pub fn matches(choices: &[Choice], query: &str) -> Vec<usize> {
                 _ => "",
             };
             let label = match c.commands.as_slice() {
-                [cmd] => crate::ribbon::RibbonButton::command_label(*cmd).unwrap_or_default(),
+                [cmd]
+                | [
+                    cmd,
+                    Command::Game(crate::game_tools::GameAction::FogHide(_)),
+                ] => crate::ribbon::RibbonButton::command_label(*cmd).unwrap_or_default(),
                 _ => "",
             };
             let whole = format!(

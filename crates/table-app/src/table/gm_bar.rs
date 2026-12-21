@@ -272,7 +272,7 @@ pub(super) fn handle_bar(
                     apply(&mut table, pack.as_deref(), Command::SetBrush(size));
                     bar.sliding = true;
                 } else if let Some(command) = button.command {
-                    let action = table.session.tools.quick_action(command);
+                    let action = table.session.tools.ribbon_action(command);
                     let compact = super::editor_layout(window).side.is_none();
                     let list = compact && matches!(action, Command::Game(GameAction::List(_)));
                     if !list {

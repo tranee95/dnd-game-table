@@ -113,6 +113,8 @@ pub(super) struct GmPanel {
     /// The tab of what the left button did last frame: when it changes, the panel shows it.
     followed: Option<Tab>,
     list_offset: usize,
+    /// Quick tools can scroll their own lists without losing the previous page.
+    suspended_offset: usize,
     /// Touchpad pixels not yet making a whole row.
     wheel_rest: f32,
     /// The minimap's picture and the scene it shows.
@@ -352,7 +354,15 @@ pub(super) fn handle_panel(
         WallPalette::Standard
     };
     if follow != panel.followed || panel.walls != walls {
-        panel.list_offset = 0;
+        if follow.is_none() && panel.followed.is_some() {
+            panel.suspended_offset = panel.list_offset;
+        }
+        panel.list_offset =
+            if panel.followed.is_none() && info.tools.on_map && follow == Some(panel.tab) {
+                panel.suspended_offset
+            } else {
+                0
+            };
         panel.followed = follow;
         if let Some(tab) = follow {
             open_tab(&mut panel, tab, walls);
