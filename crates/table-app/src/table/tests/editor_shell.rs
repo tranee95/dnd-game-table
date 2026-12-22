@@ -528,6 +528,88 @@ fn find_barrel(app: &mut App, window: Entity) {
     );
 }
 
+fn occupied_cell() -> (App, Entity, CellPos) {
+    let (mut app, window) = editor();
+    let cell = CellPos::new(8, 7);
+    let world = app.world_mut();
+    let (step, x, y) = super::super::gm_map_view(
+        world.get::<Window>(window).unwrap(),
+        world.resource::<GmView>(),
+    )
+    .fit(world.resource::<Table>().session.scene.grid());
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(x + 8.5 * step, y + 7.5 * step)));
+    let s = &mut world.resource_mut::<Table>().session;
+    s.scene
+        .add_effect(table_core::effects::EffectKind::Lamp, cell)
+        .unwrap();
+    s.apply(
+        None,
+        Command::ArmEffect(table_core::effects::EffectKind::Smoke),
+    );
+    (app, window, cell)
+}
+
+#[test]
+fn unified_overlap_double_click_picks_the_original_without_placing_twice() {
+    let (mut app, _, cell) = occupied_cell();
+    let before = app.world().resource::<Table>().session.scene.clone();
+    let id = before.effect_at(cell).unwrap().id;
+    click_map(&mut app);
+    click_map(&mut app);
+    let s = &app.world().resource::<Table>().session;
+    assert_eq!(s.carrying, Some(Carry::Effect(id)));
+    assert_eq!(s.scene, before);
+}
+
+#[test]
+fn unified_overlap_single_click_still_stacks_once_with_undo() {
+    let (mut app, _, cell) = occupied_cell();
+    let before = app.world().resource::<Table>().session.scene.clone();
+    click_map(&mut app);
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(std::time::Duration::from_millis(500));
+    app.update();
+    app.update();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    assert_eq!(s.scene.effects().len(), before.effects().len() + 1);
+    assert_eq!(
+        s.scene.effect_at(cell).unwrap().kind,
+        table_core::effects::EffectKind::Smoke
+    );
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, before);
+}
+
+#[test]
+fn unified_overlap_delete_skips_hidden_layers() {
+    use table_core::layers::Layer;
+    let (mut app, window, cell) = occupied_cell();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    let id = s
+        .scene
+        .add_object(NewObject {
+            prop: "barrel".into(),
+            pos: cell,
+            width: 1,
+            height: 1,
+            rotation: Rotation::R0,
+            blocks: Blocks::NONE,
+        })
+        .unwrap();
+    app.world_mut()
+        .resource_mut::<GmView>()
+        .layers
+        .toggle(Layer::Props);
+    press(&mut app, window, KeyCode::Delete, "");
+    let s = &app.world().resource::<Table>().session;
+    assert!(s.scene.effect_at(cell).is_none());
+    assert_eq!(s.scene.object_at(cell).unwrap().id, id);
+}
+
 #[test]
 fn unified_shortcuts_zoom_and_delete_only_the_target_and_allow_undo() {
     use table_core::effects::EffectKind;
