@@ -106,7 +106,10 @@ fn ui04_note_search_changes_only_the_gm_floor() {
     let cellar = s.scene.active_floor();
     s.scene.add_note(CellPos::new(7, 7), "Секрет мёда").unwrap();
     s.select_floor(first);
-    assert!(matches(&notes(&s.scene, Scope::Floor), "секрет меда").is_empty());
+    assert_eq!(
+        matches(&notes(&s.scene, Scope::Floor), "секрет меда"),
+        [] as [usize; 0]
+    );
     let all = notes(&s.scene, Scope::Scene);
     let ids = matches(&all, "h8 МЕДА");
     assert_eq!(ids.len(), 1);

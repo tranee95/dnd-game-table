@@ -152,7 +152,7 @@ fn ui03_list_hit_regions_are_bounded_and_scroll_on_small_windows() {
             if m == Mode::EffectPlace && h < 560. {
                 assert!(layout.list_max > 0);
             }
-            assert!(!layout.settings.is_empty());
+            assert_ne!(layout.settings, []);
             for (i, f) in layout.settings.iter().enumerate() {
                 let r = f.rect;
                 assert!(
@@ -215,9 +215,9 @@ fn ui03_hidden_catalog_never_offers_numeric_shortcuts() {
             .with_game(s, side, 0)
             .in_sight()
     };
-    assert!(!visible(&s).is_empty());
+    assert_ne!(visible(&s), [] as [usize; 0]);
     s.apply(None, Command::Game(GameAction::List(true)));
-    assert!(visible(&s).is_empty());
+    assert_eq!(visible(&s), [] as [usize; 0]);
     s.apply(None, Command::SetMode(Mode::LightRemove));
-    assert!(visible(&s).is_empty());
+    assert_eq!(visible(&s), [] as [usize; 0]);
 }

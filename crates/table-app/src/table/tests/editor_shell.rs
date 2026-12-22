@@ -480,7 +480,7 @@ fn ui03_reselecting_a_directional_spell_resets_only_the_pending_aim() {
     app.update();
     assert!(app.world().resource::<SpellAim>().origin.is_none());
     click_xy(&mut app, window, 470., 360.);
-    assert!(app.world().resource::<Table>().session.spells.is_empty());
+    assert_eq!(app.world().resource::<Table>().session.spells, []);
     assert!(app.world().resource::<SpellAim>().origin.is_some());
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()

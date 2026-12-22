@@ -128,7 +128,7 @@ fn ui02_settings_hit_only_visible_commands_and_keep_search_fixed() {
             let base = PaletteLayout::place(panel, &[], 10, 0);
             let layout = base.clone().with_settings(&s, None);
             assert_eq!(layout.search, base.search);
-            assert!(!layout.settings.is_empty());
+            assert_ne!(layout.settings, []);
             for (i, b) in layout.settings.iter().enumerate() {
                 let r = b.rect;
                 assert!(
@@ -235,7 +235,7 @@ fn unified_openings_and_railings_have_only_groups_and_restore_on_the_ribbon() {
         if mode == Mode::Gate {
             assert_eq!(actions, [Command::Construction(WallControl::Restore)]);
         } else {
-            assert!(actions.is_empty());
+            assert_eq!(actions, []);
         }
     }
 }
