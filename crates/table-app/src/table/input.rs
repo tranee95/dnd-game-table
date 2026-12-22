@@ -18,20 +18,42 @@ pub(super) struct ObjectClicks {
 /// Only placements on an occupied cell need to wait for a possible second click.
 /// Never send the provisional item to the players or put it into undo history.
 struct PendingPlacement {
-    command: Command,
+    cell: CellPos,
+    cursor: Vec2,
     scene: table_core::scene::Scene,
     prop: usize,
     placing: Placing,
 }
 
 impl PendingPlacement {
-    fn commit(self, table: &mut Table, pack: Option<&Pack>) {
+    fn commit(self, table: &mut Table, pack: Option<&Pack>, window: &Window, gm_view: &mut GmView) {
         let s = &mut table.session;
-        if s.scene == self.scene && s.placing == Some(self.placing) && s.prop == self.prop {
-            s.begin_edit();
-            apply(table, pack, self.command);
-            table.session.finish_edit();
+        if s.scene != self.scene || s.placing != Some(self.placing) || s.prop != self.prop {
+            return;
         }
+        // The first press bypassed grow_map so a double click could pick without editing.
+        // Grow and place in one edit, translating the original cell even if the mouse moved.
+        s.begin_edit();
+        let mut cell = self.cell;
+        let old = s.scene.grid();
+        let pos = (i64::from(cell.x), i64::from(cell.y));
+        if let Some(growth) = s.expand_for_edit(pos, pack.map(|p| &p.def)) {
+            cell = growth.translate(cell);
+            if gm_view.zoom.zoom > GmZoom::FIT.zoom {
+                gm_view.zoom = gm_map_view(window, gm_view).zoom_after_growth(
+                    old,
+                    s.scene.grid(),
+                    growth,
+                    (self.cursor.x, self.cursor.y),
+                );
+            }
+        }
+        match self.placing {
+            Placing::Prop => apply(table, pack, Command::PlacePropAt(cell)),
+            Placing::Effect(kind) => apply(table, pack, Command::PlaceEffectAt(cell, kind)),
+            _ => unreachable!("only props and effects wait for a second click"),
+        }
+        table.session.finish_edit();
     }
 }
 
@@ -42,7 +64,7 @@ pub(super) fn pick_on_double_click(
     keys: Res<ButtonInput<KeyCode>>,
     clock: Res<Time<Real>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    gm_view: Res<GmView>,
+    mut gm_view: ResMut<GmView>,
     mut menu: ResMut<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
     mut clicks: ResMut<ObjectClicks>,
@@ -55,13 +77,11 @@ pub(super) fn pick_on_double_click(
     }
     let mode = table.session.tools.mode();
     let now = clock.elapsed();
-    let target = windows
-        .single()
-        .ok()
-        .filter(|window| window.focused)
-        .and_then(|window| {
+    let window = windows.single().ok().filter(|window| window.focused);
+    let target_at = |table: &Table, gm_view: &GmView| {
+        window.and_then(|window| {
             let cursor = window.cursor_position()?;
-            let cell = gm_map_view(window, &gm_view).cell_at(
+            let cell = gm_map_view(window, gm_view).cell_at(
                 cursor.x,
                 cursor.y,
                 table.session.scene.grid(),
@@ -71,7 +91,8 @@ pub(super) fn pick_on_double_click(
                 cursor,
                 cell,
             ))
-        });
+        })
+    };
     let left = mouse.just_pressed(MouseButton::Left);
     let blocked = mouse.just_pressed(MouseButton::Right)
         || mouse.pressed(MouseButton::Middle)
@@ -83,7 +104,7 @@ pub(super) fn pick_on_double_click(
         ])
         || menu.blocks_mouse();
     if let Some((previous, location, time, tool)) = clicks.previous {
-        let nearby = target.is_some_and(|(id, cursor, _)| {
+        let nearby = target_at(&table, &gm_view).is_some_and(|(id, cursor, _)| {
             id == previous && cursor.distance_squared(location) <= DISTANCE_SQUARED
         });
         let within = now.saturating_sub(time) <= INTERVAL;
@@ -106,9 +127,9 @@ pub(super) fn pick_on_double_click(
         if let Some(pending) = clicks.pending.take()
             && !keys.just_pressed(KeyCode::Escape)
             && !mouse.just_pressed(MouseButton::Right)
-            && windows.single().is_ok_and(|w| w.focused)
+            && let Some(window) = window
         {
-            pending.commit(&mut table, pack.as_deref());
+            pending.commit(&mut table, pack.as_deref(), window, &mut gm_view);
             if left {
                 // A fast click on a different cell starts a separate undo step.
                 table.session.begin_edit();
@@ -118,20 +139,16 @@ pub(super) fn pick_on_double_click(
     if blocked || !left {
         return;
     }
-    let Some((id, cursor, cell)) = target else {
+    let Some((id, cursor, cell)) = target_at(&table, &gm_view) else {
         return;
     };
     clicks.previous = Some((id, cursor, now, mode));
-    let Some(placing) = table.session.placing else {
+    let Some(placing @ (Placing::Prop | Placing::Effect(_))) = table.session.placing else {
         return;
     };
-    let command = match placing {
-        Placing::Prop => Command::PlacePropAt(cell),
-        Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
-        _ => return,
-    };
     clicks.pending = Some(PendingPlacement {
-        command,
+        cell,
+        cursor,
         scene: table.session.scene.clone(),
         prop: table.session.prop,
         placing,
@@ -186,6 +203,8 @@ impl ObjectClicks {
         keys: &ButtonInput<KeyCode>,
         table: &mut Table,
         pack: Option<&Pack>,
+        window: Option<&Window>,
+        gm_view: &mut ResMut<GmView>,
     ) -> bool {
         let ctrl = ctrl_active(keys);
         if self.pending.is_some()
@@ -201,7 +220,9 @@ impl ObjectClicks {
             {
                 return true;
             }
-            pending.commit(table, pack);
+            if let Some(window) = window.filter(|w| w.focused) {
+                pending.commit(table, pack, window, gm_view);
+            }
             table.session.begin_edit();
         }
         false
@@ -217,7 +238,7 @@ pub(super) fn handle_keys(
         Res<panel::GmPanel>,
         ResMut<ObjectClicks>,
     ),
-    gm_view: Res<GmView>,
+    mut gm_view: ResMut<GmView>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut table: ResMut<Table>,
 ) {
@@ -225,7 +246,13 @@ pub(super) fn handle_keys(
     if panel.typing() || menu.searching() || menu.confirming_fog() {
         return;
     }
-    if clicks.before_shortcut(&keys, &mut table, pack.as_deref()) {
+    if clicks.before_shortcut(
+        &keys,
+        &mut table,
+        pack.as_deref(),
+        windows.single().ok(),
+        &mut gm_view,
+    ) {
         return;
     }
     let ctrl = ctrl_active(&keys);
