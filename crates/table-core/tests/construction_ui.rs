@@ -46,8 +46,13 @@ fn ui02_wall_section_has_three_groups_and_only_current_actions() {
         for (m, visible) in [
             (Mode::WallRoom, mode == Mode::WallRoom),
             (Mode::WallRemove, mode == Mode::WallRoom),
-            (Mode::Door, mode == Mode::SecretDoor),
-            (Mode::IronRail, mode == Mode::IronRail),
+            (Mode::Door, false),
+            (Mode::SecretDoor, false),
+            (Mode::Gate, false),
+            (Mode::Window, false),
+            (Mode::WoodRail, false),
+            (Mode::IronRail, false),
+            (Mode::StoneRail, false),
         ] {
             assert_eq!(
                 buttons
@@ -216,23 +221,21 @@ fn ui02_draw_refinish_install_door_and_restore_original_wall() {
 }
 
 #[test]
-fn ui02_railing_finishes_have_labels_without_a_side_panel() {
-    use table_core::ribbon::rows::bars;
-    let mut info = MenuInfo::default();
-    info.tools.set_mode(Mode::WoodRail);
-    let buttons = ribbon(&info);
-    for width in [420., 600., 800.] {
-        let (_, layout) = bars(width, &buttons);
-        for (i, b) in buttons.iter().enumerate() {
-            if matches!(
-                b.command,
-                Some(Command::SetMode(
-                    Mode::WoodRail | Mode::IronRail | Mode::StoneRail
-                ))
-            ) {
-                let r = layout.rect(i);
-                assert!(r.w > 31. && r.x + r.w <= width && b.label().is_some());
-            }
+fn unified_openings_and_railings_have_only_groups_and_restore_on_the_ribbon() {
+    use table_core::ribbon::rows::RibbonRow;
+    for mode in [Mode::Gate, Mode::WoodRail] {
+        let mut info = MenuInfo::default();
+        info.tools.set_mode(mode);
+        let buttons = ribbon(&info);
+        let actions: Vec<_> = buttons
+            .iter()
+            .filter(|b| b.row() == RibbonRow::Actions && !b.group)
+            .filter_map(|b| b.command)
+            .collect();
+        if mode == Mode::Gate {
+            assert_eq!(actions, [Command::Construction(WallControl::Restore)]);
+        } else {
+            assert!(actions.is_empty());
         }
     }
 }

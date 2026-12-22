@@ -354,12 +354,25 @@ fn double_click_selects_the_top_object_without_moving_it_and_ignores_bare_cells(
     assert_eq!(session.tools.mode(), Mode::Select);
     assert_eq!(session.carrying, Some(Carry::Object(top)));
     assert_eq!(session.carried_object().unwrap().pos, pos);
-    wheel(&mut app, window, -1.0);
+    let zoom = app.world().resource::<GmView>().zoom;
+    wheel(&mut app, window, 1.);
+    assert_ne!(app.world().resource::<GmView>().zoom, zoom);
+    assert_eq!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .carried_object_at(cell)
+            .unwrap()
+            .rotation,
+        Rotation::R0
+    );
+    press(&mut app, window, KeyCode::KeyR, "к");
     let session = &app.world().resource::<Table>().session;
     assert_eq!(
         session.carried_object_at(cell).unwrap().rotation,
-        Rotation::R270
+        Rotation::R90
     );
+    wheel(&mut app, window, -1.);
     press(&mut app, window, KeyCode::Escape, "");
     assert!(app.world().resource::<Table>().session.carrying.is_none());
     // In Select, a regular click picks up the object. The second press must keep it held.

@@ -753,7 +753,7 @@ mod tests {
     }
 
     #[test]
-    fn a_prop_turns_both_ways_and_goes_away() {
+    fn unified_prop_menu_moves_and_removes_by_id() {
         let scene = demo_tavern();
         let cell = scene.objects()[0].pos;
         let id = scene.objects()[0].id;
@@ -761,26 +761,21 @@ mod tests {
         assert_eq!(
             commands(&entries),
             [
-                Command::TurnObject(id, true),
-                Command::TurnObject(id, false),
+                Command::Game(crate::game_tools::GameAction::Pick(id)),
                 Command::RemoveObject(id),
             ]
         );
     }
 
     #[test]
-    fn an_effect_turns_and_goes_away() {
+    fn unified_effect_menu_moves_and_removes_by_id() {
         let mut scene = demo_tavern();
         let id = scene.add_effect(EffectKind::Fireplace, EMPTY).unwrap();
         let entries = context_menu(&scene, Some(EMPTY), &here());
         let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Effect(id)));
         assert!(choose.contains("Камин"), "{choose}");
         let got = commands(&thing_menu(&scene, EMPTY, Thing::Effect(id), &here()));
-        assert!(
-            got.contains(&Command::Game(crate::game_tools::GameAction::Turn(
-                id, true
-            )))
-        );
+        assert!(got.contains(&Command::Game(crate::game_tools::GameAction::Move(id))));
         assert!(got.contains(&Command::Game(crate::game_tools::GameAction::Remove(id))));
     }
 

@@ -593,7 +593,11 @@ mod tests {
                     assert!(got.contains(&cmd), "{mode:?}: {cmd:?}");
                 }
                 for &m in tool.modes() {
-                    assert!(got.contains(&Command::SetMode(m)), "{mode:?}: {m:?}");
+                    assert_eq!(
+                        got.contains(&Command::SetMode(m)),
+                        tool != ToolKind::Doors,
+                        "{mode:?}: {m:?}"
+                    );
                 }
                 if tool == ToolKind::Walls {
                     assert!(got.contains(&Command::SetToolKind(ToolKind::Doors)));

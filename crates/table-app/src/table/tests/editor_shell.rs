@@ -91,7 +91,7 @@ fn ui01_search_rotate_place_and_return_from_hand() {
     let tile = found.iter().position(|p| p.name == "Бочка").unwrap();
     let layout = PaletteLayout::place_with_recent(side, &labels, found.len(), 0, 0);
     click(&mut app, window, layout.tile(tile).unwrap());
-    tool(&mut app, window, Command::TurnProp);
+    press(&mut app, window, KeyCode::KeyR, "к");
     let world = app.world();
     let table = world.resource::<Table>();
     assert_eq!(table.session.scene, original);
@@ -242,8 +242,17 @@ fn ui02_settings_and_groups_are_reachable_without_painting_the_map() {
         window,
         Command::Construction(C::Mode(Mode::WoodRail)),
     );
-    tool(&mut app, window, Command::SetMode(Mode::IronRail));
+    press(&mut app, window, KeyCode::Digit2, "2");
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.mode(),
+        Mode::IronRail
+    );
     tool(&mut app, window, Command::SetToolKind(ToolKind::Doors));
+    press(&mut app, window, KeyCode::Digit3, "3");
+    assert_eq!(
+        app.world().resource::<Table>().session.tools.mode(),
+        Mode::Gate
+    );
     let axis = Some(table_core::walls::WallAxis::Vertical);
     setting(&mut app, window, Command::Construction(C::Axis(axis)));
     tool(
@@ -486,7 +495,7 @@ fn find_barrel(app: &mut App, window: Entity) {
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .press(KeyCode::ControlLeft);
-    press(app, window, KeyCode::KeyK, "л");
+    press(app, window, KeyCode::KeyF, "а");
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()
         .reset(KeyCode::ControlLeft);
@@ -517,6 +526,115 @@ fn find_barrel(app: &mut App, window: Entity) {
         app.world().resource::<Table>().session.rotation,
         Rotation::R0
     );
+}
+
+#[test]
+fn unified_shortcuts_zoom_and_delete_only_the_target_and_allow_undo() {
+    use table_core::effects::EffectKind;
+    let (mut app, window) = editor();
+    app.add_systems(
+        Update,
+        (
+            super::super::begin_edit
+                .before(input::handle_keys)
+                .after(library::screen_input),
+            super::super::finish_edit.after(input::place_on_click),
+        ),
+    );
+    let cell = CellPos::new(8, 7);
+    let world = app.world_mut();
+    let (step, x, y) = super::super::gm_map_view(
+        world.get::<Window>(window).unwrap(),
+        world.resource::<GmView>(),
+    )
+    .fit(world.resource::<Table>().session.scene.grid());
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(x + step * 8.5, y + step * 7.5)));
+    let zoom = world.resource::<GmView>().zoom;
+    let s = &mut world.resource_mut::<Table>().session;
+    s.apply(None, Command::ArmProp);
+    let smoke = s.scene.add_effect(EffectKind::Smoke, cell).unwrap();
+    let add = |s: &mut Session, pos| {
+        s.scene
+            .add_object(NewObject {
+                prop: "barrel".into(),
+                pos,
+                width: 1,
+                height: 1,
+                rotation: Rotation::R0,
+                blocks: Blocks::NONE,
+            })
+            .unwrap()
+    };
+    let under = add(s, cell);
+    let top = add(s, cell);
+    let picked = add(s, CellPos::new(12, 7));
+    let before = s.scene.clone();
+    wheel(&mut app, window, 1.);
+    assert_ne!(app.world().resource::<GmView>().zoom, zoom);
+    assert_eq!(
+        app.world().resource::<Table>().session.rotation,
+        Rotation::R0
+    );
+    press(&mut app, window, KeyCode::KeyR, "к");
+    assert_eq!(
+        app.world().resource::<Table>().session.rotation,
+        Rotation::R90
+    );
+    press(&mut app, window, KeyCode::Delete, "");
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    assert_eq!(s.scene.object_at(cell).unwrap().id, under);
+    assert_eq!(s.scene.effect_at(cell).unwrap().id, smoke);
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, before);
+    assert!(s.pick_object(picked));
+    press(&mut app, window, KeyCode::Delete, "");
+    let s = &app.world().resource::<Table>().session;
+    assert!(s.carrying.is_none());
+    assert_eq!(s.scene.object_at(cell).unwrap().id, top);
+    assert!(!s.scene.objects().iter().any(|o| o.id == picked));
+}
+
+#[test]
+fn unified_selection_rotates_effect_preview_and_protects_search_input() {
+    use table_core::effects::EffectKind;
+    let (mut app, window) = editor();
+    let cell = CellPos::new(8, 7);
+    let to = CellPos::new(9, 7);
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    let id = s.scene.add_effect(EffectKind::Lamp, cell).unwrap();
+    s.apply(
+        None,
+        Command::Game(table_core::game_tools::GameAction::Move(id)),
+    );
+    press(&mut app, window, KeyCode::KeyR, "к");
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    assert_eq!(s.rotation, Rotation::R0);
+    assert_eq!(s.scene.effect_at(cell).unwrap().rotation, Rotation::R0);
+    s.select_at(&[], to);
+    assert_eq!(s.scene.effect_at(to).unwrap().rotation, Rotation::R90);
+    s.select_at(&[], to);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ControlRight);
+    press(&mut app, window, KeyCode::KeyF, "а");
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .reset(KeyCode::ControlRight);
+    assert!(app.world().resource::<gm_menu::GmMenu>().searching());
+    press(&mut app, window, KeyCode::Delete, "");
+    assert_eq!(
+        app.world().resource::<Table>().session.carrying,
+        Some(Carry::Effect(id))
+    );
+    press(&mut app, window, KeyCode::Escape, "");
+    app.update();
+    press(&mut app, window, KeyCode::Delete, "");
+    let s = &app.world().resource::<Table>().session;
+    assert!(s.carrying.is_none());
+    assert!(s.scene.effect_at(to).is_none());
 }
 
 #[test]
@@ -810,6 +928,7 @@ fn ui04_shortcuts_cannot_change_cells_behind_the_player_preview() {
             blocks: Blocks::NONE,
         })
         .unwrap();
+    press(&mut app, window, KeyCode::Delete, "");
     press(&mut app, window, KeyCode::KeyD, "в");
     app.world_mut()
         .resource_mut::<ButtonInput<KeyCode>>()

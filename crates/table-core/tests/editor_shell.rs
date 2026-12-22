@@ -80,7 +80,7 @@ fn ui01_object_tools_are_reachable_below_the_seven_sections_and_quick_tools() {
         for &mode in ToolKind::Props.modes() {
             assert!(rect(Command::SetMode(mode)).y >= props.y + props.h);
         }
-        assert!(rect(Command::TurnProp).y >= props.y + props.h);
+        assert!(!buttons.iter().any(|b| b.command == Some(Command::TurnProp)));
     }
 }
 
