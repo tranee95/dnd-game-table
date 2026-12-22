@@ -254,8 +254,8 @@ impl Mode {
                 uses_brush: false,
                 name: "Выбор",
                 english_name: "Select",
-                hint: "Щёлкните предмет, эффект или свет, затем клетку, куда его перенести.",
-                english_hint: "Click a prop, effect or light, then click its destination.",
+                hint: "Щелчок — перенос · R — поворот · Delete — удалить",
+                english_hint: "Click to move · R to rotate · Delete to remove",
                 icon: Icon::Select,
                 preview: ModePreview::Default,
             },
@@ -570,8 +570,8 @@ impl Mode {
                 uses_brush: true,
                 name: "Показать кистью",
                 english_name: "Reveal with brush",
-                hint: "Открывает туман под кистью, с Shift скрывает.",
-                english_hint: "Reveal cells under the brush. Hold Shift to hide them.",
+                hint: "Shift временно меняет действие кисти на обратное.",
+                english_hint: "Hold Shift to reverse the brush.",
                 icon: Icon::Brush,
                 preview: ModePreview::Default,
             },
@@ -581,8 +581,8 @@ impl Mode {
                 uses_brush: false,
                 name: "Показать комнату",
                 english_name: "Reveal room",
-                hint: "Отпустите над той же клеткой, чтобы открыть комнату. С Shift скрывает.",
-                english_hint: "Release over the same cell to reveal the room. Hold Shift to hide it.",
+                hint: "Отпустите над той же клеткой. Shift меняет действие на обратное.",
+                english_hint: "Release over the same cell. Shift reverses the action.",
                 icon: Icon::Room,
                 preview: ModePreview::FogRoom,
             },
@@ -651,22 +651,40 @@ pub const fn brush_radius(size: u32) -> u32 {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolState {
     tool: ToolKind,
+    section: ToolKind,
+    construction_group: ToolKind,
+    suspended_list: Option<ToolKind>,
+    pub(crate) last_wall: Mode,
+    pub(crate) last_rail: Mode,
     modes: [Mode; ToolKind::ALL.len()],
     brushes: [u32; ToolKind::ALL.len()],
     pub vegetation_density: VegetationDensity,
     pub opening_axis: Option<crate::walls::WallAxis>,
     pub restore_opening: bool,
+    pub fog_hide: bool,
+    pub on_map: bool,
+    pub(crate) source_turns: u8,
+    pub(crate) effect_turns: u8,
 }
 
 impl Default for ToolState {
     fn default() -> Self {
         Self {
             tool: ToolKind::Terrain,
+            section: ToolKind::Terrain,
+            construction_group: ToolKind::Walls,
+            suspended_list: None,
+            last_wall: Mode::WallFreehand,
+            last_rail: Mode::WoodRail,
             modes: ToolKind::ALL.map(|t| t.modes()[0]),
             brushes: [3; ToolKind::ALL.len()],
             vegetation_density: VegetationDensity::default(),
             opening_axis: None,
             restore_opening: false,
+            fog_hide: false,
+            on_map: false,
+            source_turns: 0,
+            effect_turns: 0,
         }
     }
 }
@@ -689,15 +707,71 @@ impl ToolState {
         self.modes[tool.index()]
     }
 
-    pub const fn set_tool(&mut self, tool: ToolKind) {
+    pub fn set_tool(&mut self, tool: ToolKind) {
+        if tool == ToolKind::Select {
+            if self.on_map {
+                self.suspended_list = Some(self.tool);
+            }
+            self.on_map = false;
+        } else {
+            self.on_map = self.suspended_list.take() == Some(tool);
+            self.section = tool;
+            if matches!(tool, ToolKind::Walls | ToolKind::Doors) {
+                self.construction_group = tool;
+            }
+        }
         self.tool = tool;
     }
 
+    /// Only the combined ribbon tab and its search entry resume the last group.
+    /// Keyboard shortcuts W and O address separate groups directly.
+    #[must_use]
+    pub fn ribbon_action(&self, command: crate::menu::Command) -> crate::menu::Command {
+        use crate::menu::Command;
+        if command == Command::SetToolKind(ToolKind::Walls) {
+            Command::SetToolKind(self.construction_group)
+        } else {
+            self.quick_action(command)
+        }
+    }
+
+    /// Repeating a quick tool returns to the most recent editing section.
+    /// Explicit commands from the palette, context menu and Escape stay idempotent.
+    #[must_use]
+    pub fn quick_action(&self, command: crate::menu::Command) -> crate::menu::Command {
+        use crate::menu::Command;
+        let mode = match command {
+            Command::SetToolKind(ToolKind::Select) => Mode::Select,
+            Command::SetMode(m) if m.tool() == ToolKind::Select => m,
+            _ => return command,
+        };
+        if self.mode() == mode {
+            Command::SetToolKind(self.section)
+        } else {
+            Command::SetMode(mode)
+        }
+    }
+
     /// Chooses a mode and its tool.
-    pub const fn set_mode(&mut self, mode: Mode) {
-        self.restore_opening = false;
+    pub fn set_mode(&mut self, mode: Mode) {
+        match mode {
+            Mode::WoodRail | Mode::IronRail | Mode::StoneRail => self.last_rail = mode,
+            _ if matches!(mode.tool(), ToolKind::Walls) => self.last_wall = mode,
+            _ if matches!(mode.tool(), ToolKind::Doors) => self.restore_opening = false,
+            _ => {}
+        }
         self.set_tool(mode.tool());
+        // Choosing a specific mode or item always leaves the active list.
+        self.on_map = false;
         self.modes[mode.tool().index()] = mode;
+    }
+
+    #[must_use]
+    pub const fn railing(&self) -> bool {
+        matches!(
+            self.mode(),
+            Mode::WoodRail | Mode::IronRail | Mode::StoneRail
+        )
     }
 
     /// The chosen tool's brush, in cells across.

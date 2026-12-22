@@ -13,6 +13,7 @@ use crate::tools::{Mode, ToolKind, ToolState};
 /// One thing the GM can do to the table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
+    Game(crate::game_tools::GameAction),
     TurnClockwise,
     TurnCounterclockwise,
     /// Moves the view in screen directions, in whole cells.
@@ -32,6 +33,8 @@ pub enum Command {
     NextLight,
     PlacePropAt(CellPos),
     RemovePropAt(CellPos),
+    RemoveObject(crate::scene::ObjectId),
+    TurnObject(crate::scene::ObjectId, bool),
     NextProp,
     PrevProp,
     TurnProp,
@@ -51,6 +54,7 @@ pub enum Command {
     SetToolKind(ToolKind),
     /// Chooses a mode, and with it its tool.
     SetMode(Mode),
+    Construction(crate::construction::WallControl),
     /// Reveals the whole map to the players.
     RevealAll,
     /// Hides the whole map under the fog of war.
@@ -227,7 +231,6 @@ pub fn full_menu(scene: &Scene, cell: Option<CellPos>, info: &MenuInfo) -> Vec<M
                 "",
                 Command::RemoveSpellAt(c),
             );
-            menu.spells_off(info.spells);
         }
     }
     menu.0
@@ -437,18 +440,6 @@ impl Menu {
         }
     }
 
-    /// Takes every spell off the map at once.
-    pub(crate) fn spells_off(&mut self, count: usize) {
-        self.item(
-            crate::tr_format!(
-                "Убрать все заклинания ({count})",
-                "Remove all spells ({count})"
-            ),
-            "",
-            Command::ClearSpells,
-        );
-    }
-
     fn effects_section(&mut self, scene: &Scene, cell: CellPos) {
         self.title(crate::tr!("Эффекты", "Effects"));
         for kind in EffectKind::ALL {
@@ -569,6 +560,9 @@ impl MenuLayout {
             column_width,
             per_column: rows.min(fit).max(1),
         };
+        #[allow(clippy::cast_precision_loss)]
+        let columns = layout.columns() as f32;
+        layout.column_width = column_width.min(window_width / columns);
         layout.left = x.min(window_width - layout.width()).max(0.0);
         layout.top = y.min(window_height - layout.height()).max(0.0);
         layout
@@ -672,7 +666,7 @@ mod tests {
     }
 
     #[test]
-    fn spells_on_the_map_can_be_taken_off_from_a_cell_or_all_at_once() {
+    fn cell_menu_only_offers_single_spell_removal() {
         let cell = CellPos::new(6, 6);
         let got = commands(&full_menu(&demo_tavern(), Some(cell), &info()));
         assert!(
@@ -686,8 +680,7 @@ mod tests {
         let entries = full_menu(&demo_tavern(), Some(cell), &with);
         let got = commands(&entries);
         assert!(got.contains(&Command::RemoveSpellAt(cell)));
-        assert!(got.contains(&Command::ClearSpells));
-        assert!(label_of(&entries, Command::ClearSpells).contains('2'));
+        assert!(!got.contains(&Command::ClearSpells));
     }
 
     #[test]

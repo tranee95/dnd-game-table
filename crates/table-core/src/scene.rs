@@ -706,6 +706,17 @@ impl Scene {
         std::borrow::Cow::Owned(scene)
     }
 
+    /// Openings can expose the fog of any lower level.
+    #[must_use]
+    pub fn same_floor_fog(&self, other: &Self) -> bool {
+        self.floors.len() == other.floors.len()
+            && self
+                .floors
+                .iter()
+                .zip(&other.floors)
+                .all(|(a, b)| Arc::ptr_eq(&a.fog, &b.fog) || a.fog == b.fog)
+    }
+
     /// Whether the private navigation minimap can reuse its rasterized image.
     /// The minimap reveals all fog and supplies its own ambient light, but
     /// authored per-cell light zones still affect its terrain and prop colors.
@@ -1199,6 +1210,22 @@ impl Scene {
         Ok(id)
     }
 
+    #[must_use]
+    pub fn light_at(&self, pos: CellPos) -> Option<&PlacedLight> {
+        self.lights.iter().rev().find(|l| l.source.pos == pos)
+    }
+
+    pub fn move_light(&mut self, id: LightId, to: CellPos) -> bool {
+        if !self.grid.contains(to) {
+            return false;
+        }
+        let Some(light) = self.lights.iter_mut().find(|l| l.id == id) else {
+            return false;
+        };
+        light.source.pos = to;
+        true
+    }
+
     /// Returns false if there is no such light.
     pub fn remove_light(&mut self, id: LightId) -> bool {
         let before = self.lights.len();
@@ -1351,11 +1378,23 @@ impl Scene {
     /// # Errors
     /// [`SceneError::OutOfBounds`] when `to` is outside the scene; nothing moves then.
     pub fn move_effect(&mut self, id: EffectId, to: CellPos) -> Result<(), SceneError> {
+        self.move_effect_rotated(id, to, None)
+    }
+
+    pub(crate) fn move_effect_rotated(
+        &mut self,
+        id: EffectId,
+        to: CellPos,
+        rotation: Option<Rotation>,
+    ) -> Result<(), SceneError> {
         if !self.grid.contains(to) {
             return Err(SceneError::OutOfBounds(to));
         }
         if let Some(e) = self.effects.iter_mut().find(|e| e.id == id) {
             e.pos = to;
+            if let Some(r) = rotation {
+                e.rotation = r;
+            }
         }
         Ok(())
     }

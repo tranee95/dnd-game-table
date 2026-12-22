@@ -118,6 +118,7 @@ pub(super) fn show_pointer(
     #[cfg(debug_assertions)]
     let cursor = capture.as_ref().map_or(cursor, |c| c.0);
     let over_handle = gm_view.table_frame
+        && table.session.scene.active_floor() == table.session.table_floor()
         && !menu.blocks_mouse()
         && cursor.is_some_and(|c| over_table_handle(view, grid, table.session.viewport, c));
     // Over the bars or an open menu the pointer is a plain arrow.
@@ -146,7 +147,14 @@ pub(super) fn show_pointer(
             table.session.stroke_start.filter(|_| table.session.editing),
         ));
         // Over a note the tag reads it out, so the GM need not open the menu.
-        if let (Some(look), Some(note)) = (
+        if table.session.tools.mode() == table_core::tools::Mode::Pointer
+            && let Some(look) = state.look.as_mut()
+            && let Some(reason) = cell.and_then(|p| table.session.ping_blocked(p))
+        {
+            look.pointer = Pointer::NotAllowed;
+            look.mark = Mark::Blocked;
+            look.tag = reason.into();
+        } else if let (Some(look), Some(note)) = (
             state.look.as_mut(),
             cell.and_then(|c| table.session.scene.note_at(c)),
         ) {
@@ -155,14 +163,10 @@ pub(super) fn show_pointer(
         } else if let (Some(look), Some(c)) = (state.look.as_mut(), cell)
             && let Some(Placing::Prop | Placing::Effect(_)) = table.session.placing
         {
-            let how = if table.session.placing == Some(Placing::Prop) {
-                crate::tr!(
-                    "Колесо или R — повернуть · ПКМ — отмена",
-                    "Wheel or R to rotate · Right click to cancel"
-                )
-            } else {
-                crate::tr!("ПКМ — отмена", "Right click to cancel")
-            };
+            let how = crate::tr!(
+                "R — поворот · колесо — масштаб · Esc — отмена",
+                "R to rotate · Scroll to zoom · Esc to cancel"
+            );
             look.tag = crate::tr_format!(
                 "{} · клетка {}\n{how}",
                 "{} · cell {}\n{how}",

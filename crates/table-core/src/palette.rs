@@ -1,8 +1,12 @@
-//! The palette on the right of the GM window, under the minimap: tabs of terrain, walls,
+//! The palette on the left of the GM window: tabs of terrain, walls,
 //! props, effects and light, a search line, filter chips, the recently chosen tiles and the
 //! tiles of the open tab with their pictures. A click on a tile chooses what the left button
 //! puts on the map; the first nine shown tiles also answer to keys 1 to 9.
 
+pub mod building;
+pub mod game;
+pub mod mini;
+mod quick;
 use crate::edit::Paint;
 use crate::effects::EffectKind;
 use crate::grid::CellPos;
@@ -14,7 +18,7 @@ use crate::scene::{CellKind, ThemeId};
 use crate::toolbar::{Rect, label_width};
 use crate::tools::{Mode, ToolKind};
 
-/// Height of the minimap at the top of the panel.
+/// Maximum height of the floating minimap.
 pub const MINIMAP_HEIGHT: f32 = 180.0;
 /// Height of a row of tabs, and how many rows they take.
 pub const TAB_HEIGHT: f32 = 30.0;
@@ -54,16 +58,20 @@ pub enum Tab {
     Effects,
     /// Fires and lamps, lit and dark areas, and the light of the whole scene.
     Light,
+    Fog,
+    Spells,
 }
 
 impl Tab {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Terrain,
         Self::Walls,
         Self::Doors,
         Self::Props,
         Self::Effects,
         Self::Light,
+        Self::Fog,
+        Self::Spells,
     ];
 
     #[must_use]
@@ -74,6 +82,8 @@ impl Tab {
             Self::Doors => crate::tr!("Двери", "Doors"),
             Self::Props => crate::tr!("Предметы", "Props"),
             Self::Effects => crate::tr!("Эффекты", "Effects"),
+            Self::Fog => crate::tr!("Туман", "Fog"),
+            Self::Spells => crate::tr!("Магия", "Spells"),
             Self::Light => crate::tr!("Свет", "Light"),
         }
     }
@@ -88,10 +98,8 @@ pub enum Picture {
     Prop(String),
     /// The picture an effect is drawn with.
     Effect(Look),
-    /// A closed door.
-    Door,
-    Gate,
-    Window,
+    /// The same glyph used by the opening mode.
+    Opening(crate::ribbon::Icon),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,6 +148,8 @@ pub fn group_name(group: &str) -> String {
         "structure" => crate::tr!("Лестницы и люки", "Stairs and hatches"),
         "portal" => crate::tr!("Порталы", "Portals"),
         "ruins" => crate::tr!("Руины", "Ruins"),
+        "inlay" => crate::tr!("Мозаика", "Inlays"),
+        "camp" => crate::tr!("Лагерь", "Camp"),
         "decor" => crate::tr!("Декор", "Decor"),
         "obstacle" => crate::tr!("Препятствия", "Obstacles"),
         "source" => crate::tr!("Огни", "Lights"),
@@ -151,6 +161,31 @@ pub fn group_name(group: &str) -> String {
 
 fn gives_light(kind: EffectKind) -> bool {
     kind.light(CellPos::new(0, 0)).is_some()
+}
+
+pub(crate) fn openings(info: &MenuInfo) -> Vec<PaletteItem> {
+    let mut items = Vec::new();
+    for (door, key, name) in [
+        (Mode::Door, "door", crate::tr!("Дверь", "Door")),
+        (
+            Mode::SecretDoor,
+            "door:secret",
+            crate::tr!("Тайная дверь", "Secret door"),
+        ),
+        (Mode::Gate, "door:gate", crate::tr!("Ворота", "Gate")),
+        (Mode::Window, "door:window", crate::tr!("Окно", "Window")),
+    ] {
+        items.push(PaletteItem {
+            key: key.to_owned(),
+            name: name.to_owned(),
+            group: "door".to_owned(),
+            picture: Picture::Opening(crate::ribbon::mode_icon(door)),
+            cells: None,
+            commands: vec![Command::SetMode(door)],
+            active: info.tools.mode() == door && !info.tools.restore_opening,
+        });
+    }
+    items
 }
 
 /// The tiles of a tab across the pack. The current theme and look identify the active tile.
@@ -213,7 +248,10 @@ pub fn palette(
             items
         }
         Tab::Walls => {
-            let mut items = materials(CellKind::Wall, Paint::Wall, "wall");
+            if !info.tools.railing() {
+                return materials(CellKind::Wall, Paint::Wall, "wall");
+            }
+            let mut items = Vec::new();
             for (rail, id) in [
                 (Mode::WoodRail, "rail-wood"),
                 (Mode::IronRail, "rail-iron"),
@@ -231,34 +269,7 @@ pub fn palette(
             }
             items
         }
-        Tab::Doors => {
-            let mut items = Vec::new();
-            for (door, key, name) in [
-                (Mode::Door, "door", crate::tr!("Дверь", "Door")),
-                (
-                    Mode::SecretDoor,
-                    "door:secret",
-                    crate::tr!("Тайная дверь", "Secret door"),
-                ),
-                (Mode::Gate, "door:gate", crate::tr!("Ворота", "Gate")),
-                (Mode::Window, "door:window", crate::tr!("Окно", "Window")),
-            ] {
-                items.push(PaletteItem {
-                    key: key.to_owned(),
-                    name: name.to_owned(),
-                    group: "door".to_owned(),
-                    picture: match door {
-                        Mode::Gate => Picture::Gate,
-                        Mode::Window => Picture::Window,
-                        _ => Picture::Door,
-                    },
-                    cells: None,
-                    commands: vec![Command::SetMode(door)],
-                    active: mode == door,
-                });
-            }
-            items
-        }
+        Tab::Doors => openings(info),
         Tab::Props => pack
             .props
             .iter()
@@ -273,6 +284,8 @@ pub fn palette(
                 active: mode == Mode::PropPlace && prop == i,
             })
             .collect(),
+        Tab::Fog => Vec::new(),
+        Tab::Spells => game::spells(info),
         Tab::Effects => EffectKind::ALL
             .into_iter()
             .filter(|&k| !gives_light(k))
@@ -306,7 +319,9 @@ pub const fn tab_of(info: &MenuInfo) -> Option<Tab> {
         ToolKind::Props => Some(Tab::Props),
         ToolKind::Effects => Some(Tab::Effects),
         ToolKind::Light => Some(Tab::Light),
-        ToolKind::Spells | ToolKind::Select | ToolKind::Fog => None,
+        ToolKind::Spells => Some(Tab::Spells),
+        ToolKind::Fog => Some(Tab::Fog),
+        ToolKind::Select => None,
     }
 }
 
@@ -422,7 +437,12 @@ pub fn favorites_from_text(text: &str) -> Vec<String> {
 /// What lies under a point of the panel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PanelHit {
+    Setting(usize),
     Minimap,
+    FoldMini,
+    Players,
+    Compare,
+    Lock,
     TableLarger,
     TableSmaller,
     Tab(Tab),
@@ -444,12 +464,14 @@ impl PanelHit {
     }
 }
 
-/// Where everything lies in the panel, top to bottom: minimap, tabs, search, chips, recent
+/// Where everything lies in the panel, top to bottom: tabs, search, chips, recent
 /// tiles, caption and tiles. The tiles scroll by whole rows: those above the first shown row
 /// or past the panel's bottom are not shown.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PaletteLayout {
-    pub minimap: Rect,
+    pub list_max: usize,
+    pub settings: Vec<building::Setting>,
+    pub hide_materials: bool,
     tabs: Vec<Rect>,
     pub search: Rect,
     chips: Vec<Rect>,
@@ -463,65 +485,122 @@ pub struct PaletteLayout {
     pub tiles_area: Rect,
 }
 
+fn tab_rows(panel: Rect, inner: f32, y: f32) -> (Vec<Rect>, f32) {
+    let tab_height = if panel.h < 430. { 23. } else { TAB_HEIGHT };
+    let per_row = Tab::ALL.len().div_ceil(TAB_ROWS);
+    #[allow(clippy::cast_precision_loss)]
+    let tabs = (0..Tab::ALL.len())
+        .map(|i| {
+            let row = i / per_row;
+            let count = (Tab::ALL.len() - row * per_row).min(per_row);
+            let width = inner / count as f32;
+            Rect {
+                x: panel.x + PAD + (i % per_row) as f32 * width,
+                y: y + row as f32 * tab_height,
+                w: width,
+                h: tab_height,
+            }
+        })
+        .collect();
+    #[allow(clippy::cast_precision_loss)]
+    let total = TAB_ROWS as f32 * tab_height;
+    (tabs, y + total + GAP + 2.0)
+}
+
+/// In very short client areas one filter button shares a line with the search field.
+fn filter_buttons(
+    panel: Rect,
+    chip_labels: &[String],
+    search: Rect,
+    bottom: f32,
+) -> (Vec<Rect>, f32) {
+    let inner = panel.w - 2. * PAD;
+    let mut y = search.y + search.h + GAP;
+    if search.w < inner {
+        let button = Rect {
+            x: search.x + search.w + GAP,
+            ..search
+        };
+        return (
+            if chip_labels.is_empty() {
+                Vec::new()
+            } else {
+                vec![button]
+            },
+            y,
+        );
+    }
+    let chip_top = y;
+    let mut chips = Vec::with_capacity(chip_labels.len());
+    let mut x = panel.x + PAD;
+    for label in chip_labels {
+        let w = label_width(label, CHIP_FONT);
+        if x > panel.x + PAD && x + w > panel.x + PAD + inner {
+            x = panel.x + PAD;
+            y += CHIP_HEIGHT + 5.0;
+        }
+        chips.push(Rect {
+            x,
+            y,
+            w,
+            h: CHIP_HEIGHT,
+        });
+        x += w + 5.0;
+    }
+    y += CHIP_HEIGHT + GAP;
+    // When filters would push the last row out of view, one button cycles them.
+    if y + CAPTION_HEIGHT + TILE_HEIGHT > bottom && chips.len() > 1 {
+        chips.truncate(1);
+        chips[0].w = inner;
+        y = chip_top + CHIP_HEIGHT + GAP;
+    }
+    (chips, y)
+}
+
 impl PaletteLayout {
     /// Lays the panel out for chips with these labels and this many shown tiles, scrolled to
     /// `first_row` (cut to the last row worth scrolling to).
     #[must_use]
     pub fn place(panel: Rect, chip_labels: &[String], items: usize, first_row: usize) -> Self {
+        Self::place_with_recent(panel, chip_labels, items, first_row, RECENT_MAX)
+    }
+
+    /// Only reserve a recent strip when it can offer a tile for this tool.
+    #[must_use]
+    pub fn place_with_recent(
+        panel: Rect,
+        chip_labels: &[String],
+        items: usize,
+        first_row: usize,
+        recent_count: usize,
+    ) -> Self {
         let inner = panel.w - 2.0 * PAD;
-        let minimap = Rect {
-            x: panel.x + PAD,
-            y: panel.y + PAD,
-            w: inner,
-            h: MINIMAP_HEIGHT,
-        };
-        let mut y = minimap.y + minimap.h + GAP;
-        let per_row = Tab::ALL.len().div_ceil(TAB_ROWS);
-        #[allow(clippy::cast_precision_loss)]
-        let tabs = (0..Tab::ALL.len())
-            .map(|i| {
-                let row = i / per_row;
-                let count = (Tab::ALL.len() - row * per_row).min(per_row);
-                let width = inner / count as f32;
-                Rect {
-                    x: panel.x + PAD + (i % per_row) as f32 * width,
-                    y: y + row as f32 * TAB_HEIGHT,
-                    w: width,
-                    h: TAB_HEIGHT,
-                }
-            })
-            .collect();
-        #[allow(clippy::cast_precision_loss)]
-        let tabs_height = TAB_ROWS as f32 * TAB_HEIGHT;
-        y += tabs_height + GAP + 2.0;
+        let (tabs, search_y) = tab_rows(panel, inner, panel.y + PAD);
         let search = Rect {
             x: panel.x + PAD,
-            y,
-            w: inner,
+            y: search_y,
+            w: if panel.h < 300. {
+                (inner - GAP) / 2.
+            } else {
+                inner
+            },
             h: SEARCH_HEIGHT,
         };
-        y += SEARCH_HEIGHT + GAP;
-        let mut chips = Vec::with_capacity(chip_labels.len());
-        let mut x = panel.x + PAD;
-        for label in chip_labels {
-            let w = label_width(label, CHIP_FONT);
-            if x > panel.x + PAD && x + w > panel.x + PAD + inner {
-                x = panel.x + PAD;
-                y += CHIP_HEIGHT + 5.0;
-            }
-            chips.push(Rect {
-                x,
-                y,
-                w,
-                h: CHIP_HEIGHT,
-            });
-            x += w + 5.0;
-        }
-        y += CHIP_HEIGHT + GAP;
+        let bottom = panel.y + panel.h - PAD;
+        let (chips, after_chips) = filter_buttons(panel, chip_labels, search, bottom);
+        let mut y = after_chips;
         let recent_caption = y;
-        y += CAPTION_HEIGHT;
+        let show_recent =
+            recent_count > 0 && y + 2. * CAPTION_HEIGHT + RECENT_SIDE + GAP + TILE_HEIGHT <= bottom;
+        if show_recent {
+            y += CAPTION_HEIGHT;
+        }
         #[allow(clippy::cast_precision_loss)]
-        let recent = (0..RECENT_MAX)
+        let recent = (0..if show_recent {
+            recent_count.min(RECENT_MAX)
+        } else {
+            0
+        })
             .map(|i| Rect {
                 x: panel.x + PAD + i as f32 * (RECENT_SIDE + 5.0),
                 y,
@@ -529,9 +608,13 @@ impl PaletteLayout {
                 h: RECENT_SIDE,
             })
             .collect();
-        y += RECENT_SIDE + GAP;
+        if show_recent {
+            y += RECENT_SIDE + GAP;
+        }
         let caption = y;
-        y += CAPTION_HEIGHT;
+        if y + CAPTION_HEIGHT + TILE_HEIGHT <= bottom {
+            y += CAPTION_HEIGHT;
+        }
         let tiles_area = Rect {
             x: panel.x + PAD,
             y,
@@ -551,12 +634,14 @@ impl PaletteLayout {
                     x: tiles_area.x + col as f32 * (tile_w + GAP),
                     y: tiles_area.y + shown as f32 * (TILE_HEIGHT + GAP),
                     w: tile_w,
-                    h: TILE_HEIGHT,
+                    h: TILE_HEIGHT.min(tiles_area.h),
                 })
             })
             .collect();
         Self {
-            minimap,
+            list_max: 0,
+            settings: Vec::new(),
+            hide_materials: false,
             tabs,
             search,
             chips,
@@ -572,7 +657,7 @@ impl PaletteLayout {
         // Non-negative and small.
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let rows = ((height + GAP) / (TILE_HEIGHT + GAP)).floor().max(0.0) as usize;
-        rows
+        rows.max(usize::from(height >= 60.))
     }
 
     /// The rows of tiles that fit.
@@ -615,6 +700,9 @@ impl PaletteLayout {
     /// the keys 1 to 9.
     #[must_use]
     pub fn in_sight(&self) -> Vec<usize> {
+        if self.hide_materials {
+            return Vec::new();
+        }
         (0..self.tiles.len())
             .filter(|&i| self.tiles[i].is_some())
             .collect()
@@ -622,17 +710,19 @@ impl PaletteLayout {
 
     #[must_use]
     pub fn at(&self, x: f32, y: f32) -> Option<PanelHit> {
-        if let Some((hit, _)) = self
-            .table_scale_buttons()
-            .into_iter()
-            .find(|(_, rect)| rect.contains(x, y))
+        if let Some(i) = self
+            .settings
+            .iter()
+            .position(|item| item.rect.contains(x, y))
         {
-            return Some(hit);
+            return Some(PanelHit::Setting(i));
         }
-        if self.minimap.contains(x, y) {
-            return Some(PanelHit::Minimap);
+        if self.hide_materials {
+            return None;
         }
-        if let Some(i) = self.tabs.iter().position(|r| r.contains(x, y)) {
+        if self.settings.is_empty()
+            && let Some(i) = self.tabs.iter().position(|r| r.contains(x, y))
+        {
             return Some(PanelHit::Tab(Tab::ALL[i]));
         }
         if self.search.contains(x, y) {
@@ -648,26 +738,6 @@ impl PaletteLayout {
             .iter()
             .position(|r| r.is_some_and(|r| r.contains(x, y)))
             .map(PanelHit::Item)
-    }
-
-    #[must_use]
-    pub fn table_scale_buttons(&self) -> [(PanelHit, Rect); 2] {
-        let button = Rect {
-            x: self.minimap.x + 6.0,
-            y: self.minimap.y + 6.0,
-            w: 26.0,
-            h: 26.0,
-        };
-        [
-            (PanelHit::TableLarger, button),
-            (
-                PanelHit::TableSmaller,
-                Rect {
-                    y: button.y + 30.0,
-                    ..button
-                },
-            ),
-        ]
     }
 }
 
@@ -743,7 +813,8 @@ mod tests {
 
     #[test]
     fn wall_palette_offers_three_railing_finishes() {
-        let walls = items(Tab::Walls, &info());
+        let walls = items(Tab::Walls, &with_mode(Mode::WoodRail));
+        assert_eq!(walls.len(), 3);
         assert_eq!(
             walls
                 .iter()
@@ -894,9 +965,9 @@ mod tests {
         assert_eq!(tab_of(&with_mode(Mode::PropRemove)), Some(Tab::Props));
         assert_eq!(tab_of(&with_mode(Mode::EffectPlace)), Some(Tab::Effects));
         assert_eq!(tab_of(&with_mode(Mode::LightSource)), Some(Tab::Light));
-        assert_eq!(tab_of(&with_mode(Mode::SpellCast)), None);
+        assert_eq!(tab_of(&with_mode(Mode::SpellCast)), Some(Tab::Spells));
         assert_eq!(tab_of(&with_mode(Mode::Select)), None);
-        assert_eq!(tab_of(&with_mode(Mode::FogRoom)), None);
+        assert_eq!(tab_of(&with_mode(Mode::FogRoom)), Some(Tab::Fog));
     }
 
     #[test]
@@ -996,11 +1067,10 @@ mod tests {
             .to_vec();
         let l = PaletteLayout::place(panel(), &labels, 30, 0);
         let p = panel();
-        assert!(l.minimap.y >= p.y && (l.minimap.h - MINIMAP_HEIGHT).abs() < 0.01);
         let terrain = l.tab(Tab::Terrain);
         let doors = l.tab(Tab::Doors);
         let light = l.tab(Tab::Light);
-        assert!(terrain.y > l.minimap.y + l.minimap.h);
+        assert!((terrain.y - p.y - PAD).abs() < 0.01);
         assert!((terrain.y - doors.y).abs() < 0.01 && doors.x + doors.w <= p.x + p.w);
         assert!(light.y >= terrain.y + terrain.h, "a second row of tabs");
         assert!(l.search.y > light.y + light.h);
@@ -1024,7 +1094,6 @@ mod tests {
             assert!(r.y + r.h <= p.y + p.h + 0.01 && r.x + r.w <= p.x + p.w + 0.01);
         }
         let hits = [
-            (l.minimap, PanelHit::Minimap),
             (light, PanelHit::Tab(Tab::Light)),
             (l.search, PanelHit::Search),
             (l.chip(2).unwrap(), PanelHit::Chip(2)),

@@ -171,13 +171,13 @@ impl PanelLayout {
     pub fn with_page(w: f32, h: f32, bars: Option<f32>, _preview: bool, page: usize) -> Self {
         use crate::layout::EditorLayout;
         let rect = |x, y, w, h| TileRect { x, y, w, h };
-        let right = bars
-            .and_then(|top| EditorLayout::new(w, h, top).side)
-            .map_or(w, |side| side.x);
-        let width = (right * 0.55).min(432.0);
+        let editor = bars.map(|top| EditorLayout::new(w, h, top));
+        let right = w;
+        let workspace = w - editor.and_then(|e| e.side).map_or(0.0, |s| s.w);
+        let width = (workspace * 0.55).min(432.0);
         let left = right - width;
         let top = bars.unwrap_or(108.0);
-        let bottom = if bars.is_some() { h - 38.0 } else { h };
+        let bottom = editor.map_or(h, |e| e.status.y);
         let bounds = rect(left, top, width, (bottom - top).max(1.0));
         let body_top = if bars.is_some() { top + 76.0 } else { top };
         let body = if bars.is_some() {
@@ -190,21 +190,21 @@ impl PanelLayout {
         let bottom = body_top + content.h;
         let x = left + 14.0;
         let inner = width - 28.0;
-        let map = bars.map_or(
+        let map = editor.map_or(
             Rect {
                 x: 0.0,
                 y: top,
                 w,
                 h: bounds.h,
             },
-            |top| EditorLayout::new(w, h, top).map,
+            |e| e.map,
         );
         let preview = PrivatePreviewLayout::in_workspace(map, left);
         let list_top = body_top + 108.0;
         let list_end = bottom - 24.0;
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let rows = ((list_end - list_top) / 31.0).max(0.0) as usize;
-        let audio_width = (w - 320.0).clamp(76.0, 360.0);
+        let audio_width = (w - 800.0).clamp(90.0, 360.0);
         let button_height = 28.0;
         let button_y = h - crate::layout::STATUS_LINE_HEIGHT.midpoint(button_height);
         let tabs_y = bars.map_or(68.0, |y| y + 39.0);

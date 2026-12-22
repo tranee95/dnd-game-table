@@ -5,20 +5,22 @@
 use crate::grid::CellPos;
 use crate::light::LightLevel;
 use crate::menu::{Command, MenuEntry};
-use crate::scene::{BalconyCell, BalconyEdge, BalconyMark, CellKind, GateSide, Scene};
+use crate::scene::{BalconyCell, BalconyEdge, BalconyMark, CellKind, GateSide, ObjectId, Scene};
 
 /// Something in a cell the right-click menu acts on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Thing {
-    Prop,
-    Effect,
+    Cast(crate::game_tools::CastKey),
+    Prop(ObjectId),
+    Effect(crate::effects::EffectId),
     /// A light source with a radius.
-    Light,
+    Light(crate::scene::LightId),
     Spell,
     Note,
     Door,
     /// The cell's own texture: floor, wall or emptiness.
     Ground,
+    Textures,
     /// The cell's own painted light level.
     Zone,
 }
@@ -26,10 +28,12 @@ pub enum Thing {
 /// What the menu needs to know about the clicked cell besides the scene.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Here {
-    /// Name of the prop standing in the cell.
-    pub prop_name: Option<String>,
+    pub active: Option<crate::tools::ToolKind>,
+    /// Display names of the objects covering the cell.
+    pub props: Vec<(ObjectId, String)>,
     /// Name of a spell covering the cell.
     pub spell: Option<String>,
+    pub casts: Vec<(crate::game_tools::CastKey, String)>,
     /// How many spells are on the map.
     pub spells: usize,
     /// Names of the theme's textures for the cell's kind, the default first.
@@ -43,16 +47,32 @@ pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
         return Vec::new();
     };
     let mut things = Vec::new();
-    if scene.object_at(cell).is_some() {
-        things.push(Thing::Prop);
-    }
-    if scene.effect_at(cell).is_some() {
-        things.push(Thing::Effect);
-    }
-    if light_at(scene, cell) {
-        things.push(Thing::Light);
-    }
-    if here.spell.is_some() {
+    things.extend(
+        scene
+            .objects()
+            .iter()
+            .rev()
+            .filter(|o| o.covers(cell))
+            .map(|o| Thing::Prop(o.id)),
+    );
+    things.extend(
+        scene
+            .effects()
+            .iter()
+            .rev()
+            .filter(|e| e.pos == cell)
+            .map(|e| Thing::Effect(e.id)),
+    );
+    things.extend(
+        scene
+            .lights()
+            .iter()
+            .rev()
+            .filter(|l| l.source.pos == cell)
+            .map(|l| Thing::Light(l.id)),
+    );
+    things.extend(here.casts.iter().map(|(key, _)| Thing::Cast(*key)));
+    if here.casts.is_empty() && here.spell.is_some() {
         things.push(Thing::Spell);
     }
     if scene.note_at(cell).is_some() {
@@ -66,6 +86,30 @@ pub fn things_at(scene: &Scene, cell: CellPos, here: &Here) -> Vec<Thing> {
     } else {
         Thing::Ground
     });
+    if let Some(tool) = here.active {
+        use crate::tools::ToolKind as T;
+        things.sort_by_key(|thing| {
+            let group = match thing {
+                Thing::Prop(_) => T::Props,
+                Thing::Light(_) | Thing::Zone => T::Light,
+                Thing::Effect(id)
+                    if scene
+                        .effects()
+                        .iter()
+                        .any(|e| e.id == *id && e.kind.light(cell).is_some()) =>
+                {
+                    T::Light
+                }
+                Thing::Effect(_) => T::Effects,
+                Thing::Cast(_) | Thing::Spell => T::Spells,
+                Thing::Door => T::Doors,
+                Thing::Ground if kind == CellKind::Wall => T::Walls,
+                Thing::Ground | Thing::Textures => T::Terrain,
+                Thing::Note => return true,
+            };
+            tool != group
+        });
+    }
     things
 }
 
@@ -179,18 +223,6 @@ pub fn stair_menu(
                     crate::tr!("Открыть пролёт для света", "Open flight to light")
                 },
                 Command::ToggleStair(cell),
-            ),
-            item(
-                crate::tr!("Длина +5 фт", "Length +5 ft"),
-                Command::StairLength(cell, Some(true)),
-            ),
-            item(
-                crate::tr!("Длина −5 фт", "Length −5 ft"),
-                Command::StairLength(cell, Some(false)),
-            ),
-            item(
-                crate::tr!("Рассчитать прямой марш", "Calculate straight flight"),
-                Command::StairLength(cell, None),
             ),
             item(
                 crate::tr!("Удалить лестницу", "Remove stair"),
@@ -366,45 +398,55 @@ pub fn balcony_menu(scene: &Scene, cell: CellPos, side: Option<GateSide>) -> Vec
 
 /// The actions on one thing in the cell.
 #[must_use]
+#[allow(clippy::too_many_lines)]
 pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Vec<MenuEntry> {
     let mut menu = vec![title(&name(scene, cell, thing, here))];
     match thing {
-        Thing::Prop => {
-            turns(&mut menu, |clockwise| Command::TurnPropAt {
-                cell,
-                clockwise,
-            });
+        Thing::Prop(id) => {
+            menu.push(item(
+                crate::tr!("Перенести", "Move"),
+                Command::Game(crate::game_tools::GameAction::Pick(id)),
+            ));
             menu.push(item(
                 crate::tr!("Убрать предмет", "Remove prop"),
-                Command::RemovePropAt(cell),
+                Command::RemoveObject(id),
             ));
         }
-        Thing::Effect => {
-            turns(&mut menu, |clockwise| Command::TurnEffectAt {
-                cell,
-                clockwise,
-            });
+        Thing::Effect(id) => {
+            use crate::game_tools::GameAction as A;
             menu.push(item(
-                crate::tr!("Убрать эффект", "Remove effect"),
-                Command::RemoveEffectAt(cell),
+                crate::tr!("Перенести", "Move"),
+                Command::Game(A::Move(id)),
+            ));
+            menu.push(item(
+                crate::tr_format!("Убрать: {}", "Remove: {}", name(scene, cell, thing, here)),
+                Command::Game(A::Remove(id)),
             ));
         }
-        Thing::Light => menu.push(item(
-            crate::tr!("Убрать свет", "Remove light"),
-            Command::RemoveLightAt(cell),
-        )),
-        Thing::Spell => {
+        Thing::Light(id) => {
+            use crate::game_tools::GameAction as A;
             menu.push(item(
-                crate::tr!("Убрать это заклинание", "Remove this spell"),
-                Command::RemoveSpellAt(cell),
+                crate::tr!("Перенести", "Move"),
+                Command::Game(A::MoveLight(id)),
             ));
             menu.push(item(
                 crate::tr_format!(
-                    "Убрать все заклинания ({})",
-                    "Remove all spells ({})",
-                    here.spells
+                    "Убрать: {}",
+                    "Remove: {}",
+                    crate::game_tools::light_name(id)
                 ),
-                Command::ClearSpells,
+                Command::Game(A::RemoveLight(id)),
+            ));
+        }
+        Thing::Spell | Thing::Cast(_) => {
+            let command = if let Thing::Cast(key) = thing {
+                Command::Game(crate::game_tools::GameAction::RemoveCast(key))
+            } else {
+                Command::RemoveSpellAt(cell)
+            };
+            menu.push(item(
+                crate::tr!("Убрать это заклинание", "Remove this spell"),
+                command,
             ));
         }
         Thing::Note => {
@@ -460,6 +502,14 @@ pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Ve
             }
             ground_actions(&mut menu, scene, cell, here);
         }
+        Thing::Textures => {
+            if let Some(at) = scene.cell(cell) {
+                for (i, look) in (0..=u8::MAX).zip(&here.looks) {
+                    let mark = if i == at.look { "•" } else { " " };
+                    menu.push(item(format!("{mark} {look}"), Command::SetLookAt(cell, i)));
+                }
+            }
+        }
         Thing::Ground => ground_actions(&mut menu, scene, cell, here),
     }
     menu
@@ -477,13 +527,10 @@ fn ground_actions(menu: &mut Vec<MenuEntry>, scene: &Scene, cell: CellPos, here:
         ));
     }
     if here.looks.len() > 1 {
-        for (i, look) in (0..=u8::MAX).zip(&here.looks) {
-            let mark = if i == at.look { "•" } else { " " };
-            menu.push(item(
-                crate::tr_format!("{mark} Текстура: {look}", "{mark} Texture: {look}"),
-                Command::SetLookAt(cell, i),
-            ));
-        }
+        menu.push(item(
+            name(scene, cell, Thing::Textures, here),
+            Command::MenuFor(cell, Thing::Textures),
+        ));
     }
     if scene.note_at(cell).is_none() {
         menu.push(item(
@@ -499,35 +546,36 @@ fn ground_actions(menu: &mut Vec<MenuEntry>, scene: &Scene, cell: CellPos, here:
     }
 }
 
-/// Turning both ways, by the command for one way.
-fn turns(menu: &mut Vec<MenuEntry>, command: impl Fn(bool) -> Command) {
-    for (clockwise, way) in [
-        (true, crate::tr!("по часовой", "clockwise")),
-        (false, crate::tr!("против часовой", "counterclockwise")),
-    ] {
-        menu.push(item(
-            crate::tr_format!("Повернуть {way}", "Rotate {way}"),
-            command(clockwise),
-        ));
-    }
-}
-
-fn light_at(scene: &Scene, cell: CellPos) -> bool {
-    scene.lights().iter().any(|l| l.source.pos == cell)
-}
-
 /// How the menu calls the thing: its kind and, where it has one, its name.
 fn name(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> String {
     match thing {
-        Thing::Prop => match &here.prop_name {
-            Some(prop) => crate::tr_format!("Предмет «{prop}»", "Prop “{prop}”"),
+        Thing::Textures => crate::tr!(
+            "Изменить текстуру этой клетки…",
+            "Change this cell’s texture…"
+        )
+        .into(),
+        Thing::Prop(id) => match here.props.iter().find(|(key, _)| *key == id) {
+            Some((_, prop)) => crate::tr_format!("Предмет «{prop}»", "Prop “{prop}”"),
             None => crate::tr!("Предмет", "Prop").to_owned(),
         },
-        Thing::Effect => scene.effect_at(cell).map_or_else(
+        Thing::Effect(id) => scene.effects().iter().find(|e| e.id == id).map_or_else(
             || crate::tr!("Эффект", "Effect").to_owned(),
-            |e| crate::tr_format!("Эффект «{}»", "Effect “{}”", e.kind.name()),
+            |e| {
+                if e.kind.light(cell).is_some() {
+                    crate::tr_format!("Свет «{}»", "Light “{}”", e.kind.name())
+                } else {
+                    crate::tr_format!("Эффект «{}»", "Effect “{}”", e.kind.name())
+                }
+            },
         ),
-        Thing::Light => crate::tr!("Источник света", "Light source").to_owned(),
+        Thing::Light(id) => crate::game_tools::light_name(id),
+        Thing::Cast(key) => here
+            .casts
+            .iter()
+            .find(|(k, _)| *k == key)
+            .map_or_else(String::new, |(_, name)| {
+                crate::tr_format!("Заклинание «{name}»", "Spell “{name}”")
+            }),
         Thing::Spell => crate::tr_format!(
             "Заклинание «{}»",
             "Spell “{}”",
@@ -630,7 +678,7 @@ mod tests {
         assert!(entries[0].label.contains("Пол"), "{:?}", entries[0]);
         let got = commands(&entries);
         assert!(got.contains(&Command::AddNoteAt(EMPTY)));
-        assert!(got.contains(&Command::SetLookAt(EMPTY, 1)));
+        assert!(got.contains(&Command::MenuFor(EMPTY, Thing::Textures)));
         assert!(got.contains(&Command::EraseCellAt(EMPTY)));
         for gone in [
             Command::ToggleCurtain,
@@ -649,7 +697,7 @@ mod tests {
     fn the_cell_texture_in_use_is_marked() {
         let scene = demo_tavern();
         let look = scene.cell(EMPTY).unwrap().look;
-        let entries = context_menu(&scene, Some(EMPTY), &here());
+        let entries = thing_menu(&scene, EMPTY, Thing::Textures, &here());
         assert!(label_of(&entries, Command::SetLookAt(EMPTY, look)).starts_with('•'));
         let other = 1 - look.min(1);
         assert!(!label_of(&entries, Command::SetLookAt(EMPTY, other)).starts_with('•'));
@@ -660,55 +708,52 @@ mod tests {
         let scene = demo_tavern();
         let cell = scene.objects()[0].pos;
         let at = Here {
-            prop_name: Some("Стол".into()),
+            props: vec![(scene.objects()[0].id, "Стол".into())],
             ..here()
         };
         let entries = context_menu(&scene, Some(cell), &at);
         assert_eq!(
             commands(&entries),
             [
-                Command::MenuFor(cell, Thing::Prop),
+                Command::MenuFor(cell, Thing::Prop(scene.objects()[0].id)),
                 Command::MenuFor(cell, Thing::Ground)
             ]
         );
-        assert!(label_of(&entries, Command::MenuFor(cell, Thing::Prop)).contains("Стол"));
+        assert!(
+            label_of(
+                &entries,
+                Command::MenuFor(cell, Thing::Prop(scene.objects()[0].id))
+            )
+            .contains("Стол")
+        );
         assert!(label_of(&entries, Command::MenuFor(cell, Thing::Ground)).contains("Пол"));
     }
 
     #[test]
-    fn a_prop_turns_both_ways_and_goes_away() {
+    fn unified_prop_menu_moves_and_removes_by_id() {
         let scene = demo_tavern();
         let cell = scene.objects()[0].pos;
-        let entries = thing_menu(&scene, cell, Thing::Prop, &here());
+        let id = scene.objects()[0].id;
+        let entries = thing_menu(&scene, cell, Thing::Prop(id), &here());
         assert_eq!(
             commands(&entries),
             [
-                Command::TurnPropAt {
-                    cell,
-                    clockwise: true
-                },
-                Command::TurnPropAt {
-                    cell,
-                    clockwise: false
-                },
-                Command::RemovePropAt(cell),
+                Command::Game(crate::game_tools::GameAction::Pick(id)),
+                Command::RemoveObject(id),
             ]
         );
     }
 
     #[test]
-    fn an_effect_turns_and_goes_away() {
+    fn unified_effect_menu_moves_and_removes_by_id() {
         let mut scene = demo_tavern();
-        scene.add_effect(EffectKind::Fireplace, EMPTY).unwrap();
+        let id = scene.add_effect(EffectKind::Fireplace, EMPTY).unwrap();
         let entries = context_menu(&scene, Some(EMPTY), &here());
-        let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Effect));
+        let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Effect(id)));
         assert!(choose.contains("Камин"), "{choose}");
-        let got = commands(&thing_menu(&scene, EMPTY, Thing::Effect, &here()));
-        assert!(got.contains(&Command::TurnEffectAt {
-            cell: EMPTY,
-            clockwise: true
-        }));
-        assert!(got.contains(&Command::RemoveEffectAt(EMPTY)));
+        let got = commands(&thing_menu(&scene, EMPTY, Thing::Effect(id), &here()));
+        assert!(got.contains(&Command::Game(crate::game_tools::GameAction::Move(id))));
+        assert!(got.contains(&Command::Game(crate::game_tools::GameAction::Remove(id))));
     }
 
     #[test]
@@ -739,17 +784,24 @@ mod tests {
 
     #[test]
     fn a_light_source_can_be_taken_away() {
+        use crate::game_tools::GameAction as A;
         let mut scene = demo_tavern();
-        scene
+        let id = scene
             .add_light(LightSource {
                 pos: EMPTY,
                 bright_ft: 20,
                 dim_ft: 20,
             })
             .unwrap();
-        assert!(things_at(&scene, EMPTY, &here()).contains(&Thing::Light));
-        let got = commands(&thing_menu(&scene, EMPTY, Thing::Light, &here()));
-        assert_eq!(got, [Command::RemoveLightAt(EMPTY)]);
+        assert!(things_at(&scene, EMPTY, &here()).contains(&Thing::Light(id)));
+        let got = commands(&thing_menu(&scene, EMPTY, Thing::Light(id), &here()));
+        assert_eq!(
+            got,
+            [
+                Command::Game(A::MoveLight(id)),
+                Command::Game(A::RemoveLight(id))
+            ]
+        );
     }
 
     #[test]
@@ -782,11 +834,7 @@ mod tests {
         let choose = label_of(&entries, Command::MenuFor(EMPTY, Thing::Spell));
         assert!(choose.contains("Огненный шар"), "{choose}");
         let entries = thing_menu(&scene, EMPTY, Thing::Spell, &at);
-        assert_eq!(
-            commands(&entries),
-            [Command::RemoveSpellAt(EMPTY), Command::ClearSpells]
-        );
-        assert!(label_of(&entries, Command::ClearSpells).contains('2'));
+        assert_eq!(commands(&entries), [Command::RemoveSpellAt(EMPTY)]);
     }
 
     #[test]
@@ -825,9 +873,9 @@ mod tests {
     #[test]
     fn the_chooser_lists_things_on_top_before_the_ground() {
         let mut scene = demo_tavern();
-        scene.add_effect(EffectKind::Smoke, EMPTY).unwrap();
+        let id = scene.add_effect(EffectKind::Smoke, EMPTY).unwrap();
         scene.add_note(EMPTY, "Тайник").unwrap();
         let things = things_at(&scene, EMPTY, &here());
-        assert_eq!(things, [Thing::Effect, Thing::Note, Thing::Ground]);
+        assert_eq!(things, [Thing::Effect(id), Thing::Note, Thing::Ground]);
     }
 }

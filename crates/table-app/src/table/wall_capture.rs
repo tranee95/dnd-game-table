@@ -172,6 +172,7 @@ fn gesture(
 
 fn capture(
     mut commands: Commands,
+    mut panel: ResMut<super::panel::GmPanel>,
     mut frame: Local<u32>,
     table: Res<Table>,
     mut exit: MessageWriter<AppExit>,
@@ -179,6 +180,9 @@ fn capture(
 ) {
     *frame += 1;
     let s = &table.session;
+    if matches!(*frame, 613 | 618) {
+        panel.mini.collapsed = *frame == 613;
+    }
     let label = match *frame {
         12 => "empty",
         27 => "draft",
@@ -219,6 +223,7 @@ fn capture(
         584 => "points",
         598 => "terrain-preview",
         612 => "terrain",
+        617 => "minimap-collapsed",
         630 => "base-room",
         644 => "build-overlap",
         660 => "merge-preview",
@@ -236,7 +241,11 @@ fn capture(
         857 => "room-icons",
         874 => "paved-preview",
         890 => "paved-corridor",
-        902.. if pending.is_empty() => {
+        901 => "railings",
+        911 => "openings",
+        921 => "prop-placement",
+        931 => "effect-selection",
+        943.. if pending.is_empty() => {
             if s.scene.at_floor(0).wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
@@ -297,15 +306,29 @@ fn paved_passage(frame: u32, table: &mut Table, script: &mut Capture, window: &W
         879 => {
             s.wall_event(Release((9, 2)), None);
         }
+        895 => s.apply(None, Command::SetMode(Mode::IronRail)),
+        905 => s.apply(None, Command::SetMode(Mode::Door)),
+        915 => s.apply(None, Command::ArmProp),
+        925 => {
+            let pos = table_core::grid::CellPos::new(9, 3);
+            if let Ok(id) = s
+                .scene
+                .add_effect(table_core::effects::EffectKind::Lamp, pos)
+            {
+                s.apply(
+                    None,
+                    Command::Game(table_core::game_tools::GameAction::Move(id)),
+                );
+                s.apply(None, Command::TurnProp);
+            }
+        }
         _ => {}
     }
     if frame == 846 {
-        script.0 = table
-            .session
-            .wall_controls(
-                window.width(),
-                super::gm_bar::bars_bottom(window.width()) - 32.,
-            )
+        use table_core::ribbon::rows::{action_end, bars, wall_buttons};
+        let buttons = table_core::ribbon::ribbon(&super::gm_menu::menu_info(table, None));
+        let (_, tools) = bars(window.width(), &buttons);
+        script.0 = wall_buttons(&table.session, window.width(), action_end(&buttons, &tools))
             .iter()
             .find(|b| b.action == WallControl::RemoveDividers)
             .map(|b| Vec2::new(b.rect.x + 12., b.rect.y + 10.));

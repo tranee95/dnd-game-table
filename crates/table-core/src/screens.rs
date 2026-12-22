@@ -811,7 +811,7 @@ impl Curtain {
     pub fn note(self) -> Option<&'static str> {
         if self.closed {
             Some(crate::tr!(
-                "Шторка закрыта: игроки видят чёрный стол. Пробел открывает.",
+                "Шторка закрыта. Пробел открывает карту игрокам.",
                 "Curtain closed. Press Space to show the map to players."
             ))
         } else {

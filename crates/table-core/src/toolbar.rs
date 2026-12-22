@@ -7,13 +7,13 @@ use crate::scene::Scene;
 use crate::spells::{SPELLS, describe};
 
 /// Titles of the menu bar, in order.
-pub const MENU_TITLES: [&str; 5] = ["Файл", "Карта", "Сцена", "Заметки", "Вид"];
+pub const MENU_TITLES: [&str; 5] = ["Файл", "Карта", "Сцена", "Заметки сцены", "Вид"];
 
 #[must_use]
 pub fn menu_titles() -> [&'static str; 5] {
     match crate::preferences::language() {
         crate::preferences::Language::Russian => MENU_TITLES,
-        crate::preferences::Language::English => ["File", "Map", "Scene", "Notes", "View"],
+        crate::preferences::Language::English => ["File", "Map", "Scene", "Scene notes", "View"],
     }
 }
 
@@ -45,7 +45,7 @@ fn mark(on: bool, label: &str) -> String {
     }
 }
 
-fn entry(label: String, command: Command) -> MenuEntry {
+pub(crate) fn entry(label: String, command: Command) -> MenuEntry {
     MenuEntry {
         label,
         key: "",
@@ -82,7 +82,10 @@ pub fn menu_bar(scene: &Scene, info: &MenuInfo) -> Vec<BarMenu> {
     }];
     let mut map = Menu(Vec::new());
     map.table_section(None, info.curtain);
-    map.fog_section(scene, None, info.brush);
+    map.0.push(entry(
+        crate::tr!("Туман войны…", "Fog of war…").into(),
+        Command::SetToolKind(crate::tools::ToolKind::Fog),
+    ));
     map.0.retain(|entry| entry.command.is_some());
     menus.push(BarMenu {
         title: map_title.to_owned(),
@@ -190,6 +193,7 @@ pub fn floor_popup(scene: &Scene, manage: bool) -> Vec<MenuEntry> {
     if manage {
         return [
             FloorAction::Preview,
+            FloorAction::Rename,
             FloorAction::Add,
             FloorAction::AddBelow,
             FloorAction::Delete,
@@ -241,6 +245,7 @@ pub fn floor_popup(scene: &Scene, manage: bool) -> Vec<MenuEntry> {
         });
     }
     items.push(arrow(false, "↓"));
+    items.extend(floor_popup(scene, true));
     items
 }
 
@@ -313,6 +318,10 @@ pub struct BarLayout {
 }
 
 impl BarLayout {
+    pub(crate) const fn from_rects(rects: Vec<Rect>, top: f32) -> Self {
+        Self { rects, top }
+    }
+
     #[must_use]
     pub fn place(widths: &[f32], groups: &[bool], left: f32, top: f32, max_width: f32) -> Self {
         Self::place_high(widths, groups, left, top, max_width, BAR_HEIGHT)
@@ -456,7 +465,7 @@ mod tests {
         assert_eq!(titles, MENU_TITLES);
         for m in &menus {
             assert!(!m.entries.is_empty(), "{}", m.title);
-            if m.title != "Заметки" {
+            if m.title != "Заметки сцены" {
                 assert!(m.entries.iter().any(|e| e.command.is_some()), "{}", m.title);
             }
         }
@@ -478,19 +487,19 @@ mod tests {
     }
 
     #[test]
-    fn the_map_menu_keeps_fog_room_controls() {
-        let scene = demo_tavern();
-        let menus = menu_bar(&scene, &info());
-        let map = menus.iter().find(|m| m.title == "Карта").unwrap();
-        let areas = scene.fog().areas();
-        assert_ne!(areas, []);
-        for area in areas {
-            assert!(
-                map.entries
-                    .iter()
-                    .any(|entry| { entry.command == Some(Command::ToggleArea(area.id)) })
-            );
-        }
+    fn map_opens_the_fog_section() {
+        let menus = menu_bar(&demo_tavern(), &info());
+        let map = &menus[1];
+        assert!(
+            map.entries
+                .iter()
+                .any(|e| e.command == Some(Command::SetToolKind(crate::tools::ToolKind::Fog)))
+        );
+        assert!(
+            !map.entries
+                .iter()
+                .any(|e| matches!(e.command, Some(Command::ToggleArea(_))))
+        );
     }
 
     #[test]
@@ -543,7 +552,10 @@ mod tests {
         let cell = crate::grid::CellPos::new(2, 3);
         scene.add_note(cell, "Рычаг за алтарём").unwrap();
         let menus = menu_bar(&scene, &info());
-        let notes = menus.iter().find(|menu| menu.title == "Заметки").unwrap();
+        let notes = menus
+            .iter()
+            .find(|menu| menu.title == "Заметки сцены")
+            .unwrap();
         assert!(notes.entries.iter().any(|item| {
             item.label.contains("Рычаг за алтарём")
                 && item.command == Some(Command::CenterGmOn(cell))

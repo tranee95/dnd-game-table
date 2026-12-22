@@ -192,7 +192,7 @@ pub(super) fn draw_scene(
     *opening = None;
     // A brush stroke that leaves the map starts afresh when it comes back, so no stray line
     // joins where it left and where it came in.
-    if (!held || cell.is_none()) && table.session.brush_last.is_some() {
+    if (!held || cell.is_none() || menu.minimap_pointer()) && table.session.brush_last.is_some() {
         table.bypass_change_detection().session.brush_last = None;
     }
     // A rectangle whose release went to a menu is dropped, not left hanging.

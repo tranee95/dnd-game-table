@@ -78,6 +78,7 @@ pub fn cursor_look(
         return look(Pointer::Arrow, Mark::Reveal, Vec::new(), String::new());
     };
     let grid = scene.grid();
+    let shift = shift ^ (info.tools.tool() == crate::tools::ToolKind::Fog && info.tools.fog_hide);
     if let Some(look) = mode_look(scene, info, cell, shift) {
         return look;
     }
@@ -105,6 +106,11 @@ pub fn cursor_look(
                         scene
                             .effect_at(cell)
                             .map(|_| crate::tr!("Взять эффект", "Pick up effect"))
+                    })
+                    .or_else(|| {
+                        scene
+                            .light_at(cell)
+                            .map(|_| crate::tr!("Взять источник света", "Pick up light"))
                     });
                 look(
                     Pointer::Arrow,
@@ -122,7 +128,7 @@ pub fn cursor_look(
             Pointer::Crosshair,
             Mark::Hide,
             brush_cells(grid, cell, info.brush),
-            crate::tr!("Стереть предметы и эффекты", "Remove props and effects").to_owned(),
+            info.tools.mode().name().to_owned(),
         ),
         // The area itself is drawn by the spell preview, which knows its size and aim.
         Some(Placing::Spell(i)) => look(
@@ -141,14 +147,14 @@ pub fn cursor_look(
                     Pointer::Crosshair,
                     Mark::Hide,
                     cells,
-                    crate::tr!("Скрыть туман", "Hide with fog").to_owned(),
+                    crate::tr!("Скрыть от игроков", "Hide from players").to_owned(),
                 )
             } else {
                 look(
                     Pointer::Crosshair,
                     Mark::Reveal,
                     cells,
-                    crate::tr!("Открыть туман", "Reveal fog").to_owned(),
+                    crate::tr!("Показать игрокам", "Reveal to players").to_owned(),
                 )
             }
         }
@@ -443,10 +449,20 @@ mod tests {
         assert_eq!(open.pointer, Pointer::Crosshair);
         assert_eq!(open.mark, Mark::Reveal);
         assert_eq!(open.cells, brush_cells(s.grid(), CellPos::new(5, 5), 1));
-        assert!(open.tag.contains("Открыть"), "{}", open.tag);
+        assert!(open.tag.contains("Показать"), "{}", open.tag);
         let hide = cursor_look(&s, &info(), at(5, 5), true, None, None);
         assert_eq!(hide.mark, Mark::Hide);
         assert!(hide.tag.contains("Скрыть"), "{}", hide.tag);
+        let mut inverse = in_mode(Mode::FogBrush);
+        inverse.tools.fog_hide = true;
+        assert_eq!(
+            cursor_look(&s, &inverse, at(5, 5), false, None, None).mark,
+            Mark::Hide
+        );
+        assert_eq!(
+            cursor_look(&s, &inverse, at(5, 5), true, None, None).mark,
+            Mark::Reveal
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ pub(super) struct GmStatus;
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn update_gm_status(
+    menu: Res<gm_menu::GmMenu>,
     gm_view: Res<GmView>,
     table: Res<Table>,
     screen: Res<Screen>,
@@ -30,7 +31,7 @@ pub(super) fn update_gm_status(
     let bar = editor_layout(window).status;
     let corner = Vec3::new(
         bar.x + 12.0 - window.width() / 2.0,
-        window.height() / 2.0 - (bar.y + bar.h - table_core::layout::STATUS_LINE_HEIGHT / 2.0),
+        window.height() / 2.0 - (bar.y + table_core::layout::STATUS_LINE_HEIGHT / 2.0),
         rulers::Z_RULERS + 0.2,
     );
     if transform.translation != corner {
@@ -46,6 +47,7 @@ pub(super) fn update_gm_status(
     }
     let cell = window
         .cursor_position()
+        .filter(|_| !menu.blocks_mouse())
         .and_then(|c| gm_map_view(window, &gm_view).cell_at(c.x, c.y, table.session.scene.grid()));
     if !table.is_changed() && *fresh == 0 && *last_cell == cell && *last_width == bar.w.to_bits() {
         return;
@@ -112,13 +114,7 @@ pub(super) fn update_gm_status(
         )
     };
     // A narrow window drops the less needed parts instead of running past its edge.
-    let right = if table.session.in_campaign {
-        super::campaign_panel::layout(window.width(), window.height(), true, false)
-            .audio
-            .x
-    } else {
-        bar.w
-    };
+    let right = table_core::layout::undo_button(window.width(), window.height()).x;
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     let fits = ((right - 24.0) / (GM_STATUS_FONT * 0.65)).max(1.0) as usize;
     // Shown in this order; dropped in `drop_order` first.
@@ -169,6 +165,25 @@ pub(super) fn left_button(table: &Table, pack: Option<&Pack>) -> String {
             .map_or_else(String::new, |p| p.display_name().to_owned())
     };
     let mode = table.session.tools.mode();
+    if table.session.tools.railing() {
+        return mode.name().to_owned();
+    }
+    if table.session.tools.tool() == table_core::tools::ToolKind::Doors
+        && table.session.tools.restore_opening
+    {
+        return crate::tr!(
+            "снять проём и восстановить стену",
+            "remove opening and restore wall"
+        )
+        .into();
+    }
+    if mode == table_core::tools::Mode::TerrainBrush {
+        return crate::tr_format!(
+            "Поверхности · кисть {}",
+            "Surfaces · brush {}",
+            table.session.tools.brush()
+        );
+    }
     let size = if mode.uses_brush() {
         crate::tr_format!(", кисть {}", ", brush {}", table.session.tools.brush())
     } else {
@@ -187,14 +202,9 @@ pub(super) fn left_button(table: &Table, pack: Option<&Pack>) -> String {
             }
             _ => mode.name().to_lowercase(),
         },
-        ModeAction::Select if table.session.carried_object().is_some() => crate::tr!(
-            "ставит объект · R/колесо — поворот · Esc — отмена",
-            "Place object · R/wheel to rotate · Esc to cancel"
-        )
-        .to_owned(),
         ModeAction::Select if table.session.carrying.is_some() => crate::tr!(
-            "ставит взятое в клетку (Esc — оставить)",
-            "Place in cell (Esc to cancel)"
+            "поставить · Delete — удалить · Esc — отмена",
+            "Place · Delete to remove · Esc to cancel"
         )
         .to_owned(),
         ModeAction::CastSpell => table
@@ -211,10 +221,19 @@ pub(super) fn left_button(table: &Table, pack: Option<&Pack>) -> String {
         )
         .to_owned(),
         ModeAction::FogBrush | ModeAction::FogRoom => {
+            let action = if table.session.tools.fog_hide {
+                crate::tr!("скрыть", "hide")
+            } else {
+                crate::tr!("показать", "reveal")
+            };
+            let target = if mode == table_core::tools::Mode::FogRoom {
+                crate::tr!("комнату", "room")
+            } else {
+                crate::tr!("область", "area")
+            };
             crate::tr_format!(
-                "{}, с Shift скрывает",
-                "{}, hold Shift to hide",
-                mode.name().to_lowercase()
+                "{action} {target} · Shift меняет действие",
+                "{action} {target} · Shift reverses action"
             )
         }
         _ => mode.name().to_lowercase(),

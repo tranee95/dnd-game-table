@@ -6,25 +6,69 @@
 use super::*;
 
 use std::time::Duration;
-use table_core::scene::ObjectId;
+use table_core::session::Carry;
 use table_core::tools::Mode;
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 pub(super) struct ObjectClicks {
-    previous: Option<(ObjectId, Vec2, Duration, Mode)>,
+    previous: Option<(Carry, Vec2, Duration, Mode)>,
+    pending: Option<PendingPlacement>,
 }
 
-/// Two nearby presses on the same live prop switch to Select and keep the prop in hand.
+/// Only placements on an occupied cell need to wait for a possible second click.
+/// Never send the provisional item to the players or put it into undo history.
+struct PendingPlacement {
+    cell: CellPos,
+    cursor: Vec2,
+    scene: table_core::scene::Scene,
+    prop: usize,
+    placing: Placing,
+}
+
+impl PendingPlacement {
+    fn commit(self, table: &mut Table, pack: Option<&Pack>, window: &Window, gm_view: &mut GmView) {
+        let s = &mut table.session;
+        if s.scene != self.scene || s.placing != Some(self.placing) || s.prop != self.prop {
+            return;
+        }
+        // The first press bypassed grow_map so a double click could pick without editing.
+        // Grow and place in one edit, translating the original cell even if the mouse moved.
+        s.begin_edit();
+        let mut cell = self.cell;
+        let old = s.scene.grid();
+        let pos = (i64::from(cell.x), i64::from(cell.y));
+        if let Some(growth) = s.expand_for_edit(pos, pack.map(|p| &p.def)) {
+            cell = growth.translate(cell);
+            if gm_view.zoom.zoom > GmZoom::FIT.zoom {
+                gm_view.zoom = gm_map_view(window, gm_view).zoom_after_growth(
+                    old,
+                    s.scene.grid(),
+                    growth,
+                    (self.cursor.x, self.cursor.y),
+                );
+            }
+        }
+        match self.placing {
+            Placing::Prop => apply(table, pack, Command::PlacePropAt(cell)),
+            Placing::Effect(kind) => apply(table, pack, Command::PlaceEffectAt(cell, kind)),
+            _ => unreachable!("only props and effects wait for a second click"),
+        }
+        table.session.finish_edit();
+    }
+}
+
+/// Two nearby presses on the same item switch to Select and keep it in hand.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pick_on_double_click(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     clock: Res<Time<Real>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    gm_view: Res<GmView>,
+    mut gm_view: ResMut<GmView>,
     mut menu: ResMut<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
-    mut clicks: Local<ObjectClicks>,
+    mut clicks: ResMut<ObjectClicks>,
+    pack: Option<Res<Pack>>,
 ) {
     const INTERVAL: Duration = Duration::from_millis(450);
     const DISTANCE_SQUARED: f32 = 36.0;
@@ -33,20 +77,24 @@ pub(super) fn pick_on_double_click(
     }
     let mode = table.session.tools.mode();
     let now = clock.elapsed();
-    let target = windows
-        .single()
-        .ok()
-        .filter(|window| window.focused)
-        .and_then(|window| {
+    let window = windows.single().ok().filter(|window| window.focused);
+    let target_at = |table: &Table, gm_view: &GmView| {
+        window.and_then(|window| {
             let cursor = window.cursor_position()?;
-            let cell = gm_map_view(window, &gm_view).cell_at(
+            let cell = gm_map_view(window, gm_view).cell_at(
                 cursor.x,
                 cursor.y,
                 table.session.scene.grid(),
             )?;
-            Some((table.session.scene.object_at(cell)?.id, cursor))
-        });
-    if mouse.just_pressed(MouseButton::Right)
+            Some((
+                table.session.selectable_at(cell, gm_view.layers)?,
+                cursor,
+                cell,
+            ))
+        })
+    };
+    let left = mouse.just_pressed(MouseButton::Left);
+    let blocked = mouse.just_pressed(MouseButton::Right)
         || mouse.pressed(MouseButton::Middle)
         || keys.any_pressed([
             KeyCode::AltLeft,
@@ -54,34 +102,58 @@ pub(super) fn pick_on_double_click(
             KeyCode::ShiftLeft,
             KeyCode::ShiftRight,
         ])
-        || menu.blocks_mouse()
-    {
+        || menu.blocks_mouse();
+    if let Some((previous, location, time, tool)) = clicks.previous {
+        let nearby = target_at(&table, &gm_view).is_some_and(|(id, cursor, _)| {
+            id == previous && cursor.distance_squared(location) <= DISTANCE_SQUARED
+        });
+        let within = now.saturating_sub(time) <= INTERVAL;
+        if tool == mode
+            && nearby
+            && within
+            && !menu.is_open()
+            && !mouse.just_pressed(MouseButton::Right)
+        {
+            if !left {
+                return;
+            }
+            if !blocked && table.session.pick(previous) {
+                *clicks = default();
+                menu.swallow_click();
+                return;
+            }
+        }
         clicks.previous = None;
+        if let Some(pending) = clicks.pending.take()
+            && !keys.just_pressed(KeyCode::Escape)
+            && !mouse.just_pressed(MouseButton::Right)
+            && let Some(window) = window
+        {
+            pending.commit(&mut table, pack.as_deref(), window, &mut gm_view);
+            if left {
+                // A fast click on a different cell starts a separate undo step.
+                table.session.begin_edit();
+            }
+        }
+    }
+    if blocked || !left {
         return;
     }
-    let Some((id, cursor)) = target else {
-        clicks.previous = None;
+    let Some((id, cursor, cell)) = target_at(&table, &gm_view) else {
         return;
     };
-    if clicks
-        .previous
-        .is_some_and(|(previous, location, time, tool)| {
-            previous != id
-                || tool != mode
-                || now.saturating_sub(time) > INTERVAL
-                || cursor.distance_squared(location) > DISTANCE_SQUARED
-        })
-    {
-        clicks.previous = None;
-    }
-    if !mouse.just_pressed(MouseButton::Left) {
+    clicks.previous = Some((id, cursor, now, mode));
+    let Some(placing @ (Placing::Prop | Placing::Effect(_))) = table.session.placing else {
         return;
-    }
-    if clicks.previous.take().is_some() && table.session.pick_object(id) {
-        menu.swallow_click();
-    } else {
-        clicks.previous = Some((id, cursor, now, mode));
-    }
+    };
+    clicks.pending = Some(PendingPlacement {
+        cell,
+        cursor,
+        scene: table.session.scene.clone(),
+        prop: table.session.prop,
+        placing,
+    });
+    menu.swallow_click();
 }
 
 /// The editor's name for a key of the window, if it has a command (see `table_core::keys`).
@@ -95,8 +167,8 @@ pub(super) fn key_of(code: KeyCode) -> Option<Key> {
         KeyCode::KeyE => letter('E'),
         KeyCode::KeyL => letter('L'),
         KeyCode::KeyF => letter('F'),
-        KeyCode::KeyZ => letter('Z'),
         KeyCode::KeyR => letter('R'),
+        KeyCode::KeyZ => letter('Z'),
         KeyCode::KeyN => letter('N'),
         KeyCode::KeyG => letter('G'),
         KeyCode::KeyO => letter('O'),
@@ -119,20 +191,71 @@ pub(super) fn ctrl_active(keys: &ButtonInput<KeyCode>) -> bool {
     keys.any_pressed(control) || keys.any_just_pressed(control)
 }
 
+pub(super) fn search_pressed(keys: &ButtonInput<KeyCode>) -> bool {
+    ctrl_active(keys) && keys.just_pressed(KeyCode::KeyF)
+}
+
+impl ObjectClicks {
+    // Resolve an occupied-cell click before a shortcut can act on the previous object.
+    // Control on its own can be the first half of Ctrl+Z.
+    fn before_shortcut(
+        &mut self,
+        keys: &ButtonInput<KeyCode>,
+        table: &mut Table,
+        pack: Option<&Pack>,
+        window: Option<&Window>,
+        gm_view: &mut ResMut<GmView>,
+    ) -> bool {
+        let ctrl = ctrl_active(keys);
+        if self.pending.is_some()
+            && keys
+                .get_just_pressed()
+                .any(|code| !matches!(code, KeyCode::ControlLeft | KeyCode::ControlRight))
+            && let Some(pending) = self.pending.take()
+        {
+            self.previous = None;
+            if keys.just_pressed(KeyCode::Escape)
+                || (ctrl && keys.just_pressed(KeyCode::KeyZ))
+                || (!ctrl && keys.just_pressed(KeyCode::Delete))
+            {
+                return true;
+            }
+            if let Some(window) = window.filter(|w| w.focused) {
+                pending.commit(table, pack, window, gm_view);
+            }
+            table.session.begin_edit();
+        }
+        false
+    }
+}
+
 /// The keys of the GM window, each turned into the same [`Command`] the menu gives.
 pub(super) fn handle_keys(
     keys: Res<ButtonInput<KeyCode>>,
     pack: Option<Res<Pack>>,
-    menu: Res<gm_menu::GmMenu>,
-    panel: Res<panel::GmPanel>,
-    gm_view: Res<GmView>,
+    (menu, panel, mut clicks): (
+        Res<gm_menu::GmMenu>,
+        Res<panel::GmPanel>,
+        ResMut<ObjectClicks>,
+    ),
+    mut gm_view: ResMut<GmView>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut table: ResMut<Table>,
 ) {
     // Letters typed into the palette's search are not commands.
-    if panel.typing() {
+    if panel.typing() || menu.searching() || menu.confirming_fog() {
         return;
     }
+    if clicks.before_shortcut(
+        &keys,
+        &mut table,
+        pack.as_deref(),
+        windows.single().ok(),
+        &mut gm_view,
+    ) {
+        return;
+    }
+    let ctrl = ctrl_active(&keys);
     let step = |code| i32::from(keys.just_pressed(code));
     let dx = step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
     let dy = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp);
@@ -140,7 +263,29 @@ pub(super) fn handle_keys(
     if dx != 0 || dy != 0 {
         commands.push(Command::Pan { dx, dy });
     }
-    let ctrl = ctrl_active(&keys);
+    let editing_window = windows
+        .single()
+        .ok()
+        .filter(|w| w.focused && !menu.is_open());
+    let hovered = |window: &Window| {
+        window
+            .cursor_position()
+            .filter(|_| !panel.over_minimap(window) && !menu.blocks_mouse())
+            .and_then(|p| {
+                gm_map_view(window, &gm_view).cell_at(p.x, p.y, table.session.scene.grid())
+            })
+            .and_then(|cell| table.session.selectable_at(cell, gm_view.layers))
+    };
+    let delete = !ctrl && keys.just_pressed(KeyCode::Delete);
+    if delete && let Some(window) = editing_window {
+        commands.extend(
+            table
+                .session
+                .carrying
+                .or_else(|| hovered(window))
+                .map(Carry::remove_command),
+        );
+    }
     let page_up = keys.just_pressed(KeyCode::PageUp);
     let page_down = keys.just_pressed(KeyCode::PageDown);
     if !ctrl
@@ -154,6 +299,7 @@ pub(super) fn handle_keys(
         && !menu.is_open()
         && keys.just_pressed(KeyCode::KeyD)
         && let Ok(window) = windows.single()
+        && !panel.over_minimap(window)
         && let Some(cursor) = window.cursor_position()
         && let Some(cell) =
             gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, table.session.scene.grid())
@@ -168,7 +314,12 @@ pub(super) fn handle_keys(
     commands.extend(
         keys.get_just_pressed()
             .filter_map(|&code| key_of(code))
-            .filter_map(|key| command_for_key(key, ctrl)),
+            .filter_map(|key| command_for_key(key, ctrl))
+            .filter_map(|cmd| match cmd {
+                Command::TurnProp if delete => None,
+                Command::TurnProp => table.session.rotation_command(hovered(editing_window?)),
+                _ => Some(table.session.tools.quick_action(cmd)),
+            }),
     );
     for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
         .into_iter()
@@ -251,7 +402,8 @@ pub(super) fn paint_fog(
     let Some(cell) = cell else {
         return;
     };
-    let reveal = !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
+    let reveal =
+        table.session.tools.fog_hide == keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight]);
     if action == ModeAction::FogRoom {
         if pending_room != Some(cell) {
             return;
@@ -364,7 +516,7 @@ pub(super) fn place_on_click(
         Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
         Placing::Select => {
             let props = pack.as_deref().map_or(&[][..], |p| &p.def.props[..]);
-            select_at(&mut table, props, cell);
+            table.session.select_visible_at(props, cell, gm_view.layers);
             return;
         }
         Placing::Erase => {
@@ -381,21 +533,17 @@ pub(super) fn place_on_click(
     apply(&mut table, pack.as_deref(), command);
 }
 
-/// The select tool's click: picks up what stands in the cell, or puts down what it carries.
-pub(super) fn select_at(table: &mut Table, props: &[Prop], cell: CellPos) {
-    table.session.select_at(props, cell);
-}
-
-/// Shift and the right mouse button over the GM map remove the prop there at once; the
-/// right button alone opens the menu.
+/// Shift + right click removes one item using the same priority as Delete.
 pub(super) fn remove_props(
+    menu: Res<gm_menu::GmMenu>,
     gm_view: Res<GmView>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     gm_windows: Query<&Window, With<PrimaryWindow>>,
     mut table: ResMut<Table>,
 ) {
-    if !mouse.just_pressed(MouseButton::Right)
+    if menu.blocks_mouse()
+        || !mouse.just_pressed(MouseButton::Right)
         || !keys.any_pressed([KeyCode::ShiftLeft, KeyCode::ShiftRight])
     {
         return;
@@ -408,7 +556,14 @@ pub(super) fn remove_props(
     };
     let grid = table.session.scene.grid();
     if let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) {
-        apply(&mut table, None, Command::RemovePropAt(cell));
+        let Some(target) = table
+            .session
+            .carrying
+            .or_else(|| table.session.selectable_at(cell, gm_view.layers))
+        else {
+            return;
+        };
+        apply(&mut table, None, target.remove_command());
     }
 }
 

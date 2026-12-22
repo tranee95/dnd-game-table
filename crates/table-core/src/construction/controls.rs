@@ -65,11 +65,11 @@ impl Session {
             }
             WallControl::Sides(n) => {
                 self.cancel_wall_gesture();
-                self.wall_gesture.sides = n.clamp(3, 12);
+                self.shape_options_mut().sides = n.clamp(3, 12);
             }
             WallControl::Roughness(n) => {
                 self.cancel_wall_gesture();
-                self.wall_gesture.roughness = n.min(6);
+                self.shape_options_mut().roughness = n.min(6);
             }
             WallControl::Floor => self.toggle_room_floor(),
             WallControl::RemoveDividers => {
@@ -289,7 +289,7 @@ impl Session {
                     );
                 }
                 if drawing && self.wall_shape() == WallShape::Polygon {
-                    let n = self.wall_gesture.sides;
+                    let n = self.wall_gesture.options(mode).sides;
                     button(
                         WallControl::Sides(n - 1),
                         crate::tr!("Уменьшить число сторон", "Decrease side count"),
@@ -312,7 +312,7 @@ impl Session {
                         0.,
                     );
                 } else if drawing && self.wall_shape() == WallShape::Cave {
-                    let n = self.wall_gesture.roughness;
+                    let n = self.wall_gesture.options(mode).roughness;
                     button(
                         WallControl::Roughness(n.saturating_sub(1)),
                         crate::tr!("Сделать края пещеры ровнее", "Smooth the cave outline"),

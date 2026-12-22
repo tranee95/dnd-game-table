@@ -20,6 +20,19 @@ use crate::viewport::Viewport;
 pub enum Carry {
     Object(ObjectId),
     Effect(EffectId),
+    Light(crate::scene::LightId),
+}
+
+impl Carry {
+    #[must_use]
+    pub fn remove_command(self) -> Command {
+        use crate::game_tools::GameAction as A;
+        match self {
+            Self::Object(id) => Command::RemoveObject(id),
+            Self::Effect(id) => Command::Game(A::Remove(id)),
+            Self::Light(id) => Command::Game(A::RemoveLight(id)),
+        }
+    }
 }
 
 /// A drawing tool and the material and texture it draws with.
@@ -84,6 +97,8 @@ pub struct Session {
     pub(crate) wall_gesture: crate::construction::WallGesture,
     edit_growth: Growth,
     pub route: Vec<CellPos>,
+    /// Exclusive end of each user waypoint in the expanded obstacle-aware route.
+    pub(crate) route_ends: Vec<usize>,
     pub measures: Vec<crate::route::Measure>,
     pub route_preview: Option<(CellPos, Option<crate::route::RouteLeg>)>,
     pub resumed_stair: Option<(usize, String)>,
@@ -106,6 +121,8 @@ pub struct Session {
     pub light_effect: EffectKind,
     /// The spell the spells tool lays.
     pub spell: usize,
+    /// Changes on explicit reselection, even for the same spell. Size changes retain the aim.
+    pub spell_selection: u64,
     /// Brush radius in cells of the chosen tool.
     pub brush: u32,
     /// The left button draws the scene with `tool` and `paint` instead of painting fog.
@@ -140,6 +157,7 @@ pub struct Session {
     pub spells: Vec<PlacedSpell>,
     /// The spell the left button places while `placing` is a spell.
     pub armed_spell: Option<Armed>,
+    last_armed: Option<Armed>,
     /// The black cover over the table; closed when the program starts.
     pub curtain: Curtain,
     /// Whether the GM has opened the separate view for the scene image.
@@ -165,6 +183,7 @@ impl Session {
             wall_gesture: crate::construction::WallGesture::default(),
             edit_growth: Growth::default(),
             route: Vec::new(),
+            route_ends: Vec::new(),
             measures: Vec::new(),
             resumed_stair: None,
             pending_stair: None,
@@ -181,6 +200,7 @@ impl Session {
             effect: EffectKind::Smoke,
             light_effect: EffectKind::Campfire,
             spell: 0,
+            spell_selection: 0,
             brush: 1,
             editing: false,
             tool: Tool::Brush,
@@ -200,6 +220,7 @@ impl Session {
             view_wants: Vec::new(),
             spells: Vec::new(),
             armed_spell: None,
+            last_armed: None,
             curtain: Curtain::default(),
             showing_image: false,
             active_handout: None,
@@ -216,6 +237,7 @@ impl Session {
         self.history.clear();
         self.resumed_stair = None;
         self.route.clear();
+        self.route_ends.clear();
         self.measures.clear();
         self.route_preview = None;
         self.route_unreachable = None;
@@ -241,6 +263,7 @@ impl Session {
         self.save_note = None;
         self.spells.clear();
         self.armed_spell = None;
+        self.last_armed = None;
         self.sync_tools();
     }
 
@@ -406,6 +429,7 @@ impl Session {
         self.resumed_stair = None;
         self.pending_stair = None;
         self.route.clear();
+        self.route_ends.clear();
         self.route_preview = None;
         self.measures.clear();
         true
@@ -442,16 +466,23 @@ impl Session {
     fn apply_spell_command(&mut self, command: Command) -> bool {
         let placing_spell = matches!(self.placing, Some(Placing::Spell(_)));
         match command {
-            Command::RemoveSpellAt(_) | Command::ClearSpells => {
-                let remove = |spell: &PlacedSpell| match command {
-                    Command::RemoveSpellAt(cell) => spell.cells.contains(&cell),
-                    _ => true,
-                };
+            Command::RemoveSpellAt(_)
+            | Command::Game(crate::game_tools::GameAction::RemoveCast(_))
+            | Command::ClearSpells => {
+                let single = self.spells.iter().rposition(|s| match command {
+                    Command::RemoveSpellAt(cell) => s.cells.contains(&cell),
+                    Command::Game(crate::game_tools::GameAction::RemoveCast(key)) => {
+                        key == s.into()
+                    }
+                    _ => false,
+                });
+                let remove = |index| command == Command::ClearSpells || Some(index) == single;
                 let ids: std::collections::HashSet<_> = self
                     .spells
                     .iter()
-                    .filter(|s| remove(s))
-                    .filter_map(|s| s.cast_id)
+                    .enumerate()
+                    .filter(|(i, _)| remove(*i))
+                    .filter_map(|(_, s)| s.cast_id)
                     .collect();
                 if !ids.is_empty() {
                     self.remember_inactive_spells();
@@ -459,7 +490,11 @@ impl Session {
                         spells.retain(|s| s.cast_id.is_none_or(|id| !ids.contains(&id)));
                     }
                 }
-                self.spells.retain(|s| !remove(s));
+                if let Some(i) = single {
+                    self.spells.remove(i);
+                } else if command == Command::ClearSpells {
+                    self.spells.clear();
+                }
             }
             Command::BrushBigger | Command::BrushSmaller | Command::TurnProp if placing_spell => {
                 if let Some(armed) = self.armed_spell.as_mut() {
@@ -546,8 +581,14 @@ impl Session {
             self.look = look;
         }
         if placing != self.placing {
+            if let Some(armed) = self.armed_spell {
+                self.last_armed = Some(armed);
+            }
             self.armed_spell = match placing {
-                Some(Placing::Spell(i)) => Armed::new(i),
+                Some(Placing::Spell(i)) => self
+                    .last_armed
+                    .filter(|a| a.spell == i)
+                    .or_else(|| Armed::new(i)),
                 _ => None,
             };
             self.stroke_start = None;
@@ -560,7 +601,7 @@ impl Session {
     pub fn set_mode(&mut self, command: Command) {
         self.cancel_wall_gesture();
         // Whatever the select tool carried is dropped where it stood.
-        self.carrying = None;
+        self.clear_selection();
         let before = self.tools.mode();
         match command {
             Command::SetToolKind(tool) => self.tools.set_tool(tool),
@@ -578,8 +619,11 @@ impl Session {
                 }
             }
             Command::ArmSpell(i) => {
+                self.spell_selection = self.spell_selection.wrapping_add(1);
                 self.spell = i;
                 self.tools.set_mode(Mode::SpellCast);
+                self.armed_spell = None;
+                self.last_armed = None;
                 // Choosing a spell again starts its aim afresh.
                 self.placing = None;
             }
@@ -649,6 +693,11 @@ impl Session {
         if self.before_edit.is_some() && self.before_inactive.is_none() {
             self.before_inactive = Some(self.inactive_floor_spells.clone());
         }
+    }
+
+    #[must_use]
+    pub fn can_undo(&self) -> bool {
+        !self.history.is_empty()
     }
 
     pub fn begin_edit(&mut self) {
@@ -942,6 +991,12 @@ impl Session {
             )
     }
 
+    fn record_waypoint(&mut self) {
+        let end = self.route.len();
+        if end > 0 && self.route_ends.last() != Some(&end) {
+            self.route_ends.push(end);
+        }
+    }
     fn extend_route(&mut self, pack: Option<&TexturePack>, cell: CellPos) -> bool {
         let leg = self.route_leg(pack, cell);
         self.route_unreachable = leg.is_none().then_some(cell);
@@ -1212,11 +1267,36 @@ impl Session {
     }
 
     #[must_use]
+    pub fn ping_blocked(&self, cell: CellPos) -> Option<&'static str> {
+        let grid = self.scene.grid();
+        let shown = self.viewport.shown(grid);
+        if self.curtain.is_closed() {
+            Some(crate::tr!("Шторка закрыта", "Curtain closed"))
+        } else if self.scene.active_floor() != self.table_floor {
+            Some(crate::tr!(
+                "На столе другой этаж",
+                "Players are on another floor"
+            ))
+        } else if !(shown.first.x..shown.first.x + shown.cols).contains(&cell.x)
+            || !(shown.first.y..shown.first.y + shown.rows).contains(&cell.y)
+        {
+            Some(crate::tr!(
+                "За границей кадра стола",
+                "Outside the player frame"
+            ))
+        } else if crate::render::TavernView::new(&self.scene, self.table_floor).cell(cell)
+            == crate::render::FloorProjection::Hidden
+        {
+            Some(crate::tr!("Клетка скрыта туманом", "Cell hidden by fog"))
+        } else {
+            None
+        }
+    }
+
+    #[must_use]
     pub fn visible_pointer(&self) -> Option<CellPos> {
-        self.pointer.filter(|&cell| {
-            self.scene.active_floor() == self.table_floor
-                && self.scene.fog().is_revealed(self.scene.grid(), cell)
-        })
+        self.pointer
+            .filter(|&cell| self.ping_blocked(cell).is_none())
     }
 
     /// Does one GM command.
@@ -1270,6 +1350,7 @@ impl Session {
                     } else {
                         self.resumed_stair = None;
                         self.route.clear();
+                        self.route_ends.clear();
                         self.measures.clear();
                         self.route_preview = None;
                         self.route_unreachable = None;
@@ -1280,11 +1361,13 @@ impl Session {
                 }
             }
             Command::PointAt(cell) => {
-                self.pointer = Some(cell).filter(|&pos| self.scene.fog().is_revealed(grid, pos));
+                self.pointer = self.ping_blocked(cell).is_none().then_some(cell);
                 self.pointer_generation = self.pointer_generation.wrapping_add(1);
             }
             Command::RoutePoint(cell) => {
-                self.extend_route(pack, cell);
+                if self.extend_route(pack, cell) {
+                    self.record_waypoint();
+                }
             }
             Command::LinkStair(cell, above) => {
                 let Some(floor) = self.scene.adjacent_floor(above) else {
@@ -1379,8 +1462,10 @@ impl Session {
                             measured
                         };
                         arrival.floor = other.floor;
+                        self.record_waypoint();
                         self.route.push(other.cell);
                         self.measures.push(arrival);
+                        self.record_waypoint();
                     }
                     self.select_floor(other.floor);
                     self.view_wants.push(Command::CenterGmOn(other.cell));
@@ -1458,12 +1543,16 @@ impl Session {
             Command::ClearRoute => {
                 self.resumed_stair = None;
                 self.route.clear();
+                self.route_ends.clear();
                 self.measures.clear();
                 self.route_preview = None;
                 self.route_unreachable = None;
             }
 
-            Command::ToggleCurtain => self.curtain.toggle(),
+            Command::ToggleCurtain => {
+                self.pointer = None;
+                self.curtain.toggle();
+            }
             Command::ToggleImageBoard => {
                 self.active_handout = None;
                 self.showing_image = !self.showing_image;
@@ -1520,6 +1609,15 @@ impl Session {
                     LightLevel::Bright => LightLevel::Dark,
                 };
             }
+            Command::Game(action) => self.game_action(action),
+            Command::Construction(action) => {
+                self.wall_control(action);
+                if self.room_kind() == crate::construction::RoomKind::Natural
+                    && let Some(pack) = pack
+                {
+                    self.init_natural_materials(pack);
+                }
+            }
             Command::ChooseProp(i) => {
                 self.prop = i.min(props - 1);
                 self.set_mode(Command::ArmProp);
@@ -1527,7 +1625,16 @@ impl Session {
             Command::NextProp => self.prop = (self.prop + 1) % props,
             Command::PrevProp => self.prop = (self.prop + props - 1) % props,
             Command::TurnProp => {
-                if !self.turn_carried(true) {
+                if matches!(self.placing, Some(Placing::Effect(_))) {
+                    let turns = if self.tools.tool() == ToolKind::Light {
+                        &mut self.tools.source_turns
+                    } else {
+                        &mut self.tools.effect_turns
+                    };
+                    *turns = (*turns + 1) % 4;
+                } else if self.carrying.is_some() {
+                    self.turn_carried(true);
+                } else if self.placing == Some(Placing::Prop) {
                     self.rotation = self.rotation.clockwise();
                 }
             }
@@ -1569,18 +1676,27 @@ impl Session {
             | Command::SetMode(_) => self.set_mode(command),
             Command::PlaceEffectAt(cell, kind) => {
                 // The cell came from the map, so it is inside the scene.
-                let _ = self.scene.add_effect(kind, cell);
+                if let Ok(id) = self.scene.add_effect(kind, cell)
+                    && self.placing == Some(Placing::Effect(kind))
+                {
+                    for _ in 0..self.effect_turns() {
+                        self.scene.turn_effect(id, true);
+                    }
+                }
             }
             Command::TurnPropAt { cell, clockwise } => {
                 if let Some(id) = self.scene.object_at(cell).map(|o| o.id) {
-                    // A prop that cannot stand turned here keeps its place.
-                    let before = self.scene.clone();
-                    let _ = self.scene.turn_object(id, clockwise);
-                    if let Some(pack) = pack
-                        && breaks_rules(&self.scene, &pack.props, id)
-                    {
-                        self.scene = before;
-                    }
+                    self.apply(pack, Command::TurnObject(id, clockwise));
+                }
+            }
+            Command::TurnObject(id, clockwise) => {
+                // A prop that cannot stand turned here keeps its place.
+                let before = self.scene.clone();
+                let _ = self.scene.turn_object(id, clockwise);
+                if let Some(pack) = pack
+                    && breaks_rules(&self.scene, &pack.props, id)
+                {
+                    self.scene = before;
                 }
             }
             Command::TurnEffectAt { cell, clockwise } => {
@@ -1591,6 +1707,12 @@ impl Session {
             Command::RemoveEffectAt(cell) => {
                 if let Some(id) = self.scene.effect_at(cell).map(|e| e.id) {
                     self.scene.remove_effect(id);
+                }
+            }
+            Command::RemoveObject(id) => {
+                self.scene.remove_object(id);
+                if self.carrying == Some(Carry::Object(id)) {
+                    self.clear_selection();
                 }
             }
             Command::RemovePropAt(cell) => {
@@ -1667,15 +1789,8 @@ impl Session {
                 }
             }
             Command::RemoveLightAt(cell) => {
-                let ids: Vec<_> = self
-                    .scene
-                    .lights()
-                    .iter()
-                    .filter(|l| l.source.pos == cell)
-                    .map(|l| l.id)
-                    .collect();
-                for id in ids {
-                    let _ = self.scene.remove_light(id);
+                if let Some(id) = self.scene.light_at(cell).map(|light| light.id) {
+                    self.scene.remove_light(id);
                 }
             }
             Command::SetZoneAt(cell, level) => {
@@ -1697,24 +1812,80 @@ impl Session {
         }
     }
 
+    /// The same topmost movable item for selection, double-click, R and Delete.
+    #[must_use]
+    pub fn selectable_at(&self, cell: CellPos, layers: crate::layers::Layers) -> Option<Carry> {
+        use crate::layers::Layer;
+        if layers.shows(Layer::Props)
+            && let Some(o) = self.scene.object_at(cell)
+        {
+            return Some(Carry::Object(o.id));
+        }
+        if layers.shows(Layer::Effects)
+            && let Some(e) = self.scene.effect_at(cell)
+        {
+            return Some(Carry::Effect(e.id));
+        }
+        if layers.shows(Layer::Light) {
+            return self.scene.light_at(cell).map(|l| Carry::Light(l.id));
+        }
+        None
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.carrying = None;
+        self.carried_rotation = None;
+    }
+
+    pub fn pick(&mut self, target: Carry) -> bool {
+        let valid = match target {
+            Carry::Effect(id) => self.scene.effects().iter().any(|e| e.id == id),
+            Carry::Light(id) => self.scene.lights().iter().any(|l| l.id == id),
+            Carry::Object(id) => self.scene.objects().iter().any(|o| o.id == id),
+        };
+        if valid && self.carrying != Some(target) {
+            self.set_mode(Command::SetMode(Mode::Select));
+            self.carrying = Some(target);
+        }
+        valid
+    }
+
+    #[must_use]
+    pub fn effect_preview(&self) -> Option<(EffectKind, u8)> {
+        if let Some(Carry::Effect(id)) = self.carrying {
+            let e = self.scene.effects().iter().find(|e| e.id == id)?;
+            return Some((
+                e.kind,
+                self.carried_rotation.unwrap_or(e.rotation).quarter_turns(),
+            ));
+        }
+        match self.placing {
+            Some(Placing::Effect(kind)) => Some((kind, self.effect_turns())),
+            _ => None,
+        }
+    }
+
+    /// Preview rotation never changes a different object or a future prop selection.
+    #[must_use]
+    pub fn rotation_command(&self, hovered: Option<Carry>) -> Option<Command> {
+        if self.carrying.is_some()
+            || matches!(
+                self.placing,
+                Some(Placing::Prop | Placing::Effect(_) | Placing::Spell(_))
+            )
+        {
+            return Some(Command::TurnProp);
+        }
+        match hovered? {
+            Carry::Object(id) => Some(Command::TurnObject(id, true)),
+            Carry::Effect(id) => Some(Command::Game(crate::game_tools::GameAction::Turn(id, true))),
+            Carry::Light(_) => None,
+        }
+    }
+
     /// Picks an existing prop by id and switches to Select.
     pub fn pick_object(&mut self, id: ObjectId) -> bool {
-        if self.carrying == Some(Carry::Object(id)) {
-            return self.carried_object().is_some();
-        }
-        let Some(rotation) = self
-            .scene
-            .objects()
-            .iter()
-            .find(|object| object.id == id)
-            .map(|object| object.rotation)
-        else {
-            return false;
-        };
-        self.set_mode(Command::SetMode(Mode::Select));
-        self.carrying = Some(Carry::Object(id));
-        self.carried_rotation = Some(rotation);
-        true
+        self.pick(Carry::Object(id))
     }
 
     #[must_use]
@@ -1735,10 +1906,18 @@ impl Session {
 
     /// Rotates the carried preview. The scene changes only when the object is placed.
     pub fn turn_carried(&mut self, clockwise: bool) -> bool {
-        let Some(object) = self.carried_object() else {
+        let rotation = match self.carrying {
+            Some(Carry::Effect(id)) => self
+                .scene
+                .effects()
+                .iter()
+                .find(|e| e.id == id)
+                .map(|e| e.rotation),
+            _ => self.carried_object().map(|object| object.rotation),
+        };
+        let Some(rotation) = self.carried_rotation.or(rotation) else {
             return false;
         };
-        let rotation = self.carried_rotation.unwrap_or(object.rotation);
         self.carried_rotation = Some(if clockwise {
             rotation.clockwise()
         } else {
@@ -1749,6 +1928,15 @@ impl Session {
 
     /// The select tool's click: picks up what stands in the cell, or puts down what it carries.
     pub fn select_at(&mut self, props: &[Prop], cell: CellPos) {
+        self.select_visible_at(props, cell, crate::layers::Layers::default());
+    }
+
+    pub fn select_visible_at(
+        &mut self,
+        props: &[Prop],
+        cell: CellPos,
+        layers: crate::layers::Layers,
+    ) {
         match self.carrying {
             Some(Carry::Object(id)) => {
                 if let Some(preview) = self.carried_object_at(cell) {
@@ -1764,16 +1952,23 @@ impl Session {
                     }
                 }
             }
-            Some(Carry::Effect(id)) => {
-                // The cell came from the map, so it is inside the scene.
-                let _ = self.scene.move_effect(id, cell);
+            Some(Carry::Light(id)) => {
+                self.scene.move_light(id, cell);
                 self.carrying = None;
             }
+            Some(Carry::Effect(id)) => {
+                if self
+                    .scene
+                    .move_effect_rotated(id, cell, self.carried_rotation)
+                    .is_ok()
+                {
+                    self.carrying = None;
+                    self.carried_rotation = None;
+                }
+            }
             None => {
-                if let Some(id) = self.scene.object_at(cell).map(|o| o.id) {
-                    self.pick_object(id);
-                } else {
-                    self.carrying = self.scene.effect_at(cell).map(|e| Carry::Effect(e.id));
+                if let Some(target) = self.selectable_at(cell, layers) {
+                    self.pick(target);
                 }
             }
         }
@@ -1994,6 +2189,9 @@ mod tests {
     #[test]
     fn route_counts_each_leg_and_ping_respects_fog() {
         let mut s = session();
+        if s.curtain.is_closed() {
+            s.curtain.toggle();
+        }
         let cell = CellPos::new(2, 3);
         for pos in [CellPos::new(0, 0), CellPos::new(2, 0), cell] {
             s.apply(None, Command::RoutePoint(pos));

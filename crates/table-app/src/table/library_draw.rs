@@ -225,7 +225,7 @@ pub(super) fn make_minimap(scene: &Scene, pack: Option<&Pack>) -> Image {
     preview_image(picture)
 }
 
-fn preview_image(picture: table_core::preview::Picture) -> Image {
+pub(super) fn preview_image(picture: table_core::preview::Picture) -> Image {
     let mut image = Image::new(
         Extent3d {
             width: picture.width.max(1),

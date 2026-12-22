@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used)]
 
+mod editor_shell;
 mod pinned_tools;
 
 use bevy::input::ButtonState;
@@ -31,7 +32,7 @@ fn editor_condition_waits_for_the_player_window() {
     app.update();
 }
 
-fn editor() -> (App, Entity) {
+pub(super) fn editor() -> (App, Entity) {
     let mut app = App::new();
     let screen = ScreenSize {
         width_px: 1280,
@@ -48,6 +49,7 @@ fn editor() -> (App, Entity) {
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<Time<Real>>()
         .init_resource::<GmView>()
+        .init_resource::<input::ObjectClicks>()
         .init_resource::<gm_menu::GmMenu>()
         .init_resource::<panel::GmPanel>()
         .init_resource::<map_view::GmMapState>()
@@ -135,7 +137,7 @@ fn quick_floor_buttons_switch_gm_then_show_the_floor_behind_the_curtain() {
     session.select_floor(0);
     session.curtain.close();
     let viewport = session.viewport;
-    let [(_, stack), _, (_, eye)] = table_core::layout::floor_buttons(720.0);
+    let [(_, stack), _, (_, eye)] = table_core::layout::floor_buttons(1280., 720.0);
     let click = |app: &mut App, r: table_core::toolbar::Rect| {
         app.world_mut()
             .get_mut::<Window>(window)
@@ -254,12 +256,23 @@ fn fireball_from_gallery_is_previewed_before_applying_once() {
         button.x + button.w / 2.0,
         button.y + button.h / 2.0,
     );
-    let fireball = app
-        .world()
-        .resource::<gm_menu::GmMenu>()
-        .command_point(Command::ArmSpell(0))
+    assert!(!app.world().resource::<gm_menu::GmMenu>().is_open());
+    let side = super::editor_layout(app.world().get::<Window>(window).unwrap())
+        .side
         .unwrap();
-    click_xy(&mut app, window, fireball.x, fireball.y);
+    let catalog = table_core::palette::game::spells(&gm_menu::menu_info(
+        app.world().resource::<Table>(),
+        None,
+    ));
+    let labels = table_core::palette::chips(&catalog)
+        .into_iter()
+        .map(|(l, _)| l)
+        .collect::<Vec<_>>();
+    let fireball =
+        table_core::palette::PaletteLayout::place_with_recent(side, &labels, catalog.len(), 0, 0)
+            .tile(0)
+            .unwrap();
+    click_xy(&mut app, window, fireball.x + 10., fireball.y + 10.);
     let cursor = |app: &mut App, x: f32, y: f32| {
         let world = app.world_mut();
         let (step, left, top) = super::gm_map_view(
@@ -306,10 +319,16 @@ fn double_click_selects_the_top_object_without_moving_it_and_ignores_bare_cells(
         world.get::<Window>(window).unwrap(),
         world.resource::<GmView>(),
     );
+    // Aim at the second column of the prop, independent of where the panel is docked.
+    let grid = world.resource::<Table>().session.scene.grid();
+    let (pitch, left, top) = view.fit(grid);
+    let cursor = Vec2::new(left + 10.5 * pitch, top + 5.5 * pitch);
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(cursor));
+    let cell = view.cell_at(cursor.x, cursor.y, grid).unwrap();
     let mut table = world.resource_mut::<Table>();
-    let cell = view
-        .cell_at(420.0, 360.0, table.session.scene.grid())
-        .unwrap();
     table
         .session
         .apply(None, Command::SetMode(Mode::TerrainBrush));
@@ -336,12 +355,25 @@ fn double_click_selects_the_top_object_without_moving_it_and_ignores_bare_cells(
     assert_eq!(session.tools.mode(), Mode::Select);
     assert_eq!(session.carrying, Some(Carry::Object(top)));
     assert_eq!(session.carried_object().unwrap().pos, pos);
-    wheel(&mut app, window, -1.0);
+    let zoom = app.world().resource::<GmView>().zoom;
+    wheel(&mut app, window, 1.);
+    assert_ne!(app.world().resource::<GmView>().zoom, zoom);
+    assert_eq!(
+        app.world()
+            .resource::<Table>()
+            .session
+            .carried_object_at(cell)
+            .unwrap()
+            .rotation,
+        Rotation::R0
+    );
+    press(&mut app, window, KeyCode::KeyR, "к");
     let session = &app.world().resource::<Table>().session;
     assert_eq!(
         session.carried_object_at(cell).unwrap().rotation,
-        Rotation::R270
+        Rotation::R90
     );
+    wheel(&mut app, window, -1.);
     press(&mut app, window, KeyCode::Escape, "");
     assert!(app.world().resource::<Table>().session.carrying.is_none());
     // In Select, a regular click picks up the object. The second press must keep it held.
@@ -488,7 +520,7 @@ fn the_hand_drags_only_the_gm_camera() {
 
 #[test]
 fn the_table_label_and_minimap_move_the_same_player_viewport() {
-    use table_core::palette::{PaletteLayout, minimap_fit};
+    use table_core::palette::minimap_fit;
 
     let (mut app, window) = editor();
     let grid = GridSize::new(30, 20).unwrap();
@@ -508,8 +540,7 @@ fn the_table_label_and_minimap_move_the_same_player_viewport() {
     let zoom = gm.zoom;
     let window_ref = world.get::<Window>(window).unwrap();
     let (cell, left, top) = super::gm_map_view(window_ref, gm).fit(grid);
-    let side = super::editor_layout(window_ref).side.unwrap();
-    let mini = PaletteLayout::place(side, &[], 0, 0).minimap;
+    let mini = super::panel::mini_layout(window_ref, false).overview();
     let (mini_cell, mini_left, mini_top) = minimap_fit(mini, grid.cols(), grid.rows());
 
     let set_cursor = |app: &mut App, cursor| {
@@ -571,13 +602,10 @@ fn the_table_label_and_minimap_move_the_same_player_viewport() {
 
 #[test]
 fn minimap_plus_changes_table_calibration_by_one_step() {
-    use table_core::palette::PaletteLayout;
-
     let (mut app, window) = editor();
     let world = app.world_mut();
     let window_ref = world.get::<Window>(window).unwrap();
-    let side = super::editor_layout(window_ref).side.unwrap();
-    let layout = PaletteLayout::place(side, &[], 0, 0);
+    let layout = super::panel::mini_layout(window_ref, false);
     let (_, button) = layout.table_scale_buttons()[0];
     let old = world.resource::<Table>().session.viewport.calibration();
     world
@@ -1100,7 +1128,7 @@ fn floor_dialogs_edit_the_selected_map_and_save_the_campaign_copy() {
     press(&mut app, window, KeyCode::KeyG, "Gallery");
     press(&mut app, window, KeyCode::Enter, "");
     app.update();
-    let [_, (_, contour), _] = table_core::layout::floor_buttons(720.0);
+    let [_, (_, contour), _] = table_core::layout::floor_buttons(1280., 720.0);
     click_xy(
         &mut app,
         window,
@@ -1441,7 +1469,7 @@ fn click_rect(app: &mut App, window: Entity, r: table_core::registry::TileRect) 
 fn floor_button(app: &mut App, window: Entity, action: table_core::screens::FloorAction) {
     use table_core::screens::FloorAction;
     app.update();
-    let [(_, stack), _, (_, eye)] = table_core::layout::floor_buttons(720.0);
+    let [(_, stack), _, (_, eye)] = table_core::layout::floor_buttons(1280., 720.0);
     let command = Command::FloorAction(action);
     match action {
         FloorAction::ShowOnTable => {
@@ -1518,7 +1546,7 @@ fn click_floor_row(app: &mut App, window: Entity, command: Command, manage: bool
         .iter()
         .position(|e| e.command == Some(command) && e.label != "↑" && e.label != "↓")
         .unwrap();
-    let (_, button) = table_core::layout::floor_buttons(720.0)[0];
+    let (_, button) = table_core::layout::floor_buttons(1280., 720.0)[0];
     #[allow(clippy::cast_precision_loss)]
     let layout = MenuLayout::place(
         button.x,
@@ -2700,8 +2728,9 @@ fn minimap_reuses_pixels_for_ambient_light_and_fog() {
     let id = app
         .world()
         .resource::<Assets<Image>>()
-        .ids()
-        .next()
+        .iter()
+        .find(|(_, i)| i.texture_descriptor.label == Some("dnd_scene_preview"))
+        .map(|(id, _)| id)
         .unwrap();
     app.world_mut()
         .resource_mut::<Assets<Image>>()
@@ -2942,7 +2971,7 @@ fn terrain_point_events_keep_the_draft_private_until_the_closing_release() {
         app.world().resource::<GmView>(),
     );
     let (pitch, x, y) = view.fit(original.grid());
-    let mut click = |col: f32, row: f32, button: MouseButton| {
+    let click = |app: &mut App, col: f32, row: f32, button: MouseButton| {
         let mut w = app.world_mut().get_mut::<Window>(window).unwrap();
         w.focused = true;
         w.set_cursor_position(Some(Vec2::new(
@@ -2963,12 +2992,17 @@ fn terrain_point_events_keep_the_draft_private_until_the_closing_release() {
             .clear();
         app.world().resource::<Table>().session.wall_points().len()
     };
-    assert_eq!(click(2., 2., MouseButton::Left), 1);
-    assert_eq!(click(13., 2., MouseButton::Left), 2);
-    assert_eq!(click(13., 10., MouseButton::Left), 3);
-    assert_eq!(click(13., 10., MouseButton::Right), 2);
-    assert_eq!(click(2., 10., MouseButton::Left), 3);
-    assert_eq!(click(2., 2., MouseButton::Left), 0);
+    assert_eq!(click(&mut app, 2., 2., MouseButton::Left), 1);
+    // The minimap covers this cell. Its click must neither add nor discard a point.
+    assert_eq!(click(&mut app, 13., 2., MouseButton::Left), 1);
+    let fold = super::panel::mini_layout(app.world().get::<Window>(window).unwrap(), false)
+        .fold_button(false);
+    click_xy(&mut app, window, fold.x + 2., fold.y + 2.);
+    assert_eq!(click(&mut app, 13., 2., MouseButton::Left), 2);
+    assert_eq!(click(&mut app, 13., 10., MouseButton::Left), 3);
+    assert_eq!(click(&mut app, 13., 10., MouseButton::Right), 2);
+    assert_eq!(click(&mut app, 2., 10., MouseButton::Left), 3);
+    assert_eq!(click(&mut app, 2., 2., MouseButton::Left), 0);
     let s = &mut app.world_mut().resource_mut::<Table>().session;
     assert_eq!(
         s.scene.cell(CellPos::new(4, 4)).unwrap().kind,

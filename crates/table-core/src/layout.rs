@@ -1,11 +1,11 @@
 //! Where the parts of the GM editor lie in its window: the menu bar and the ribbon on top,
-//! the palette panel on the right, rulers along the top and left of the map and the status
+//! the palette panel on the left, rulers along the top and left of the map and the status
 //! bar along the bottom. Logical pixels, origin at the window's top-left corner.
 
 use crate::grid::CellPos;
 use crate::toolbar::Rect;
 
-/// Width of the palette panel on the right.
+/// Width of the palette panel on the left.
 pub const SIDE_WIDTH: f32 = 340.0;
 /// Thickness of the rulers along the map.
 pub const RULER: f32 = 22.0;
@@ -13,28 +13,59 @@ pub const RULER: f32 = 22.0;
 pub const STATUS_HEIGHT: f32 = 64.0;
 pub const STATUS_LINE_HEIGHT: f32 = 32.0;
 
-/// Floor shortcuts occupy the upper row of the footer, outside the map.
+/// The hint occupies the first row, floor controls share the second with the campaign dock.
 #[must_use]
-pub fn floor_buttons(height: f32) -> [(crate::menu::Command, Rect); 3] {
-    let button = |x| Rect {
+pub fn floor_buttons(width: f32, height: f32) -> [(crate::menu::Command, Rect); 3] {
+    let button = |x, w| Rect {
         x,
-        y: height - STATUS_HEIGHT + 3.0,
-        w: 38.0,
+        y: height - STATUS_LINE_HEIGHT + 3.0,
+        w,
         h: 26.0,
     };
+    if width < 820. {
+        return [
+            (crate::menu::Command::CycleFloor, button(8., 32.)),
+            (crate::menu::Command::CycleFloorContours, button(44., 32.)),
+            (crate::menu::Command::ShowFloor, button(80., 32.)),
+        ];
+    }
     [
-        (crate::menu::Command::CycleFloor, button(8.0)),
-        (crate::menu::Command::CycleFloorContours, button(50.0)),
-        (crate::menu::Command::ShowFloor, button(92.0)),
+        (crate::menu::Command::CycleFloor, button(8.0, 208.)),
+        (
+            crate::menu::Command::CycleFloorContours,
+            button(220.0, 100.),
+        ),
+        (crate::menu::Command::ShowFloor, button(324.0, 110.)),
     ]
 }
 
 #[must_use]
-pub fn floor_command_at(height: f32, x: f32, y: f32) -> Option<crate::menu::Command> {
-    floor_buttons(height)
+pub fn floor_command_at(width: f32, height: f32, x: f32, y: f32) -> Option<crate::menu::Command> {
+    floor_buttons(width, height)
         .into_iter()
         .find(|(_, button)| button.contains(x, y))
         .map(|(command, _)| command)
+}
+
+#[must_use]
+pub fn undo_button(width: f32, height: f32) -> Rect {
+    Rect {
+        x: (width - 116.).max(0.),
+        y: height - STATUS_HEIGHT + 3.,
+        w: 108.,
+        h: 26.,
+    }
+}
+
+/// Opens global tool and catalog search, even when the current section has no tiles.
+#[must_use]
+pub fn palette_search(width: f32) -> Option<Rect> {
+    (width >= SIDE_WIDTH + MIN_MAP_WIDTH).then_some(Rect {
+        x: width - 206.,
+        y: 4.,
+        w: 190.,
+        h: 28.,
+    })
 }
 
 /// A window narrower than the panel and this much map hides the panel.
@@ -54,17 +85,23 @@ pub struct EditorLayout {
 }
 
 impl EditorLayout {
-    /// A click on the ribbon or the palette search gives keyboard focus back to the editor.
+    /// Return focus to the editor for the ribbon, undo, search and whole-floor confirmation.
     /// The remaining palette controls use pointer input while the campaign dock stays open.
     #[must_use]
-    pub fn takes_editor_focus(&self, x: f32, y: f32) -> bool {
-        y < self.ruler_top.y
-            || self.side.is_some_and(|side| {
-                side.contains(x, y)
-                    && crate::palette::PaletteLayout::place(side, &[], 0, 0)
-                        .search
-                        .contains(x, y)
-            })
+    pub fn takes_editor_focus(&self, x: f32, y: f32, tools: &crate::tools::ToolState) -> bool {
+        if y < self.ruler_top.y
+            || undo_button(self.status.w, self.status.y + self.status.h).contains(x, y)
+        {
+            return true;
+        }
+        let Some(side) = self.side.filter(|s| s.contains(x, y)) else {
+            return false;
+        };
+        let palette = crate::palette::PaletteLayout::place(side, &[], 0, 0);
+        if tools.tool() == crate::tools::ToolKind::Fog {
+            return palette.fog_footer(side).contains(x, y);
+        }
+        crate::palette::building::shows_materials(tools) && palette.search.contains(x, y)
     }
 
     /// The parts of a window this big whose bars on top end at `bars_bottom`.
@@ -75,31 +112,32 @@ impl EditorLayout {
         let status_top = (height - STATUS_HEIGHT).max(bars_bottom);
         let middle = (status_top - bars_bottom).max(0.0);
         let side = (width >= SIDE_WIDTH + MIN_MAP_WIDTH).then_some(Rect {
-            x: width - SIDE_WIDTH,
+            x: 0.0,
             y: bars_bottom,
             w: SIDE_WIDTH,
             h: middle,
         });
-        let right = side.map_or(width, |s| s.x);
-        let ruler = RULER.min(middle).min(right);
+        let left = side.map_or(0.0, |s| s.w);
+        let workspace = width - left;
+        let ruler = RULER.min(middle).min(workspace);
         Self {
             side,
             ruler_top: Rect {
-                x: ruler,
+                x: left + ruler,
                 y: bars_bottom,
-                w: (right - ruler).max(0.0),
+                w: (workspace - ruler).max(0.0),
                 h: ruler,
             },
             ruler_left: Rect {
-                x: 0.0,
+                x: left,
                 y: bars_bottom + ruler,
                 w: ruler,
                 h: (middle - ruler).max(0.0),
             },
             map: Rect {
-                x: ruler,
+                x: left + ruler,
                 y: bars_bottom + ruler,
-                w: (right - ruler).max(1.0),
+                w: (workspace - ruler).max(1.0),
                 h: (middle - ruler).max(1.0),
             },
             status: Rect {
@@ -205,22 +243,22 @@ mod tests {
                 assert!(!overlap(*a, *b), "{a:?} and {b:?}");
             }
         }
-        assert!(
-            (side.x + side.w - 1600.0).abs() < 0.01,
-            "panel on the right"
-        );
+        assert!(side.x.abs() < 0.01, "panel against the left edge");
+        assert!((l.ruler_left.x - side.w).abs() < 0.01);
+        assert!((l.ruler_top.x - l.map.x).abs() < 0.01);
+        assert!((l.ruler_top.w - l.map.w).abs() < 0.01);
         assert!(
             (l.status.y + l.status.h - 900.0).abs() < 0.01,
             "status at the bottom"
         );
         assert!(
-            (l.map.x - l.ruler_left.w).abs() < 0.01,
+            (l.map.x - l.ruler_left.x - l.ruler_left.w).abs() < 0.01,
             "ruler left of the map"
         );
         assert!((l.map.y - (l.ruler_top.y + l.ruler_top.h)).abs() < 0.01);
         assert!(
-            (l.map.x + l.map.w - side.x).abs() < 0.01,
-            "map up to the panel"
+            (l.map.x + l.map.w - window.w).abs() < 0.01,
+            "map up to the right edge"
         );
         assert!(
             (l.map.y + l.map.h - l.status.y).abs() < 0.01,
@@ -233,6 +271,7 @@ mod tests {
     fn a_narrow_window_gives_the_map_the_whole_width() {
         let l = EditorLayout::new(700.0, 500.0, 90.0);
         assert!(l.side.is_none());
+        assert!(l.ruler_left.x.abs() < 0.01);
         assert!((l.map.x + l.map.w - 700.0).abs() < 0.01);
     }
 

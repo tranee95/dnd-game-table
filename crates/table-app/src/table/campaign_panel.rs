@@ -168,6 +168,7 @@ fn clear_search(panel: &mut ScenePanel) {
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn input(
+    shortcuts: Res<ButtonInput<KeyCode>>,
     mut library: ResMut<Library>,
     mut screen: ResMut<Screen>,
     mut table: Option<ResMut<Table>>,
@@ -208,6 +209,45 @@ pub(super) fn input(
     let cursor = window.cursor_position();
     if live
         && opened
+        && window.focused
+        && library.dialog.is_none()
+        && shortcuts.just_pressed(KeyCode::Escape)
+        && let Some(menu) = menu.as_deref_mut()
+        && menu.floor_popup
+    {
+        menu.close();
+        library.bypass_change_detection().scene_panel.input = FrameInput::Panel;
+        keys.clear();
+        wheel.clear();
+        return;
+    }
+    if live
+        && opened
+        && window.focused
+        && !screen.is_changed()
+        && super::input::search_pressed(&shortcuts)
+        && library.dialog.is_none()
+        && !library
+            .audio_panel
+            .as_ref()
+            .is_some_and(super::audio::Panel::importing)
+        && !library
+            .handouts
+            .panel
+            .as_ref()
+            .is_some_and(super::handouts::Panel::importing)
+    {
+        if tab == Tab::Audio {
+            audio_preview.stop();
+        }
+        switch(&mut library, None, true);
+        library.scene_panel.input = FrameInput::EditorTools;
+        keys.clear();
+        wheel.clear();
+        return;
+    }
+    if live
+        && opened
         && !screen.is_changed()
         && window.focused
         && let (Some(at), Some(table), Some(menu)) =
@@ -217,7 +257,8 @@ pub(super) fn input(
     {
         let left = mouse.just_pressed(MouseButton::Left);
         let right = mouse.just_pressed(MouseButton::Right);
-        let button = table_core::layout::floor_command_at(window.height(), at.x, at.y);
+        let button =
+            table_core::layout::floor_command_at(window.width(), window.height(), at.x, at.y);
         if (left || right) && (button.is_some() || menu.floor_popup) {
             if button == Some(table_core::menu::Command::CycleFloor) {
                 if menu.floor_popup && left {
@@ -253,8 +294,10 @@ pub(super) fn input(
         let editor_click = navigation.is_none()
             && live
             && opened
-            && table.as_ref().is_some_and(|t| !t.session.showing_image)
-            && super::editor_layout(window).takes_editor_focus(at.x, at.y);
+            && table.as_ref().is_some_and(|t| {
+                !t.session.showing_image
+                    && super::editor_layout(window).takes_editor_focus(at.x, at.y, &t.session.tools)
+            });
         if let Some(action) = navigation.or(editor_click.then_some(PanelAction::Close)) {
             let leaves = matches!(action, PanelAction::Close)
                 || matches!(action,PanelAction::Open(target) if target!=tab);
@@ -452,6 +495,8 @@ pub(super) fn input(
             };
         }
     } else if library.scene_panel.selection.selected().is_some() && hit(layout.preview.close, at) {
+        // The minimap becomes visible behind this control in the same update.
+        mouse.reset(MouseButton::Left);
         library.scene_panel.selection.cancel();
         library.scene_panel.error = None;
     } else {

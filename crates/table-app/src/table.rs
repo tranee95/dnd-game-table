@@ -19,7 +19,7 @@ use table_core::layers::Layers;
 use table_core::layout::{EditorLayout, cell_name};
 use table_core::light::LightLevel;
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
-use table_core::pack::{Prop, tile_offset};
+use table_core::pack::tile_offset;
 use table_core::particles::{effect_clock, flow_offset};
 use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};
@@ -86,7 +86,6 @@ const TABLE_BACKGROUND: Color = Color::srgb(0.03, 0.03, 0.04);
 const GRID_COLOR: Color = Color::srgba(0.85, 0.8, 0.7, 0.25);
 const UI_FONTS: &str = "Segoe UI, Segoe UI Symbol, Arial, DejaVu Sans, sans-serif";
 const GM_STATUS_FONT: f32 = 14.0;
-const GM_MARGIN: f32 = 16.0;
 const DOOR_COLOR: Color = Color::srgb(0.33, 0.2, 0.1);
 /// A GM note's mark on the GM map, and its dark edge.
 const NOTE_COLOR: Color = Color::srgb(1.0, 0.82, 0.25);
@@ -144,6 +143,7 @@ impl Plugin for TablePlugin {
                 .after(bevy::sprite::update_text2d_layout)
                 .before(bevy::sprite::calculate_bounds_text2d),
         );
+        app.add_systems(Last, window::pace_windows);
         app.insert_resource(ClearColor(TABLE_BACKGROUND))
             .insert_non_send(audio::Preview::default())
             .insert_non_send(audio::Playback::default())
@@ -151,6 +151,7 @@ impl Plugin for TablePlugin {
             .init_resource::<gm_bar::GmBar>()
             .init_resource::<panel::GmPanel>()
             .init_resource::<GmView>()
+            .init_resource::<input::ObjectClicks>()
             .init_resource::<map_view::GmMapState>()
             .init_resource::<rulers::GmRulers>()
             .init_resource::<pointer::GmPointer>()

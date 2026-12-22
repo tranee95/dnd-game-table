@@ -179,7 +179,11 @@ pub(super) fn drag_table_frame(
         state.table_drag = None;
         return;
     };
-    if !window.focused || !gm_view.table_frame || menu.is_open() || (!held && !pressed && !released)
+    if !window.focused
+        || !gm_view.table_frame
+        || table.session.scene.active_floor() != table.session.table_floor()
+        || menu.is_open()
+        || (!held && !pressed && !released)
     {
         state.table_drag = None;
         return;
@@ -214,7 +218,7 @@ pub(super) fn drag_table_frame(
     }
 }
 
-/// The wheel over the map zooms or turns a prop. With Alt it resizes the active brush.
+/// The wheel over the map zooms, including while placing or carrying an item. With Alt it resizes the active brush.
 /// Alt with the left button, or the middle button, drags the map.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn zoom_and_drag(
@@ -282,7 +286,7 @@ pub(super) fn zoom_and_drag(
         state.drag_from = Some(cursor);
         menu.swallow_click();
     }
-    if notches == 0.0 || !over_map || menu.is_open() {
+    if notches == 0.0 || !over_map || menu.blocks_mouse() {
         return;
     }
     if alt {
@@ -298,13 +302,6 @@ pub(super) fn zoom_and_drag(
                 }
             }
         }
-        return;
-    }
-    if table.session.placing == Some(Placing::Prop) {
-        apply(&mut table, pack.as_deref(), Command::TurnProp);
-        return;
-    }
-    if table.session.carried_object().is_some() && table.session.turn_carried(notches > 0.0) {
         return;
     }
     let zoom = gm_view
@@ -343,7 +340,7 @@ pub(super) fn redraw_gm_map(
         gm_view.zoom,
         gm_view.layers,
         gm_view.grid,
-        gm_view.table_frame,
+        gm_view.table_frame && table.session.scene.active_floor() == table.session.table_floor(),
         pack.is_some()
     );
     let frame_changed = redraw.0.viewport && gm_view.table_frame;
@@ -767,7 +764,7 @@ pub(super) fn redraw_gm_map(
         }
     }
     // What the table shows: a gold dashed frame, named in its corner.
-    if gm_view.table_frame {
+    if gm_view.table_frame && table.session.scene.active_floor() == table.session.table_floor() {
         let frame = table
             .session
             .viewport
@@ -902,11 +899,12 @@ pub(super) fn show_ghost(
         .cursor_position()
         .filter(|_| !menu.blocks_mouse())
         .and_then(|c| gm_view.edit_cell.or_else(|| view.cell_at(c.x, c.y, grid)));
+    let effect = table.session.effect_preview();
     let carried = cell.and_then(|pos| table.session.carried_object_at(pos));
     let scatter = table.session.tools.mode() == Mode::PropScatter;
     let brush = scatter.then_some(table.session.brush);
     let key = format!(
-        "{cell:?} {grid:?} {:?} {} {:?} {carried:?} {brush:?} {:?} {}x{}",
+        "{cell:?} {grid:?} {:?} {} {:?} {carried:?} {effect:?} {brush:?} {:?} {}x{}",
         table.session.placing,
         table.session.prop,
         table.session.rotation,
@@ -968,7 +966,7 @@ pub(super) fn show_ghost(
             ));
         }
     }
-    if let Some(Placing::Effect(kind)) = table.session.placing {
+    if let Some((kind, turns)) = effect {
         let Some((image, aspect)) = art.as_deref().and_then(|a| a.0.get(&effect_look(kind))) else {
             return;
         };
@@ -988,7 +986,9 @@ pub(super) fn show_ghost(
                 color: faint,
                 ..default()
             },
-            Transform::from_xyz(at.x, at.y, Z_GHOST),
+            Transform::from_xyz(at.x, at.y, Z_GHOST).with_rotation(Quat::from_rotation_z(
+                -f32::from(turns) * std::f32::consts::FRAC_PI_2,
+            )),
         ));
     }
 }

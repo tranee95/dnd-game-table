@@ -94,6 +94,20 @@ fn hall_stair_gallery_costs_35_feet_and_keeps_tv_downstairs() {
     gm.apply(None, Command::StartStair(pos(2)));
     gm.select_floor(gallery);
     gm.apply(None, Command::FinishStair(pos(4)));
+    let options = table_core::cell_menu::stair_menu(&gm, pos(4), None);
+    assert!(
+        options
+            .iter()
+            .all(|e| !matches!(e.command, Some(Command::StairLength(..))))
+    );
+    for cmd in [
+        Command::ToggleStair(pos(4)),
+        Command::RemoveStair(pos(4)),
+        Command::TraverseStair(pos(4)),
+        Command::InspectStair(pos(4)),
+    ] {
+        assert!(options.iter().any(|e| e.command == Some(cmd)));
+    }
     for (from, start, to, end) in [(0, 0, gallery, 6), (gallery, 6, 0, 0)] {
         gm.apply(None, Command::ClearRoute);
         gm.select_floor(from);

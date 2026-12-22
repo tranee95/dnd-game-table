@@ -2,6 +2,7 @@
 //! What the menu holds and where it lies comes from `table-core`; this only draws it and
 //! passes the chosen command on.
 
+mod search;
 use bevy::prelude::*;
 use bevy::sprite::Anchor;
 use bevy::window::PrimaryWindow;
@@ -28,10 +29,16 @@ const LABEL: Color = Color::srgb(0.93, 0.91, 0.86);
 const KEY: Color = Color::srgb(0.6, 0.58, 0.54);
 
 #[derive(Resource, Default)]
+#[allow(clippy::struct_excessive_bools)]
 pub(super) struct GmMenu {
     open: Option<OpenMenu>,
+    search: Option<search::Search>,
+    pub(super) chosen_tile: Option<String>,
     /// The left button chose from or closed the menu: fog painting waits until it is let go.
     swallow: bool,
+    over_minimap: bool,
+    /// Keep the release with the minimap even if it folded away on press.
+    minimap_press: bool,
     /// The drawing is out of date.
     dirty: bool,
     pub(super) floor_popup: bool,
@@ -44,6 +51,11 @@ struct OpenMenu {
 }
 
 impl GmMenu {
+    #[cfg(test)]
+    pub(super) fn open_layout(&self) -> Option<MenuLayout> {
+        self.open.as_ref().map(|menu| menu.layout)
+    }
+
     #[cfg(test)]
     pub(super) fn command_point(&self, command: Command) -> Option<Vec2> {
         let menu = self.open.as_ref()?;
@@ -59,8 +71,24 @@ impl GmMenu {
         self.open.is_some()
     }
 
-    /// True while the mouse belongs to the menu, not to the map.
+    pub(super) fn confirming_fog(&self) -> bool {
+        self.open.as_ref().is_some_and(|m| {
+            m.entries
+                .iter()
+                .any(|e| matches!(e.command, Some(Command::RevealAll | Command::HideAll)))
+        })
+    }
+
+    /// True while the mouse belongs to the menu.
     pub(super) fn blocks_mouse(&self) -> bool {
+        self.blocks_panel() || self.minimap_pointer()
+    }
+
+    pub(super) fn minimap_pointer(&self) -> bool {
+        self.over_minimap || self.minimap_press
+    }
+
+    pub(super) fn blocks_panel(&self) -> bool {
         self.open.is_some() || self.swallow
     }
 
@@ -83,18 +111,26 @@ impl GmMenu {
         window: &Window,
     ) {
         let entries = table_core::toolbar::floor_popup(scene, manage);
-        let (_, button) = table_core::layout::floor_buttons(window.height())[0];
+        let (_, button) = table_core::layout::floor_buttons(window.width(), window.height())[0];
         #[allow(clippy::cast_precision_loss)]
         let y = button.y - entries.len() as f32 * ROW_HEIGHT;
-        let width = if manage { 266.0 } else { 208.0 };
-        let layout = MenuLayout::place_with_width(
+        let width = entries
+            .iter()
+            .map(|e| table_core::toolbar::label_width(&e.label, 19.) + 24.)
+            .fold(266., f32::max)
+            .min(window.width());
+        let mut layout = MenuLayout::place_with_width(
             button.x,
             y,
             entries.len(),
             window.width(),
-            window.height(),
+            button.y,
             width,
         );
+        // Keep the whole menu above the floor shortcuts, even when it wraps.
+        #[allow(clippy::cast_precision_loss)]
+        let columns = layout.columns() as f32;
+        layout.column_width = width.min(window.width() / columns);
         self.open = Some(OpenMenu {
             entries,
             layout,
@@ -108,7 +144,7 @@ impl GmMenu {
         let selection = self.open.as_ref().and_then(|o| {
             let row = o.layout.row_at(cursor.x, cursor.y)?;
             let entry = o.entries.get(row)?;
-            Some((entry.command, row == 0 || row + 1 == o.entries.len()))
+            Some((entry.command, matches!(entry.label.as_str(), "↑" | "↓")))
         });
         if matches!(selection, Some((None, _))) {
             self.swallow_click();
@@ -134,6 +170,7 @@ impl GmMenu {
     }
 
     pub(super) fn close(&mut self) {
+        self.search = None;
         self.floor_popup = false;
         if self.open.take().is_some() {
             self.dirty = true;
@@ -184,6 +221,7 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
                         .map_or_else(|| object.prop.clone(), |p| p.display_name().to_owned()),
                 )
             }
+            Carry::Light(id) => Some(table_core::game_tools::light_name(id)),
             Carry::Effect(id) => {
                 let effect = table.session.scene.effects().iter().find(|e| e.id == id)?;
                 Some(effect.kind.name().to_owned())
@@ -199,10 +237,26 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
 fn here_at(table: &Table, pack: Option<&Pack>, cell: CellPos) -> Here {
     let scene = &table.session.scene;
     Here {
-        prop_name: scene.object_at(cell).map(|object| {
-            pack.and_then(|p| p.def.prop(&object.prop))
-                .map_or_else(|| object.prop.clone(), |p| p.display_name().to_owned())
-        }),
+        active: Some(table.session.tools.tool()),
+        props: scene
+            .objects()
+            .iter()
+            .filter(|o| o.covers(cell))
+            .map(|object| {
+                let name = pack
+                    .and_then(|p| p.def.prop(&object.prop))
+                    .map_or_else(|| object.prop.clone(), |p| p.display_name().to_owned());
+                (object.id, name)
+            })
+            .collect(),
+        casts: table
+            .session
+            .spells
+            .iter()
+            .rev()
+            .filter(|s| s.cells.contains(&cell))
+            .filter_map(|s| Some((s.into(), SPELLS.get(s.spell)?.display_name().to_owned())))
+            .collect(),
         spell: table
             .session
             .spells
@@ -293,7 +347,12 @@ fn backtrack(
 }
 
 /// Right click opens the menu, a left click on a line does it, anything else closes it.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn handle_menu(
+    mut aim: Option<ResMut<super::spells::SpellAim>>,
+    panel: Res<super::panel::GmPanel>,
+    mut typed: MessageReader<bevy::input::keyboard::KeyboardInput>,
+    mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
     gm_view: Res<GmView>,
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
@@ -302,15 +361,48 @@ pub(super) fn handle_menu(
     mut table: ResMut<Table>,
     mut menu: ResMut<GmMenu>,
 ) {
-    if menu.swallow && !mouse.pressed(MouseButton::Left) {
+    // Suppress the closing frame (including its wheel) and a held click,
+    // but never the next press, even if no idle frame occurred between them.
+    if menu.swallow && (!mouse.pressed(MouseButton::Left) || mouse.just_pressed(MouseButton::Left))
+    {
         menu.release_click();
+    }
+
+    let Ok(window) = gm_windows.single() else {
+        return;
+    };
+    menu.over_minimap = panel.over_minimap(window);
+    if mouse.just_pressed(MouseButton::Left) {
+        menu.minimap_press = menu.over_minimap && !menu.is_open() && !menu.searching();
+    } else if !mouse.pressed(MouseButton::Left) && !mouse.just_released(MouseButton::Left) {
+        menu.minimap_press = false;
+    }
+    let confirming = menu.confirming_fog();
+    if confirming && (keys.just_pressed(KeyCode::Escape) || mouse.just_pressed(MouseButton::Right))
+    {
+        menu.close();
+        menu.swallow_click();
+        return;
+    }
+    if !confirming
+        && menu.search_input(
+            &mut table,
+            pack.as_deref(),
+            window,
+            &keys,
+            &mouse,
+            &mut typed,
+            &mut wheel,
+        )
+    {
+        return;
+    }
+    if menu.over_minimap && !menu.is_open() {
+        return;
     }
     if keys.just_pressed(KeyCode::Escape) {
         menu.close();
     }
-    let Ok(window) = gm_windows.single() else {
-        return;
-    };
     let Some(cursor) = window.cursor_position() else {
         // Nothing stays lit once the mouse leaves the window.
         if let Some(open) = menu.open.as_mut()
@@ -320,13 +412,22 @@ pub(super) fn handle_menu(
         }
         return;
     };
+    let floor_command =
+        table_core::layout::floor_command_at(window.width(), window.height(), cursor.x, cursor.y);
     if mouse.just_pressed(MouseButton::Right) && !shift(&keys) {
         if backtrack(&mut table, &menu, window, &gm_view, cursor) {
             return;
         }
-        if table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y)
-            == Some(Command::CycleFloor)
+        if !menu.is_open()
+            && table.session.wall_active()
+            && super::gm_map_view(window, &gm_view)
+                .cell_coordinate(cursor.x, cursor.y, table.session.scene.grid())
+                .is_some()
         {
+            table.session.cancel_wall_gesture();
+            return;
+        }
+        if floor_command == Some(Command::CycleFloor) {
             menu.open_floor_popup(&table.session.scene, true, window);
             return;
         }
@@ -345,18 +446,26 @@ pub(super) fn handle_menu(
         {
             return;
         }
+        if !menu.is_open()
+            && let Some(aim) = aim.as_deref_mut()
+            && aim.origin.is_some()
+            && super::gm_map_view(window, &gm_view)
+                .cell_at(cursor.x, cursor.y, table.session.scene.grid())
+                .is_some()
+        {
+            *aim = default();
+            return;
+        }
         // What the select tool carries is put back by the right button.
         if table.session.carrying.is_some() {
-            table.session.carrying = None;
+            table.session.clear_selection();
             return;
         }
         open_cell_menu(&mut menu, &table, pack.as_deref(), window, &gm_view, cursor);
         return;
     }
     if menu.floor_popup && mouse.just_pressed(MouseButton::Left) {
-        if let Some(command) =
-            table_core::layout::floor_command_at(window.height(), cursor.x, cursor.y)
-        {
+        if let Some(command) = floor_command {
             menu.close();
             if command != Command::CycleFloor {
                 table.session.apply(None, command);
@@ -404,14 +513,45 @@ pub(super) fn handle_menu(
         // A click on the menu bar closes this list and goes on to the bar, so another
         // title or a button works at once; anywhere else the click ends here.
         let on_bar = cursor.y < super::gm_bar::bars_bottom(window.width());
-        if command.is_some() || !on_bar {
+        if confirming || command.is_some() || !on_bar {
             menu.swallow = true;
         }
     }
 }
 
+fn entry_space(
+    menu: &GmMenu,
+    entry: &MenuEntry,
+    table: Option<&Table>,
+    width: f32,
+) -> (&'static str, f32) {
+    let key = if menu.floor_popup
+        && !matches!(entry.label.as_str(), "↑" | "↓")
+        && let Some(Command::SelectFloor(index)) = entry.command
+        && let Some(t) = table
+        && index == t.session.table_floor()
+    {
+        if t.session.curtain.is_closed() {
+            crate::tr!("Под шторкой", "Covered")
+        } else {
+            crate::tr!("На столе", "On table")
+        }
+    } else {
+        entry.key
+    };
+    let space = width
+        - if key.is_empty() {
+            0.
+        } else {
+            table_core::toolbar::label_width(key, 13.)
+        };
+    (key, space)
+}
+
 /// Draws the open menu over the GM window, again only when it changed.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn redraw_menu(
+    table: Option<Res<Table>>,
     mut commands: Commands,
     mut menu: ResMut<GmMenu>,
     old: Query<Entity, With<MenuPart>>,
@@ -469,10 +609,12 @@ pub(super) fn redraw_menu(
         } else {
             PAD
         };
+        let (key, space) =
+            entry_space(&menu, entry, table.as_deref(), layout.column_width - indent);
         let at = to_world(row_left + indent, middle);
         commands.spawn((
             MenuPart,
-            Text2d::new(entry.label.clone()),
+            Text2d::new(super::library_draw::fitted_label(&entry.label, space, size)),
             ui_font(size),
             TextColor(color),
             Anchor::CENTER_LEFT,
@@ -499,11 +641,11 @@ pub(super) fn redraw_menu(
                 Transform::from_xyz(at.x, at.y, Z_MENU + 0.4),
             ));
         }
-        if !entry.key.is_empty() {
+        if !key.is_empty() {
             let at = to_world(row_left + layout.column_width - PAD, middle);
             commands.spawn((
                 MenuPart,
-                Text2d::new(entry.key),
+                Text2d::new(key),
                 ui_font(13.0),
                 TextColor(KEY),
                 Anchor::CENTER_RIGHT,
@@ -516,6 +658,9 @@ pub(super) fn redraw_menu(
 fn submenu(table: &Table, pack: Option<&Pack>, command: Command) -> Option<Vec<MenuEntry>> {
     let scene = &table.session.scene;
     match command {
+        Command::Game(table_core::game_tools::GameAction::AskFog(reveal)) => {
+            Some(table_core::game_tools::fog_confirmation(reveal))
+        }
         Command::StairScale(cell, feet) => Some(table_core::cell_menu::stair_scale(
             &table.session,
             cell,
