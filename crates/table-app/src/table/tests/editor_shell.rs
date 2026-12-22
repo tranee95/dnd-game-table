@@ -565,6 +565,55 @@ fn unified_overlap_double_click_picks_the_original_without_placing_twice() {
 }
 
 #[test]
+fn unified_overlap_grows_only_on_confirmation_and_undo_restores_the_edge() {
+    let (mut app, window) = editor();
+    let world = app.world_mut();
+    world.run_system_once(load_pack).unwrap();
+    let prop = world
+        .resource::<Pack>()
+        .def
+        .props
+        .iter()
+        .position(|p| p.id == "arcane_portal")
+        .unwrap();
+    let grid = GridSize::new(24, 14).unwrap();
+    let edge = CellPos::new(0, grid.rows() - 1);
+    let (step, x, y) = super::super::gm_map_view(
+        world.get::<Window>(window).unwrap(),
+        world.resource::<GmView>(),
+    )
+    .fit(grid);
+    world
+        .get_mut::<Window>(window)
+        .unwrap()
+        .set_cursor_position(Some(Vec2::new(x + 0.5 * step, y + 13.5 * step)));
+    let s = &mut world.resource_mut::<Table>().session;
+    s.scene = Scene::new("Edge", grid, ThemeId(0));
+    s.scene.auto_expand = true;
+    s.scene
+        .add_effect(table_core::effects::EffectKind::Smoke, edge)
+        .unwrap();
+    s.prop = prop;
+    s.apply(None, Command::ArmProp);
+    let before = s.scene.clone();
+
+    click_map(&mut app);
+    assert_eq!(app.world().resource::<Table>().session.scene, before);
+    app.world_mut()
+        .resource_mut::<Time<Real>>()
+        .advance_by(std::time::Duration::from_millis(500));
+    app.update();
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    let expanded = s.scene.grid();
+    assert!(expanded.rows() > grid.rows());
+    let shifted = CellPos::new(expanded.cols() - grid.cols(), edge.y);
+    assert!(s.scene.effect_at(shifted).is_some());
+    assert!(s.scene.object_at(shifted).is_some());
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene, before);
+}
+
+#[test]
 fn unified_overlap_single_click_still_stacks_once_with_undo() {
     let (mut app, _, cell) = occupied_cell();
     let before = app.world().resource::<Table>().session.scene.clone();
