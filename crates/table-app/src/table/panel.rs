@@ -76,7 +76,7 @@ enum MinimapDrag {
 
 // A floor filter is only meaningful while this group offers room floors.
 // Temporary tools must not clear the saved room or railing palette.
-#[derive(Default, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum WallPalette {
     #[default]
     Standard,
@@ -1016,7 +1016,7 @@ pub(super) fn redraw_panel(
         window.width(),
         window.height(),
         layout.settings,
-        panel.tab,
+        (panel.tab, panel.walls),
         panel.filter,
         panel.search,
         panel.typing,

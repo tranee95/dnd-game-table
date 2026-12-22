@@ -151,6 +151,7 @@ impl Plugin for TablePlugin {
             .init_resource::<gm_bar::GmBar>()
             .init_resource::<panel::GmPanel>()
             .init_resource::<GmView>()
+            .init_resource::<input::ObjectClicks>()
             .init_resource::<map_view::GmMapState>()
             .init_resource::<rulers::GmRulers>()
             .init_resource::<pointer::GmPointer>()

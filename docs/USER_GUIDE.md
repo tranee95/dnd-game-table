@@ -79,7 +79,7 @@
 
 **Предметы, эффекты и источники света.** Щёлкните объект в режиме **Выбор** или дважды щёлкните его на карте. Укажите новое место щелчком. `R` поворачивает предпросмотр на 90° по часовой стрелке, колесо меняет масштаб карты, `Esc` отменяет перенос. Если перенос или установка не начаты, `R` поворачивает объект под курсором. У старых точечных источников света нет направления.
 
-`Delete` удаляет выбранный объект. Без выбора удаляется один видимый объект под курсором в том же порядке, что при выборе мышью. Сначала предмет, затем эффект или источник света. Для выбора конкретного объекта из стопки откройте контекстное меню клетки. `Ctrl+Z` отменяет удаление.
+`Delete` удаляет выбранный объект. Без выбора удаляется один видимый объект под курсором в том же порядке, что при выборе мышью. Сначала предмет, затем эффект или источник света. Для выбора конкретного объекта из стопки откройте контекстное меню клетки. При установке поверх другого объекта редактор ждёт второй щелчок до 450 мс. В этот момент `Esc`, `Delete` или `Ctrl+Z` отменяют ожидающую установку. `Ctrl+Z` отменяет удаление.
 
 **Растительность.** В режиме **Подлесок** кнопка плотности переключает четыре уровня. Растения могут перекрываться. Мосты и некоторые суда позволяют маршруту проходить над водой.
 
@@ -199,7 +199,7 @@ In the **Light** tool, the Scene button shows the current ambient light level. C
 
 **Objects, effects and lights.** Click an item in Select mode or double-click it on the map. Click its destination to place it. Press `R` to turn the preview 90° clockwise, scroll to zoom the map or press `Esc` to cancel a move. Outside placement and movement, `R` rotates the item under the cursor. Legacy point lights have no direction.
 
-Press `Delete` to remove the selected item. Without a selection this removes one visible item under the cursor in the same order as Select, starting with a prop, then an effect or a light. To target a specific item in a stack, use the cell menu. Press `Ctrl+Z` to undo removal.
+Press `Delete` to remove the selected item. Without a selection this removes one visible item under the cursor in the same order as Select, starting with a prop, then an effect or a light. To target a specific item in a stack, use the cell menu. When placing over an existing item, the editor waits up to 450 ms for a second click. During that interval, `Esc`, `Delete` or `Ctrl+Z` cancel the pending placement. Press `Ctrl+Z` to undo removal.
 
 **Vegetation.** The Undergrowth density button cycles four levels, and vegetation can overlap. Bridges and some boats let routes cross water.
 

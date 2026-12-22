@@ -49,6 +49,7 @@ pub(super) fn editor() -> (App, Entity) {
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<Time<Real>>()
         .init_resource::<GmView>()
+        .init_resource::<input::ObjectClicks>()
         .init_resource::<gm_menu::GmMenu>()
         .init_resource::<panel::GmPanel>()
         .init_resource::<map_view::GmMapState>()

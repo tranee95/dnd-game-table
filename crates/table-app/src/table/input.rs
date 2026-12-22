@@ -9,7 +9,7 @@ use std::time::Duration;
 use table_core::session::Carry;
 use table_core::tools::Mode;
 
-#[derive(Default)]
+#[derive(Default, Resource)]
 pub(super) struct ObjectClicks {
     previous: Option<(Carry, Vec2, Duration, Mode)>,
     pending: Option<PendingPlacement>,
@@ -45,7 +45,7 @@ pub(super) fn pick_on_double_click(
     gm_view: Res<GmView>,
     mut menu: ResMut<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
-    mut clicks: Local<ObjectClicks>,
+    mut clicks: ResMut<ObjectClicks>,
     pack: Option<Res<Pack>>,
 ) {
     const INTERVAL: Duration = Duration::from_millis(450);
@@ -178,12 +178,45 @@ pub(super) fn search_pressed(keys: &ButtonInput<KeyCode>) -> bool {
     ctrl_active(keys) && keys.just_pressed(KeyCode::KeyF)
 }
 
+impl ObjectClicks {
+    // Resolve an occupied-cell click before a shortcut can act on the previous object.
+    // Control on its own can be the first half of Ctrl+Z.
+    fn before_shortcut(
+        &mut self,
+        keys: &ButtonInput<KeyCode>,
+        table: &mut Table,
+        pack: Option<&Pack>,
+    ) -> bool {
+        let ctrl = ctrl_active(keys);
+        if self.pending.is_some()
+            && keys
+                .get_just_pressed()
+                .any(|code| !matches!(code, KeyCode::ControlLeft | KeyCode::ControlRight))
+            && let Some(pending) = self.pending.take()
+        {
+            self.previous = None;
+            if keys.just_pressed(KeyCode::Escape)
+                || (ctrl && keys.just_pressed(KeyCode::KeyZ))
+                || (!ctrl && keys.just_pressed(KeyCode::Delete))
+            {
+                return true;
+            }
+            pending.commit(table, pack);
+            table.session.begin_edit();
+        }
+        false
+    }
+}
+
 /// The keys of the GM window, each turned into the same [`Command`] the menu gives.
 pub(super) fn handle_keys(
     keys: Res<ButtonInput<KeyCode>>,
     pack: Option<Res<Pack>>,
-    menu: Res<gm_menu::GmMenu>,
-    panel: Res<panel::GmPanel>,
+    (menu, panel, mut clicks): (
+        Res<gm_menu::GmMenu>,
+        Res<panel::GmPanel>,
+        ResMut<ObjectClicks>,
+    ),
     gm_view: Res<GmView>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut table: ResMut<Table>,
@@ -192,6 +225,10 @@ pub(super) fn handle_keys(
     if panel.typing() || menu.searching() || menu.confirming_fog() {
         return;
     }
+    if clicks.before_shortcut(&keys, &mut table, pack.as_deref()) {
+        return;
+    }
+    let ctrl = ctrl_active(&keys);
     let step = |code| i32::from(keys.just_pressed(code));
     let dx = step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
     let dy = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp);
@@ -199,7 +236,6 @@ pub(super) fn handle_keys(
     if dx != 0 || dy != 0 {
         commands.push(Command::Pan { dx, dy });
     }
-    let ctrl = ctrl_active(&keys);
     let editing_window = windows
         .single()
         .ok()
