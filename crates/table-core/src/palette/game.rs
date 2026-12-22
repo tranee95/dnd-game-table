@@ -293,11 +293,7 @@ impl PaletteLayout {
                 let angle = u16::from(e.rotation.quarter_turns()) * 90;
                 vec![
                     center(e.kind.name().into(), e.pos).wide(2.4),
-                    Field::label(format!("{angle}°")).action(
-                        C::Game(A::Turn(e.id, true)),
-                        crate::tr!("Повернуть", "Rotate"),
-                        false,
-                    ),
+                    Field::label(format!("{angle}°")),
                     button(crate::tr!("Перенести", "Move"), C::Game(A::Move(e.id))).wide(1.85),
                     button(crate::tr!("Убрать", "Remove"), C::Game(A::Remove(e.id))).wide(1.3),
                 ]
@@ -322,10 +318,7 @@ impl PaletteLayout {
             let angle = u16::from(s.effect_turns()) * 90;
             self.settings_row(
                 y,
-                vec![
-                    source.wide(2.25),
-                    button(format!("↻ {angle}° · R"), C::TurnProp),
-                ],
+                vec![source.wide(2.25), Field::label(format!("↻ {angle}° · R"))],
             );
         }
     }

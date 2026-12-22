@@ -34,8 +34,7 @@ pub fn shows_materials(tools: &ToolState) -> bool {
                 | Mode::LightRemove
                 | Mode::EffectRemove
                 | Mode::SpellRemove
-        )
-        || tools.tool() == ToolKind::Doors && tools.restore_opening)
+        ))
 }
 
 pub(super) struct Field {
@@ -132,11 +131,7 @@ fn object_fields(s: &Session, prop: Option<&Prop>, top: &mut Vec<Field>, bottom:
         let angle = u16::from(turns) * 90;
         top.push(Field::label(p.display_name()));
         bottom.push(Field::label(format!("{w} × {h} · {}", placement(p.placement))).wide(2.));
-        bottom.push(Field::label(format!("↻ {angle}°  R")).action(
-            Command::TurnProp,
-            crate::tr!("Повернуть предмет", "Rotate object"),
-            false,
-        ));
+        bottom.push(Field::label(format!("↻ {angle}° · R")));
     } else {
         top.push(Field::label(Mode::PropPlace.name()));
     }

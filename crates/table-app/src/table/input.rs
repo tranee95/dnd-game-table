@@ -6,15 +6,15 @@
 use super::*;
 
 use std::time::Duration;
-use table_core::scene::ObjectId;
+use table_core::session::Carry;
 use table_core::tools::Mode;
 
 #[derive(Default)]
 pub(super) struct ObjectClicks {
-    previous: Option<(ObjectId, Vec2, Duration, Mode)>,
+    previous: Option<(Carry, Vec2, Duration, Mode)>,
 }
 
-/// Two nearby presses on the same live prop switch to Select and keep the prop in hand.
+/// Two nearby presses on the same item switch to Select and keep it in hand.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pick_on_double_click(
     mouse: Res<ButtonInput<MouseButton>>,
@@ -44,7 +44,7 @@ pub(super) fn pick_on_double_click(
                 cursor.y,
                 table.session.scene.grid(),
             )?;
-            Some((table.session.scene.object_at(cell)?.id, cursor))
+            Some((table.session.selectable_at(cell)?, cursor))
         });
     if mouse.just_pressed(MouseButton::Right)
         || mouse.pressed(MouseButton::Middle)
@@ -77,7 +77,7 @@ pub(super) fn pick_on_double_click(
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    if clicks.previous.take().is_some() && table.session.pick_object(id) {
+    if clicks.previous.take().is_some() && table.session.pick(id) {
         menu.swallow_click();
     } else {
         clicks.previous = Some((id, cursor, now, mode));
@@ -95,8 +95,8 @@ pub(super) fn key_of(code: KeyCode) -> Option<Key> {
         KeyCode::KeyE => letter('E'),
         KeyCode::KeyL => letter('L'),
         KeyCode::KeyF => letter('F'),
-        KeyCode::KeyZ => letter('Z'),
         KeyCode::KeyR => letter('R'),
+        KeyCode::KeyZ => letter('Z'),
         KeyCode::KeyN => letter('N'),
         KeyCode::KeyG => letter('G'),
         KeyCode::KeyO => letter('O'),
@@ -117,6 +117,10 @@ pub(super) fn key_of(code: KeyCode) -> Option<Key> {
 pub(super) fn ctrl_active(keys: &ButtonInput<KeyCode>) -> bool {
     let control = [KeyCode::ControlLeft, KeyCode::ControlRight];
     keys.any_pressed(control) || keys.any_just_pressed(control)
+}
+
+pub(super) fn search_pressed(keys: &ButtonInput<KeyCode>) -> bool {
+    ctrl_active(keys) && keys.just_pressed(KeyCode::KeyF)
 }
 
 /// The keys of the GM window, each turned into the same [`Command`] the menu gives.
@@ -141,6 +145,29 @@ pub(super) fn handle_keys(
         commands.push(Command::Pan { dx, dy });
     }
     let ctrl = ctrl_active(&keys);
+    let editing_window = windows
+        .single()
+        .ok()
+        .filter(|w| w.focused && !menu.is_open());
+    let hovered = |window: &Window| {
+        window
+            .cursor_position()
+            .filter(|_| !panel.over_minimap(window) && !menu.blocks_mouse())
+            .and_then(|p| {
+                gm_map_view(window, &gm_view).cell_at(p.x, p.y, table.session.scene.grid())
+            })
+            .and_then(|cell| table.session.selectable_at(cell))
+    };
+    let delete = !ctrl && keys.just_pressed(KeyCode::Delete);
+    if delete && let Some(window) = editing_window {
+        commands.extend(
+            table
+                .session
+                .carrying
+                .or_else(|| hovered(window))
+                .map(Carry::remove_command),
+        );
+    }
     let page_up = keys.just_pressed(KeyCode::PageUp);
     let page_down = keys.just_pressed(KeyCode::PageDown);
     if !ctrl
@@ -170,7 +197,11 @@ pub(super) fn handle_keys(
         keys.get_just_pressed()
             .filter_map(|&code| key_of(code))
             .filter_map(|key| command_for_key(key, ctrl))
-            .map(|cmd| table.session.tools.quick_action(cmd)),
+            .filter_map(|cmd| match cmd {
+                Command::TurnProp if delete => None,
+                Command::TurnProp => table.session.rotation_command(hovered(editing_window?)),
+                _ => Some(table.session.tools.quick_action(cmd)),
+            }),
     );
     for (i, key) in [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3]
         .into_iter()
@@ -389,8 +420,7 @@ pub(super) fn select_at(table: &mut Table, props: &[Prop], cell: CellPos) {
     table.session.select_at(props, cell);
 }
 
-/// Shift and the right mouse button over the GM map remove the prop there at once; the
-/// right button alone opens the menu.
+/// Shift + right click removes one item using the same priority as Delete.
 pub(super) fn remove_props(
     menu: Res<gm_menu::GmMenu>,
     gm_view: Res<GmView>,
@@ -413,7 +443,14 @@ pub(super) fn remove_props(
     };
     let grid = table.session.scene.grid();
     if let Some(cell) = gm_map_view(window, &gm_view).cell_at(cursor.x, cursor.y, grid) {
-        apply(&mut table, None, Command::RemovePropAt(cell));
+        let Some(target) = table
+            .session
+            .carrying
+            .or_else(|| table.session.selectable_at(cell))
+        else {
+            return;
+        };
+        apply(&mut table, None, target.remove_command());
     }
 }
 

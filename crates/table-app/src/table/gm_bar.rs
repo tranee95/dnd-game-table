@@ -73,7 +73,7 @@ pub(super) struct GmBar {
 /// The ribbon's icons as pictures, made once at start.
 #[derive(Resource)]
 pub(super) struct Icons(
-    HashMap<Icon, Handle<Image>>,
+    pub(super) HashMap<Icon, Handle<Image>>,
     pub(super) Vec<(WallControl, Handle<Image>)>,
 );
 
@@ -663,7 +663,7 @@ pub(super) fn redraw_bar(
         rect(&mut commands, search, BUTTON, Z_BAR + 0.1);
         text(
             &mut commands,
-            crate::tr!("Поиск    Ctrl+K", "Search    Ctrl+K"),
+            crate::tr!("Поиск    Ctrl+F", "Search    Ctrl+F"),
             search.x + 12.,
             search.y + search.h / 2.,
             13.,

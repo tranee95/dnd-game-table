@@ -589,6 +589,11 @@ fn unified_shortcuts_zoom_and_delete_only_the_target_and_allow_undo() {
     assert_eq!(s.scene.effect_at(cell).unwrap().id, smoke);
     s.apply(None, Command::Undo);
     assert_eq!(s.scene, before);
+    s.apply(None, Command::ArmSelect);
+    press(&mut app, window, KeyCode::KeyR, "к");
+    let s = &mut app.world_mut().resource_mut::<Table>().session;
+    assert_eq!(s.scene.object_at(cell).unwrap().rotation, Rotation::R90);
+    assert_eq!(s.scene.effect_at(cell).unwrap().rotation, Rotation::R0);
     assert!(s.pick_object(picked));
     press(&mut app, window, KeyCode::Delete, "");
     let s = &app.world().resource::<Table>().session;

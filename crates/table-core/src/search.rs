@@ -184,6 +184,9 @@ pub fn matches(choices: &[Choice], query: &str) -> Vec<usize> {
         .filter_map(|(i, c)| {
             let title = fold(&c.title);
             let alias = match c.commands.as_slice() {
+                [Command::SetMode(Mode::StoneRail)] => {
+                    crate::tr!("Каменные перила", "Stone railings")
+                }
                 [Command::SetMode(mode)] if mode.tool() != ToolKind::Fog => mode.name(),
                 _ => "",
             };

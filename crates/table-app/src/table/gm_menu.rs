@@ -458,7 +458,7 @@ pub(super) fn handle_menu(
         }
         // What the select tool carries is put back by the right button.
         if table.session.carrying.is_some() {
-            table.session.carrying = None;
+            table.session.clear_selection();
             return;
         }
         open_cell_menu(&mut menu, &table, pack.as_deref(), window, &gm_view, cursor);

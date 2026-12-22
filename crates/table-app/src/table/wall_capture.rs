@@ -241,7 +241,11 @@ fn capture(
         857 => "room-icons",
         874 => "paved-preview",
         890 => "paved-corridor",
-        902.. if pending.is_empty() => {
+        901 => "railings",
+        911 => "openings",
+        921 => "prop-placement",
+        931 => "effect-selection",
+        943.. if pending.is_empty() => {
             if s.scene.at_floor(0).wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
@@ -301,6 +305,22 @@ fn paved_passage(frame: u32, table: &mut Table, script: &mut Capture, window: &W
         }
         879 => {
             s.wall_event(Release((9, 2)), None);
+        }
+        895 => s.apply(None, Command::SetMode(Mode::IronRail)),
+        905 => s.apply(None, Command::SetMode(Mode::Door)),
+        915 => s.apply(None, Command::ArmProp),
+        925 => {
+            let pos = table_core::grid::CellPos::new(9, 3);
+            if let Ok(id) = s
+                .scene
+                .add_effect(table_core::effects::EffectKind::Lamp, pos)
+            {
+                s.apply(
+                    None,
+                    Command::Game(table_core::game_tools::GameAction::Move(id)),
+                );
+                s.apply(None, Command::TurnProp);
+            }
         }
         _ => {}
     }

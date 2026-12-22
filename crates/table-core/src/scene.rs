@@ -1378,11 +1378,23 @@ impl Scene {
     /// # Errors
     /// [`SceneError::OutOfBounds`] when `to` is outside the scene; nothing moves then.
     pub fn move_effect(&mut self, id: EffectId, to: CellPos) -> Result<(), SceneError> {
+        self.move_effect_rotated(id, to, None)
+    }
+
+    pub(crate) fn move_effect_rotated(
+        &mut self,
+        id: EffectId,
+        to: CellPos,
+        rotation: Option<Rotation>,
+    ) -> Result<(), SceneError> {
         if !self.grid.contains(to) {
             return Err(SceneError::OutOfBounds(to));
         }
         if let Some(e) = self.effects.iter_mut().find(|e| e.id == id) {
             e.pos = to;
+            if let Some(r) = rotation {
+                e.rotation = r;
+            }
         }
         Ok(())
     }

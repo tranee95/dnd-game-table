@@ -146,6 +146,32 @@ fn floating_minimap_ignores_click_that_closed_scene_preview() {
 }
 
 #[test]
+fn unified_search_from_audio_dock_does_not_change_the_tool() {
+    let (mut app, gm, _directory) = dock_editor();
+    let dock = super::super::campaign_panel::layout(1280.0, 720.0, true, false);
+    click_rect(&mut app, gm, dock.audio);
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .audio_panel
+            .is_some()
+    );
+    let mode = app.world().resource::<Table>().session.tools.mode();
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::ControlLeft);
+    press(&mut app, gm, KeyCode::KeyF, "а");
+    assert!(app.world().resource::<gm_menu::GmMenu>().searching());
+    assert!(
+        app.world()
+            .resource::<library::Library>()
+            .audio_panel
+            .is_none()
+    );
+    assert_eq!(app.world().resource::<Table>().session.tools.mode(), mode);
+}
+
+#[test]
 fn audio_dock_allows_palette_clicks_and_yields_focus_to_palette_search() {
     let (mut app, gm, _directory) = dock_editor();
     let dock = super::super::campaign_panel::layout(1280.0, 720.0, true, false);

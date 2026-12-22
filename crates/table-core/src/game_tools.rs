@@ -19,7 +19,6 @@ impl From<&PlacedSpell> for CastKey {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GameAction {
     Pick(crate::scene::ObjectId),
-    TurnSelectionLeft,
     UndoPoint,
     FogHide(bool),
     AskFog(bool),
@@ -84,9 +83,6 @@ impl Session {
             A::Pick(id) => {
                 self.pick_object(id);
             }
-            A::TurnSelectionLeft => {
-                self.turn_carried(false);
-            }
             A::UndoPoint => {
                 if self.route_ends.pop().is_some() {
                     let len = self.route_ends.last().copied().unwrap_or_default();
@@ -117,27 +113,23 @@ impl Session {
                 }
             }
             A::MoveLight(id) => {
-                if self.scene.lights().iter().any(|l| l.id == id) {
-                    self.set_mode(Command::SetMode(Mode::Select));
-                    self.carrying = Some(Carry::Light(id));
-                }
+                self.pick(Carry::Light(id));
             }
             A::RemoveLight(id) => {
                 if self.scene.remove_light(id) && self.carrying == Some(Carry::Light(id)) {
-                    self.carrying = None;
+                    self.clear_selection();
                 }
             }
             A::Move(id) => {
-                if self.scene.effects().iter().any(|e| e.id == id) {
-                    self.set_mode(Command::SetMode(Mode::Select));
-                    self.carrying = Some(Carry::Effect(id));
-                }
+                self.pick(Carry::Effect(id));
             }
             A::Turn(id, clockwise) => {
                 self.scene.turn_effect(id, clockwise);
             }
             A::Remove(id) => {
-                self.scene.remove_effect(id);
+                if self.scene.remove_effect(id) && self.carrying == Some(Carry::Effect(id)) {
+                    self.clear_selection();
+                }
             }
             // Confirmations belong to the popup. Removal of a cast also handles other floors.
             A::Scroll(_) | A::Cancel | A::AskFog(_) | A::RemoveCast(_) => (),

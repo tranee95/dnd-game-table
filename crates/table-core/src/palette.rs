@@ -98,10 +98,8 @@ pub enum Picture {
     Prop(String),
     /// The picture an effect is drawn with.
     Effect(Look),
-    /// A closed door.
-    Door,
-    Gate,
-    Window,
+    /// The same glyph used by the opening mode.
+    Opening(crate::ribbon::Icon),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +161,31 @@ pub fn group_name(group: &str) -> String {
 
 fn gives_light(kind: EffectKind) -> bool {
     kind.light(CellPos::new(0, 0)).is_some()
+}
+
+pub(crate) fn openings(info: &MenuInfo) -> Vec<PaletteItem> {
+    let mut items = Vec::new();
+    for (door, key, name) in [
+        (Mode::Door, "door", crate::tr!("Дверь", "Door")),
+        (
+            Mode::SecretDoor,
+            "door:secret",
+            crate::tr!("Тайная дверь", "Secret door"),
+        ),
+        (Mode::Gate, "door:gate", crate::tr!("Ворота", "Gate")),
+        (Mode::Window, "door:window", crate::tr!("Окно", "Window")),
+    ] {
+        items.push(PaletteItem {
+            key: key.to_owned(),
+            name: name.to_owned(),
+            group: "door".to_owned(),
+            picture: Picture::Opening(crate::ribbon::mode_icon(door)),
+            cells: None,
+            commands: vec![Command::SetMode(door)],
+            active: info.tools.mode() == door && !info.tools.restore_opening,
+        });
+    }
+    items
 }
 
 /// The tiles of a tab across the pack. The current theme and look identify the active tile.
@@ -246,34 +269,7 @@ pub fn palette(
             }
             items
         }
-        Tab::Doors => {
-            let mut items = Vec::new();
-            for (door, key, name) in [
-                (Mode::Door, "door", crate::tr!("Дверь", "Door")),
-                (
-                    Mode::SecretDoor,
-                    "door:secret",
-                    crate::tr!("Тайная дверь", "Secret door"),
-                ),
-                (Mode::Gate, "door:gate", crate::tr!("Ворота", "Gate")),
-                (Mode::Window, "door:window", crate::tr!("Окно", "Window")),
-            ] {
-                items.push(PaletteItem {
-                    key: key.to_owned(),
-                    name: name.to_owned(),
-                    group: "door".to_owned(),
-                    picture: match door {
-                        Mode::Gate => Picture::Gate,
-                        Mode::Window => Picture::Window,
-                        _ => Picture::Door,
-                    },
-                    cells: None,
-                    commands: vec![Command::SetMode(door)],
-                    active: mode == door,
-                });
-            }
-            items
-        }
+        Tab::Doors => openings(info),
         Tab::Props => pack
             .props
             .iter()

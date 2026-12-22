@@ -225,18 +225,6 @@ pub fn stair_menu(
                 Command::ToggleStair(cell),
             ),
             item(
-                crate::tr!("Длина +5 фт", "Length +5 ft"),
-                Command::StairLength(cell, Some(true)),
-            ),
-            item(
-                crate::tr!("Длина −5 фт", "Length −5 ft"),
-                Command::StairLength(cell, Some(false)),
-            ),
-            item(
-                crate::tr!("Рассчитать прямой марш", "Calculate straight flight"),
-                Command::StairLength(cell, None),
-            ),
-            item(
                 crate::tr!("Удалить лестницу", "Remove stair"),
                 Command::RemoveStair(cell),
             ),
@@ -415,7 +403,10 @@ pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Ve
     let mut menu = vec![title(&name(scene, cell, thing, here))];
     match thing {
         Thing::Prop(id) => {
-            turns(&mut menu, |clockwise| Command::TurnObject(id, clockwise));
+            menu.push(item(
+                crate::tr!("Перенести", "Move"),
+                Command::Game(crate::game_tools::GameAction::Pick(id)),
+            ));
             menu.push(item(
                 crate::tr!("Убрать предмет", "Remove prop"),
                 Command::RemoveObject(id),
@@ -423,7 +414,6 @@ pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Ve
         }
         Thing::Effect(id) => {
             use crate::game_tools::GameAction as A;
-            turns(&mut menu, |clockwise| Command::Game(A::Turn(id, clockwise)));
             menu.push(item(
                 crate::tr!("Перенести", "Move"),
                 Command::Game(A::Move(id)),
@@ -552,19 +542,6 @@ fn ground_actions(menu: &mut Vec<MenuEntry>, scene: &Scene, cell: CellPos, here:
         menu.push(item(
             crate::tr!("Стереть клетку", "Erase cell"),
             Command::EraseCellAt(cell),
-        ));
-    }
-}
-
-/// Turning both ways, by the command for one way.
-fn turns(menu: &mut Vec<MenuEntry>, command: impl Fn(bool) -> Command) {
-    for (clockwise, way) in [
-        (true, crate::tr!("по часовой", "clockwise")),
-        (false, crate::tr!("против часовой", "counterclockwise")),
-    ] {
-        menu.push(item(
-            crate::tr_format!("Повернуть {way}", "Rotate {way}"),
-            command(clockwise),
         ));
     }
 }

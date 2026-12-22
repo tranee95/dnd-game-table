@@ -27,7 +27,7 @@ use super::gm_menu::{GmMenu, menu_info};
 use super::library::Library;
 use super::library_draw::make_minimap;
 use super::living::Art;
-use super::{DOOR_COLOR, GmView, Table, apply, editor_layout, gm_map_view, scene_theme, ui_font};
+use super::{GmView, Table, apply, editor_layout, gm_map_view, scene_theme, ui_font};
 use crate::textures::Pack;
 
 pub(super) const Z_PANEL: f32 = 14.5;
@@ -641,7 +641,8 @@ pub(super) fn handle_panel(
                     if dock_open
                         && matches!(
                             cmd,
-                            Command::ToggleArea(_)
+                            Command::RemoveObject(_)
+                                | Command::ToggleArea(_)
                                 | Command::Game(
                                     A::Turn(..)
                                         | A::Remove(_)
@@ -714,6 +715,7 @@ pub(super) fn picture_sprite(
     room: Vec2,
     pack: Option<&Pack>,
     art: Option<&Art>,
+    icons: Option<&super::gm_bar::Icons>,
 ) -> Option<Sprite> {
     let fitted = |w: f32, h: f32| {
         let scale = (room.x / w.max(1.0)).min(room.y / h.max(1.0));
@@ -749,18 +751,12 @@ pub(super) fn picture_sprite(
                 ..default()
             })
         }),
-        Picture::Door => Some(Sprite::from_color(
-            DOOR_COLOR,
-            Vec2::new(room.y * 0.35, room.y * 0.9),
-        )),
-        Picture::Gate => Some(Sprite::from_color(
-            super::draw::GATE_COLOR,
-            Vec2::new(room.y * 0.45, room.y * 0.9),
-        )),
-        Picture::Window => Some(Sprite::from_color(
-            super::draw::WINDOW_COLOR,
-            Vec2::new(room.x * 0.85, room.y * 0.22),
-        )),
+        Picture::Opening(icon) => Some(Sprite {
+            image: icons?.0.get(icon)?.clone(),
+            custom_size: Some(fitted(1., 1.) * 0.88),
+            color: Color::srgb(0.93, 0.91, 0.86),
+            ..default()
+        }),
     }
 }
 
@@ -1468,8 +1464,13 @@ pub(super) fn redraw_panel(
                     Z_PANEL + 0.1,
                 );
                 if let Some(item) = panel.visible_recent(&all).nth(i)
-                    && let Some(sprite) =
-                        picture_sprite(&item.picture, Vec2::new(r.w - 6.0, r.h - 6.0), pack, art)
+                    && let Some(sprite) = picture_sprite(
+                        &item.picture,
+                        Vec2::new(r.w - 6.0, r.h - 6.0),
+                        pack,
+                        art,
+                        icons.as_deref(),
+                    )
                 {
                     let at = to_world(r.x + r.w / 2.0, r.y + r.h / 2.0);
                     commands.spawn((
@@ -1530,7 +1531,7 @@ pub(super) fn redraw_panel(
                 Z_PANEL + 0.1,
             );
             let room = Vec2::new(r.w - 10.0, r.h - NAME_HEIGHT - 8.0);
-            if let Some(sprite) = picture_sprite(&item.picture, room, pack, art) {
+            if let Some(sprite) = picture_sprite(&item.picture, room, pack, art, icons.as_deref()) {
                 let center = to_world(r.x + r.w / 2.0, r.y + 4.0 + room.y / 2.0);
                 commands.spawn((
                     PanelPart,

@@ -327,9 +327,7 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
     if matches!(tools.tool(), ToolKind::Walls | ToolKind::Doors) {
         out.extend(construction_groups(tools));
     }
-    let modes = if tools.railing() {
-        &[Mode::WoodRail, Mode::IronRail, Mode::StoneRail][..]
-    } else if tools.tool() == ToolKind::Select {
+    let modes = if tools.railing() || matches!(tools.tool(), ToolKind::Select | ToolKind::Doors) {
         &[]
     } else {
         tools.tool().modes()
@@ -340,7 +338,7 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
             "",
             &format!("{}: {}", mode.name(), mode.hint()),
             Command::SetMode(mode),
-            tools.mode() == mode && !(tools.tool() == ToolKind::Doors && tools.restore_opening),
+            tools.mode() == mode,
         ));
     }
     if tools.tool() == ToolKind::Doors {
@@ -372,19 +370,6 @@ pub fn ribbon(info: &MenuInfo) -> Vec<RibbonButton> {
                 }
             },
             Command::SetBrush(size),
-            false,
-        ));
-    }
-    if tools.mode() == Mode::PropPlace {
-        out.push(button(
-            Face::Text(crate::tr_format!(
-                "Повернуть · {}°",
-                "Rotate · {}°",
-                info.prop_turn
-            )),
-            "R",
-            crate::tr!("Повернуть предмет · R", "Rotate prop · R"),
-            Command::TurnProp,
             false,
         ));
     }
@@ -824,6 +809,12 @@ mod tests {
                 _ => None,
             }));
         }
+        used.extend(crate::palette::openings(&info()).iter().filter_map(
+            |tile| match tile.picture {
+                crate::palette::Picture::Opening(icon) => Some(icon),
+                _ => None,
+            },
+        ));
         used.extend([Icon::Eye, Icon::EyeOff, Icon::Stack]);
         for icon in Icon::ALL {
             assert!(used.contains(&icon), "{icon:?}");

@@ -100,6 +100,7 @@ fn audit_fog_cancel() {
 #[test]
 fn audit_reopen_section_after_windows() {
     let (mut app, window) = editor();
+    app.world_mut().run_system_once(load_pack).unwrap();
     app.init_resource::<gm_bar::GmBar>().add_systems(
         Update,
         gm_bar::handle_bar
@@ -108,7 +109,7 @@ fn audit_reopen_section_after_windows() {
     );
     tool(&mut app, window, Command::SetToolKind(ToolKind::Walls));
     tool(&mut app, window, Command::SetToolKind(ToolKind::Doors));
-    tool(&mut app, window, Command::SetMode(Mode::Window));
+    press(&mut app, window, KeyCode::Digit4, "4");
     assert_eq!(
         app.world().resource::<Table>().session.tools.mode(),
         Mode::Window

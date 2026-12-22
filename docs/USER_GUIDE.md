@@ -55,6 +55,8 @@
 
 В инструменте **Свет** кнопка «Сцена» показывает общее освещение. Щелчок по ней или клавиша `N` переключает уровень.
 
+**Поиск.** Нажмите `Ctrl+F`, чтобы найти инструмент или элемент палитры. Поле слева фильтрует только текущую палитру.
+
 **Палитра.** Вкладки содержат местность, стены, двери, предметы, эффекты и источники света. Ищите по названию, используйте фильтры вкладки и возвращайтесь к недавно выбранным плиткам. Правая кнопка на плитке переключает отметку **Избранное**. Цифровые клавиши `1`–`9` выбирают первые видимые плитки. В режимах кисти её размер изменяют ползунком, клавишами `[` и `]` или `Alt` с колесом над картой.
 
 #### Как соединить башню с пещерой
@@ -62,8 +64,10 @@
 1. Нажмите `W` и выберите **Комната → Круг**. Для каменной башни выберите **Строение** и материал стены. Оставьте **Создать пол** включённым. Нажмите левую кнопку в центре и тяните к краю. Размер виден во время движения. Удерживайте `Shift`, чтобы сдвинуть круг без изменения радиуса. Отпустите кнопку мыши для постройки. Пока доступен знак **+** в центре неизменённого круга, его можно потянуть для переноса.
 2. Рядом выберите **Пещера**. По умолчанию у неё тип **Природное**. Настройте неровность и растяните область от угла до угла. Для грота с ровным контуром можно выбрать другую форму и включить **Природное**. Если строите только стены без пола, автоматическая крыша не появится.
 3. Выберите **Коридор**, задайте ширину от 1 до 5 клеток и щёлкните внутри башни. Добавьте точки поворота, затем щёлкните внутри пещеры. Нажмите `Esc`, чтобы закончить. Для обходного пути можно проложить ещё один коридор.
-4. Нажмите `O`, выберите дверь и наведите её на дугу. В режиме **Авто** редактор подбирает направление и показывает, какие соседние клетки изменятся. При необходимости выберите **По горизонтали** или **По вертикали**. Воротам нужны две соседние клетки и свободные подходы. Нажмите `D` над любой створкой, чтобы переключить обе. Закрытая тайная дверь выглядит для игроков как стена. Окно пропускает свет и перекрывает движение.
+4. Нажмите `O`, выберите дверь в левой палитре и наведите её на дугу. В режиме **Авто** редактор подбирает направление и показывает, какие соседние клетки изменятся. При необходимости выберите **По горизонтали** или **По вертикали**. Воротам нужны две соседние клетки и свободные подходы. Нажмите `D` над любой створкой, чтобы переключить обе. Закрытая тайная дверь выглядит для игроков как стена. Окно пропускает свет и перекрывает движение.
 5. Для удаления двери выберите **Снять проём** и щёлкните по ней. Если после установки меняли соседние клетки, проверьте подсказку о конфликте. Для прохода без двери используйте **Пролом** в меню стены.
+
+**Перила.** Откройте группу **Перила** и выберите материал в левой палитре.
 
 **Другие формы.** Прямоугольник и эллипс растягивайте от угла до угла. Для правильного многоугольника выберите число сторон и тяните от центра к вершине. В режиме **По точкам** отмечайте вершины по порядку, затем щёлкните первую. Правая кнопка убирает последнюю точку. Эти формы доступны и для местности. Флажок **Скруглять углы** включён по умолчанию и меняет рисунок углов, сохраняя игровые клетки.
 
@@ -73,7 +77,11 @@
 
 **Предпросмотр и отмена.** Черновик виден только мастеру. При конфликте с предметом, лестницей или существующим проёмом измените границы по подсказке. `Esc` отменяет черновик, а в режиме линии или коридора завершает цепочку. Уже построенные участки отменяются через `Ctrl+Z`. Чтобы сменить покрытие со стороны верхнего этажа, щёлкните правой кнопкой по видимой крыше и выберите материал. Для природных укрытий доступны **Скала**, **Земля** и **Трава**.
 
-**Мебель и растительность.** Выберите предмет в палитре, проверьте предварительный вид и щёлкните клетку назначения. `R` или колесо меняют поворот при установке и переносе. Дважды щёлкните существующий объект, чтобы поднять его, затем укажите место. `Esc` отменяет перенос. `Shift` + правая кнопка удаляет предмет под курсором. В режиме **Подлесок** кнопка плотности переключает четыре уровня. Растения могут перекрываться. Мосты и некоторые суда позволяют маршруту проходить над водой.
+**Предметы, эффекты и источники света.** Щёлкните объект в режиме **Выбор** или дважды щёлкните его на карте. Укажите новое место щелчком. `R` поворачивает предпросмотр на 90° по часовой стрелке, колесо меняет масштаб карты, `Esc` отменяет перенос. Если перенос или установка не начаты, `R` поворачивает объект под курсором. У старых точечных источников света нет направления.
+
+`Delete` удаляет выбранный объект. Без выбора удаляется один объект под курсором в том же порядке, что при выборе мышью. Сначала предмет, затем эффект или источник света. Для выбора конкретного объекта из стопки откройте контекстное меню клетки. `Ctrl+Z` отменяет удаление.
+
+**Растительность.** В режиме **Подлесок** кнопка плотности переключает четыре уровня. Растения могут перекрываться. Мосты и некоторые суда позволяют маршруту проходить над водой.
 
 ### Ведение игры
 
@@ -167,6 +175,8 @@ Pick a tool on the ribbon, then choose its mode. The left panel contains tool se
 
 In the **Light** tool, the Scene button shows the current ambient light level. Click it or press `N` to cycle levels.
 
+**Search.** Press `Ctrl+F` to find a tool or a palette item. The search field on the left filters the current palette.
+
 **Palette.** Tabs hold terrain, walls, doors, props, effects and light sources. Search by name, narrow the list with filters and revisit recent items. Right-click a tile to toggle its favorite flag. `1`–`9` pick the first visible palette tiles. In brush modes, use the slider, `[` and `]`, or `Alt` + wheel to change brush size.
 
 #### Connect a tower to a cave
@@ -174,8 +184,8 @@ In the **Light** tool, the Scene button shows the current ambient light level. C
 1. Press `W` and choose **Room → Circle**. Select **Building**, pick a stone wall and leave **Add floor** checked. Hold the left mouse button at the center and drag to the rim. Watch the size as you drag. Hold `Shift` to move the circle without changing its radius. Release the mouse button to build. While the **+** handle remains visible on an unmodified circle, drag it to reposition the circle.
 2. Choose **Cave** nearby. It defaults to **Natural**. Set the roughness and drag between opposite corners. For a regular outline, choose another shape and select **Natural**. Walls built without a floor do not generate a roof.
 3. Select **Corridor**, choose a width of 1 to 5 cells and click inside the tower. Click at each bend and end inside the cave. Press `Esc` to finish. Add a second corridor for an alternate route.
-4. Press `O`, choose a door and hover over the curved wall. **Auto** chooses the axis and previews adjustments to nearby cells. Switch to **Horizontal** or **Vertical** to set the axis yourself. Gates need two neighboring cells with clear approaches. Press `D` over either leaf to toggle both. A closed secret door looks like a wall to players. A window lets light through and blocks movement.
-5. To remove a door, choose **Restore wall** and click it. If you have edited adjacent cells since placing it, check for a conflict message. For an open passage, choose **Breach** in the wall menu.
+4. Press `O`, choose a door in the left palette and hover over the curved wall. **Auto** chooses the axis and previews adjustments to nearby cells. Switch to **Horizontal** or **Vertical** to set the axis yourself. Gates need two neighboring cells with clear approaches. Press `D` over either leaf to toggle both. A closed secret door looks like a wall to players. A window lets light through and blocks movement.
+5. To remove a door, choose **Remove opening** and click it. If you have edited adjacent cells since placing it, check for a conflict message. For an open passage, choose **Breach** in the wall menu.
 
 **Other shapes.** Drag between opposite corners for rectangles and ellipses. For a regular polygon, choose the number of sides and drag from the center to a vertex. With **By points**, click the vertices in order and click the first one again to close the outline. Right-click to undo the last point. Terrain supports these shapes too. **Round corners** is on by default. It changes how corners look while keeping the same gameplay cells.
 
@@ -185,7 +195,13 @@ In the **Light** tool, the Scene button shows the current ambient light level. C
 
 **Preview and undo.** Only the GM sees the draft. If a prop, stair or opening conflicts with the plan, use the hint to adjust its outline. `Esc` cancels a draft or ends a line or corridor chain. Undo completed sections with `Ctrl+Z`. To change a roof finish, right-click the visible roof from the floor above and choose a material. Natural finishes include **Rock**, **Earth** and **Grass**.
 
-**Props and vegetation.** Select a prop, check the placement preview and click its destination. Press `R` or scroll to rotate a prop during placement or a move. Double-click an existing object to pick it up, then click where it should go. `Esc` cancels a carried object. `Shift` + right-click removes the prop under the cursor. The Undergrowth density button cycles four levels, and vegetation can overlap. Bridges and some boats let routes cross water.
+**Railings.** Open the Railings group and choose a finish in the left palette.
+
+**Objects, effects and lights.** Click an item in Select mode or double-click it on the map. Click its destination to place it. Press `R` to turn the preview 90° clockwise, scroll to zoom the map or press `Esc` to cancel a move. Outside placement and movement, `R` rotates the item under the cursor. Legacy point lights have no direction.
+
+Press `Delete` to remove the selected item. Without a selection this removes one item under the cursor in the same order as Select, starting with a prop, then an effect or a light. To target a specific item in a stack, use the cell menu. Press `Ctrl+Z` to undo removal.
+
+**Vegetation.** The Undergrowth density button cycles four levels, and vegetation can overlap. Bridges and some boats let routes cross water.
 
 ### Run a session
 

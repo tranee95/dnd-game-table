@@ -163,14 +163,10 @@ pub(super) fn show_pointer(
         } else if let (Some(look), Some(c)) = (state.look.as_mut(), cell)
             && let Some(Placing::Prop | Placing::Effect(_)) = table.session.placing
         {
-            let how = if table.session.placing == Some(Placing::Prop) {
-                crate::tr!(
-                    "Колесо или R — повернуть · ПКМ — отмена",
-                    "Wheel or R to rotate · Right click to cancel"
-                )
-            } else {
-                crate::tr!("ПКМ — отмена", "Right click to cancel")
-            };
+            let how = crate::tr!(
+                "R — поворот · колесо — масштаб · ПКМ — отмена",
+                "R to rotate · Scroll to zoom · Right click to cancel"
+            );
             look.tag = crate::tr_format!(
                 "{} · клетка {}\n{how}",
                 "{} · cell {}\n{how}",

@@ -225,8 +225,7 @@ pub(super) fn input(
         && opened
         && window.focused
         && !screen.is_changed()
-        && super::input::ctrl_active(&shortcuts)
-        && shortcuts.just_pressed(KeyCode::KeyK)
+        && super::input::search_pressed(&shortcuts)
         && library.dialog.is_none()
         && !library
             .audio_panel

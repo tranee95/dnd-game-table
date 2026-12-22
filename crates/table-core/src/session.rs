@@ -23,6 +23,18 @@ pub enum Carry {
     Light(crate::scene::LightId),
 }
 
+impl Carry {
+    #[must_use]
+    pub fn remove_command(self) -> Command {
+        use crate::game_tools::GameAction as A;
+        match self {
+            Self::Object(id) => Command::RemoveObject(id),
+            Self::Effect(id) => Command::Game(A::Remove(id)),
+            Self::Light(id) => Command::Game(A::RemoveLight(id)),
+        }
+    }
+}
+
 /// A drawing tool and the material and texture it draws with.
 type Stroke = (Tool, (Paint, u8));
 
@@ -589,7 +601,7 @@ impl Session {
     pub fn set_mode(&mut self, command: Command) {
         self.cancel_wall_gesture();
         // Whatever the select tool carried is dropped where it stood.
-        self.carrying = None;
+        self.clear_selection();
         let before = self.tools.mode();
         match command {
             Command::SetToolKind(tool) => self.tools.set_tool(tool),
@@ -1620,7 +1632,9 @@ impl Session {
                         &mut self.tools.effect_turns
                     };
                     *turns = (*turns + 1) % 4;
-                } else if !self.turn_carried(true) {
+                } else if self.carrying.is_some() {
+                    self.turn_carried(true);
+                } else if self.placing == Some(Placing::Prop) {
                     self.rotation = self.rotation.clockwise();
                 }
             }
@@ -1697,6 +1711,9 @@ impl Session {
             }
             Command::RemoveObject(id) => {
                 self.scene.remove_object(id);
+                if self.carrying == Some(Carry::Object(id)) {
+                    self.clear_selection();
+                }
             }
             Command::RemovePropAt(cell) => {
                 if let Some(id) = self.scene.object_at(cell).map(|o| o.id) {
@@ -1795,24 +1812,70 @@ impl Session {
         }
     }
 
+    /// The same topmost movable item for selection, double-click, R and Delete.
+    #[must_use]
+    pub fn selectable_at(&self, cell: CellPos) -> Option<Carry> {
+        self.scene
+            .object_at(cell)
+            .map(|o| Carry::Object(o.id))
+            .or_else(|| self.scene.effect_at(cell).map(|e| Carry::Effect(e.id)))
+            .or_else(|| self.scene.light_at(cell).map(|l| Carry::Light(l.id)))
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.carrying = None;
+        self.carried_rotation = None;
+    }
+
+    pub fn pick(&mut self, target: Carry) -> bool {
+        let valid = match target {
+            Carry::Effect(id) => self.scene.effects().iter().any(|e| e.id == id),
+            Carry::Light(id) => self.scene.lights().iter().any(|l| l.id == id),
+            Carry::Object(id) => self.scene.objects().iter().any(|o| o.id == id),
+        };
+        if valid && self.carrying != Some(target) {
+            self.set_mode(Command::SetMode(Mode::Select));
+            self.carrying = Some(target);
+        }
+        valid
+    }
+
+    #[must_use]
+    pub fn effect_preview(&self) -> Option<(EffectKind, u8)> {
+        if let Some(Carry::Effect(id)) = self.carrying {
+            let e = self.scene.effects().iter().find(|e| e.id == id)?;
+            return Some((
+                e.kind,
+                self.carried_rotation.unwrap_or(e.rotation).quarter_turns(),
+            ));
+        }
+        match self.placing {
+            Some(Placing::Effect(kind)) => Some((kind, self.effect_turns())),
+            _ => None,
+        }
+    }
+
+    /// Preview rotation never changes a different object or a future prop selection.
+    #[must_use]
+    pub fn rotation_command(&self, hovered: Option<Carry>) -> Option<Command> {
+        if self.carrying.is_some()
+            || matches!(
+                self.placing,
+                Some(Placing::Prop | Placing::Effect(_) | Placing::Spell(_))
+            )
+        {
+            return Some(Command::TurnProp);
+        }
+        match hovered? {
+            Carry::Object(id) => Some(Command::TurnObject(id, true)),
+            Carry::Effect(id) => Some(Command::Game(crate::game_tools::GameAction::Turn(id, true))),
+            Carry::Light(_) => None,
+        }
+    }
+
     /// Picks an existing prop by id and switches to Select.
     pub fn pick_object(&mut self, id: ObjectId) -> bool {
-        if self.carrying == Some(Carry::Object(id)) {
-            return self.carried_object().is_some();
-        }
-        let Some(rotation) = self
-            .scene
-            .objects()
-            .iter()
-            .find(|object| object.id == id)
-            .map(|object| object.rotation)
-        else {
-            return false;
-        };
-        self.set_mode(Command::SetMode(Mode::Select));
-        self.carrying = Some(Carry::Object(id));
-        self.carried_rotation = Some(rotation);
-        true
+        self.pick(Carry::Object(id))
     }
 
     #[must_use]
@@ -1833,10 +1896,18 @@ impl Session {
 
     /// Rotates the carried preview. The scene changes only when the object is placed.
     pub fn turn_carried(&mut self, clockwise: bool) -> bool {
-        let Some(object) = self.carried_object() else {
+        let rotation = match self.carrying {
+            Some(Carry::Effect(id)) => self
+                .scene
+                .effects()
+                .iter()
+                .find(|e| e.id == id)
+                .map(|e| e.rotation),
+            _ => self.carried_object().map(|object| object.rotation),
+        };
+        let Some(rotation) = self.carried_rotation.or(rotation) else {
             return false;
         };
-        let rotation = self.carried_rotation.unwrap_or(object.rotation);
         self.carried_rotation = Some(if clockwise {
             rotation.clockwise()
         } else {
@@ -1867,19 +1938,18 @@ impl Session {
                 self.carrying = None;
             }
             Some(Carry::Effect(id)) => {
-                // The cell came from the map, so it is inside the scene.
-                let _ = self.scene.move_effect(id, cell);
-                self.carrying = None;
+                if self
+                    .scene
+                    .move_effect_rotated(id, cell, self.carried_rotation)
+                    .is_ok()
+                {
+                    self.carrying = None;
+                    self.carried_rotation = None;
+                }
             }
             None => {
-                if let Some(id) = self.scene.object_at(cell).map(|o| o.id) {
-                    self.pick_object(id);
-                } else {
-                    self.carrying = self
-                        .scene
-                        .effect_at(cell)
-                        .map(|e| Carry::Effect(e.id))
-                        .or_else(|| self.scene.light_at(cell).map(|l| Carry::Light(l.id)));
+                if let Some(target) = self.selectable_at(cell) {
+                    self.pick(target);
                 }
             }
         }

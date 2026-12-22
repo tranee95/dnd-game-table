@@ -202,14 +202,9 @@ pub(super) fn left_button(table: &Table, pack: Option<&Pack>) -> String {
             }
             _ => mode.name().to_lowercase(),
         },
-        ModeAction::Select if table.session.carried_object().is_some() => crate::tr!(
-            "ставит объект · R/колесо — поворот · Esc — отмена",
-            "Place object · R/wheel to rotate · Esc to cancel"
-        )
-        .to_owned(),
         ModeAction::Select if table.session.carrying.is_some() => crate::tr!(
-            "ставит взятое в клетку (Esc — оставить)",
-            "Place in cell (Esc to cancel)"
+            "поставить · Delete — удалить · Esc — отмена",
+            "Place · Delete to remove · Esc to cancel"
         )
         .to_owned(),
         ModeAction::CastSpell => table

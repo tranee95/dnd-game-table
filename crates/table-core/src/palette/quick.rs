@@ -179,50 +179,41 @@ impl PaletteLayout {
         let step = self.tabs[0].h;
         let scene = &s.scene;
         if let Some(carry) = s.carrying {
-            let cancel = button(
-                crate::tr!("Отмена · Esc", "Cancel · Esc"),
-                C::SetMode(Mode::Select),
-            );
-            if let Some(obj) = s.carried_object_at(CellPos::new(0, 0)) {
-                let (w, h) = obj.footprint();
-                let angle = u16::from(obj.rotation.quarter_turns()) * 90;
-                self.settings_row(
-                    y,
-                    vec![Field::label(format!(
-                        "{} · {w} × {h} · {angle}°",
-                        prop_name(&obj.prop)
-                    ))],
-                );
-                self.settings_row(
-                    y + step,
-                    vec![
-                        button(crate::tr!("Влево", "Left"), C::Game(A::TurnSelectionLeft)),
-                        button(crate::tr!("Вправо", "Right"), C::TurnProp),
-                        cancel,
-                    ],
-                );
-            } else if let Carry::Light(id) = carry {
-                self.settings_row(
-                    y,
-                    vec![Field::label(crate::game_tools::light_name(id)), cancel],
-                );
-            } else if let Carry::Effect(id) = carry
-                && let Some(e) = scene.effects().iter().find(|e| e.id == id)
-            {
-                self.settings_row(
-                    y,
-                    vec![
-                        Field::label(format!("{} · {}", e.kind.name(), cell_name(e.pos))),
-                        cancel,
-                    ],
-                );
+            let name = match carry {
+                Carry::Object(_) => s.carried_object_at(CellPos::new(0, 0)).map(|obj| {
+                    let (w, h) = obj.footprint();
+                    let angle = u16::from(obj.rotation.quarter_turns()) * 90;
+                    format!("{} · {w} × {h} · {angle}°", prop_name(&obj.prop))
+                }),
+                Carry::Effect(_) => s
+                    .effect_preview()
+                    .map(|(kind, turns)| format!("{} · {}°", kind.name(), u16::from(turns) * 90)),
+                Carry::Light(id) => Some(crate::game_tools::light_name(id)),
+            };
+            if let Some(name) = name {
+                self.settings_row(y, vec![Field::label(name)]);
             }
+            let hint = if matches!(carry, Carry::Light(_)) {
+                crate::tr!("Щелчок — поставить", "Click to place")
+            } else {
+                crate::tr!(
+                    "Щелчок — поставить · R — повернуть",
+                    "Click to place · R to rotate"
+                )
+            };
+            self.settings_row(y + step, vec![Field::label(hint)]);
             self.settings_row(
                 y + step * 2.,
-                vec![Field::label(crate::tr!(
-                    "Укажите новое место на карте",
-                    "Click a new location on the map"
-                ))],
+                vec![
+                    button(
+                        crate::tr!("Удалить · Del", "Remove · Del"),
+                        carry.remove_command(),
+                    ),
+                    button(
+                        crate::tr!("Отмена · Esc", "Cancel · Esc"),
+                        C::SetMode(Mode::Select),
+                    ),
+                ],
             );
             return;
         }

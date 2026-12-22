@@ -30,7 +30,7 @@ impl Search {
     }
     fn show(&self, window: &Window) -> OpenMenu {
         let title = match self.scope {
-            Scope::Tools => crate::tr!("Поиск · Ctrl+K", "Search · Ctrl+K"),
+            Scope::Tools => crate::tr!("Поиск · Ctrl+F", "Search · Ctrl+F"),
             Scope::Floor => crate::tr!("Заметки этажа · Tab ⇄", "Floor notes · Tab ⇄"),
             Scope::Scene => crate::tr!("Заметки сцены · Tab ⇄", "Scene notes · Tab ⇄"),
         };
@@ -127,7 +127,7 @@ impl GmMenu {
         let left = mouse.just_pressed(MouseButton::Left);
         let click = window.cursor_position().filter(|_| left);
         if window.focused
-            && ((super::super::input::ctrl_active(keys) && keys.just_pressed(KeyCode::KeyK))
+            && (super::super::input::search_pressed(keys)
                 || click.is_some_and(|c| {
                     table_core::layout::palette_search(window.width())
                         .is_some_and(|r| r.contains(c.x, c.y))
