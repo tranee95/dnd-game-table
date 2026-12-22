@@ -164,8 +164,8 @@ pub(super) fn show_pointer(
             && let Some(Placing::Prop | Placing::Effect(_)) = table.session.placing
         {
             let how = crate::tr!(
-                "R — поворот · колесо — масштаб · ПКМ — отмена",
-                "R to rotate · Scroll to zoom · Right click to cancel"
+                "R — поворот · колесо — масштаб · Esc — отмена",
+                "R to rotate · Scroll to zoom · Esc to cancel"
             );
             look.tag = crate::tr_format!(
                 "{} · клетка {}\n{how}",

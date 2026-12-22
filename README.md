@@ -59,7 +59,9 @@ Install a Vulkan-capable graphics driver and run the Windows x64 setup. Connect 
 | `G` | Переключить сетку на карте мастера | Toggle the GM map grid |
 | `[` / `]`, `Alt` + колесо | Уменьшить / увеличить размер активной кисти | Change the active brush size |
 | `D` | Открыть / закрыть дверь или ворота под курсором | Toggle the door or gate under the cursor |
-| `R` | Повернуть объект при переносе или установке | Rotate the object being carried or placed |
+| `Ctrl+F` | Поиск инструментов и элементов палитры | Search tools and palette items |
+| `R` | Повернуть предпросмотр или объект под курсором на 90° | Rotate the preview or hovered item by 90° |
+| `Delete` | Удалить выбранное или один видимый объект под курсором | Remove the selection or one visible item under the cursor |
 | `N` | Сменить уличное освещение | Cycle ambient outdoor lighting |
 | `1`–`9` | Выбрать видимую плитку палитры | Pick a visible palette item |
 | `1`–`3` | С инструментом **Туман войны** переключить первые именованные области тумана, если они есть в сцене | Toggle the first named fog areas, when present, with the Fog of war tool |
@@ -74,9 +76,9 @@ Install a Vulkan-capable graphics driver and run the Windows x64 setup. Connect 
 | Левая кнопка / Left click | Открыть карточку сцены или использовать активный инструмент. Инструмент **Туман войны** открывает клетки / Open a scene tile or use the active tool. With the Fog of war tool, reveal cells |
 | `Shift` + левая / Left click | В режимах тумана скрывает клетки / Hide cells in fog modes |
 | Правая кнопка / Right click | Меню клетки. На плитке палитры переключает избранное / Cell menu. On a palette tile, toggle favorite |
-| `Shift` + правая / Right click | Удалить предмет под курсором / Remove the prop under the cursor |
+| `Shift` + правая / Right click | Удалить выбранное или один видимый объект под курсором / Remove the selection or one visible item under the cursor |
 | Двойной щелчок / Double-click | Выбрать объект на карте для переноса / Pick up an object on the map |
-| Колесо / Wheel | Масштаб карты мастера, прокрутка палитры или поворот объекта при переносе / Zoom the GM map, scroll the palette or rotate a carried object |
+| Колесо / Wheel | Масштаб карты мастера или прокрутка палитры / Zoom the GM map or scroll the palette |
 | Средняя кнопка или `Alt` + левая / Middle drag or `Alt` + left drag | Перетащить карту мастера. В режиме **Рука** достаточно левой кнопки / Pan the GM map. Hand mode uses left drag |
 | Левая / правая на мини-карте / Minimap left / right drag | Передвинуть вид стола / вид мастера / Move the table view / GM view |
 | Левая на подписи рамки / Left-drag the frame label | Передвинуть вид стола с карты мастера / Move the table view from the GM map |

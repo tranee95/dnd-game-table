@@ -1814,12 +1814,22 @@ impl Session {
 
     /// The same topmost movable item for selection, double-click, R and Delete.
     #[must_use]
-    pub fn selectable_at(&self, cell: CellPos) -> Option<Carry> {
-        self.scene
-            .object_at(cell)
-            .map(|o| Carry::Object(o.id))
-            .or_else(|| self.scene.effect_at(cell).map(|e| Carry::Effect(e.id)))
-            .or_else(|| self.scene.light_at(cell).map(|l| Carry::Light(l.id)))
+    pub fn selectable_at(&self, cell: CellPos, layers: crate::layers::Layers) -> Option<Carry> {
+        use crate::layers::Layer;
+        if layers.shows(Layer::Props)
+            && let Some(o) = self.scene.object_at(cell)
+        {
+            return Some(Carry::Object(o.id));
+        }
+        if layers.shows(Layer::Effects)
+            && let Some(e) = self.scene.effect_at(cell)
+        {
+            return Some(Carry::Effect(e.id));
+        }
+        if layers.shows(Layer::Light) {
+            return self.scene.light_at(cell).map(|l| Carry::Light(l.id));
+        }
+        None
     }
 
     pub fn clear_selection(&mut self) {
@@ -1918,6 +1928,15 @@ impl Session {
 
     /// The select tool's click: picks up what stands in the cell, or puts down what it carries.
     pub fn select_at(&mut self, props: &[Prop], cell: CellPos) {
+        self.select_visible_at(props, cell, crate::layers::Layers::default());
+    }
+
+    pub fn select_visible_at(
+        &mut self,
+        props: &[Prop],
+        cell: CellPos,
+        layers: crate::layers::Layers,
+    ) {
         match self.carrying {
             Some(Carry::Object(id)) => {
                 if let Some(preview) = self.carried_object_at(cell) {
@@ -1948,7 +1967,7 @@ impl Session {
                 }
             }
             None => {
-                if let Some(target) = self.selectable_at(cell) {
+                if let Some(target) = self.selectable_at(cell, layers) {
                     self.pick(target);
                 }
             }

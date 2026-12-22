@@ -19,7 +19,7 @@ use table_core::layers::Layers;
 use table_core::layout::{EditorLayout, cell_name};
 use table_core::light::LightLevel;
 use table_core::outline::{OUTLINE_ALPHA, OUTLINE_RGB};
-use table_core::pack::{Prop, tile_offset};
+use table_core::pack::tile_offset;
 use table_core::particles::{effect_clock, flow_offset};
 use table_core::render::{Palette, View, cell_colors};
 use table_core::scene::{CellKind, MapObject, Rotation, Scene, ThemeId};

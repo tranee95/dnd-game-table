@@ -12,6 +12,27 @@ use table_core::tools::Mode;
 #[derive(Default)]
 pub(super) struct ObjectClicks {
     previous: Option<(Carry, Vec2, Duration, Mode)>,
+    pending: Option<PendingPlacement>,
+}
+
+/// Only placements on an occupied cell need to wait for a possible second click.
+/// Never send the provisional item to the players or put it into undo history.
+struct PendingPlacement {
+    command: Command,
+    scene: table_core::scene::Scene,
+    prop: usize,
+    placing: Placing,
+}
+
+impl PendingPlacement {
+    fn commit(self, table: &mut Table, pack: Option<&Pack>) {
+        let s = &mut table.session;
+        if s.scene == self.scene && s.placing == Some(self.placing) && s.prop == self.prop {
+            s.begin_edit();
+            apply(table, pack, self.command);
+            table.session.finish_edit();
+        }
+    }
 }
 
 /// Two nearby presses on the same item switch to Select and keep it in hand.
@@ -25,6 +46,7 @@ pub(super) fn pick_on_double_click(
     mut menu: ResMut<gm_menu::GmMenu>,
     mut table: ResMut<Table>,
     mut clicks: Local<ObjectClicks>,
+    pack: Option<Res<Pack>>,
 ) {
     const INTERVAL: Duration = Duration::from_millis(450);
     const DISTANCE_SQUARED: f32 = 36.0;
@@ -44,9 +66,14 @@ pub(super) fn pick_on_double_click(
                 cursor.y,
                 table.session.scene.grid(),
             )?;
-            Some((table.session.selectable_at(cell)?, cursor))
+            Some((
+                table.session.selectable_at(cell, gm_view.layers)?,
+                cursor,
+                cell,
+            ))
         });
-    if mouse.just_pressed(MouseButton::Right)
+    let left = mouse.just_pressed(MouseButton::Left);
+    let blocked = mouse.just_pressed(MouseButton::Right)
         || mouse.pressed(MouseButton::Middle)
         || keys.any_pressed([
             KeyCode::AltLeft,
@@ -54,34 +81,62 @@ pub(super) fn pick_on_double_click(
             KeyCode::ShiftLeft,
             KeyCode::ShiftRight,
         ])
-        || menu.blocks_mouse()
-    {
+        || menu.blocks_mouse();
+    if let Some((previous, location, time, tool)) = clicks.previous {
+        let nearby = target.is_some_and(|(id, cursor, _)| {
+            id == previous && cursor.distance_squared(location) <= DISTANCE_SQUARED
+        });
+        let within = now.saturating_sub(time) <= INTERVAL;
+        if tool == mode
+            && nearby
+            && within
+            && !menu.is_open()
+            && !mouse.just_pressed(MouseButton::Right)
+        {
+            if !left {
+                return;
+            }
+            if !blocked && table.session.pick(previous) {
+                *clicks = default();
+                menu.swallow_click();
+                return;
+            }
+        }
         clicks.previous = None;
+        if let Some(pending) = clicks.pending.take()
+            && !keys.just_pressed(KeyCode::Escape)
+            && !mouse.just_pressed(MouseButton::Right)
+            && windows.single().is_ok_and(|w| w.focused)
+        {
+            pending.commit(&mut table, pack.as_deref());
+            if left {
+                // A fast click on a different cell starts a separate undo step.
+                table.session.begin_edit();
+            }
+        }
+    }
+    if blocked || !left {
         return;
     }
-    let Some((id, cursor)) = target else {
-        clicks.previous = None;
+    let Some((id, cursor, cell)) = target else {
         return;
     };
-    if clicks
-        .previous
-        .is_some_and(|(previous, location, time, tool)| {
-            previous != id
-                || tool != mode
-                || now.saturating_sub(time) > INTERVAL
-                || cursor.distance_squared(location) > DISTANCE_SQUARED
-        })
-    {
-        clicks.previous = None;
-    }
-    if !mouse.just_pressed(MouseButton::Left) {
+    clicks.previous = Some((id, cursor, now, mode));
+    let Some(placing) = table.session.placing else {
         return;
-    }
-    if clicks.previous.take().is_some() && table.session.pick(id) {
-        menu.swallow_click();
-    } else {
-        clicks.previous = Some((id, cursor, now, mode));
-    }
+    };
+    let command = match placing {
+        Placing::Prop => Command::PlacePropAt(cell),
+        Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
+        _ => return,
+    };
+    clicks.pending = Some(PendingPlacement {
+        command,
+        scene: table.session.scene.clone(),
+        prop: table.session.prop,
+        placing,
+    });
+    menu.swallow_click();
 }
 
 /// The editor's name for a key of the window, if it has a command (see `table_core::keys`).
@@ -156,7 +211,7 @@ pub(super) fn handle_keys(
             .and_then(|p| {
                 gm_map_view(window, &gm_view).cell_at(p.x, p.y, table.session.scene.grid())
             })
-            .and_then(|cell| table.session.selectable_at(cell))
+            .and_then(|cell| table.session.selectable_at(cell, gm_view.layers))
     };
     let delete = !ctrl && keys.just_pressed(KeyCode::Delete);
     if delete && let Some(window) = editing_window {
@@ -398,7 +453,7 @@ pub(super) fn place_on_click(
         Placing::Effect(kind) => Command::PlaceEffectAt(cell, kind),
         Placing::Select => {
             let props = pack.as_deref().map_or(&[][..], |p| &p.def.props[..]);
-            select_at(&mut table, props, cell);
+            table.session.select_visible_at(props, cell, gm_view.layers);
             return;
         }
         Placing::Erase => {
@@ -413,11 +468,6 @@ pub(super) fn place_on_click(
         Placing::Spell(_) => return,
     };
     apply(&mut table, pack.as_deref(), command);
-}
-
-/// The select tool's click: picks up what stands in the cell, or puts down what it carries.
-pub(super) fn select_at(table: &mut Table, props: &[Prop], cell: CellPos) {
-    table.session.select_at(props, cell);
 }
 
 /// Shift + right click removes one item using the same priority as Delete.
@@ -446,7 +496,7 @@ pub(super) fn remove_props(
         let Some(target) = table
             .session
             .carrying
-            .or_else(|| table.session.selectable_at(cell))
+            .or_else(|| table.session.selectable_at(cell, gm_view.layers))
         else {
             return;
         };
