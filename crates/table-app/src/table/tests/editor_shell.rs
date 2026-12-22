@@ -585,6 +585,76 @@ fn unified_overlap_single_click_still_stacks_once_with_undo() {
 }
 
 #[test]
+fn unified_pending_undo_or_delete_cancels_only_the_last_click() {
+    for key in [KeyCode::KeyZ, KeyCode::Delete, KeyCode::Escape] {
+        let (mut app, window, cell) = occupied_cell();
+        let s = &mut app.world_mut().resource_mut::<Table>().session;
+        s.begin_edit();
+        s.scene
+            .add_effect(table_core::effects::EffectKind::Wind, cell)
+            .unwrap();
+        assert!(s.finish_edit());
+        let before = s.scene.clone();
+        click_map(&mut app);
+        if key == KeyCode::KeyZ {
+            press(&mut app, window, KeyCode::ControlLeft, "");
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::ControlLeft);
+        }
+        press(&mut app, window, key, "");
+        app.world_mut()
+            .resource_mut::<Time<Real>>()
+            .advance_by(std::time::Duration::from_millis(500));
+        app.update();
+        let s = &mut app.world_mut().resource_mut::<Table>().session;
+        assert_eq!(s.scene.effects(), before.effects(), "{key:?}");
+        s.apply(None, Command::Undo);
+        assert_eq!(s.scene.effects().len() + 1, before.effects().len());
+    }
+}
+
+#[test]
+fn unified_pending_wall_palette_refreshes_caption_after_mode_change() {
+    let (mut app, _) = editor();
+    app.world_mut().run_system_once(load_pack).unwrap();
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .apply(None, Command::SetMode(Mode::WallCorridor));
+    app.update();
+    // Scripted changes can occur between input and redraw.
+    app.world_mut()
+        .resource_mut::<Table>()
+        .session
+        .apply(None, Command::SetMode(Mode::IronRail));
+    app.world_mut()
+        .run_system_once(panel::redraw_panel)
+        .unwrap();
+    app.update();
+    let world = app.world_mut();
+    world.run_system_once(panel::redraw_panel).unwrap();
+    assert!(
+        world
+            .query::<&Text2d>()
+            .iter(world)
+            .any(|v| v.0 == "ПЕРИЛА · 3")
+    );
+}
+
+#[test]
+fn unified_pending_rotation_belongs_to_the_next_item() {
+    let (mut app, window, cell) = occupied_cell();
+    click_map(&mut app);
+    press(&mut app, window, KeyCode::KeyR, "к");
+    let s = &app.world().resource::<Table>().session;
+    let placed = s.scene.effect_at(cell).unwrap();
+    assert_eq!(placed.kind, table_core::effects::EffectKind::Smoke);
+    assert_eq!(placed.rotation, Rotation::R0);
+    assert_eq!(s.effect_turns(), 1);
+}
+
+#[test]
 fn unified_overlap_delete_skips_hidden_layers() {
     use table_core::layers::Layer;
     let (mut app, window, cell) = occupied_cell();
