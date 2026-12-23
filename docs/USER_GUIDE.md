@@ -41,6 +41,8 @@
 
 В реестре нажмите **Генератор…**. Выберите тему, размер и число комнат на этаж. Например, попробуйте **Каменное подземелье** размером 36 × 24, шесть комнат и Seed 73. Нажмите **Предпросмотр**. Для обходных путей оставьте место хотя бы под два ряда по две комнаты (16 × 16 клеток). Если все комнаты помещаются только в один ряд, проходы соединяют их последовательно.
 
+Тема и зерно определяют расположение залов, боковых крыльев и коротких путей между ними. Чтобы увидеть зал с колоннами, попробуйте **Каменное подземелье** размером 64 × 48, 12 комнат и зерно 1. Для извилистой реки с мостом выберите **Дороги и переправы**, 48 × 36, восемь комнат и зерно 3. Если места для двух берегов мало, переправа появится у входа.
+
 В просторных домах и замках появится второй этаж, а в пещерах, склепах и подземельях — подземный. Кнопки над картой переключают этажи черновика. Лестницы связывают уровни в двух местах. **Сменить обстановку** переставляет предметы на обоих этажах, сохраняя проходы и лестницы. **Другой вариант** меняет зерно и строит новый план. **Создать сцену** открывает первый этаж в редакторе с закрытой шторкой.
 
 ### Редактор карты
@@ -166,6 +168,8 @@ Updating preserves your scenes and earlier starter maps. Upgrading from 8.2.0a d
 ### Scene generator
 
 Choose **Generate…** in the scene registry. Select a theme, size and room count per floor. Try **Stone dungeon** at 36 × 24 with six rooms and seed 73, then click **Preview**. Leave room for at least two rows of two rooms (16 × 16 cells) for alternate routes. Rooms that only fit in a single row connect in sequence.
+
+The theme and seed determine the arrangement of halls, wings and shortcuts. For a pillared hall, try **Stone dungeon** at 64 × 48 with 12 rooms and seed 1. For a winding river with a bridge, try **Roads and crossings** at 48 × 36 with eight rooms and seed 3. If the map cannot fit rooms on both banks, the crossing moves to the entrance.
 
 Larger houses and castles get an upper floor. Caves, crypts and dungeons get a basement on larger maps. Use the buttons above the preview to inspect each floor. Two staircases connect the levels. **Change furnishings** rearranges props across both floors while keeping passages and stairs in place. **Another layout** changes the seed and builds a fresh plan. **Create scene** opens the ground floor in the editor with the curtain closed.
 

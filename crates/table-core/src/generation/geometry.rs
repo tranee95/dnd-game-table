@@ -7,10 +7,10 @@ use crate::walls::Masonry;
 
 use super::{
     MAX_ROOMS, Options, SizeError,
+    district::{MIN, Plan, Site, sample},
     terrain::{coordinate_hash, noise_key},
 };
 
-const SLOT: u32 = 8;
 const DOOR: CellKind = CellKind::Door {
     open: false,
     secret: false,
@@ -25,34 +25,19 @@ pub(super) fn index(grid: GridSize, pos: CellPos) -> usize {
 }
 
 pub(super) fn capacity(grid: GridSize) -> u32 {
-    (grid.cols() / SLOT) * (grid.rows() / SLOT)
+    (grid.cols() / MIN) * (grid.rows() / MIN)
 }
 
 pub(super) fn can_loop(grid: GridSize) -> bool {
-    grid.rows().min(grid.cols()) >= 2 * SLOT
-}
-
-fn slot_layout(grid: GridSize, rooms: u32) -> Option<(u32, u32)> {
-    (1..=(grid.cols() / SLOT).min(rooms))
-        .filter_map(|cols| {
-            let rows = rooms.div_ceil(cols);
-            (rows <= grid.rows() / SLOT).then_some((cols, rows))
-        })
-        .min_by_key(|&(cols, rows)| {
-            (
-                rooms >= 4 && (cols == 1 || rows == 1),
-                cols * rows - rooms,
-                (grid.cols() * rows).abs_diff(grid.rows() * cols),
-            )
-        })
+    grid.rows().min(grid.cols()) >= 2 * MIN
 }
 
 fn suggest(grid: GridSize, rooms: u16) -> SizeError {
     let rooms = rooms.clamp(1, MAX_ROOMS);
     let suggested = (1..=u32::from(rooms))
         .filter_map(|cols| {
-            let width = grid.cols().max(cols * SLOT);
-            let height = grid.rows().max(u32::from(rooms).div_ceil(cols) * SLOT);
+            let width = grid.cols().max(cols * MIN);
+            let height = grid.rows().max(u32::from(rooms).div_ceil(cols) * MIN);
             GridSize::new(width, height).ok()
         })
         .min_by_key(|grid| (grid.cell_count(), grid.cols().abs_diff(grid.rows())))
@@ -65,6 +50,8 @@ enum Shape {
     Rectangle,
     Oval(u8),
     Alcove,
+    Chamfer,
+    Cross,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -76,6 +63,107 @@ pub(super) struct Room {
 }
 
 impl Room {
+    fn fit(site: Site, i: usize, plan: &Plan, theme: &str, key: u64, route_key: u64) -> Self {
+        let focal = i == plan.focal;
+        let span_bounds = |begin: u32, span: u32, variation: u64| {
+            let limit = (span - 4).min(if focal { 25 } else { 16 });
+            let shrink = if focal {
+                0
+            } else {
+                sample(variation, (limit - 4).min(limit / 3) + 1)
+            };
+            let len = limit - shrink;
+            let slack = span - len - 4;
+            let offset = if plan.formal {
+                slack / 2
+            } else {
+                sample(variation >> 32, slack + 1)
+            };
+            let low = begin + 2 + offset;
+            (low, low + len - 1)
+        };
+        let (x, right) = span_bounds(site.x, site.w, coordinate_hash(key, site.x, site.y));
+        let (y, bottom) = span_bounds(site.y, site.h, coordinate_hash(!key, site.x, site.y));
+        let role = match i {
+            0 => "hall",
+            _ if focal || i + 1 == plan.sites.len() => "hall",
+            1 => "guardroom",
+            2 => "storeroom",
+            _ => ["guardroom", "storeroom", "prison"][i % 3],
+        };
+        let variation = coordinate_hash(route_key, site.x, site.y);
+        let shape = match theme {
+            "roads_crossings" if i % 4 != 2 => Shape::Oval(3),
+            "starter_caves" if i % 3 != 1 => Shape::Oval(4),
+            "crypt_cave" if i % 3 == 1 => Shape::Oval(3),
+            "starter_forest" if i.is_multiple_of(2) => Shape::Oval(3),
+            "starter_coast" | "starter_marsh" if i.is_multiple_of(3) => Shape::Oval(3),
+            _ if right - x < 4 || bottom - y < 4 => Shape::Rectangle,
+            _ if focal && plan.formal => Shape::Chamfer,
+            _ => match variation % 7 {
+                0 => Shape::Oval(0),
+                1 => Shape::Alcove,
+                2 | 3 => Shape::Cross,
+                4 => Shape::Chamfer,
+                _ => Shape::Rectangle,
+            },
+        };
+        Self {
+            min: CellPos::new(x, y),
+            max: CellPos::new(right, bottom),
+            role,
+            shape,
+        }
+    }
+
+    pub(super) fn columns(self) -> Option<[CellPos; 4]> {
+        let center = self.center();
+        let (w, h) = (self.max.x - self.min.x + 1, self.max.y - self.min.y + 1);
+        if w < 9 || h < 9 {
+            return None;
+        }
+        let (x, y) = (w / 4, h / 4);
+        Some([
+            CellPos::new(center.x - x, center.y - y),
+            CellPos::new(center.x + x, center.y - y),
+            CellPos::new(center.x - x, center.y + y),
+            CellPos::new(center.x + x, center.y + y),
+        ])
+    }
+
+    // Slide the doorway towards the next room along a flat wall. Keep
+    // the entire path from the threshold to the central aisle inside.
+    fn portal(self, across: bool, positive: bool, peer: CellPos) -> CellPos {
+        let c = self.center();
+        let (lo, hi, mid, target) = if across {
+            (self.min.y, self.max.y, c.y, peer.y)
+        } else {
+            (self.min.x, self.max.x, c.x, peer.x)
+        };
+        let step = |v| {
+            if across {
+                CellPos::new(if positive { self.max.x } else { self.min.x }, v)
+            } else {
+                CellPos::new(v, if positive { self.max.y } else { self.min.y })
+            }
+        };
+        let v = (lo + 1..hi)
+            .filter(|&v| {
+                let p = step(v);
+                if across {
+                    (p.x.min(c.x)..=p.x.max(c.x)).all(|x| self.contains(CellPos::new(x, v)))
+                } else {
+                    (p.y.min(c.y)..=p.y.max(c.y)).all(|y| self.contains(CellPos::new(v, y)))
+                }
+            })
+            .min_by_key(|&v| (v.abs_diff(target), v.abs_diff(mid)))
+            .unwrap_or(mid);
+        let mut p = step(v);
+        let along = if across { &mut p.x } else { &mut p.y };
+        *along = if positive { *along + 1 } else { *along - 1 };
+        p
+    }
+
     pub(super) fn center(self) -> CellPos {
         CellPos::new(
             self.min.x.midpoint(self.max.x),
@@ -101,7 +189,13 @@ impl Room {
         if self.protect(p) {
             return true;
         }
+        let dx = (p.x - self.min.x).min(self.max.x - p.x);
+        let dy = (p.y - self.min.y).min(self.max.y - p.y);
+        let w = self.max.x - self.min.x + 1;
+        let h = self.max.y - self.min.y + 1;
         match self.shape {
+            Shape::Cross => dx >= w / 4 || dy >= h / 4,
+            Shape::Chamfer => dx + dy >= w.min(h) / 4,
             Shape::Rectangle => true,
             Shape::Alcove => p.x <= self.center().x || p.y >= self.center().y,
             // Use the same outer curve for the floor and the editor's wall rim.
@@ -149,6 +243,7 @@ pub(super) struct Geometry {
     pub(super) room_at: Vec<Option<usize>>,
     pub(super) reserved: Vec<bool>,
     pub(super) rooms: Vec<Room>,
+    pub(super) crossing: Option<CellPos>,
     pub(super) goals: Vec<CellPos>,
 }
 
@@ -156,70 +251,21 @@ impl Geometry {
     pub(super) fn new(options: Options, theme: &str, secondary: bool) -> Result<Self, SizeError> {
         let Options { grid, rooms, seed } = options;
         let count = u32::from(rooms);
-        let (cols, rows) = slot_layout(grid, count)
-            .filter(|_| (1..=MAX_ROOMS).contains(&rooms))
-            .ok_or_else(|| suggest(grid, rooms))?;
+        if !(1..=MAX_ROOMS).contains(&rooms) || count > capacity(grid) {
+            return Err(suggest(grid, rooms));
+        }
+        let plan = Plan::new(grid, count, seed, theme);
         let key = noise_key(seed, b"layout");
         let route_key = if secondary {
             noise_key(seed, b"storey")
         } else {
             seed
         };
-        let sizes = |side: u32, slots: u32, at: u32, sample: u64| {
-            let begin = at * side / slots;
-            let span = (at + 1) * side / slots - begin;
-            // Leave a separate wall between room floors and the slot divider carrying corridors.
-            let room = 4 + u32::try_from(sample % u64::from((span - 7).min(10))).unwrap_or(0);
-            let offset =
-                2 + u32::try_from((sample >> 32) % u64::from(span - room - 3)).unwrap_or(0);
-            (begin + offset, begin + offset + room - 1)
-        };
-        let reverse = key & 1 == 0;
-        let slots: Vec<_> = (0..count)
-            .map(|i| {
-                let (y, x) = (i / cols, i % cols);
-                CellPos::new(if reverse { cols - 1 - x } else { x }, y)
-            })
-            .collect();
-        let rooms: Vec<_> = slots
+        let rooms = plan
+            .sites
             .iter()
             .enumerate()
-            .map(|(i, &slot)| {
-                let (left, right) = sizes(
-                    grid.cols(),
-                    cols,
-                    slot.x,
-                    coordinate_hash(key, slot.x, slot.y),
-                );
-                let (top, bottom) = sizes(
-                    grid.rows(),
-                    rows,
-                    slot.y,
-                    coordinate_hash(key ^ 1, slot.x, slot.y),
-                );
-                let role = match i {
-                    0 => "hall",
-                    1 => "guardroom",
-                    2 => "storeroom",
-                    _ if i + 1 == count as usize => "hall",
-                    _ => ["guardroom", "storeroom", "prison"][i % 3],
-                };
-                let sample = coordinate_hash(route_key, slot.x, slot.y);
-                let shape = match theme {
-                    "starter_caves" if i % 3 == 0 => Shape::Oval(4),
-                    "crypt_cave" if i % 3 == 1 => Shape::Oval(3),
-                    _ if right - left < 4 || bottom - top < 4 => Shape::Rectangle,
-                    _ if sample.is_multiple_of(4) => Shape::Oval(0),
-                    _ if sample % 4 == 1 => Shape::Alcove,
-                    _ => Shape::Rectangle,
-                };
-                Room {
-                    shape,
-                    min: CellPos::new(left, top),
-                    max: CellPos::new(right, bottom),
-                    role,
-                }
-            })
+            .map(|(i, &site)| Room::fit(site, i, &plan, theme, key, route_key))
             .collect();
         let len = (grid.cols() * grid.rows()) as usize;
         let mut geometry = Self {
@@ -229,9 +275,48 @@ impl Geometry {
             reserved: vec![false; len],
             rooms,
             goals: Vec::new(),
+            crossing: None,
         };
-        geometry.carve(&slots, cols, rows, route_key, secondary);
+        geometry.carve(
+            &plan,
+            route_key,
+            secondary,
+            matches!(
+                theme,
+                "starter_caves"
+                    | "crypt_cave"
+                    | "starter_forest"
+                    | "starter_marsh"
+                    | "starter_coast"
+                    | "starter_volcanic"
+            ),
+        );
         Ok(geometry)
+    }
+
+    pub(super) fn light_rooms(&self, scene: &mut Scene) {
+        for room in &self.rooms {
+            let c = room.center();
+            let wall = |p: &CellPos| {
+                scene
+                    .cell(*p)
+                    .is_some_and(|cell| cell.kind == CellKind::Wall)
+            };
+            let near = room
+                .wall_cells()
+                .filter(wall)
+                .min_by_key(|p| (p.y.abs_diff(c.y), p.x));
+            let far = room.columns().and_then(|_| {
+                room.wall_cells()
+                    .filter(wall)
+                    .min_by_key(|p| (p.y.abs_diff(c.y), std::cmp::Reverse(p.x)))
+            });
+            for p in [near, far].into_iter().flatten() {
+                if scene.lights().iter().all(|l| l.source.pos != p) {
+                    let _ = scene.add_light(crate::light::LightSource::torch(p));
+                }
+            }
+        }
     }
 
     pub(super) fn finish_contours(&self, scene: &mut Scene) {
@@ -261,7 +346,91 @@ impl Geometry {
         }
     }
 
-    fn carve(&mut self, slots: &[CellPos], cols: u32, rows: u32, key: u64, secondary: bool) {
+    fn connect(&mut self, plan: &Plan, i: usize, j: usize, key: u64, doors: &mut Vec<CellPos>) {
+        let (a, b) = (plan.sites[i], plan.sites[j]);
+        let across = a.x + a.w == b.x || b.x + b.w == a.x;
+        let positive = if across { a.x < b.x } else { a.y < b.y };
+        let (src, dst) = (self.rooms[i], self.rooms[j]);
+        let from = src.portal(across, positive, dst.center());
+        let to = dst.portal(across, !positive, src.center());
+        let bend = |p: CellPos| {
+            if across {
+                CellPos::new(a.x.max(b.x), p.y)
+            } else {
+                CellPos::new(p.x, a.y.max(b.y))
+            }
+        };
+        let align = |p: CellPos, c: CellPos| {
+            if across {
+                CellPos::new(c.x, p.y)
+            } else {
+                CellPos::new(p.x, c.y)
+            }
+        };
+        let (first_bend, second_bend) = (bend(from), bend(to));
+        if plan.formal || coordinate_hash(key, from.x, from.y) & 1 == 0 {
+            self.widen(from, first_bend);
+            self.widen(first_bend, second_bend);
+            self.widen(second_bend, to);
+        }
+        self.aisle(align(from, src.center()), from);
+        self.aisle(from, first_bend);
+        self.aisle(first_bend, second_bend);
+        self.aisle(second_bend, to);
+        self.aisle(to, align(to, dst.center()));
+        doors.extend([from, to]);
+    }
+
+    fn approach_bridge(&mut self, plan: &Plan, line: u32, key: u64, doors: &mut Vec<CellPos>) {
+        let x = self.grid.cols() / 4 + sample(key, self.grid.cols() / 2);
+        self.crossing = Some(CellPos::new(x, line - 1));
+        self.aisle(CellPos::new(x, line - 3), CellPos::new(x, line + 3));
+        for north in [true, false] {
+            let y = if north { line - 3 } else { line + 3 };
+            let Some((i, _)) = plan
+                .sites
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| if north { s.y + s.h == y } else { s.y == y })
+                .min_by_key(|(_, s)| s.center().x.abs_diff(x))
+            else {
+                continue;
+            };
+            let r = self.rooms[i];
+            let door = CellPos::new(r.center().x, if north { r.max.y + 1 } else { r.min.y - 1 });
+            let bend = CellPos::new(door.x, y);
+            self.aisle(door, bend);
+            self.aisle(bend, CellPos::new(x, y));
+            doors.push(door);
+        }
+    }
+
+    // Work from the original trail so one rough edge cannot spread
+    // across the entire rock face or carve through a built room.
+    fn erode(&mut self, key: u64) {
+        let grid = self.grid;
+        let trail: Vec<_> = positions(grid)
+            .filter(|&p| {
+                let i = index(grid, p);
+                self.room_at[i].is_none() && self.kinds[i] == CellKind::Floor
+            })
+            .collect();
+        for p in trail {
+            for q in adjacent(grid, p) {
+                if q.x > 0
+                    && q.y > 0
+                    && q.x + 1 < grid.cols()
+                    && q.y + 1 < grid.rows()
+                    && self.kinds[index(grid, q)] == CellKind::Void
+                    && coordinate_hash(key, q.x, q.y) % 5 < 3
+                {
+                    self.aisle(q, q);
+                }
+            }
+        }
+    }
+
+    fn carve(&mut self, plan: &Plan, key: u64, secondary: bool, natural: bool) {
         let grid = self.grid;
         let first = self.rooms[0];
         let last = self.rooms[self.rooms.len() - 1];
@@ -291,46 +460,14 @@ impl Geometry {
             self.aisle(exit_door, exit);
             doors.extend([entrance_door, exit_door]);
         }
-        for (i, j) in super::network::links(slots, key) {
-            let (a, b) = (self.rooms[i], self.rooms[j]);
-            let pair = [slots[i], slots[j]];
-            let (from, to, bend1, bend2) = if pair[0].y == pair[1].y {
-                let toward_right = pair[0].x < pair[1].x;
-                let x = pair[0].x.max(pair[1].x) * grid.cols() / cols;
-                let from = if toward_right {
-                    a.max.x + 1
-                } else {
-                    a.min.x - 1
-                };
-                let to = if toward_right {
-                    b.min.x - 1
-                } else {
-                    b.max.x + 1
-                };
-                (
-                    CellPos::new(from, a.center().y),
-                    CellPos::new(to, b.center().y),
-                    CellPos::new(x, a.center().y),
-                    CellPos::new(x, b.center().y),
-                )
-            } else {
-                let y = pair[1].y * grid.rows() / rows;
-                (
-                    CellPos::new(a.center().x, a.max.y + 1),
-                    CellPos::new(b.center().x, b.min.y - 1),
-                    CellPos::new(a.center().x, y),
-                    CellPos::new(b.center().x, y),
-                )
-            };
-            if coordinate_hash(key, from.x, from.y) & 1 == 0 {
-                self.widen(from, bend1);
-                self.widen(bend1, bend2);
-                self.widen(bend2, to);
-            }
-            self.aisle(from, bend1);
-            self.aisle(bend1, bend2);
-            self.aisle(bend2, to);
-            doors.extend([from, to]);
+        for (i, j) in super::network::links(&plan.sites, plan.focal, key) {
+            self.connect(plan, i, j, key, &mut doors);
+        }
+        if let Some(line) = plan.river {
+            self.approach_bridge(plan, line, key, &mut doors);
+        }
+        if natural {
+            self.erode(key);
         }
         // Build walls from the full footprint after carving. Then replace portal cells with doors.
         for pos in positions(grid) {

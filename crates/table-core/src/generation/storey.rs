@@ -5,7 +5,6 @@ use super::{
     landscape::paint,
 };
 use crate::{
-    light::LightSource,
     pack::{TexturePack, generation::SceneTheme},
     scene::{CellKind, Landing, RoofMaterial, Stair},
 };
@@ -87,13 +86,8 @@ impl Dungeon {
                     }
                 }
             }
-            if let Some(pos) = room
-                .wall_cells()
-                .find(|&p| level.kinds[index(grid, p)] == CellKind::Wall)
-            {
-                let _ = scene.add_light(LightSource::torch(pos));
-            }
         }
+        level.light_rooms(scene);
         level.finish_contours(scene);
         // Each centre already has a protected 3x3 landing, including the full flight.
         let landings = if theme.id == "castle" {

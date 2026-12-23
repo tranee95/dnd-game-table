@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     grid::CellPos,
-    light::LightSource,
+    light::LightLevel,
     pack::{TexturePack, generation::SceneTheme},
     scene::{Cell, CellKind, Scene},
 };
@@ -154,6 +154,7 @@ pub(super) fn generate(
     let path = paint(theme, layout.path, pack);
     let ground = paint(theme, layout.ground, pack);
     let liquid = water(theme, pack);
+    let river = super::river::River::new(options, &geometry, theme, pack);
     let mut scene = Scene::new(
         crate::tr!(&theme.name, &theme.name_en),
         grid,
@@ -175,13 +176,12 @@ pub(super) fn generate(
         let background = ground.outside.unwrap_or(ground.ground);
         let wet = match theme.id.as_str() {
             "starter_coast" => f64::from(pos.x) / f64::from(grid.cols()) > 0.42 + field * 0.34,
-            "roads_crossings" => pos.y == 1,
             "starter_marsh" => field < 0.72,
             "starter_volcanic" => (0.42..0.55).contains(&field),
             _ => false,
         };
         let hallway = theme.id == "tavern_house" && geometry.kinds[i] == CellKind::Wall;
-        let cell = if theme.id == "roads_crossings" && wet {
+        let cell = if river.as_ref().is_some_and(|r| r.wet(pos)) {
             liquid.unwrap_or(background)
         } else if let Some(room) = geometry.room_at[i] {
             floors[room]
@@ -205,6 +205,8 @@ pub(super) fn generate(
             )
         } else if geometry.reserved[i] {
             path.ground
+        } else if let Some(river) = &river {
+            river.ground(pos, field, background)
         } else if wet {
             liquid.unwrap_or(background)
         } else if theme.id == "starter_frost"
@@ -230,7 +232,10 @@ pub(super) fn generate(
             scene.set_cover(pos, crate::scene::RoofMaterial::Rock);
         }
     }
-    finish_layout(&mut scene, &mut geometry, theme, pack, path.ground);
+    if let Some(river) = river {
+        river.cross(&mut scene, &mut geometry, path.ground, pack);
+    }
+    finish_layout(&mut scene, &geometry, theme);
     let plan = Dungeon {
         options,
         geometry,
@@ -282,51 +287,25 @@ fn room_palettes(
                 walls[index(grid, pos)] = palette.wall.map(|wall| (wall, palette.ground));
             }
         }
-        floors.push(palette.ground);
+        floors.push(if room.role == "riverbank" {
+            super::material(theme, pack, "woodland_edge", CellKind::Void, 1.)
+                .unwrap_or(palette.ground)
+        } else {
+            palette.ground
+        });
     }
     (walls, floors)
 }
 
-fn finish_layout(
-    scene: &mut Scene,
-    geometry: &mut Geometry,
-    theme: &SceneTheme,
-    pack: &TexturePack,
-    path: Cell,
-) {
+fn finish_layout(scene: &mut Scene, geometry: &Geometry, theme: &SceneTheme) {
     let grid = scene.grid();
-    for room in &geometry.rooms {
-        if let Some(pos) = room.wall_cells().find(|&p| {
-            scene
-                .cell(p)
-                .is_some_and(|cell| cell.kind == CellKind::Wall)
-        }) {
-            let _ = scene.add_light(LightSource::torch(pos));
-        }
-    }
+    scene.ambient = match theme.id.as_str() {
+        "crypt_cave" | "starter_caves" => LightLevel::Dark,
+        "tavern_house" | "starter_volcanic" | "starter_marsh" => LightLevel::Dim,
+        _ => LightLevel::Bright,
+    };
+    geometry.light_rooms(scene);
     let entry = geometry.goals[0];
-    if theme.id == "roads_crossings"
-        && let Some(zone) = super::zone(theme, "bridge_crossing")
-        && let Some(bridge) = zone.props.iter().filter_map(|id| pack.prop(id)).find(|p| {
-            p.placement == crate::placement::Placement::Crossing && p.width == 3 && p.height == 1
-        })
-    {
-        let span = bridge.place(entry, crate::scene::Rotation::R90);
-        let end = CellPos::new(entry.x, entry.y + bridge.width - 1);
-        for pos in [entry, end] {
-            let _ = scene.set_cell(pos, path);
-            geometry.kinds[index(grid, pos)] = path.kind;
-            geometry.reserved[index(grid, pos)] = true;
-        }
-        if crate::placement::fits(
-            scene,
-            &pack.props,
-            &crate::placement::ghost(&span),
-            bridge.placement,
-        ) {
-            let _ = scene.add_object(span);
-        }
-    }
     for y in 0..grid.rows().min(3) {
         for x in entry.x.saturating_sub(1)..=(entry.x + 1).min(grid.cols() - 1) {
             scene.fog_mut().set_revealed(grid, CellPos::new(x, y), true);
@@ -343,7 +322,12 @@ pub(super) fn woodland(
     pack: &TexturePack,
     theme: &SceneTheme,
 ) {
-    let trees: Vec<_> = super::zone(theme, "trail")
+    let zone = if theme.id == "roads_crossings" {
+        "woodland_edge"
+    } else {
+        "trail"
+    };
+    let trees: Vec<_> = super::zone(theme, zone)
         .into_iter()
         .flat_map(|zone| &zone.props)
         .filter_map(|id| pack.prop(id))
@@ -380,6 +364,9 @@ pub(super) fn woodland(
                         && plan.geometry.room_at[i].is_none()
                         && !plan.geometry.reserved[i]
                         && plan.geometry.kinds[i] == CellKind::Void
+                        && scene
+                            .cell(CellPos::new(col, row))
+                            .is_some_and(|c| !pack.material_for(c).flow)
                 })
             });
             let object = prop.place(pos, crate::scene::Rotation::R0);

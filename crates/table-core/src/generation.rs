@@ -1,8 +1,10 @@
 //! Deterministic editable map plans. The preview owns the plan and seeds; files store a Scene.
 
+mod district;
 mod geometry;
 mod landscape;
 mod network;
+mod river;
 mod storey;
 mod terrain;
 
@@ -168,14 +170,7 @@ impl Dungeon {
             };
             let _ = base.set_cell(pos, cell);
         }
-        for room in &geometry.rooms {
-            if let Some(sconce) = room.wall_cells().find(|&pos| {
-                base.cell(pos)
-                    .is_some_and(|cell| cell.kind == CellKind::Wall)
-            }) {
-                let _ = base.add_light(LightSource::torch(sconce));
-            }
-        }
+        geometry.light_rooms(&mut base);
         for pos in positions(grid) {
             let i = index(grid, pos);
             if (pos.x + pos.y) % 5 == 0
@@ -237,7 +232,7 @@ impl Dungeon {
         let mut scene = self.base.clone();
         let key = noise_key(self.options.seed, b"objects") ^ hash(variant);
         Self::furnish_rooms(&mut scene, &self.geometry, theme, pack, density, key);
-        if theme.id == "starter_forest" {
+        if matches!(theme.id.as_str(), "starter_forest" | "roads_crossings") {
             landscape::woodland(self, &mut scene, density, key, pack, theme);
         }
         if let Some(level) = &self.extra {
@@ -273,6 +268,28 @@ impl Dungeon {
             };
             let room_key = hash(key ^ i as u64);
             let mut furniture: Vec<_> = zone.props.iter().filter_map(|id| pack.prop(id)).collect();
+            if matches!(room.role, "hall" | "keep" | "keep_hall" | "burial_chamber")
+                && let Some(column) = furniture
+                    .iter()
+                    .find(|p| p.id == "column_stone" && p.width == 1 && p.height == 1)
+                && let Some(points) = room.columns()
+                && points.iter().all(|&p| {
+                    room.contains(p)
+                        && !geometry.reserved[index(scene.grid(), p)]
+                        && placement::fits(
+                            scene,
+                            &pack.props,
+                            &placement::ghost(&column.place(p, Rotation::R0)),
+                            column.placement,
+                        )
+                })
+            {
+                for p in points {
+                    let _ = scene.add_object(column.place(p, Rotation::R0));
+                    let _ = scene.add_light(LightSource::torch(p));
+                }
+                furniture.retain(|p| p.id != "column_stone");
+            }
             furniture.sort_by_key(|prop| {
                 (
                     prop.placement == Placement::OnTop,
