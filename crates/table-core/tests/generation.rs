@@ -190,6 +190,99 @@ fn woodland_dressing_preserves_forest_fork_and_author_masks() {
 }
 
 #[test]
+fn composition_gives_a_great_hall_space_for_paired_columns_and_side_wings() {
+    use table_core::{grid::CellPos, scene::CellKind};
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    let grid = GridSize::new(64, 48).unwrap();
+    let mut halls = 0;
+    let mut approaches = std::collections::HashSet::new();
+    for seed in 0..12 {
+        let plan = Dungeon::new(
+            Options {
+                grid,
+                rooms: 12,
+                seed,
+            },
+            theme,
+            &pack,
+        )
+        .unwrap();
+        let scene = plan.furnish(Density::Normal, 0, theme, &pack);
+        assert!(plan.reaches_goals(&scene, &pack));
+        approaches.insert(plan.goals()[0].x);
+        let columns: Vec<_> = scene
+            .objects()
+            .iter()
+            .filter(|p| p.prop == "column_stone")
+            .collect();
+        let wide = (0..grid.rows()).any(|y| {
+            (0..=grid.cols() - 14).any(|x| {
+                (x..x + 14).all(|x| scene.cell(CellPos::new(x, y)).unwrap().kind == CellKind::Floor)
+            })
+        });
+        if columns.len() >= 4 && wide {
+            halls += 1;
+        }
+    }
+    assert!(halls >= 3, "only {halls} monumental plans");
+    assert!(approaches.len() >= 5);
+}
+
+#[test]
+fn composition_places_a_winding_river_between_two_inhabited_banks() {
+    use table_core::{grid::CellPos, light::LightLevel};
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = themes.iter().find(|t| t.id == "roads_crossings").unwrap();
+    let grid = GridSize::new(48, 36).unwrap();
+    for seed in 0..6 {
+        let plan = Dungeon::new(
+            Options {
+                grid,
+                rooms: 8,
+                seed,
+            },
+            theme,
+            &pack,
+        )
+        .unwrap();
+        let mut scene = plan.furnish(Density::Dense, 1, theme, &pack);
+        let rows: Vec<_> = (0..grid.cols())
+            .map(|x| {
+                (0..grid.rows())
+                    .find(|&y| {
+                        pack.material_for(scene.cell(CellPos::new(x, y)).unwrap())
+                            .flow
+                    })
+                    .unwrap()
+            })
+            .collect();
+        assert!(
+            rows.iter().max().unwrap() - rows.iter().min().unwrap() >= 3,
+            "straight river at seed {seed}"
+        );
+        let bridge = scene
+            .objects()
+            .iter()
+            .find(|p| {
+                pack.prop(&p.prop).unwrap().placement == table_core::placement::Placement::Crossing
+            })
+            .unwrap();
+        assert!(bridge.pos.y > 3);
+        let rooms = &plan.goals()[1..9];
+        assert!(rooms.iter().any(|p| p.y < bridge.pos.y));
+        assert!(rooms.iter().any(|p| p.y > bridge.pos.y + 2));
+        assert_ne!(scene.ambient, LightLevel::Dark);
+        assert!(plan.reaches_goals(&scene, &pack));
+        let id = bridge.id;
+        scene.remove_object(id).unwrap();
+        assert!(!plan.reaches_goals(&scene, &pack));
+    }
+}
+
+#[test]
 fn dungeon_routes_offer_detours_without_leaks_around_doors() {
     use table_core::grid::CellPos;
     use table_core::scene::CellKind;
