@@ -175,7 +175,16 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
             vec![cell],
             crate::tr!("Клетка скрыта туманом", "Cell hidden by fog").to_owned(),
         ),
-        ModePreview::Pointer | ModePreview::Route => look(
+        ModePreview::Route => {
+            let feet = info.route_feet;
+            look(
+                Pointer::Crosshair,
+                Mark::Place,
+                vec![cell],
+                crate::tr_format!("Маршрут · {feet} фт", "Route · {feet} ft"),
+            )
+        }
+        ModePreview::Pointer => look(
             Pointer::Crosshair,
             Mark::Place,
             vec![cell],

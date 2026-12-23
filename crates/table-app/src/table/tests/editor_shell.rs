@@ -876,11 +876,9 @@ fn ui04_global_search_from_fog_selects_a_prop_without_triggering_shortcuts() {
 }
 
 #[test]
-fn ui04_locked_overview_passive_player_view_and_compare_do_not_edit_the_map() {
-    use table_core::palette::mini::MiniView;
+fn minimap_navigates_and_calibrates_without_editing_the_map() {
     let (mut app, window) = editor();
     let layout = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false);
-    let [(_, players), (_, both), (_, lock)] = layout.mini_buttons();
     let scale = layout.table_scale_buttons()[0].1;
     let s = &mut app.world_mut().resource_mut::<Table>().session;
     s.viewport.set_screen(
@@ -893,22 +891,8 @@ fn ui04_locked_overview_passive_player_view_and_compare_do_not_edit_the_map() {
     s.apply(None, Command::SetMode(Mode::TerrainBrush));
     let original = s.scene.clone();
     let viewport = s.viewport;
-    click(&mut app, window, lock);
-    assert!(app.world().resource::<panel::GmPanel>().mini.locked);
-    click(&mut app, window, scale);
     click(&mut app, window, layout.overview());
-    assert_eq!(app.world().resource::<Table>().session.viewport, viewport);
-    click(&mut app, window, lock);
-    click(&mut app, window, players);
-    click(&mut app, window, scale);
-    click(&mut app, window, layout.overview());
-    assert_eq!(app.world().resource::<Table>().session.viewport, viewport);
-    click(&mut app, window, both);
-    assert_eq!(
-        app.world().resource::<panel::GmPanel>().mini.view,
-        MiniView::Compare
-    );
-    click(&mut app, window, layout.comparison());
+    assert_ne!(app.world().resource::<Table>().session.viewport, viewport);
     assert_eq!(app.world().resource::<Table>().session.scene, original);
     click(&mut app, window, scale);
     assert_eq!(
@@ -918,15 +902,14 @@ fn ui04_locked_overview_passive_player_view_and_compare_do_not_edit_the_map() {
             .viewport
             .calibration()
             .cell_px(),
-        viewport.calibration().cell_px() + 16
+        viewport.calibration().cell_px() + 4
     );
 }
 
 #[test]
-fn ui04_lock_allows_gm_drag_and_global_calibration() {
+fn minimap_allows_gm_drag_and_global_calibration() {
     let (mut app, window) = editor();
     let layout = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false);
-    click(&mut app, window, layout.mini_buttons()[2].1);
     let before = app.world().resource::<Table>().session.viewport;
     app.world_mut().resource_mut::<GmView>().zoom.zoom = 3.;
     let first = app.world().resource::<GmView>().zoom;
@@ -956,7 +939,7 @@ fn ui04_lock_allows_gm_drag_and_global_calibration() {
             .viewport
             .calibration()
             .cell_px(),
-        before.calibration().cell_px() + 16
+        before.calibration().cell_px() + 4
     );
 }
 
@@ -1049,17 +1032,14 @@ fn floating_minimap_interrupts_a_running_brush() {
 }
 
 #[test]
-fn floating_minimap_owns_mouse_until_collapsed_and_remembers_view() {
+fn floating_minimap_owns_mouse_until_collapsed() {
     let (mut app, window) = editor();
     let mini = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false);
     let original = app.world().resource::<Table>().session.scene.clone();
     let zoom = app.world().resource::<GmView>().zoom;
-    click(&mut app, window, mini.mini_buttons()[1].1);
-    click(&mut app, window, mini.mini_buttons()[2].1);
     let state = app.world().resource::<panel::GmPanel>().mini;
-    assert_eq!(state.view, table_core::palette::mini::MiniView::Compare);
-    assert!(state.locked);
-    for rect in [mini.overview(), mini.comparison()] {
+    {
+        let rect = mini.overview();
         click(&mut app, window, rect);
         wheel(&mut app, window, 1.);
         assert_eq!(app.world().resource::<GmView>().zoom, zoom);
@@ -1091,12 +1071,11 @@ fn floating_minimap_owns_mouse_until_collapsed_and_remembers_view() {
 }
 
 #[test]
-fn ui04_shortcuts_cannot_change_cells_behind_the_player_preview() {
+fn shortcuts_cannot_change_cells_behind_the_minimap() {
     let (mut app, window) = editor();
     app.add_systems(Update, input::remove_props.after(panel::handle_panel));
     let layout = panel::mini_layout(app.world().get::<Window>(window).unwrap(), false);
-    click(&mut app, window, layout.mini_buttons()[1].1);
-    let r = layout.comparison();
+    let r = layout.overview();
     let cursor = Vec2::new(r.x + r.w / 2., r.y + r.h / 2.);
     let world = app.world_mut();
     let cell = super::super::gm_map_view(

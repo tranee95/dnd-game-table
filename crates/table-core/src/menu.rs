@@ -192,6 +192,7 @@ pub struct MenuInfo {
     pub table_frame: bool,
     /// How many spells are on the map.
     pub spells: usize,
+    pub route_feet: u64,
     pub ambient: LightLevel,
     /// The table is closed by the curtain.
     pub curtain: bool,
@@ -624,6 +625,7 @@ mod tests {
 
     fn info() -> MenuInfo {
         MenuInfo {
+            route_feet: 0,
             prop_name: Some("Бочка".into()),
             brush: 1,
             prop_turn: 0,

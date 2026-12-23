@@ -159,7 +159,13 @@ pub(super) fn show_pointer(
             cell.and_then(|c| table.session.scene.note_at(c)),
         ) {
             let text: String = note.text.chars().take(70).collect();
-            look.tag = crate::tr_format!("Заметка: {text}", "Note: {text}");
+            let label = crate::tr_format!("Заметка: {text}", "Note: {text}");
+            if table.session.tools.mode() == table_core::tools::Mode::Route {
+                look.tag.push('\n');
+                look.tag.push_str(&label);
+            } else {
+                look.tag = label;
+            }
         } else if let (Some(look), Some(c)) = (state.look.as_mut(), cell)
             && let Some(Placing::Prop | Placing::Effect(_)) = table.session.placing
         {

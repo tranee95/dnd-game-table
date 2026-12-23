@@ -54,7 +54,7 @@ Install a Vulkan-capable graphics driver and run the Windows x64 setup. Connect 
 | Стрелки / Arrow keys | Сдвинуть вид на столе | Pan the player table view |
 | `Page Up` / `Page Down` | Выбрать соседний этаж в окне мастера | Select the adjacent floor in the GM window |
 | `,` / `.` | Повернуть стол на 90° против / по часовой стрелке | Rotate the table 90° counterclockwise / clockwise |
-| `+` / `−` | Увеличить / уменьшить клетку на столе. Работают также клавиша `=` и цифровой блок | Increase / decrease table grid size. The `=` and numpad keys also work |
+| `+` / `−` | Увеличить / уменьшить клетку на столе на 4 пикселя. Работают также клавиша `=` и цифровой блок | Increase / decrease table cell size by 4 pixels. The `=` and numpad keys also work |
 | `Home` | Уместить карту мастера или изображение для игроков | Fit the GM map or player image |
 | `G` | Переключить сетку на карте мастера | Toggle the GM map grid |
 | `[` / `]`, `Alt` + колесо | Уменьшить / увеличить размер активной кисти | Change the active brush size |

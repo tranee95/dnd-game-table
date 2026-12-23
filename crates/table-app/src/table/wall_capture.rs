@@ -73,6 +73,14 @@ fn gesture(
     if *frame == 1 {
         begin(&mut table, &mut screen, &mut view);
     }
+    if *frame >= 940 {
+        if *frame == 940 {
+            begin(&mut table, &mut screen, &mut view);
+            script.0 = None;
+        }
+        editor_details(*frame, &mut table.session, &mut script, &window, &view);
+        return;
+    }
     if *frame >= 456 {
         if matches!(*frame, 456 | 502 | 558 | 620 | 720 | 820 | 846) {
             begin(&mut table, &mut screen, &mut view);
@@ -245,7 +253,10 @@ fn capture(
         911 => "openings",
         921 => "prop-placement",
         931 => "effect-selection",
-        943.. if pending.is_empty() => {
+        951 => "window-light",
+        966 => "route-total",
+        982 => "breach-daylight",
+        995.. if pending.is_empty() => {
             if s.scene.at_floor(0).wall_geometry().is_empty() {
                 error!("No walls built");
                 exit.write(AppExit::error());
@@ -268,6 +279,66 @@ fn capture(
         commands
             .spawn(camera)
             .observe(save_to_disk(format!("target/qa/editor-{label}-{name}.png")));
+    }
+}
+
+fn editor_details(
+    frame: u32,
+    s: &mut table_core::session::Session,
+    script: &mut Capture,
+    window: &Window,
+    view: &GmView,
+) {
+    use table_core::{
+        construction::{WallControl, WallEvent},
+        grid::CellPos,
+        light::LightLevel,
+    };
+    let p = CellPos::new;
+    match frame {
+        940 => {
+            s.apply(None, Command::CellSmaller);
+            s.set_wall_shape(WallShape::Rectangle);
+            if !s.creating_room_floor() {
+                s.wall_control(WallControl::Floor);
+            }
+            s.wall_event(WallEvent::Press((5, 2)), None);
+            s.wall_event(WallEvent::Release((16, 8)), None);
+            s.apply(None, Command::SetMode(Mode::Window));
+            for pos in [p(5, 5), p(10, 8), p(16, 5)] {
+                if let Ok(plan) = s.opening_plan(pos) {
+                    let _ = s.commit_opening(&plan, None);
+                }
+            }
+            s.scene.ambient = LightLevel::Dark;
+            for x in 6..16 {
+                for y in 3..8 {
+                    s.scene.set_light_zone(p(x, y), Some(LightLevel::Bright));
+                }
+            }
+            s.apply(None, Command::SetMode(Mode::TerrainRect));
+        }
+        956 => {
+            s.apply(None, Command::SetMode(Mode::Route));
+            s.apply(None, Command::RoutePoint(p(6, 3)));
+            s.apply(None, Command::RoutePoint(p(12, 3)));
+            let (px, x, y) = gm_map_view(window, view).fit(s.scene.grid());
+            script.0 = Some(Vec2::new(x + 12.5 * px, y + 6.5 * px));
+        }
+        957..=970 => s.preview_route(None, Some(p(12, 6))),
+        971 => {
+            script.0 = None;
+            s.apply(None, Command::ClearRoute);
+            s.apply(None, Command::SetMode(Mode::TerrainRect));
+            for x in 6..16 {
+                for y in 3..8 {
+                    s.scene.set_light_zone(p(x, y), None);
+                }
+            }
+            s.apply(None, Command::SetAmbient(LightLevel::Bright));
+            s.apply(None, Command::BreachWallAt(p(7, 8)));
+        }
+        _ => {}
     }
 }
 

@@ -1185,6 +1185,15 @@ impl Session {
         labels
     }
 
+    /// Total to the hovered cell. The leg stores cumulative costs, including stairs.
+    #[must_use]
+    pub fn preview_feet(&self) -> u64 {
+        self.route_preview
+            .as_ref()
+            .and_then(|(_, leg)| leg.as_ref()?.last())
+            .map_or_else(|| self.route_feet(), |(_, measure)| measure.feet)
+    }
+
     /// Distance walked on each floor and each flight, including the live hover leg.
     #[must_use]
     pub fn measure_summary(&self) -> String {

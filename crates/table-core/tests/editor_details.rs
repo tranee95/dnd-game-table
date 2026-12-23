@@ -88,6 +88,31 @@ fn editor_detail_painted_room_light_extends_through_the_window_only() {
 }
 
 #[test]
+fn editor_detail_dim_light_and_obstacles_limit_the_window_beam() {
+    let mut scene = room(CellKind::Wall);
+    let window = P(10, 12);
+    assert!(table_core::edit::place_window(&mut scene, window));
+    scene.set_light_zone(P(10, 11), Some(Dim));
+    let light = compute_scene_lightmap(&scene, Dark, &[]);
+    assert_eq!(light.get(P(10, 13)), Dim);
+    assert_eq!(light.get(P(10, 14)), Dim);
+    assert_eq!(light.get(P(12, 14)), Dark);
+    scene
+        .set_cell(
+            P(10, 13),
+            Cell {
+                kind: CellKind::Wall,
+                ..Cell::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        compute_scene_lightmap(&scene, Dark, &[]).get(P(10, 14)),
+        Dark
+    );
+}
+
+#[test]
 fn editor_detail_minimap_has_a_single_control_column() {
     let mini = MiniLayout::new(Rect {
         x: 0.,

@@ -416,6 +416,7 @@ mod tests {
 
     fn info() -> MenuInfo {
         MenuInfo {
+            route_feet: 0,
             prop_name: Some("Бочка".into()),
             brush: 1,
             prop_turn: 0,

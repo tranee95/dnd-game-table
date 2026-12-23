@@ -37,6 +37,11 @@ fn diagonals_alternate_across_waypoints_and_route_can_be_cleared() {
         session.apply(None, Command::RoutePoint(cell));
     }
     assert_eq!(session.route_feet(), 15);
+    session.preview_route(None, Some(CellPos::new(5, 5)));
+    assert_eq!(session.preview_feet(), 30);
+    assert_eq!(session.route_feet(), 15);
+    session.preview_route(None, None);
+    assert_eq!(session.preview_feet(), 15);
     session.apply(None, Command::ClearRoute);
     assert_eq!(session.route, []);
 }

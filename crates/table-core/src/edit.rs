@@ -463,7 +463,11 @@ fn place_opening(scene: &mut Scene, pos: CellPos, kind: CellKind) -> bool {
             pos,
             Cell {
                 kind,
-                look: 0,
+                look: if kind == CellKind::Window {
+                    cell.look
+                } else {
+                    0
+                },
                 ..cell
             },
         )

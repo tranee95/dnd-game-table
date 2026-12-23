@@ -26,12 +26,15 @@ fn older_files_keep_player_images_and_new_structures_survive_saving() {
                 cell,
                 Cell {
                     kind: CellKind::Wall,
+                    look: 2,
                     ..Cell::default()
                 },
             )
             .unwrap();
     }
+    let wall = scene.cell(window);
     assert!(place_window(&mut scene, window));
+    assert_eq!(scene.terrain_cell(window), wall);
     assert!(scene.blocks_at(window).movement);
     assert!(!scene.blocks_at(window).light);
     assert!(place_gate(&mut scene, gate));
