@@ -238,6 +238,25 @@ fn composition_gives_a_great_hall_space_for_paired_columns_and_side_wings() {
 }
 
 #[test]
+fn composition_preserves_light_ids_when_furnishing_either_floor() {
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    for (width, height, rooms, seed) in [(64, 16, 2, 3), (64, 48, 12, 1)] {
+        let grid = GridSize::new(width, height).unwrap();
+        let plan = Dungeon::new(Options { grid, rooms, seed }, theme, &pack).unwrap();
+        let sparse = plan.furnish(Density::Sparse, 0, theme, &pack);
+        let dense = plan.furnish(Density::Dense, 1, theme, &pack);
+        for floor in 0..sparse.floors().len() {
+            assert_eq!(
+                sparse.at_floor(floor).lights(),
+                dense.at_floor(floor).lights()
+            );
+        }
+    }
+}
+
+#[test]
 fn composition_places_a_winding_river_between_two_inhabited_banks() {
     use table_core::{grid::CellPos, light::LightLevel};
     let pack = pack();
@@ -306,7 +325,13 @@ fn dungeon_routes_offer_detours_without_leaks_around_doors() {
 
     let pack = pack();
     let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
-    for (width, height, rooms, seed) in [(16, 8, 2, 0), (36, 24, 7, 321), (24, 16, 4, 100)] {
+    for (width, height, rooms, seed) in [
+        (16, 8, 2, 0),
+        (36, 24, 7, 321),
+        (24, 16, 4, 100),
+        (48, 16, 5, 2),
+        (16, 48, 5, 2),
+    ] {
         let grid = GridSize::new(width, height).unwrap();
         let plan = Dungeon::new(Options { grid, rooms, seed }, &themes[1], &pack).unwrap();
         let mut scene = plan.furnish(Density::Dense, 0, &themes[1], &pack);
