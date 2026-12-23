@@ -98,6 +98,17 @@ fn label(action: Action, state: &Generator) -> (String, bool) {
             };
             return (text, state.focus == Some(field));
         }
+        Action::Floor(index) => {
+            let draft = state.draft.as_ref();
+            let title = if index == 0 {
+                crate::tr!("Первый этаж", "Ground floor")
+            } else if draft.is_some_and(|d| d.scene.at_floor(index).floor().elevation_ft < 0) {
+                crate::tr!("Подземный этаж", "Basement")
+            } else {
+                crate::tr!("Второй этаж", "Upper floor")
+            };
+            (title, draft.is_some_and(|d| d.preview_floor == index))
+        }
         Action::Density(density) => (
             match density {
                 Density::Sparse => crate::tr!("Мало", "Sparse"),
@@ -207,7 +218,12 @@ pub(super) fn draw(pen: &mut Pen, state: &Generator, pack: &Pack, images: &mut A
     draw_form(pen, state, text);
     if let Some(draft) = &state.draft {
         let grid = draft.scene.grid();
-        let map = draw_image(pen, images, picture(&draft.scene, pack), layout.preview);
+        let map = draw_image(
+            pen,
+            images,
+            picture(&draft.scene.at_floor(draft.preview_floor), pack),
+            layout.preview,
+        );
         if let Some(table) = state.table {
             draw_screen_frame(pen, map, grid, table);
             text(
@@ -266,7 +282,14 @@ fn draw_form(
             text(pen, 225.0, 261.0, &format!("ТВ {cols} × {rows}"), 12.0, DIM);
         }
     }
-    text(pen, 164.0, 306.0, crate::tr!("Комнаты", "Rooms"), 14.0, DIM);
+    text(
+        pen,
+        164.0,
+        306.0,
+        crate::tr!("Комнат на этаж", "Rooms per floor"),
+        14.0,
+        DIM,
+    );
     text(
         pen,
         22.0,
@@ -303,8 +326,8 @@ fn problem_message(problem: Problem) -> String {
         Problem::Size(error) => {
             let (cols, rows, rooms) = (error.suggested.cols(), error.suggested.rows(), error.rooms);
             crate::tr_format!(
-                "Доступный вариант · {cols} × {rows} · комнат {rooms}",
-                "Available option · {cols} × {rows} · rooms {rooms}"
+                "Доступный вариант · {cols} × {rows} · на этаж {rooms}",
+                "Available option · {cols} × {rows} · per floor {rooms}"
             )
         }
     }

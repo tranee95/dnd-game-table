@@ -1,7 +1,11 @@
-//! Deterministic stone dungeon plans. The preview owns the plan and seeds; files store a Scene.
+//! Deterministic editable map plans. The preview owns the plan and seeds; files store a Scene.
 
+mod district;
 mod geometry;
 mod landscape;
+mod network;
+mod river;
+mod storey;
 mod terrain;
 
 use crate::grid::{CellPos, GridSize};
@@ -67,7 +71,8 @@ pub enum GenerationError {
 #[must_use]
 pub fn default_rooms(grid: GridSize) -> u16 {
     let capacity = geometry::capacity(grid);
-    let target = (grid.cell_count() / 132).clamp(1, u64::from(MAX_ROOMS));
+    let minimum = if geometry::can_loop(grid) { 4 } else { 1 };
+    let target = (grid.cell_count() / 132).clamp(minimum, u64::from(MAX_ROOMS));
     u16::try_from(target.min(u64::from(capacity.max(1)))).unwrap_or(1)
 }
 
@@ -75,6 +80,7 @@ pub fn default_rooms(grid: GridSize) -> u16 {
 pub struct Dungeon {
     options: Options,
     geometry: Geometry,
+    extra: Option<Geometry>,
     base: Scene,
     outdoor: bool,
 }
@@ -95,15 +101,25 @@ impl Dungeon {
         } else {
             noise_key(options.seed, theme.id.as_bytes())
         };
-        let geometry = Geometry::new(Options {
+        let layout = Options {
             seed: layout_seed,
             ..options
-        })
-        .map_err(GenerationError::Size)?;
-        if theme.id != DUNGEON_THEME {
-            return landscape::generate(options, theme, pack, geometry);
+        };
+        let geometry = Geometry::new(layout, &theme.id, false).map_err(GenerationError::Size)?;
+        let mut plan = if theme.id == DUNGEON_THEME {
+            Self::stone_dungeon(options, theme, pack, geometry)?
+        } else {
+            landscape::generate(options, theme, pack, geometry)?
+        };
+        plan.geometry.finish_contours(&mut plan.base);
+        plan.add_storey(layout, theme, pack)?;
+        Self::light_columns(&mut plan.base, &plan.geometry, theme, pack);
+        if let Some(level) = &plan.extra {
+            plan.base.select_floor(1);
+            Self::light_columns(&mut plan.base, level, theme, pack);
+            plan.base.select_floor(0);
         }
-        Self::stone_dungeon(options, theme, pack, geometry)
+        Ok(plan)
     }
 
     fn stone_dungeon(
@@ -160,14 +176,7 @@ impl Dungeon {
             };
             let _ = base.set_cell(pos, cell);
         }
-        for room in &geometry.rooms {
-            if let Some(sconce) = room.wall_cells().find(|&pos| {
-                base.cell(pos)
-                    .is_some_and(|cell| cell.kind == CellKind::Wall)
-            }) {
-                let _ = base.add_light(LightSource::torch(sconce));
-            }
-        }
+        geometry.light_rooms(&mut base);
         for pos in positions(grid) {
             let i = index(grid, pos);
             if (pos.x + pos.y) % 5 == 0
@@ -197,6 +206,7 @@ impl Dungeon {
             options,
             geometry,
             outdoor: false,
+            extra: None,
             base,
         };
         if !plan.reaches_goals(&plan.base, pack) {
@@ -227,12 +237,87 @@ impl Dungeon {
     ) -> Scene {
         let mut scene = self.base.clone();
         let key = noise_key(self.options.seed, b"objects") ^ hash(variant);
-        for (i, room) in self.geometry.rooms.iter().enumerate() {
+        Self::furnish_rooms(&mut scene, &self.geometry, theme, pack, density, key);
+        if matches!(theme.id.as_str(), "starter_forest" | "roads_crossings") {
+            landscape::woodland(self, &mut scene, density, key, pack, theme);
+        }
+        if let Some(level) = &self.extra {
+            scene.select_floor(1);
+            Self::furnish_rooms(
+                &mut scene,
+                level,
+                theme,
+                pack,
+                density,
+                noise_key(key, b"storey"),
+            );
+            scene.select_floor(0);
+        }
+        if self.reaches_goals(&scene, pack) {
+            scene
+        } else {
+            self.base.clone()
+        }
+    }
+
+    // Allocate permanent fixtures before any variant-dependent objects.
+    // Both floors draw object and light IDs from the same sequence.
+    fn light_columns(
+        scene: &mut Scene,
+        geometry: &Geometry,
+        theme: &SceneTheme,
+        pack: &TexturePack,
+    ) {
+        let Some(column) = pack
+            .prop("column_stone")
+            .filter(|p| p.width == 1 && p.height == 1)
+        else {
+            return;
+        };
+        for room in &geometry.rooms {
+            if matches!(room.role, "hall" | "keep" | "keep_hall" | "burial_chamber")
+                && zone(theme, room.role).is_some_and(|z| z.props.contains(&column.id))
+                && let Some(points) = room.columns()
+                && points.iter().all(|&p| {
+                    room.contains(p)
+                        && !geometry.reserved[index(scene.grid(), p)]
+                        && placement::fits(
+                            scene,
+                            &pack.props,
+                            &placement::ghost(&column.place(p, Rotation::R0)),
+                            column.placement,
+                        )
+                })
+            {
+                for p in points {
+                    let _ = scene.add_object(column.place(p, Rotation::R0));
+                    let _ = scene.add_light(LightSource::torch(p));
+                }
+            }
+        }
+    }
+
+    fn furnish_rooms(
+        scene: &mut Scene,
+        geometry: &Geometry,
+        theme: &SceneTheme,
+        pack: &TexturePack,
+        density: Density,
+        key: u64,
+    ) {
+        for (i, room) in geometry.rooms.iter().enumerate() {
             let Some(zone) = zone(theme, room.role) else {
                 continue;
             };
             let room_key = hash(key ^ i as u64);
             let mut furniture: Vec<_> = zone.props.iter().filter_map(|id| pack.prop(id)).collect();
+            if room.columns().is_some_and(|points| {
+                points
+                    .iter()
+                    .all(|&p| scene.object_at(p).is_some_and(|o| o.prop == "column_stone"))
+            }) {
+                furniture.retain(|p| p.id != "column_stone");
+            }
             furniture.sort_by_key(|prop| {
                 (
                     prop.placement == Placement::OnTop,
@@ -245,22 +330,15 @@ impl Dungeon {
                 .filter(|prop| prop.placement != Placement::Crossing)
                 .take(density.attempts())
             {
-                self.place_prop(
-                    &mut scene,
+                Self::place_prop(
+                    scene,
+                    geometry,
                     room,
                     prop,
                     pack,
                     room_key ^ noise_key(0, prop.id.as_bytes()),
                 );
             }
-        }
-        if theme.id == "starter_forest" {
-            landscape::woodland(self, &mut scene, density, key, pack, theme);
-        }
-        if self.reaches_goals(&scene, pack) {
-            scene
-        } else {
-            self.base.clone()
         }
     }
 
@@ -287,8 +365,8 @@ impl Dungeon {
     }
 
     fn place_prop(
-        &self,
         scene: &mut Scene,
+        geometry: &Geometry,
         room: &Room,
         prop: &Prop,
         pack: &TexturePack,
@@ -310,7 +388,8 @@ impl Dungeon {
                 let clear = (pos.y..pos.y + height).all(|y| {
                     (pos.x..pos.x + width).all(|x| {
                         let cell = CellPos::new(x, y);
-                        !self.reserved(cell)
+                        scene.grid().contains(cell)
+                            && !geometry.reserved[index(scene.grid(), cell)]
                             && if prop.placement == Placement::InWall {
                                 room.wall_cells().any(|wall| wall == cell)
                                     && scene.lights().iter().all(|light| light.source.pos != cell)
@@ -342,32 +421,42 @@ impl Dungeon {
         }
     }
 
-    /// Checks all targets in one traversal, treating ordinary doors as openable.
+    /// Checks all targets on each floor and a connecting flight. Doors are openable.
     #[must_use]
     pub fn reaches_goals(&self, scene: &Scene, pack: &TexturePack) -> bool {
-        geometry::reachable(scene, pack, &self.geometry.goals, self.outdoor)
+        geometry::reachable(&scene.at_floor(0), pack, &self.geometry.goals, self.outdoor)
+            && self.extra.as_ref().is_none_or(|level| {
+                scene.floors().len() == 2
+                    && scene.stairs().iter().any(|stair| {
+                        stair.open && self.base.stairs().iter().any(|s| s.ends == stair.ends)
+                    })
+                    && geometry::reachable(&scene.at_floor(1), pack, &level.goals, false)
+            })
     }
 }
 
-type PlacementKey<'a> = (CellPos, &'a str, (u32, u32), u8, [bool; 3]);
+type PlacementKey<'a> = (usize, CellPos, &'a str, (u32, u32), u8, [bool; 3]);
 
 fn furnishing_layout(scene: &Scene) -> Vec<PlacementKey<'_>> {
     // The variant controls placement order, which assigns fresh object IDs.
     let mut placements: Vec<_> = scene
-        .objects()
-        .iter()
-        .map(|object| {
-            (
-                object.pos,
-                object.prop.as_str(),
-                (object.width, object.height),
-                object.rotation.quarter_turns(),
-                [
-                    object.blocks.movement,
-                    object.blocks.light,
-                    object.blocks.areas,
-                ],
-            )
+        .floor_assets()
+        .enumerate()
+        .flat_map(|(level, (_, objects))| {
+            objects.iter().map(move |object| {
+                (
+                    level,
+                    object.pos,
+                    object.prop.as_str(),
+                    (object.width, object.height),
+                    object.rotation.quarter_turns(),
+                    [
+                        object.blocks.movement,
+                        object.blocks.light,
+                        object.blocks.areas,
+                    ],
+                )
+            })
         })
         .collect();
     placements.sort_unstable();

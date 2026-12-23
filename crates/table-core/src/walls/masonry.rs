@@ -30,7 +30,7 @@ fn curved(path: WallPath) -> bool {
 impl Masonry {
     // Erasing a rim cell must leave a gap. Use the logical edge before
     // rounding, since the cells chosen at a vertex do not change with style.
-    fn on_rim(path: WallPath, pos: CellPos) -> bool {
+    pub(crate) fn on_rim(path: WallPath, pos: CellPos) -> bool {
         match path {
             WallPath::Oval { .. } | WallPath::Facet { .. } => {
                 let threshold = if matches!(path, WallPath::Oval { .. }) {

@@ -13,6 +13,15 @@ fn pack() -> TexturePack {
 }
 
 #[test]
+fn auto_room_count_leaves_enough_rooms_to_loop_on_one_table_screen() {
+    use table_core::generation::default_rooms;
+    assert_eq!(default_rooms(GridSize::new(24, 16).unwrap()), 4);
+    assert_eq!(default_rooms(GridSize::new(16, 24).unwrap()), 4);
+    assert_eq!(default_rooms(GridSize::new(36, 24).unwrap()), 6);
+    assert_eq!(default_rooms(GridSize::new(8, 8).unwrap()), 1);
+}
+
+#[test]
 fn dungeon_generation_preserves_paths_and_repeats_seeds() {
     let pack = pack();
     let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
@@ -181,13 +190,148 @@ fn woodland_dressing_preserves_forest_fork_and_author_masks() {
 }
 
 #[test]
-fn dungeon_doors_cannot_be_bypassed_inside_the_plan() {
+fn composition_gives_a_great_hall_space_for_paired_columns_and_side_wings() {
+    use table_core::{grid::CellPos, scene::CellKind};
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    let grid = GridSize::new(64, 48).unwrap();
+    let mut halls = 0;
+    let mut approaches = std::collections::HashSet::new();
+    for seed in 0..12 {
+        let plan = Dungeon::new(
+            Options {
+                grid,
+                rooms: 12,
+                seed,
+            },
+            theme,
+            &pack,
+        )
+        .unwrap();
+        let scene = plan.furnish(Density::Normal, 0, theme, &pack);
+        assert!(plan.reaches_goals(&scene, &pack));
+        approaches.insert(plan.goals()[0].x);
+        let columns: Vec<_> = scene
+            .objects()
+            .iter()
+            .filter(|p| p.prop == "column_stone")
+            .collect();
+        let wide = (0..grid.rows()).any(|y| {
+            (0..=grid.cols() - 14).any(|x| {
+                (x..x + 14).all(|x| scene.cell(CellPos::new(x, y)).unwrap().kind == CellKind::Floor)
+            })
+        });
+        if columns.len() >= 4
+            && wide
+            && columns
+                .iter()
+                .filter(|col| scene.light_at(col.pos).is_some())
+                .count()
+                >= 4
+        {
+            halls += 1;
+        }
+    }
+    assert!(halls >= 3, "only {halls} monumental plans");
+    assert!(approaches.len() >= 5);
+}
+
+#[test]
+fn composition_preserves_light_ids_when_furnishing_either_floor() {
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = &themes[1];
+    for (width, height, rooms, seed) in [(64, 16, 2, 3), (64, 48, 12, 1)] {
+        let grid = GridSize::new(width, height).unwrap();
+        let plan = Dungeon::new(Options { grid, rooms, seed }, theme, &pack).unwrap();
+        let sparse = plan.furnish(Density::Sparse, 0, theme, &pack);
+        let dense = plan.furnish(Density::Dense, 1, theme, &pack);
+        for floor in 0..sparse.floors().len() {
+            assert_eq!(
+                sparse.at_floor(floor).lights(),
+                dense.at_floor(floor).lights()
+            );
+        }
+    }
+}
+
+#[test]
+fn composition_places_a_winding_river_between_two_inhabited_banks() {
+    use table_core::{grid::CellPos, light::LightLevel};
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    let theme = themes.iter().find(|t| t.id == "roads_crossings").unwrap();
+    let grid = GridSize::new(48, 36).unwrap();
+    let mut spans = std::collections::BTreeSet::new();
+    for seed in 0..6 {
+        let plan = Dungeon::new(
+            Options {
+                grid,
+                rooms: 8,
+                seed,
+            },
+            theme,
+            &pack,
+        )
+        .unwrap();
+        let mut scene = plan.furnish(Density::Dense, 1, theme, &pack);
+        let rows: Vec<_> = (0..grid.cols())
+            .map(|x| {
+                (0..grid.rows())
+                    .find(|&y| {
+                        pack.material_for(scene.cell(CellPos::new(x, y)).unwrap())
+                            .flow
+                    })
+                    .unwrap()
+            })
+            .collect();
+        assert!(
+            rows.iter().max().unwrap() - rows.iter().min().unwrap() >= 3,
+            "straight river at seed {seed}"
+        );
+        let bridge = scene
+            .objects()
+            .iter()
+            .find(|p| {
+                pack.prop(&p.prop).unwrap().placement == table_core::placement::Placement::Crossing
+            })
+            .unwrap();
+        spans.insert(bridge.footprint().1);
+        assert!(bridge.pos.y > 3);
+        assert!(
+            scene
+                .objects()
+                .iter()
+                .any(|p| pack.prop(&p.prop).unwrap().category == "nature")
+        );
+        assert_eq!(misplaced(&scene, &pack.props).as_slice(), []);
+        let rooms = &plan.goals()[1..9];
+        assert!(rooms.iter().any(|p| p.y < bridge.pos.y));
+        assert!(rooms.iter().any(|p| p.y > bridge.pos.y + 2));
+        assert_ne!(scene.ambient, LightLevel::Dark);
+        assert!(plan.reaches_goals(&scene, &pack));
+        let id = bridge.id;
+        scene.remove_object(id).unwrap();
+        assert!(!plan.reaches_goals(&scene, &pack));
+    }
+    assert_eq!(spans.into_iter().collect::<Vec<_>>(), [3, 4]);
+}
+
+#[test]
+fn dungeon_routes_offer_detours_without_leaks_around_doors() {
     use table_core::grid::CellPos;
     use table_core::scene::CellKind;
 
     let pack = pack();
     let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
-    for (width, height, rooms, seed) in [(16, 8, 2, 0), (36, 24, 7, 321), (24, 16, 4, 100)] {
+    for (width, height, rooms, seed) in [
+        (16, 8, 2, 0),
+        (36, 24, 7, 321),
+        (24, 16, 4, 100),
+        (48, 16, 5, 2),
+        (16, 48, 5, 2),
+    ] {
         let grid = GridSize::new(width, height).unwrap();
         let plan = Dungeon::new(Options { grid, rooms, seed }, &themes[1], &pack).unwrap();
         let mut scene = plan.furnish(Density::Dense, 0, &themes[1], &pack);
@@ -195,6 +339,7 @@ fn dungeon_doors_cannot_be_bypassed_inside_the_plan() {
             scene.remove_object(object.id);
         }
         let mut doors = 0;
+        let mut detours = 0;
         for y in 0..height {
             for x in 0..width {
                 let pos = CellPos::new(x, y);
@@ -206,13 +351,42 @@ fn dungeon_doors_cannot_be_bypassed_inside_the_plan() {
                 let mut barricaded = scene.clone();
                 cell.kind = CellKind::Wall;
                 barricaded.set_cell(pos, cell).unwrap();
-                assert!(
-                    !plan.reaches_goals(&barricaded, &pack),
-                    "{width}x{height}, seed {seed}: door at {pos:?} was bypassed"
-                );
+                if plan.reaches_goals(&barricaded, &pack) {
+                    detours += 1;
+                }
+                let floor = |x, y| scene.cell(CellPos::new(x, y)).unwrap().kind == CellKind::Floor;
+                assert!(floor(x - 1, y) && floor(x + 1, y) || floor(x, y - 1) && floor(x, y + 1));
             }
         }
-        assert_eq!(doors, rooms * 2);
+        // A room may have several routes out, but every one must cross a door.
+        for &start in plan.goals() {
+            let mut stack = vec![start];
+            let mut visited = std::collections::HashSet::new();
+            while let Some(p) = stack.pop() {
+                if !visited.insert(p) {
+                    continue;
+                }
+                assert!(
+                    p == start || !plan.goals().contains(&p),
+                    "{start:?} leaks into {p:?}"
+                );
+                for (x, y) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let next = CellPos::new(p.x.wrapping_add_signed(x), p.y.wrapping_add_signed(y));
+                    if grid.contains(next) && scene.cell(next).unwrap().kind == CellKind::Floor {
+                        stack.push(next);
+                    }
+                }
+            }
+        }
+        if rooms == 2 {
+            assert_eq!((doors, detours), (4, 0));
+        } else {
+            assert!(
+                detours >= 8,
+                "{grid:?}, seed {seed}: expected a loop through four rooms"
+            );
+            assert!(doors >= rooms * 2 + 2);
+        }
     }
 }
 
@@ -384,4 +558,65 @@ fn reroll_skips_arrangements_that_differ_only_in_object_order() {
 
     let alternative = plan.next_furnishing(Density::Dense, 0, &reordered, theme, &pack);
     assert!(alternative.is_none_or(|(variant, _)| variant > 1));
+}
+
+#[test]
+fn generated_storeys_have_clear_linked_landings_and_persist() {
+    use table_core::grid::CellPos;
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    for (id, elevation) in [
+        ("tavern_house", 30),
+        ("castle", 30),
+        ("stone_dungeon", -30),
+        ("crypt_cave", -30),
+        ("roads_crossings", 0),
+    ] {
+        let theme = themes.iter().find(|t| t.id == id).unwrap();
+        for (w, h, rooms) in [(16, 16, 4), (36, 24, 6)] {
+            let grid = GridSize::new(w, h).unwrap();
+            let plan = Dungeon::new(
+                Options {
+                    grid,
+                    rooms,
+                    seed: 73,
+                },
+                theme,
+                &pack,
+            )
+            .unwrap();
+            let scene = plan.furnish(Density::Dense, 0, theme, &pack);
+            assert!(plan.reaches_goals(&scene, &pack));
+            if elevation == 0 || w == 16 {
+                assert_eq!(scene.floors().len(), 1);
+                continue;
+            }
+            assert_eq!(scene.floors().len(), 2, "{id}");
+            assert_eq!(scene.active_floor(), 0);
+            assert_eq!(scene.at_floor(1).floor().elevation_ft, elevation);
+            assert_ne!(scene.stairs(), []);
+            let rerolled = plan.furnish(Density::Dense, 1, theme, &pack);
+            assert_eq!(scene.stairs(), rerolled.stairs());
+            for stair in scene.stairs() {
+                assert_eq!(stair.feet(&scene), 30);
+                for end in stair.ends {
+                    let level = scene.at_floor(end.floor);
+                    assert_eq!(misplaced(&level, &pack.props).as_slice(), []);
+                    for y in end.cell.y - 1..=end.cell.y + 1 {
+                        let pos = CellPos::new(end.cell.x, y);
+                        assert_eq!(
+                            level.cell(pos).unwrap().kind,
+                            table_core::scene::CellKind::Floor
+                        );
+                        assert!(level.object_at(pos).is_none());
+                        if end.floor == 1 {
+                            assert!(!level.fog().is_revealed(grid, pos));
+                        }
+                    }
+                }
+            }
+            let text = table_core::files::scene_to_ron(&scene).unwrap();
+            assert_eq!(table_core::files::scene_from_ron(&text).unwrap(), scene);
+        }
+    }
 }

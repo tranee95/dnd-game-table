@@ -255,6 +255,66 @@ fn mature_trees_in_the_starter_collection_have_unpaved_planting_ground() {
 }
 
 #[test]
+fn generated_paths_survive_dense_furnishing_across_the_catalog() {
+    use table_core::generation::{Density, Dungeon, Options};
+    use table_core::grid::GridSize;
+    let (_, pack) = catalog();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/packs");
+    for folder in std::iter::once("dndavid").chain(PACKS) {
+        let dir = root.join(folder);
+        let source = pack_from_ron(&fs::read_to_string(dir.join("pack.ron")).unwrap()).unwrap();
+        let manifest = fs::read_to_string(dir.join("scene_themes.ron")).unwrap();
+        for theme in scene_themes_from_catalog(&manifest, &source, &pack).unwrap() {
+            for (w, h, rooms, seed) in [
+                (8, 32, 4, 42),
+                (16, 16, 4, 15),
+                (24, 32, 5, 9),
+                (48, 32, 11, 17),
+                (64, 64, 64, u64::MAX),
+            ] {
+                let options = Options {
+                    grid: GridSize::new(w, h).unwrap(),
+                    rooms,
+                    seed,
+                };
+                let plan = Dungeon::new(options, &theme, &pack)
+                    .unwrap_or_else(|e| panic!("{} {options:?}: {e:?}", theme.id));
+                let scene = plan.furnish(Density::Dense, 7, &theme, &pack);
+                assert!(
+                    plan.reaches_goals(&scene, &pack),
+                    "{} {options:?}",
+                    theme.id
+                );
+                scene.validate().unwrap();
+                for i in 0..scene.floors().len() {
+                    let floor = scene.at_floor(i);
+                    assert!(
+                        misplaced(&floor, &pack.props).is_empty(),
+                        "{} {options:?} floor {i}",
+                        theme.id
+                    );
+                    for flight in floor.projected_stair_pictures() {
+                        let (width, height) = flight.footprint();
+                        for x in flight.pos.x..flight.pos.x + width {
+                            for y in flight.pos.y..flight.pos.y + height {
+                                let p = CellPos::new(x, y);
+                                assert!(floor.object_at(p).is_none());
+                                assert_eq!(
+                                    floor.cell(p).unwrap().kind,
+                                    CellKind::Floor,
+                                    "{} {options:?}",
+                                    theme.id
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_woodland_hut_uses_real_boards_and_the_oasis_has_open_water() {
     let (_, pack) = catalog();
     let scenes = starter_scenes(&pack).unwrap();
@@ -458,6 +518,19 @@ fn procedural_themes_generate_repeatable_editable_scenes_from_the_merged_catalog
                     |plan: &Dungeon, variant| plan.furnish(Density::Dense, variant, &theme, &pack);
                 let first = furnish(&plan, 0);
                 let alternate = furnish(&plan, 1);
+                if matches!(theme.id.as_str(), "starter_coast" | "starter_frost") {
+                    let approach = first.cell(plan.goals()[0]).unwrap();
+                    assert_eq!(approach.kind, CellKind::Floor, "{}", theme.id);
+                }
+                if width == 36 && theme.id == "starter_caves" {
+                    assert_eq!(first.floors().len(), 2);
+                    assert!(first.roof_material(plan.goals()[1]).natural());
+                    assert!(!first.roof_material(plan.goals()[2]).natural());
+                    assert!(first.wall_geometry().values().any(|detail| matches!(
+                        detail.path,
+                        table_core::scene::WallPath::Oval { roughness: 1.., .. }
+                    )));
+                }
                 if width == 36 && matches!(theme.id.as_str(), "starter_city" | "starter_frost") {
                     let kinds: Vec<_> = (0..height)
                         .flat_map(|y| (0..width).map(move |x| CellPos::new(x, y)))
