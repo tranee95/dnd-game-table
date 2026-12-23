@@ -706,7 +706,7 @@ mod tests {
         let preview = cursor_look(&scene, &route, Some(pos), false, None, None);
         assert_eq!(preview.mark, Mark::Place);
         assert_eq!(preview.cells, vec![pos]);
-        assert_eq!(preview.tag, "Маршрут");
+        assert_eq!(preview.tag, "Маршрут · 0 фт");
 
         let scatter = in_mode(Mode::PropScatter);
         let preview = cursor_look(&scene, &scatter, Some(pos), false, None, None);

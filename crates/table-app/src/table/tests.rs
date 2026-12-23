@@ -2503,6 +2503,9 @@ fn stair_menu_and_route_hover_keep_the_hall_on_the_player_table() {
     let gm = &app.world().resource::<Table>().session;
     assert_eq!(gm.measured_points().last().unwrap().1.feet, 60);
     assert_eq!(gm.route_feet(), 0);
+    let info = gm_menu::menu_info(app.world().resource::<Table>(), None);
+    let cursor = table_core::cursor::cursor_look(&gm.scene, &info, Some(pos(6)), false, None, None);
+    assert_eq!(cursor.tag, "Маршрут · 60 фт");
     assert_eq!(gm.table_floor(), 0);
     click_map(&mut app);
     assert_eq!(app.world().resource::<Table>().session.route_feet(), 60);

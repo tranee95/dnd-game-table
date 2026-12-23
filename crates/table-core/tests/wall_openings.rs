@@ -374,3 +374,22 @@ fn a_gate_checks_both_approaches_against_the_pack_movement_rules() {
     s.scene.set_cell(P(4, 6), cell).unwrap();
     assert!(s.opening_plan_with_pack(p, Some(&pack)).is_err());
 }
+
+#[test]
+fn editor_detail_window_keeps_the_vertical_walls_material_and_grain() {
+    let mut s = game();
+    s.wall_look = 3;
+    draw(&mut s, Mode::WallLine, (6, 2), (6, 12));
+    let p = P(6, 7);
+    let original = s.scene.cell(p).unwrap();
+    assert_eq!(original.look, 3);
+    s.apply(None, Command::SetMode(Mode::Window));
+    let plan = s.opening_plan(p).unwrap();
+    s.commit_opening(&plan, None).unwrap();
+    assert_eq!(s.scene.cell(p).unwrap().kind, CellKind::Window);
+    assert_eq!(s.scene.terrain_cell(p), Some(original));
+    assert_eq!(s.scene.table_view().terrain_cell(p), Some(original));
+    assert!(table_core::walls::wall_sample(&s.scene, p, original.kind).1);
+    assert!(s.scene.restore_wall(p));
+    assert_eq!(s.scene.cell(p), Some(original));
+}
