@@ -393,3 +393,43 @@ fn editor_detail_window_keeps_the_vertical_walls_material_and_grain() {
     assert!(s.scene.restore_wall(p));
     assert_eq!(s.scene.cell(p), Some(original));
 }
+
+#[test]
+fn window_texture_edit_updates_both_views_and_the_restored_wall() {
+    let mut s = game();
+    s.wall_look = 3;
+    draw(&mut s, Mode::WallLine, (2, 6), (14, 6));
+    let p = P(7, 6);
+    let original = s.scene.cell(p).unwrap();
+    s.apply(None, Command::SetMode(Mode::Window));
+    let plan = s.opening_plan(p).unwrap();
+    s.commit_opening(&plan, None).unwrap();
+    s.begin_edit();
+    s.apply(None, Command::SetLookAt(p, 1));
+    assert!(s.finish_edit());
+    let changed = Cell {
+        look: 1,
+        ..original
+    };
+    assert_eq!(s.scene.terrain_cell(p), Some(changed));
+    assert_eq!(s.scene.table_view().terrain_cell(p), Some(changed));
+    use table_core::cell_menu::{Here, Thing, thing_menu};
+    let here = Here {
+        looks: vec!["A".into(), "B".into()],
+        ..Here::default()
+    };
+    let entries = thing_menu(&s.scene, p, Thing::Textures, &here);
+    assert!(
+        entries
+            .iter()
+            .any(|e| e.command == Some(Command::SetLookAt(p, 1)) && e.label.starts_with('•'))
+    );
+    let mut saved = scene_from_ron(&scene_to_ron(&s.scene).unwrap()).unwrap();
+    assert_eq!(saved.terrain_cell(p), Some(changed));
+    assert!(saved.restore_wall(p));
+    assert_eq!(saved.cell(p), Some(changed));
+    s.apply(None, Command::Undo);
+    assert_eq!(s.scene.cell(p).unwrap().kind, CellKind::Window);
+    assert_eq!(s.scene.terrain_cell(p), Some(original));
+    assert!(s.scene.restore_wall(p));
+}
