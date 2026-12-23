@@ -462,6 +462,10 @@ fn procedural_themes_generate_repeatable_editable_scenes_from_the_merged_catalog
                     assert_eq!(first.floors().len(), 2);
                     assert!(first.roof_material(plan.goals()[1]).natural());
                     assert!(!first.roof_material(plan.goals()[2]).natural());
+                    assert!(first.wall_geometry().values().any(|detail| matches!(
+                        detail.path,
+                        table_core::scene::WallPath::Oval { roughness: 1.., .. }
+                    )));
                 }
                 if width == 36 && matches!(theme.id.as_str(), "starter_city" | "starter_frost") {
                     let kinds: Vec<_> = (0..height)

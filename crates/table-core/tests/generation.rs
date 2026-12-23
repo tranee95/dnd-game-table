@@ -13,6 +13,15 @@ fn pack() -> TexturePack {
 }
 
 #[test]
+fn auto_room_count_leaves_enough_rooms_to_loop_on_one_table_screen() {
+    use table_core::generation::default_rooms;
+    assert_eq!(default_rooms(GridSize::new(24, 16).unwrap()), 4);
+    assert_eq!(default_rooms(GridSize::new(16, 24).unwrap()), 4);
+    assert_eq!(default_rooms(GridSize::new(36, 24).unwrap()), 6);
+    assert_eq!(default_rooms(GridSize::new(8, 8).unwrap()), 1);
+}
+
+#[test]
 fn dungeon_generation_preserves_paths_and_repeats_seeds() {
     let pack = pack();
     let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
