@@ -503,7 +503,7 @@ pub fn thing_menu(scene: &Scene, cell: CellPos, thing: Thing, here: &Here) -> Ve
             ground_actions(&mut menu, scene, cell, here);
         }
         Thing::Textures => {
-            if let Some(at) = scene.cell(cell) {
+            if let Some(at) = scene.terrain_cell(cell).or_else(|| scene.cell(cell)) {
                 for (i, look) in (0..=u8::MAX).zip(&here.looks) {
                     let mark = if i == at.look { "•" } else { " " };
                     menu.push(item(format!("{mark} {look}"), Command::SetLookAt(cell, i)));

@@ -307,12 +307,11 @@ impl TexturePack {
             .unwrap_or(&self.themes[0]);
         match kind {
             CellKind::Void => &theme.outside,
-            CellKind::Wall => &theme.wall,
+            CellKind::Wall | CellKind::Window => &theme.wall,
             CellKind::Floor
             | CellKind::Door { .. }
             | CellKind::Gate { .. }
             | CellKind::GateLeaf { .. }
-            | CellKind::Window
             | CellKind::Breach => &theme.floor,
         }
     }

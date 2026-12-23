@@ -1781,11 +1781,7 @@ impl Session {
             | Command::StairMenu(_)
             | Command::BalconyMenu(_)
             | Command::BalconySide(..) => {}
-            Command::SetLookAt(cell, look) => {
-                if let Some(old) = self.scene.cell(cell) {
-                    let _ = self.scene.set_cell(cell, Cell { look, ..old });
-                }
-            }
+            Command::SetLookAt(cell, look) => self.scene.set_texture_look(cell, look),
             Command::ToggleSecretDoor(cell) => {
                 if let Some(old) = self.scene.cell(cell)
                     && let CellKind::Door { open, secret } = old.kind

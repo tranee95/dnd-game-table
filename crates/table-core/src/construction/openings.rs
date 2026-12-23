@@ -105,6 +105,30 @@ impl Seat {
     }
 }
 impl Scene {
+    pub(crate) fn set_texture_look(&mut self, pos: CellPos, look: u8) {
+        let Some(cell) = self.cell(pos) else { return };
+        if cell.kind == CellKind::Window
+            && let Some(mut detail) = self.wall_geometry().get(&pos).copied()
+            && let Some(opening) = &mut detail.opening
+        {
+            if opening.look == look {
+                return;
+            }
+            opening.look = look;
+            self.set_wall_detail(pos, Some(detail));
+            // A fitted window is the anchor. Keep the restoration patch in sync
+            // without accepting unrelated changes to its posts or approaches.
+            if self.seats.contains_key(&pos)
+                && let Some(seat) = Arc::make_mut(&mut self.seats).get_mut(&pos)
+            {
+                seat.original[0].cell.look = look;
+                seat.placed[0].detail = Some(detail);
+            }
+        } else {
+            let _ = self.set_cell(pos, Cell { look, ..cell });
+        }
+    }
+
     pub(crate) fn detach_replaced_opening(&mut self, pos: CellPos, kind: CellKind) {
         let Some((key, _)) = self.seat_at(pos) else {
             return;
