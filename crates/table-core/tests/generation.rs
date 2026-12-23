@@ -222,7 +222,14 @@ fn composition_gives_a_great_hall_space_for_paired_columns_and_side_wings() {
                 (x..x + 14).all(|x| scene.cell(CellPos::new(x, y)).unwrap().kind == CellKind::Floor)
             })
         });
-        if columns.len() >= 4 && wide {
+        if columns.len() >= 4
+            && wide
+            && columns
+                .iter()
+                .filter(|col| scene.light_at(col.pos).is_some())
+                .count()
+                >= 4
+        {
             halls += 1;
         }
     }
@@ -237,6 +244,7 @@ fn composition_places_a_winding_river_between_two_inhabited_banks() {
     let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
     let theme = themes.iter().find(|t| t.id == "roads_crossings").unwrap();
     let grid = GridSize::new(48, 36).unwrap();
+    let mut spans = std::collections::BTreeSet::new();
     for seed in 0..6 {
         let plan = Dungeon::new(
             Options {
@@ -270,7 +278,15 @@ fn composition_places_a_winding_river_between_two_inhabited_banks() {
                 pack.prop(&p.prop).unwrap().placement == table_core::placement::Placement::Crossing
             })
             .unwrap();
+        spans.insert(bridge.footprint().1);
         assert!(bridge.pos.y > 3);
+        assert!(
+            scene
+                .objects()
+                .iter()
+                .any(|p| pack.prop(&p.prop).unwrap().category == "nature")
+        );
+        assert_eq!(misplaced(&scene, &pack.props).as_slice(), []);
         let rooms = &plan.goals()[1..9];
         assert!(rooms.iter().any(|p| p.y < bridge.pos.y));
         assert!(rooms.iter().any(|p| p.y > bridge.pos.y + 2));
@@ -280,6 +296,7 @@ fn composition_places_a_winding_river_between_two_inhabited_banks() {
         scene.remove_object(id).unwrap();
         assert!(!plan.reaches_goals(&scene, &pack));
     }
+    assert_eq!(spans.into_iter().collect::<Vec<_>>(), [3, 4]);
 }
 
 #[test]
