@@ -29,6 +29,7 @@ pub(super) enum Action {
     TableSize,
     Field(Field),
     Density(Density),
+    Floor(usize),
     Preview,
     Alternate,
     Furnish,
@@ -41,6 +42,7 @@ pub(super) struct Draft {
     plan: Dungeon,
     pub scene: Scene,
     pub variant: u64,
+    pub preview_floor: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -243,6 +245,13 @@ impl Generator {
                 self.focus = Some(field);
                 self.replace_field = false;
             }
+            Action::Floor(index) => {
+                if let Some(draft) = &mut self.draft
+                    && index < draft.scene.floors().len()
+                {
+                    draft.preview_floor = index;
+                }
+            }
             Action::Density(density) => {
                 self.density = density;
                 if self.draft.is_some() {
@@ -283,6 +292,7 @@ impl Generator {
                     plan,
                     scene,
                     variant: 0,
+                    preview_floor: 0,
                 });
             }
             Err(GenerationError::Size(error)) => self.problem = Some(Problem::Size(error)),
@@ -385,7 +395,13 @@ impl Layout {
                 ),
             ]);
         }
-        if generator.draft.is_some() {
+        if let Some(draft) = &generator.draft {
+            if draft.scene.floors().len() > 1 {
+                items.extend([
+                    (Action::Floor(0), rect(334.0, 18.0, 154.0, 30.0)),
+                    (Action::Floor(1), rect(496.0, 18.0, 190.0, 30.0)),
+                ]);
+            }
             items.extend([
                 (Alternate, rect(334.0, 448.0, 228.0, 34.0)),
                 (Furnish, rect(573.0, 448.0, 265.0, 34.0)),

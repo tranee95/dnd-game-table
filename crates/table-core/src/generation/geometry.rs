@@ -27,6 +27,10 @@ pub(super) fn capacity(grid: GridSize) -> u32 {
     (grid.cols() / SLOT) * (grid.rows() / SLOT)
 }
 
+pub(super) fn can_loop(grid: GridSize) -> bool {
+    grid.rows().min(grid.cols()) >= 2 * SLOT
+}
+
 fn slot_layout(grid: GridSize, rooms: u32) -> Option<(u32, u32)> {
     (1..=(grid.cols() / SLOT).min(rooms))
         .filter_map(|cols| {
@@ -35,6 +39,7 @@ fn slot_layout(grid: GridSize, rooms: u32) -> Option<(u32, u32)> {
         })
         .min_by_key(|&(cols, rows)| {
             (
+                rooms >= 4 && (cols == 1 || rows == 1),
                 cols * rows - rooms,
                 (grid.cols() * rows).abs_diff(grid.rows() * cols),
             )
@@ -55,9 +60,17 @@ fn suggest(grid: GridSize, rooms: u16) -> SizeError {
 }
 
 #[derive(Debug, Clone, Copy)]
+enum Shape {
+    Rectangle,
+    Oval(u8),
+    Alcove,
+}
+
+#[derive(Debug, Clone, Copy)]
 pub(super) struct Room {
     min: CellPos,
     max: CellPos,
+    shape: Shape,
     pub(super) role: &'static str,
 }
 
@@ -70,38 +83,46 @@ impl Room {
     }
 
     pub(super) fn contains(self, p: CellPos) -> bool {
-        (self.min.x..=self.max.x).contains(&p.x) && (self.min.y..=self.max.y).contains(&p.y)
+        if !(self.min.x..=self.max.x).contains(&p.x) || !(self.min.y..=self.max.y).contains(&p.y) {
+            return false;
+        }
+        if self.protect(p) {
+            return true;
+        }
+        match self.shape {
+            Shape::Rectangle => true,
+            Shape::Alcove => p.x <= self.center().x || p.y >= self.center().y,
+            Shape::Oval(roughness) => {
+                let path = crate::scene::WallPath::Oval {
+                    min: self.min,
+                    max: self.max,
+                    roughness,
+                };
+                crate::walls::Masonry::path_uv(path, p, [0.5; 2])[1] <= 1.
+            }
+        }
     }
 
     pub(super) fn floor_cells(self) -> impl Iterator<Item = CellPos> {
         (self.min.y..=self.max.y)
             .flat_map(move |y| (self.min.x..=self.max.x).map(move |x| CellPos::new(x, y)))
+            .filter(move |&p| self.contains(p))
     }
 
     pub(super) fn wall_cells(self) -> impl Iterator<Item = CellPos> {
-        (self.min.x..=self.max.x)
-            .flat_map(move |x| {
-                [
-                    CellPos::new(x, self.min.y - 1),
-                    CellPos::new(x, self.max.y + 1),
-                ]
+        (self.min.y - 1..=self.max.y + 1)
+            .flat_map(move |y| (self.min.x - 1..=self.max.x + 1).map(move |x| CellPos::new(x, y)))
+            .filter(move |&p| {
+                !self.contains(p)
+                    && [
+                        CellPos::new(p.x - 1, p.y),
+                        CellPos::new(p.x + 1, p.y),
+                        CellPos::new(p.x, p.y - 1),
+                        CellPos::new(p.x, p.y + 1),
+                    ]
+                    .into_iter()
+                    .any(|near| self.contains(near))
             })
-            .chain((self.min.y..=self.max.y).flat_map(move |y| {
-                [
-                    CellPos::new(self.min.x - 1, y),
-                    CellPos::new(self.max.x + 1, y),
-                ]
-            }))
-    }
-
-    /// Elliptical cavern edges, with one to two cells of coherent variation.
-    pub(super) fn ragged_edge(self, pos: CellPos, relief: f64) -> bool {
-        let axis = |coord: u32, lo: u32, hi: u32| {
-            f64::from((2 * coord).abs_diff(lo + hi)) / f64::from(hi - lo + 1)
-        };
-        let dx = axis(pos.x, self.min.x, self.max.x);
-        let dy = axis(pos.y, self.min.y, self.max.y);
-        dx * dx + dy * dy > 0.7 + relief * 0.4
     }
 
     fn protect(self, p: CellPos) -> bool {
@@ -122,13 +143,18 @@ pub(super) struct Geometry {
 }
 
 impl Geometry {
-    pub(super) fn new(options: Options) -> Result<Self, SizeError> {
+    pub(super) fn new(options: Options, theme: &str, secondary: bool) -> Result<Self, SizeError> {
         let Options { grid, rooms, seed } = options;
         let count = u32::from(rooms);
         let (cols, rows) = slot_layout(grid, count)
             .filter(|_| (1..=MAX_ROOMS).contains(&rooms))
             .ok_or_else(|| suggest(grid, rooms))?;
         let key = noise_key(seed, b"layout");
+        let route_key = if secondary {
+            noise_key(seed, b"storey")
+        } else {
+            seed
+        };
         let sizes = |side: u32, slots: u32, at: u32, sample: u64| {
             let begin = at * side / slots;
             let span = (at + 1) * side / slots - begin;
@@ -142,14 +168,7 @@ impl Geometry {
         let slots: Vec<_> = (0..count)
             .map(|i| {
                 let (y, x) = (i / cols, i % cols);
-                CellPos::new(
-                    if (y % 2 == 1) ^ reverse {
-                        cols - 1 - x
-                    } else {
-                        x
-                    },
-                    y,
-                )
+                CellPos::new(if reverse { cols - 1 - x } else { x }, y)
             })
             .collect();
         let rooms: Vec<_> = slots
@@ -175,7 +194,17 @@ impl Geometry {
                     _ if i + 1 == count as usize => "hall",
                     _ => ["guardroom", "storeroom", "prison"][i % 3],
                 };
+                let sample = coordinate_hash(route_key, slot.x, slot.y);
+                let shape = match theme {
+                    "starter_caves" if i % 3 == 0 => Shape::Oval(4),
+                    "crypt_cave" if i % 3 == 1 => Shape::Oval(3),
+                    _ if right - left < 4 || bottom - top < 4 => Shape::Rectangle,
+                    _ if sample.is_multiple_of(4) => Shape::Oval(0),
+                    _ if sample % 4 == 1 => Shape::Alcove,
+                    _ => Shape::Rectangle,
+                };
                 Room {
+                    shape,
                     min: CellPos::new(left, top),
                     max: CellPos::new(right, bottom),
                     role,
@@ -191,17 +220,53 @@ impl Geometry {
             rooms,
             goals: Vec::new(),
         };
-        geometry.carve(&slots, cols, rows);
+        geometry.carve(&slots, cols, rows, route_key, secondary);
         Ok(geometry)
     }
 
-    fn carve(&mut self, slots: &[CellPos], cols: u32, rows: u32) {
+    pub(super) fn finish_contours(&self, scene: &mut Scene) {
+        use crate::scene::{WallDetail, WallPath};
+        for &room in &self.rooms {
+            let Shape::Oval(roughness) = room.shape else {
+                continue;
+            };
+            let path = WallPath::Oval {
+                min: CellPos::new(room.min.x - 1, room.min.y - 1),
+                max: CellPos::new(room.max.x + 1, room.max.y + 1),
+                roughness,
+            };
+            for p in room.wall_cells() {
+                if scene
+                    .cell(p)
+                    .is_some_and(|cell| cell.kind == CellKind::Wall)
+                {
+                    scene.set_wall_detail(
+                        p,
+                        Some(WallDetail {
+                            path,
+                            rounded: true,
+                            opening: None,
+                        }),
+                    );
+                }
+            }
+            for p in room.floor_cells() {
+                if adjacent(self.grid, p).any(|q| !room.contains(q)) {
+                    scene.set_ground_corner(p, true);
+                }
+            }
+        }
+    }
+
+    fn carve(&mut self, slots: &[CellPos], cols: u32, rows: u32, key: u64, secondary: bool) {
         let grid = self.grid;
         let first = self.rooms[0];
         let last = self.rooms[self.rooms.len() - 1];
         let entry = CellPos::new(first.center().x, 0);
         let exit = CellPos::new(last.center().x, grid.rows() - 1);
-        self.goals.push(entry);
+        if !secondary {
+            self.goals.push(entry);
+        }
         for (i, &room) in self.rooms.iter().enumerate() {
             self.goals.push(room.center());
             for pos in room.floor_cells() {
@@ -211,14 +276,18 @@ impl Geometry {
                 self.reserved[j] = room.protect(pos);
             }
         }
-        self.goals.push(exit);
-        let entrance_door = CellPos::new(entry.x, first.min.y - 1);
-        let exit_door = CellPos::new(exit.x, last.max.y + 1);
-        self.aisle(entry, entrance_door);
-        self.aisle(exit_door, exit);
-        let mut doors = vec![entrance_door, exit_door];
-        for (i, pair) in slots.windows(2).enumerate() {
-            let (a, b) = (self.rooms[i], self.rooms[i + 1]);
+        let mut doors = Vec::new();
+        if !secondary {
+            self.goals.push(exit);
+            let entrance_door = CellPos::new(entry.x, first.min.y - 1);
+            let exit_door = CellPos::new(exit.x, last.max.y + 1);
+            self.aisle(entry, entrance_door);
+            self.aisle(exit_door, exit);
+            doors.extend([entrance_door, exit_door]);
+        }
+        for (i, j) in super::network::links(slots, key) {
+            let (a, b) = (self.rooms[i], self.rooms[j]);
+            let pair = [slots[i], slots[j]];
             let (from, to, bend1, bend2) = if pair[0].y == pair[1].y {
                 let toward_right = pair[0].x < pair[1].x;
                 let x = pair[0].x.max(pair[1].x) * grid.cols() / cols;
@@ -247,6 +316,11 @@ impl Geometry {
                     CellPos::new(b.center().x, y),
                 )
             };
+            if coordinate_hash(key, from.x, from.y) & 1 == 0 {
+                self.widen(from, bend1);
+                self.widen(bend1, bend2);
+                self.widen(bend2, to);
+            }
             self.aisle(from, bend1);
             self.aisle(bend1, bend2);
             self.aisle(bend2, to);
@@ -266,6 +340,28 @@ impl Geometry {
         }
         for door in doors {
             self.kinds[index(grid, door)] = DOOR;
+        }
+    }
+
+    // Keep the threshold one cell wide. A wider lane must leave a wall
+    // between its full length and every room, including around bends.
+    fn widen(&mut self, a: CellPos, b: CellPos) {
+        if a == b {
+            return;
+        }
+        let dx = u32::from(a.x == b.x);
+        let dy = u32::from(a.y == b.y);
+        for y in a.y.min(b.y)..=a.y.max(b.y) {
+            for x in a.x.min(b.x)..=a.x.max(b.x) {
+                let p = CellPos::new(x + dx, y + dy);
+                if p.x + 1 < self.grid.cols()
+                    && p.y + 1 < self.grid.rows()
+                    && self.room_at[index(self.grid, p)].is_none()
+                    && adjacent(self.grid, p).all(|q| self.room_at[index(self.grid, q)].is_none())
+                {
+                    self.aisle(p, p);
+                }
+            }
         }
     }
 

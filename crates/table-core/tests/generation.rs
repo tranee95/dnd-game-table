@@ -188,6 +188,7 @@ fn woodland_dressing_preserves_forest_fork_and_author_masks() {
         }
     }
 }
+
 #[test]
 fn dungeon_routes_offer_detours_without_leaks_around_doors() {
     use table_core::grid::CellPos;
@@ -204,7 +205,6 @@ fn dungeon_routes_offer_detours_without_leaks_around_doors() {
         }
         let mut doors = 0;
         let mut detours = 0;
-        let mut sealed = scene.clone();
         for y in 0..height {
             for x in 0..width {
                 let pos = CellPos::new(x, y);
@@ -216,7 +216,6 @@ fn dungeon_routes_offer_detours_without_leaks_around_doors() {
                 let mut barricaded = scene.clone();
                 cell.kind = CellKind::Wall;
                 barricaded.set_cell(pos, cell).unwrap();
-                sealed.set_cell(pos, cell).unwrap();
                 if plan.reaches_goals(&barricaded, &pack) {
                     detours += 1;
                 }
@@ -224,7 +223,26 @@ fn dungeon_routes_offer_detours_without_leaks_around_doors() {
                 assert!(floor(x - 1, y) && floor(x + 1, y) || floor(x, y - 1) && floor(x, y + 1));
             }
         }
-        assert!(!plan.reaches_goals(&sealed, &pack));
+        // A room may have several routes out, but every one must cross a door.
+        for &start in plan.goals() {
+            let mut stack = vec![start];
+            let mut visited = std::collections::HashSet::new();
+            while let Some(p) = stack.pop() {
+                if !visited.insert(p) {
+                    continue;
+                }
+                assert!(
+                    p == start || !plan.goals().contains(&p),
+                    "{start:?} leaks into {p:?}"
+                );
+                for (x, y) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    let next = CellPos::new(p.x.wrapping_add_signed(x), p.y.wrapping_add_signed(y));
+                    if grid.contains(next) && scene.cell(next).unwrap().kind == CellKind::Floor {
+                        stack.push(next);
+                    }
+                }
+            }
+        }
         if rooms == 2 {
             assert_eq!((doors, detours), (4, 0));
         } else {

@@ -102,14 +102,14 @@ impl Landscape {
     }
 }
 
-struct Paint {
-    ground: Cell,
-    wall: Option<Cell>,
+pub(super) struct Paint {
+    pub(super) ground: Cell,
+    pub(super) wall: Option<Cell>,
     flow: Option<Cell>,
     outside: Option<Cell>,
 }
 
-fn paint(theme: &SceneTheme, id: &str, pack: &TexturePack) -> Paint {
+pub(super) fn paint(theme: &SceneTheme, id: &str, pack: &TexturePack) -> Paint {
     let zone = theme.zones.iter().find(|zone| zone.id == id);
     let resolve = |kind, flow| {
         let catalog = pack.catalog(kind);
@@ -159,6 +159,7 @@ pub(super) fn generate(
         grid,
         path.ground.theme,
     );
+    let cave = matches!(theme.id.as_str(), "starter_caves" | "crypt_cave");
     let (walls, floors) = room_palettes(&mut geometry, grid, &layout, theme, pack);
     let ridge = paint(theme, "keep_hall", pack).wall;
     let default_threshold = theme
@@ -179,21 +180,11 @@ pub(super) fn generate(
             "starter_volcanic" => (0.42..0.55).contains(&field),
             _ => false,
         };
-        let rock = matches!(theme.id.as_str(), "starter_caves" | "crypt_cave") && field < 0.7;
         let hallway = theme.id == "tavern_house" && geometry.kinds[i] == CellKind::Wall;
         let cell = if theme.id == "roads_crossings" && wet {
             liquid.unwrap_or(background)
         } else if let Some(room) = geometry.room_at[i] {
-            let chamber = geometry.rooms[room];
-            if theme.id == "starter_caves"
-                && chamber.role == "cavern_chamber"
-                && !geometry.reserved[i]
-                && chamber.ragged_edge(pos, field)
-            {
-                path.wall.unwrap_or(floors[room])
-            } else {
-                floors[room]
-            }
+            floors[room]
         } else if let Some((wall, threshold)) = walls[i]
             .or(if hallway {
                 path.wall.map(|w| (w, default_threshold))
@@ -223,20 +214,29 @@ pub(super) fn generate(
                 <= grid.rows().div_ceil(28)
         {
             ridge.unwrap_or(background)
-        } else if rock {
+        } else if cave && geometry.kinds[i] == CellKind::Wall {
             path.wall.unwrap_or(background)
         } else {
             background
         };
         geometry.kinds[i] = cell.kind;
         let _ = scene.set_cell(pos, cell);
+        if cave
+            && walls[i].is_none()
+            && geometry.room_at[i]
+                .is_none_or(|r| !layout.enclosed.contains(&geometry.rooms[r].role))
+            && cell.kind != CellKind::Void
+        {
+            scene.set_cover(pos, crate::scene::RoofMaterial::Rock);
+        }
     }
     finish_layout(&mut scene, &mut geometry, theme, pack, path.ground);
     let plan = Dungeon {
         options,
         geometry,
         base: scene,
-        outdoor: true,
+        outdoor: !cave,
+        extra: None,
     };
     if plan.reaches_goals(&plan.base, pack) {
         Ok(plan)

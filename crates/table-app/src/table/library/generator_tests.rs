@@ -405,3 +405,36 @@ fn compact_generator_exposes_every_shipped_theme_without_overlapping_controls() 
         assert_eq!(state.draft.as_ref().unwrap().scene.name, name);
     }
 }
+
+#[test]
+fn previewing_another_floor_preserves_the_entrance_on_create() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut app, window, _) = setup(root.path());
+    let open = header_buttons(1280.0, RegistryMode::Browse, 0)
+        .into_iter()
+        .find(|(button, _, _)| *button == RegistryButton::Generate)
+        .unwrap()
+        .2;
+    click(&mut app, window, open);
+    control(&mut app, window, Action::Preview);
+    control(&mut app, window, Action::Floor(1));
+    control(&mut app, window, Action::Furnish);
+    let draft = app
+        .world()
+        .resource::<Library>()
+        .generator
+        .as_ref()
+        .unwrap()
+        .draft
+        .as_ref()
+        .unwrap();
+    assert_eq!(draft.preview_floor, 1);
+    let scene = draft.scene.clone();
+    assert_eq!(scene.active_floor(), 0);
+    control(&mut app, window, Action::Create);
+    assert_eq!(app.world().resource::<Table>().session.scene, scene);
+    assert_eq!(
+        load_registry(&app.world().resource::<Library>().dir).0[0].1,
+        scene
+    );
+}
