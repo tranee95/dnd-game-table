@@ -58,7 +58,7 @@ impl Landscape {
             ),
             "starter_coast" => (
                 "shore",
-                "shore",
+                "wharf",
                 &["shore", "wharf", "coastal_shrine"],
                 &["coastal_shrine"],
             ),
@@ -70,7 +70,7 @@ impl Landscape {
             ),
             "starter_frost" => (
                 "snow_approach",
-                "snow_approach",
+                "fortified_courtyard",
                 &["fortified_courtyard", "keep_hall", "winter_lodge", "chapel"],
                 &["keep_hall", "winter_lodge", "chapel"],
             ),

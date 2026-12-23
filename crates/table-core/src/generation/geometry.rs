@@ -2,7 +2,8 @@ use std::collections::VecDeque;
 
 use crate::grid::{CellPos, GridSize};
 use crate::pack::TexturePack;
-use crate::scene::{CellKind, Scene};
+use crate::scene::{CellKind, Scene, WallPath};
+use crate::walls::Masonry;
 
 use super::{
     MAX_ROOMS, Options, SizeError,
@@ -82,6 +83,17 @@ impl Room {
         )
     }
 
+    fn oval(self) -> Option<WallPath> {
+        let Shape::Oval(roughness) = self.shape else {
+            return None;
+        };
+        Some(WallPath::Oval {
+            min: CellPos::new(self.min.x - 1, self.min.y - 1),
+            max: CellPos::new(self.max.x + 1, self.max.y + 1),
+            roughness,
+        })
+    }
+
     pub(super) fn contains(self, p: CellPos) -> bool {
         if !(self.min.x..=self.max.x).contains(&p.x) || !(self.min.y..=self.max.y).contains(&p.y) {
             return false;
@@ -92,14 +104,11 @@ impl Room {
         match self.shape {
             Shape::Rectangle => true,
             Shape::Alcove => p.x <= self.center().x || p.y >= self.center().y,
-            Shape::Oval(roughness) => {
-                let path = crate::scene::WallPath::Oval {
-                    min: self.min,
-                    max: self.max,
-                    roughness,
-                };
-                crate::walls::Masonry::path_uv(path, p, [0.5; 2])[1] <= 1.
-            }
+            // Use the same outer curve for the floor and the editor's wall rim.
+            // Shrinking its axes independently leaves gaps in elongated ovals.
+            Shape::Oval(_) => self.oval().is_some_and(|path| {
+                Masonry::path_uv(path, p, [0.5; 2])[1] <= 1. && !Masonry::on_rim(path, p)
+            }),
         }
     }
 
@@ -114,14 +123,15 @@ impl Room {
             .flat_map(move |y| (self.min.x - 1..=self.max.x + 1).map(move |x| CellPos::new(x, y)))
             .filter(move |&p| {
                 !self.contains(p)
-                    && [
-                        CellPos::new(p.x - 1, p.y),
-                        CellPos::new(p.x + 1, p.y),
-                        CellPos::new(p.x, p.y - 1),
-                        CellPos::new(p.x, p.y + 1),
-                    ]
-                    .into_iter()
-                    .any(|near| self.contains(near))
+                    && (self.oval().is_some_and(|path| Masonry::on_rim(path, p))
+                        || [
+                            CellPos::new(p.x - 1, p.y),
+                            CellPos::new(p.x + 1, p.y),
+                            CellPos::new(p.x, p.y - 1),
+                            CellPos::new(p.x, p.y + 1),
+                        ]
+                        .into_iter()
+                        .any(|near| self.contains(near)))
             })
     }
 
@@ -225,16 +235,9 @@ impl Geometry {
     }
 
     pub(super) fn finish_contours(&self, scene: &mut Scene) {
-        use crate::scene::{WallDetail, WallPath};
+        use crate::scene::WallDetail;
         for &room in &self.rooms {
-            let Shape::Oval(roughness) = room.shape else {
-                continue;
-            };
-            let path = WallPath::Oval {
-                min: CellPos::new(room.min.x - 1, room.min.y - 1),
-                max: CellPos::new(room.max.x + 1, room.max.y + 1),
-                roughness,
-            };
+            let Some(path) = room.oval() else { continue };
             for p in room.wall_cells() {
                 if scene
                     .cell(p)
@@ -269,6 +272,9 @@ impl Geometry {
         }
         for (i, &room) in self.rooms.iter().enumerate() {
             self.goals.push(room.center());
+            for p in room.wall_cells() {
+                self.kinds[index(grid, p)] = CellKind::Wall;
+            }
             for pos in room.floor_cells() {
                 let j = index(grid, pos);
                 self.kinds[j] = CellKind::Floor;
@@ -356,7 +362,7 @@ impl Geometry {
                 let p = CellPos::new(x + dx, y + dy);
                 if p.x + 1 < self.grid.cols()
                     && p.y + 1 < self.grid.rows()
-                    && self.room_at[index(self.grid, p)].is_none()
+                    && self.kinds[index(self.grid, p)] == CellKind::Void
                     && adjacent(self.grid, p).all(|q| self.room_at[index(self.grid, q)].is_none())
                 {
                     self.aisle(p, p);
