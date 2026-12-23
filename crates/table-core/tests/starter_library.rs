@@ -518,6 +518,10 @@ fn procedural_themes_generate_repeatable_editable_scenes_from_the_merged_catalog
                     |plan: &Dungeon, variant| plan.furnish(Density::Dense, variant, &theme, &pack);
                 let first = furnish(&plan, 0);
                 let alternate = furnish(&plan, 1);
+                if matches!(theme.id.as_str(), "starter_coast" | "starter_frost") {
+                    let approach = first.cell(plan.goals()[0]).unwrap();
+                    assert_eq!(approach.kind, CellKind::Floor, "{}", theme.id);
+                }
                 if width == 36 && theme.id == "starter_caves" {
                     assert_eq!(first.floors().len(), 2);
                     assert!(first.roof_material(plan.goals()[1]).natural());

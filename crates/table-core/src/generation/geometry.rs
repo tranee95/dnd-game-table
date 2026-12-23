@@ -460,3 +460,38 @@ pub(super) fn reachable(
         .iter()
         .all(|&pos| seen[index(grid, pos)] && !blocked[index(grid, pos)])
 }
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn generated_oval_rims_match_the_editors_wall_cells() {
+        for width in 5..=13 {
+            for height in 5..=13 {
+                let room = Room {
+                    min: CellPos::new(2, 2),
+                    max: CellPos::new(width + 1, height + 1),
+                    shape: Shape::Oval(0),
+                    role: "hall",
+                };
+                let path = crate::scene::WallPath::Oval {
+                    min: CellPos::new(1, 1),
+                    max: CellPos::new(width + 2, height + 2),
+                    roughness: 0,
+                };
+                let Ok(grid) = GridSize::new(width + 4, height + 4) else {
+                    panic!()
+                };
+                let inside = |p| crate::walls::Masonry::path_uv(path, p, [0.5; 2])[1] <= 1.;
+                let rim: Vec<_> = positions(grid)
+                    .filter(|&p| inside(p) && adjacent(grid, p).any(|q| !inside(q)))
+                    .collect();
+                assert_eq!(
+                    room.wall_cells().collect::<Vec<_>>(),
+                    rim,
+                    "{width}x{height}"
+                );
+            }
+        }
+    }
+}
