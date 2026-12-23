@@ -184,6 +184,7 @@ pub(super) fn menu_info(table: &Table, pack: Option<&Pack>) -> MenuInfo {
         prop_name: pack
             .and_then(|p| p.def.props.get(table.session.prop))
             .map(|p| p.display_name().to_owned()),
+        route_feet: table.session.preview_feet(),
         ambient: table.session.scene.ambient,
         brush: table.session.brush,
         prop_turn: match table.session.rotation {

@@ -496,7 +496,7 @@ pub const fn icon_file(icon: Icon) -> &'static str {
     match icon {
         Icon::Select => "arrow-cursor.svg",
         Icon::Brush => "paint-brush.svg",
-        Icon::Rect => "stone-wall.svg",
+        Icon::Rect => "nested-hexagons.svg",
         Icon::Room => "castle.svg",
         Icon::Line => "quill.svg",
         Icon::Fill => "paint-bucket.svg",

@@ -542,7 +542,6 @@ pub(super) fn redraw_gm_map(
                         continue;
                     }
                     let Some(c) = scene.cell(pos) else { continue };
-                    let wall = c.kind == CellKind::Wall;
                     #[allow(clippy::cast_precision_loss)]
                     let at = to_world(
                         left + (x as f32 + 0.5) * cell,
@@ -577,7 +576,13 @@ pub(super) fn redraw_gm_map(
                             continue;
                         }
                     }
-                    if scene.terrain_cell(pos).is_some() && ((wall && walls) || (!wall && floor)) {
+                    if let Some(c) = scene.terrain_cell(pos)
+                        && (if c.kind == CellKind::Wall {
+                            walls
+                        } else {
+                            floor
+                        })
+                    {
                         let material = pack.def.material_for(c);
                         if let Some(tile) = pack.tiles.get(&material.id) {
                             let (sample, turned) =

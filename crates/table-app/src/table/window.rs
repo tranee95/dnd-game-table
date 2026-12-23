@@ -228,7 +228,7 @@ pub(super) fn follow_table_size(
         .is_none_or(|i| i.width() != screen.width_px || i.height() != screen.height_px)
     {
         // A sprite can keep sampling the old GPU texture when its asset ID
-        // is reused. Switch the camera, display and preview to one new image.
+        // is reused. Switch the camera and display to one new image.
         frame.0 = images.add(player_texture(screen.width_px, screen.height_px));
         *target = RenderTarget::Image(frame.0.clone().into());
         display.image = frame.0.clone();
@@ -354,50 +354,6 @@ mod tests {
             .add_systems(Startup, super::open_table_window)
             .add_systems(Update, super::follow_table_size);
         app
-    }
-
-    #[test]
-    #[allow(clippy::unwrap_used)]
-    fn ui06_player_previews_follow_a_recreated_frame_at_the_same_resolution() {
-        use super::super::{GmView, panel};
-        use bevy::ecs::system::RunSystemOnce;
-        use table_core::palette::mini::MiniView;
-
-        for view in [MiniView::Players, MiniView::Compare] {
-            let mut app = table_app();
-            app.init_resource::<GmView>()
-                .init_resource::<panel::GmPanel>();
-            app.world_mut().spawn((Window::default(), PrimaryWindow));
-            app.world_mut().resource_mut::<panel::GmPanel>().mini.view = view;
-            app.update();
-            let window = app.world().resource::<super::Table>().window;
-            let preview = |app: &mut App| {
-                let world = app.world_mut();
-                world.run_system_once(panel::redraw_panel).unwrap();
-                let current = world.resource::<super::PlayerFrame>().0.clone();
-                let mut sprites = world.query_filtered::<&Sprite, With<panel::PanelPart>>();
-                assert_eq!(
-                    sprites.iter(world).filter(|s| s.image == current).count(),
-                    1,
-                    "{view:?} must show the live player frame"
-                );
-                current
-            };
-            let initial = preview(&mut app);
-            // The player window can resize while the editor panel isn't drawing.
-            for (w, h) in [(1920, 1080), (1280, 720)] {
-                app.world_mut()
-                    .get_mut::<Window>(window)
-                    .unwrap()
-                    .resolution
-                    .set_physical_resolution(w, h);
-                app.update();
-            }
-            let restored = preview(&mut app);
-            assert_ne!(restored, initial);
-            app.update();
-            assert_eq!(preview(&mut app), restored);
-        }
     }
 
     #[test]

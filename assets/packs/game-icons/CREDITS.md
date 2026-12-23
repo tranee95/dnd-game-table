@@ -27,7 +27,7 @@ other franchises are not used.
 | Выбор | arrow-cursor.svg | Delapouite |
 | Рука | punch.svg | [Lorc](https://game-icons.net/1x1/lorc/punch.html) |
 | Кисть | paint-brush.svg | Delapouite |
-| Прямоугольник | stone-wall.svg | Delapouite |
+| Фигура | nested-hexagons.svg | [Delapouite](https://game-icons.net/1x1/delapouite/nested-hexagons.html) |
 | Комната | castle.svg | Lorc |
 | Линия | quill.svg | Lorc |
 | Заливка | paint-bucket.svg | Delapouite |

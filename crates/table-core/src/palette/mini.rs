@@ -3,39 +3,8 @@ use super::{MINIMAP_HEIGHT, PAD, PanelHit, Rect};
 use crate::{grid::CellPos, preview::Picture, scene::Scene};
 
 #[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
-pub enum MiniView {
-    #[default]
-    Overview,
-    Players,
-    Compare,
-}
-
-#[derive(Default, Copy, Clone, Debug, PartialEq, Eq)]
 pub struct MiniState {
-    pub view: MiniView,
-    pub locked: bool,
     pub collapsed: bool,
-}
-
-impl MiniState {
-    #[must_use]
-    pub fn can_move_table(self) -> bool {
-        !self.locked && self.view != MiniView::Players
-    }
-    pub fn toggle(&mut self, hit: PanelHit) {
-        self.view = match (hit, self.view) {
-            (PanelHit::Lock, _) => {
-                self.locked = !self.locked;
-                return;
-            }
-            (PanelHit::Players, MiniView::Players) | (PanelHit::Compare, MiniView::Compare) => {
-                MiniView::Overview
-            }
-            (PanelHit::Players, _) => MiniView::Players,
-            (PanelHit::Compare, _) => MiniView::Compare,
-            _ => return,
-        };
-    }
 }
 
 /// Floating controls in the top right of the available map. The palette never reserves this space.
@@ -86,9 +55,9 @@ impl MiniLayout {
         } else {
             Rect {
                 x: m.x + m.w - 70.,
-                y: m.y + 3. * (m.h / 4.).min(28.),
+                y: m.y,
                 w: 70.,
-                h: (m.h / 4.).min(28.) - 1.,
+                h: 27.,
             }
         }
     }
@@ -103,53 +72,35 @@ impl MiniLayout {
         }
         self.table_scale_buttons()
             .into_iter()
-            .chain(self.mini_buttons())
             .find(|(_, r)| r.contains(x, y))
             .map(|(hit, _)| hit)
-            .or(Some(PanelHit::Minimap))
+            .or_else(|| self.overview().contains(x, y).then_some(PanelHit::Minimap))
     }
 
     #[must_use]
     pub fn covers(&self, state: MiniState, x: f32, y: f32) -> bool {
-        self.at(state, x, y).is_some()
-            || (!state.collapsed
-                && state.view == MiniView::Compare
-                && self.comparison().contains(x, y))
-    }
-    #[must_use]
-    pub fn table_scale_buttons(&self) -> [(PanelHit, Rect); 2] {
-        let button = Rect {
-            x: self.minimap.x + 6.0,
-            y: self.minimap.y + ((self.minimap.h - 56.) / 2.).clamp(0., 6.),
-            w: 26.0,
-            h: 26.0,
-        };
-        [
-            (PanelHit::TableLarger, button),
-            (
-                PanelHit::TableSmaller,
-                Rect {
-                    y: button.y + 30.0,
-                    ..button
-                },
-            ),
-        ]
+        self.fold_button(state.collapsed).contains(x, y)
+            || (!state.collapsed && self.minimap.contains(x, y))
     }
 
     #[must_use]
-    pub fn mini_buttons(&self) -> [(PanelHit, Rect); 3] {
-        let m = self.minimap;
-        let step = (m.h / 4.).min(28.);
-        let button = |row: f32| Rect {
-            x: m.x + m.w - 70.,
-            y: m.y + step * row,
-            w: 70.,
-            h: step - 1.,
+    pub fn table_scale_buttons(&self) -> [(PanelHit, Rect); 2] {
+        let fold = self.fold_button(false);
+        let button = Rect {
+            x: fold.x,
+            y: fold.y + fold.h + 5.,
+            w: 32.,
+            h: 28.,
         };
         [
-            (PanelHit::Players, button(0.)),
-            (PanelHit::Compare, button(1.)),
-            (PanelHit::Lock, button(2.)),
+            (
+                PanelHit::TableLarger,
+                Rect {
+                    x: fold.x + fold.w - button.w,
+                    ..button
+                },
+            ),
+            (PanelHit::TableSmaller, button),
         ]
     }
 
@@ -157,31 +108,10 @@ impl MiniLayout {
     pub fn overview(&self) -> Rect {
         let m = self.minimap;
         Rect {
-            x: m.x + 36.,
+            x: m.x + 5.,
             y: m.y + 5.,
-            w: m.w - 111.,
+            w: m.w - 80.,
             h: m.h - 10.,
-        }
-    }
-
-    #[must_use]
-    pub fn comparison(&self) -> Rect {
-        let m = self.minimap;
-        let available = m.x - self.workspace.x - 2. * PAD;
-        if available >= 140. {
-            let w = available.min(m.w);
-            Rect {
-                x: m.x - PAD - w,
-                w,
-                ..m
-            }
-        } else {
-            let y = m.y + m.h + PAD;
-            Rect {
-                y,
-                h: m.h.min((self.workspace.y + self.workspace.h - y).max(0.)),
-                ..m
-            }
         }
     }
 }

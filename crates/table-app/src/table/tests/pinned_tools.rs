@@ -187,13 +187,13 @@ fn audio_dock_allows_palette_clicks_and_yields_focus_to_palette_search() {
             .session
             .viewport
             .calibration()
-            .scale()
+            .cell_px()
     };
     let original = scale(&app);
     let mini = panel::mini_layout(app.world().get::<Window>(gm).unwrap(), true);
     assert!(mini.minimap.x + mini.minimap.w <= dock.bounds.x);
     click_rect(&mut app, gm, tile(mini.table_scale_buttons()[0].1));
-    assert_eq!(scale(&app), original + 1);
+    assert_eq!(scale(&app), original + 4);
     click_rect(&mut app, gm, tile(mini.table_scale_buttons()[1].1));
     assert_eq!(scale(&app), original);
     assert!(

@@ -155,7 +155,7 @@ pub fn compute_lightmap(scene: &Scene, ambient: LightLevel, sources: &[LightSour
     )
 }
 
-/// Scene lighting with daylight outside and local light entering through exterior openings.
+/// Scene lighting with outdoor ambient and local light on either side of openings.
 #[must_use]
 pub fn compute_scene_lightmap(
     scene: &Scene,
@@ -171,7 +171,7 @@ pub(crate) fn compute_scene_lightmap_with_barriers(
     ambient: LightLevel,
     sources: &[LightSource],
 ) -> LightMap {
-    if ambient == LightLevel::Dark {
+    if ambient == LightLevel::Dark && !layout.light_zones().iter().any(|z| z.level > ambient) {
         return compute_lightmap(barriers, ambient, sources);
     }
     let grid = layout.grid();
@@ -192,7 +192,7 @@ pub(crate) fn compute_scene_lightmap_with_barriers(
     let pass = |cell| {
         layout
             .cell(cell)
-            .is_some_and(|cell| !cell.kind.is_partition())
+            .is_some_and(|cell| !cell.kind.is_partition() || cell.kind == CellKind::Breach)
     };
     let mut visit = |cell| {
         if pass(cell) && !outdoor[index(cell)] {
@@ -216,6 +216,11 @@ pub(crate) fn compute_scene_lightmap_with_barriers(
             }
         }
     }
+    if ambient == LightLevel::Dark {
+        let mut map = compute_lightmap(barriers, ambient, sources);
+        window_light(barriers, &outdoor, ambient, &mut map);
+        return map;
+    }
     let mut all_sources = sources.to_vec();
     let mut levels = vec![LightLevel::Dark; outdoor.len()];
     for y in 0..grid.rows() {
@@ -231,6 +236,7 @@ pub(crate) fn compute_scene_lightmap_with_barriers(
                 levels[index(pos)] = ambient;
             }
             if kind.is_partition()
+                && kind != CellKind::Breach
                 && faces_outside
                 && !kind.blocks().light
                 && neighbors(pos).any(|p| pass(p) && !outdoor[index(p)])
@@ -248,7 +254,85 @@ pub(crate) fn compute_scene_lightmap_with_barriers(
             }
         }
     }
-    illuminate(barriers, levels, &all_sources)
+    let mut map = illuminate(barriers, levels, &all_sources);
+    if ambient == LightLevel::Dim {
+        window_light(barriers, &outdoor, ambient, &mut map);
+    }
+    map
+}
+
+/// Painted room light has no radius of its own. Project it out of a window,
+/// using the same reach as daylight and only the exterior side of the wall.
+/// Ordinary lamps already travel through glass and keep their own radius.
+fn window_light(scene: &Scene, outdoor: &[bool], ambient: LightLevel, map: &mut LightMap) {
+    use GateSide::{East, North, South, West};
+    let grid = scene.grid();
+    let index = |p: CellPos| (p.y * grid.cols() + p.x) as usize;
+    for zone in scene.light_zones() {
+        if zone.level <= ambient || outdoor[index(zone.pos)] {
+            continue;
+        }
+        for side in [North, South, East, West] {
+            let Some(window) = side.neighbor(zone.pos) else {
+                continue;
+            };
+            if scene
+                .cell(window)
+                .is_none_or(|c| c.kind != CellKind::Window)
+            {
+                continue;
+            }
+            let vertical =
+                crate::walls::wall_axis(scene, window) == crate::walls::WallAxis::Vertical;
+            if vertical != matches!(side, East | West)
+                || scene.blocks_at(window).light
+                || scene.blocks_at(zone.pos).light
+            {
+                continue;
+            }
+            let Some(first) = side.neighbor(window).filter(|&p| grid.contains(p)) else {
+                continue;
+            };
+            if !outdoor[index(first)] || scene.blocks_at(first).light {
+                continue;
+            }
+            map.levels[index(window)] = map.get(window).max(zone.level);
+            let reach = if zone.level == LightLevel::Bright {
+                4
+            } else {
+                2
+            };
+            let mut center = window;
+            for depth in 1_i32..=reach {
+                let Some(next) = side.neighbor(center).filter(|&p| grid.contains(p)) else {
+                    break;
+                };
+                center = next;
+                for offset in -(depth / 2)..=depth / 2 {
+                    let (dx, dy) = if vertical { (0, offset) } else { (offset, 0) };
+                    let (Some(x), Some(y)) = (
+                        center.x.checked_add_signed(dx),
+                        center.y.checked_add_signed(dy),
+                    ) else {
+                        continue;
+                    };
+                    let p = CellPos::new(x, y);
+                    if depth * depth + offset * offset <= reach * reach
+                        && grid.contains(p)
+                        && outdoor[index(p)]
+                        && line_of_sight(scene, window, p)
+                    {
+                        let level = if depth == 1 {
+                            zone.level
+                        } else {
+                            LightLevel::Dim
+                        };
+                        map.levels[index(p)] = map.get(p).max(level);
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn blockers(scene: &Scene) -> impl Fn(CellPos) -> bool + use<> {

@@ -29,9 +29,9 @@ fn ui01_panels_leave_a_searchable_palette_and_floor_commands_below_the_hint() {
             for r in [panel.search, panel.tiles_area] {
                 assert!(r.x >= side.x && r.x + r.w <= side.x + side.w);
             }
-            let preview = floating.comparison();
-            assert!(preview.w > 0. && preview.x >= side.x + side.w);
-            assert!(preview.x + preview.w <= mini.x && preview.y + preview.h <= layout.status.y);
+            let overview = floating.overview();
+            assert!(overview.w > 0. && overview.x >= mini.x);
+            assert!(overview.x + overview.w <= floating.fold_button(false).x);
             let map = layout.map;
             assert!(map.contains(map.x, map.y));
             assert!(!map.contains(side.x, map.y));

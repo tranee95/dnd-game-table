@@ -744,8 +744,16 @@ fn draw_floor_tiles(
                         RenderLayers::layer(TABLE_LAYER),
                     ));
                 }
-            } else {
-                spawn_opening(commands, scene, pos, c.kind, Vec2::new(cx, cy), cell, depth);
+            } else if let Some(actual) = scene.cell(pos) {
+                spawn_opening(
+                    commands,
+                    scene,
+                    pos,
+                    actual.kind,
+                    Vec2::new(cx, cy),
+                    cell,
+                    depth,
+                );
             }
         }
     }
