@@ -396,6 +396,7 @@ fn editor_detail_window_keeps_the_vertical_walls_material_and_grain() {
 
 #[test]
 fn window_texture_edit_updates_both_views_and_the_restored_wall() {
+    use table_core::cell_menu::{Here, Thing, thing_menu};
     let mut s = game();
     s.wall_look = 3;
     draw(&mut s, Mode::WallLine, (2, 6), (14, 6));
@@ -413,7 +414,6 @@ fn window_texture_edit_updates_both_views_and_the_restored_wall() {
     };
     assert_eq!(s.scene.terrain_cell(p), Some(changed));
     assert_eq!(s.scene.table_view().terrain_cell(p), Some(changed));
-    use table_core::cell_menu::{Here, Thing, thing_menu};
     let here = Here {
         looks: vec!["A".into(), "B".into()],
         ..Here::default()

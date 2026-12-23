@@ -6,7 +6,10 @@ use table_core::{
         LightLevel::{Bright, Dark, Dim},
         compute_scene_lightmap,
     },
-    palette::{PanelHit, mini::MiniLayout},
+    palette::{
+        PanelHit,
+        mini::{MiniLayout, MiniState},
+    },
     ribbon::{Icon, icon_file},
     scene::{Cell, CellKind, Scene, ThemeId},
     toolbar::Rect,
@@ -122,12 +125,12 @@ fn editor_detail_minimap_has_a_single_control_column() {
     });
     let m = mini.minimap;
     assert_eq!(
-        mini.at(Default::default(), m.x + m.w - 35., m.y + 12.),
+        mini.at(MiniState::default(), m.x + m.w - 35., m.y + 12.),
         Some(PanelHit::FoldMini)
     );
     assert!(mini.overview().w >= m.w - 85.);
     for (hit, r) in mini.table_scale_buttons() {
-        assert_eq!(mini.at(Default::default(), r.x + 1., r.y + 1.), Some(hit));
+        assert_eq!(mini.at(MiniState::default(), r.x + 1., r.y + 1.), Some(hit));
     }
 }
 

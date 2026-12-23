@@ -167,6 +167,7 @@ pub fn cursor_look(
 fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Option<CursorLook> {
     let grid = scene.grid();
     let mode = info.tools.mode();
+    let point = |tag| look(Pointer::Crosshair, Mark::Place, vec![cell], tag);
     Some(match mode.spec().preview {
         ModePreview::Hand => look(Pointer::Hand, Mark::Place, Vec::new(), String::new()),
         ModePreview::Pointer if !scene.fog().is_revealed(grid, cell) => look(
@@ -177,19 +178,12 @@ fn mode_look(scene: &Scene, info: &MenuInfo, cell: CellPos, shift: bool) -> Opti
         ),
         ModePreview::Route => {
             let feet = info.route_feet;
-            look(
-                Pointer::Crosshair,
-                Mark::Place,
-                vec![cell],
-                crate::tr_format!("Маршрут · {feet} фт", "Route · {feet} ft"),
-            )
+            point(crate::tr_format!(
+                "Маршрут · {feet} фт",
+                "Route · {feet} ft"
+            ))
         }
-        ModePreview::Pointer => look(
-            Pointer::Crosshair,
-            Mark::Place,
-            vec![cell],
-            mode.name().to_owned(),
-        ),
+        ModePreview::Pointer => point(mode.name().to_owned()),
         ModePreview::Scatter => look(
             Pointer::Copy,
             Mark::Place,
