@@ -70,48 +70,25 @@ fn gesture(
 ) {
     use table_core::construction::WallEvent;
     *frame += 1;
-    if *frame == 1 {
+    if matches!(
+        *frame,
+        1 | 246 | 384 | 456 | 502 | 558 | 620 | 720 | 820 | 846 | 940
+    ) {
         begin(&mut table, &mut screen, &mut view);
+        script.0 = None;
     }
-    if *frame >= 940 {
-        if *frame == 940 {
-            begin(&mut table, &mut screen, &mut view);
-            script.0 = None;
-        }
-        editor_details(*frame, &mut table.session, &mut script, &window, &view);
-        return;
-    }
-    if *frame >= 456 {
-        if matches!(*frame, 456 | 502 | 558 | 620 | 720 | 820 | 846) {
-            begin(&mut table, &mut screen, &mut view);
-            view.grid = false;
-            script.0 = None;
-        }
-        if *frame >= 846 {
-            paved_passage(*frame, &mut table, &mut script, &window);
-        } else if *frame >= 620 {
-            operations(*frame, &mut table, pack.as_deref());
-        } else {
-            areas(*frame, &mut table);
-        }
-        return;
-    }
-    if *frame >= 384 {
-        if *frame == 384 {
-            begin(&mut table, &mut screen, &mut view);
-            script.0 = None;
-        }
-        roof_study(*frame, &mut table);
-        return;
+    if matches!(*frame, 336 | 456 | 502 | 558 | 620 | 720 | 820 | 846) {
+        view.grid = false;
     }
     if *frame >= 246 {
-        if *frame == 246 {
-            begin(&mut table, &mut screen, &mut view);
+        match *frame {
+            940.. => editor_details(*frame, &mut table.session, &mut script, &window, &view),
+            846..940 => paved_passage(*frame, &mut table, &mut script, &window),
+            620..846 => operations(*frame, &mut table, pack.as_deref()),
+            456..620 => areas(*frame, &mut table),
+            384..456 => roof_study(*frame, &mut table),
+            _ => opening_study(*frame, &mut table, &mut script, &window, &view),
         }
-        if *frame == 336 {
-            view.grid = false;
-        }
-        opening_study(*frame, &mut table, &mut script, &window, &view);
         return;
     }
     let (px, x, y) = gm_map_view(&window, &view).fit(table.session.scene.grid());
