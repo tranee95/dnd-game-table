@@ -594,14 +594,14 @@ fn generated_storeys_have_clear_linked_landings_and_persist() {
             assert_eq!(scene.floors().len(), 2, "{id}");
             assert_eq!(scene.active_floor(), 0);
             assert_eq!(scene.at_floor(1).floor().elevation_ft, elevation);
-            assert!(!scene.stairs().is_empty());
+            assert_ne!(scene.stairs(), []);
             let rerolled = plan.furnish(Density::Dense, 1, theme, &pack);
             assert_eq!(scene.stairs(), rerolled.stairs());
             for stair in scene.stairs() {
                 assert_eq!(stair.feet(&scene), 30);
                 for end in stair.ends {
                     let level = scene.at_floor(end.floor);
-                    assert!(misplaced(&level, &pack.props).is_empty());
+                    assert_eq!(misplaced(&level, &pack.props).as_slice(), []);
                     for y in end.cell.y - 1..=end.cell.y + 1 {
                         let pos = CellPos::new(end.cell.x, y);
                         assert_eq!(
