@@ -353,6 +353,7 @@ fn compact_generator_exposes_every_shipped_theme_without_overlapping_controls() 
         .generator
         .as_ref()
         .unwrap();
+    assert_eq!(state.draft.as_ref().unwrap().scene.floors().len(), 2);
     let layout = Layout::new(420.0, 448.0, state);
     let mut ids = BTreeSet::new();
     let pack = app.world().resource::<Pack>();

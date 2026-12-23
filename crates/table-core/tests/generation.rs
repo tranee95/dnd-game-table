@@ -179,9 +179,8 @@ fn woodland_dressing_preserves_forest_fork_and_author_masks() {
         }
     }
 }
-
 #[test]
-fn dungeon_doors_cannot_be_bypassed_inside_the_plan() {
+fn dungeon_routes_offer_detours_without_leaks_around_doors() {
     use table_core::grid::CellPos;
     use table_core::scene::CellKind;
 
@@ -195,6 +194,8 @@ fn dungeon_doors_cannot_be_bypassed_inside_the_plan() {
             scene.remove_object(object.id);
         }
         let mut doors = 0;
+        let mut detours = 0;
+        let mut sealed = scene.clone();
         for y in 0..height {
             for x in 0..width {
                 let pos = CellPos::new(x, y);
@@ -206,13 +207,24 @@ fn dungeon_doors_cannot_be_bypassed_inside_the_plan() {
                 let mut barricaded = scene.clone();
                 cell.kind = CellKind::Wall;
                 barricaded.set_cell(pos, cell).unwrap();
-                assert!(
-                    !plan.reaches_goals(&barricaded, &pack),
-                    "{width}x{height}, seed {seed}: door at {pos:?} was bypassed"
-                );
+                sealed.set_cell(pos, cell).unwrap();
+                if plan.reaches_goals(&barricaded, &pack) {
+                    detours += 1;
+                }
+                let floor = |x, y| scene.cell(CellPos::new(x, y)).unwrap().kind == CellKind::Floor;
+                assert!(floor(x - 1, y) && floor(x + 1, y) || floor(x, y - 1) && floor(x, y + 1));
             }
         }
-        assert_eq!(doors, rooms * 2);
+        assert!(!plan.reaches_goals(&sealed, &pack));
+        if rooms == 2 {
+            assert_eq!((doors, detours), (4, 0));
+        } else {
+            assert!(
+                detours >= 8,
+                "{grid:?}, seed {seed}: expected a loop through four rooms"
+            );
+            assert!(doors >= rooms * 2 + 2);
+        }
     }
 }
 
@@ -384,4 +396,65 @@ fn reroll_skips_arrangements_that_differ_only_in_object_order() {
 
     let alternative = plan.next_furnishing(Density::Dense, 0, &reordered, theme, &pack);
     assert!(alternative.is_none_or(|(variant, _)| variant > 1));
+}
+
+#[test]
+fn generated_storeys_have_clear_linked_landings_and_persist() {
+    use table_core::grid::CellPos;
+    let pack = pack();
+    let themes = scene_themes_from_ron(THEMES, &pack).unwrap();
+    for (id, elevation) in [
+        ("tavern_house", 30),
+        ("castle", 30),
+        ("stone_dungeon", -30),
+        ("crypt_cave", -30),
+        ("roads_crossings", 0),
+    ] {
+        let theme = themes.iter().find(|t| t.id == id).unwrap();
+        for (w, h, rooms) in [(16, 16, 4), (36, 24, 6)] {
+            let grid = GridSize::new(w, h).unwrap();
+            let plan = Dungeon::new(
+                Options {
+                    grid,
+                    rooms,
+                    seed: 73,
+                },
+                theme,
+                &pack,
+            )
+            .unwrap();
+            let scene = plan.furnish(Density::Dense, 0, theme, &pack);
+            assert!(plan.reaches_goals(&scene, &pack));
+            if elevation == 0 || w == 16 {
+                assert_eq!(scene.floors().len(), 1);
+                continue;
+            }
+            assert_eq!(scene.floors().len(), 2, "{id}");
+            assert_eq!(scene.active_floor(), 0);
+            assert_eq!(scene.at_floor(1).floor().elevation_ft, elevation);
+            assert!(!scene.stairs().is_empty());
+            let rerolled = plan.furnish(Density::Dense, 1, theme, &pack);
+            assert_eq!(scene.stairs(), rerolled.stairs());
+            for stair in scene.stairs() {
+                assert_eq!(stair.feet(&scene), 30);
+                for end in stair.ends {
+                    let level = scene.at_floor(end.floor);
+                    assert!(misplaced(&level, &pack.props).is_empty());
+                    for y in end.cell.y - 1..=end.cell.y + 1 {
+                        let pos = CellPos::new(end.cell.x, y);
+                        assert_eq!(
+                            level.cell(pos).unwrap().kind,
+                            table_core::scene::CellKind::Floor
+                        );
+                        assert!(level.object_at(pos).is_none());
+                        if end.floor == 1 {
+                            assert!(!level.fog().is_revealed(grid, pos));
+                        }
+                    }
+                }
+            }
+            let text = table_core::files::scene_to_ron(&scene).unwrap();
+            assert_eq!(table_core::files::scene_from_ron(&text).unwrap(), scene);
+        }
+    }
 }
