@@ -113,6 +113,12 @@ impl Dungeon {
         };
         plan.geometry.finish_contours(&mut plan.base);
         plan.add_storey(layout, theme, pack)?;
+        Self::light_columns(&mut plan.base, &plan.geometry, theme, pack);
+        if let Some(level) = &plan.extra {
+            plan.base.select_floor(1);
+            Self::light_columns(&mut plan.base, level, theme, pack);
+            plan.base.select_floor(0);
+        }
         Ok(plan)
     }
 
@@ -254,24 +260,23 @@ impl Dungeon {
         }
     }
 
-    fn furnish_rooms(
+    // Allocate permanent fixtures before any variant-dependent objects.
+    // Both floors draw object and light IDs from the same sequence.
+    fn light_columns(
         scene: &mut Scene,
         geometry: &Geometry,
         theme: &SceneTheme,
         pack: &TexturePack,
-        density: Density,
-        key: u64,
     ) {
-        for (i, room) in geometry.rooms.iter().enumerate() {
-            let Some(zone) = zone(theme, room.role) else {
-                continue;
-            };
-            let room_key = hash(key ^ i as u64);
-            let mut furniture: Vec<_> = zone.props.iter().filter_map(|id| pack.prop(id)).collect();
+        let Some(column) = pack
+            .prop("column_stone")
+            .filter(|p| p.width == 1 && p.height == 1)
+        else {
+            return;
+        };
+        for room in &geometry.rooms {
             if matches!(room.role, "hall" | "keep" | "keep_hall" | "burial_chamber")
-                && let Some(column) = furniture
-                    .iter()
-                    .find(|p| p.id == "column_stone" && p.width == 1 && p.height == 1)
+                && zone(theme, room.role).is_some_and(|z| z.props.contains(&column.id))
                 && let Some(points) = room.columns()
                 && points.iter().all(|&p| {
                     room.contains(p)
@@ -288,6 +293,29 @@ impl Dungeon {
                     let _ = scene.add_object(column.place(p, Rotation::R0));
                     let _ = scene.add_light(LightSource::torch(p));
                 }
+            }
+        }
+    }
+
+    fn furnish_rooms(
+        scene: &mut Scene,
+        geometry: &Geometry,
+        theme: &SceneTheme,
+        pack: &TexturePack,
+        density: Density,
+        key: u64,
+    ) {
+        for (i, room) in geometry.rooms.iter().enumerate() {
+            let Some(zone) = zone(theme, room.role) else {
+                continue;
+            };
+            let room_key = hash(key ^ i as u64);
+            let mut furniture: Vec<_> = zone.props.iter().filter_map(|id| pack.prop(id)).collect();
+            if room.columns().is_some_and(|points| {
+                points
+                    .iter()
+                    .all(|&p| scene.object_at(p).is_some_and(|o| o.prop == "column_stone"))
+            }) {
                 furniture.retain(|p| p.id != "column_stone");
             }
             furniture.sort_by_key(|prop| {

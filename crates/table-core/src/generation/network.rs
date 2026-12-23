@@ -47,7 +47,9 @@ pub(super) fn links(sites: &[Site], focal: usize, seed: u64) -> Vec<(usize, usiz
         }
     }
     let loops = sites.len().div_ceil(if key & 2 == 0 { 5 } else { 6 });
-    for _ in 0..loops {
+    // If the only detour closes a triangle, try a second shortcut so
+    // routes can branch beyond that one junction.
+    for attempt in 0..loops.max(2) {
         if candidates.is_empty() {
             break;
         }
@@ -80,6 +82,9 @@ pub(super) fn links(sites: &[Site], focal: usize, seed: u64) -> Vec<(usize, usiz
             }
         }
         edges.push(candidates.remove(best));
+        if attempt == 0 && loops == 1 && longest > 2 {
+            break;
+        }
     }
     edges
 }

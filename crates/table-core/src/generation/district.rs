@@ -175,6 +175,24 @@ impl Plan {
             sites.extend([nw, ne, sw, se]);
         } else {
             root.divide(count, key, &mut sites);
+            // Keep a four-way junction when a long strip, or a pair of
+            // offset wings with five rooms, would leave only short detours.
+            if count >= 5
+                && super::geometry::can_loop(grid)
+                && (count == 5 || sites.iter().all(|s| s.x == 0) || sites.iter().all(|s| s.y == 0))
+            {
+                sites.clear();
+                let across = root.w >= root.h;
+                let length = root.w.max(root.h);
+                let depth = root.w.min(root.h);
+                let (head, rest) =
+                    root.cut(across, (length * 2 / count).clamp(MIN, length - 2 * MIN));
+                let (first, second) = head.cut(!across, depth / 2);
+                let (left, right) = rest.cut(!across, depth / 2);
+                sites.extend([first, second]);
+                left.divide(count / 2 - 1, key, &mut sites);
+                right.divide(count - count / 2 - 1, hash(key), &mut sites);
+            }
         }
         // Give the party a top approach and an exit on the opposite bank.
         let first = sites
