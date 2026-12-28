@@ -4,7 +4,7 @@
 
 ## Русский
 
-[Установка](#установка) · [Два экрана](#два-экрана-и-калибровка) · [Сцены](#реестр-сцен) · [Редактор](#редактор-карты) · [Ведение игры](#ведение-игры) · [Изображения](#изображение-для-игроков) · [Кампании](#кампании-и-сессии) · [Сохранения](#сохранения-и-диагностика)
+[Установка](#установка) · [Два экрана](#два-экрана-и-калибровка) · [Сцены](#реестр-сцен) · [Генератор](#генератор-сцен) · [Редактор](#редактор-карты) · [Ведение игры](#ведение-игры) · [Изображения](#изображение-для-игроков) · [Кампании](#кампании-и-сессии) · [Сохранения](#сохранения-и-диагностика)
 
 ### Установка
 
@@ -19,7 +19,7 @@
 
 1. Подключите телевизор и в меню `Win+P` выберите **Расширить**. На дополнительном экране откроется полноэкранный стол. При одном дисплее стол открывается обычным окном, поэтому сцену можно подготовить и без телевизора.
 2. В окне мастера откройте **Редактор сцен** и выберите в стандартной библиотеке **Таверна «Медный колокол»**. На столе сначала видна шторка с логотипом. Она закрывается при каждом открытии сцены.
-3. Положите миниатюру на экран и подберите сторону клетки клавишами `+` и `−` или соответствующими кнопками у мини-карты. Одна клетка равна 5 футам, размер меняется шагами по 16 физических пикселей. Начальный размер — 64 пикселя. Колесо над картой мастера меняет масштаб только у мастера.
+3. Положите миниатюру на экран и подберите сторону клетки клавишами `+` и `−` или соответствующими кнопками у мини-карты. Одна клетка равна 5 футам. Её размер на экране меняется от 16 до 256 физических пикселей с шагом 4 пикселя. Начальный размер — 64 пикселя. Колесо над картой мастера меняет масштаб только у мастера.
 4. Стрелками сдвигайте вид стола, клавишами `,` и `.` поворачивайте его на 90°. На мини-карте перетаскивание левой кнопкой двигает вид стола, правой — вид мастера. Включите **Рамку**, чтобы двигать вид стола и с основной карты. Для этого перетащите подпись рамки левой кнопкой.
 5. Нажмите `Space` или **Шторка**, когда будете готовы показать карту. Игроки увидят клетки, которые мастер открыл, и их содержимое. Закрытие шторки сохраняет текущую маску тумана.
 
@@ -27,7 +27,7 @@
 
 Новая стандартная библиотека содержит 37 карт. Среди них 32 карты восьми биомов и пять трёхуровневых крепостей. Ищите последние по тегу `#Крепости`. В «Крепости у старого колодца» все этажи уже раскрыты игрокам. Закройте шторку перед открытием, если хотите сначала настроить туман.
 
-Обновление сохраняет ваши сцены и прежние стартовые карты. При переходе с 8.2.0a игра не дублирует стартовые карты и не восстанавливает удалённые. Вручную выбранная папка данных не пополняется автоматически. Чтобы перенести туда карту, в настройках выберите **Папка по умолчанию**, перезапустите игру и скопируйте нужный файл `.ron` из папки `Сцены`. Затем вернитесь в свою библиотеку и нажмите **Импорт…**.
+Обновление сохраняет ваши сцены и прежние стартовые карты. При переходе с 8.2.0a или 8.2.1a игра не дублирует стартовые карты и не восстанавливает удалённые. Вручную выбранная папка данных не пополняется автоматически. Чтобы перенести туда карту, в настройках выберите **Папка по умолчанию**, перезапустите игру и скопируйте нужный файл `.ron` из папки `Сцены`. Затем вернитесь в свою библиотеку и нажмите **Импорт…**.
 
 - Кнопка **Продолжить** над списком открывает последнюю сцену, с которой вы работали в редакторе. Справа от поиска можно выбрать название или дату создания и направление сортировки. При первом запуске новые сцены идут первыми. Реестр запоминает выбор.
 - Нажмите **Папки +**, чтобы создать папку. Перетащите карточку на папку слева или выберите **Переместить в…** правой кнопкой и выберите папку в меню карточки. **Без папки** убирает сцену из папки. В **Все сцены** видна вся коллекция. Щёлкните правой кнопкой по своей папке, чтобы переименовать или удалить её. После подтверждения удаления её сцены появятся в **Без папки**.
@@ -58,7 +58,7 @@
 | **Предметы** (`P`) | **Поставить предмет** размещает плитку палитры, **Подлесок** рассыпает растительность, **Убрать кистью** снимает предметы в области кисти. |
 | **Эффекты** (`E`) | Поставьте выбранный эффект щелчком или уберите эффекты кистью. |
 | **Свет** (`L`) | Поставьте источник, нарисуйте зону яркого, слабого света или темноты. **Убрать свет** очищает источники и зоны под кистью. |
-| **Туман войны** (`F`) | **Показать кистью** работает по клеткам, **Показать комнату** раскрывает связную область. `Shift` с левой кнопкой скрывает. Кнопки с глазами на ленте показывают или скрывают всю карту. |
+| **Туман войны** (`F`) | Выберите кисть для отдельных клеток или комнату для связной области. Кнопки с глазами на ленте переключают показ и скрытие. Удерживайте `Shift`, чтобы временно поменять действие на обратное. |
 | **Заклинания** (`Z`) | **Наложить** начинает прицеливание, **Убрать заклинание** удаляет область под курсором. Корзина на ленте убирает все действующие заклинания. |
 
 В инструменте **Свет** кнопка «Сцена» показывает общее освещение. Щелчок по ней или клавиша `N` переключает уровень.
@@ -93,7 +93,7 @@
 
 ### Ведение игры
 
-**Туман и двери.** Выберите **Туман войны** (`F`) и оставьте шторку закрытой, пока готовите первые открытые клетки. Левой кнопкой открывайте туман, с `Shift` скрывайте. В режиме **Показать комнату** щёлкните внутри ограждённой области. В сценах с именованными областями, например в таверне «Медный колокол», раздел **Карта** открывает и закрывает их по названию. `1`–`3` управляют первыми тремя такими областями при выбранном инструменте **Туман войны**. Подведите курсор к двери или воротам и нажмите `D`, чтобы открыть или закрыть их. У проёма есть и контекстное меню.
+**Туман и двери.** Выберите **Туман войны** (`F`) и оставьте шторку закрытой, пока готовите первые открытые клетки. Выберите показ или скрытие на ленте и щёлкните левой кнопкой на карте. Для всего текущего этажа нажмите **Открыть этаж…** или **Скрыть этаж…** внизу палитры и подтвердите действие. В той же палитре можно открывать и скрывать именованные области по отдельности. `1`–`3` управляют первыми тремя такими областями при выбранном инструменте **Туман войны**. Подведите курсор к двери или воротам и нажмите `D`, чтобы открыть или закрыть их. У проёма есть и контекстное меню.
 
 **Свет и эффекты.** `N` переключает уличное освещение между днём, сумерками и темнотой. Свет от источника идёт вокруг препятствий в пределах своей дальности. Наружный свет попадает внутрь через окна, открытые двери, ворота и проломы. Костры, камины и лампы дают свет. Дым, мухи, птицы и ветер добавляют анимацию. Для явного переопределения освещённости нарисуйте световую зону.
 
@@ -101,7 +101,7 @@
 
 В списке 14 шаблонов. Огненный шар, Тьма, Туманное облако, Зловонное облако, Духовные стражи, Ледяная буря, Огненные ладони, Конус холода, Молния, Порыв ветра, Стена огня, Стена силы, Волна грома и Паутина.
 
-**Маршрут, заметки и указатель.** В режиме **Маршрут** щёлкайте точки по порядку. Программа ищет проходимый путь, а диагонали стоят попеременно 5 и 10 футов. Нажмите `Esc` или значок корзины, чтобы очистить маршрут. В режиме **Указатель** щёлкните раскрытую клетку, чтобы показать её игрокам. Через правую кнопку на клетке добавляйте, меняйте или удаляйте заметку мастера. Пункт в меню **Заметки** центрирует карту мастера на этой клетке.
+**Маршрут, заметки и указатель.** В режиме **Маршрут** щёлкайте точки по порядку. Программа ищет проходимый путь, а диагонали стоят попеременно 5 и 10 футов. Подсказка у курсора показывает полную длину пути в футах, включая переходы по лестницам. Чтобы продолжить маршрут на другом этаже, щёлкните правой кнопкой по лестнице. Кнопка **Убрать точку** отменяет последний шаг. `Esc` или значок корзины очищает весь маршрут. В режиме **Указатель** щёлкните раскрытую клетку, чтобы показать её игрокам. Через правую кнопку на клетке добавляйте, меняйте или удаляйте заметку мастера. Выберите заметку в меню **Заметки сцены**, чтобы переместить эту клетку в центр карты мастера.
 
 **Вид мастера.** Колесо приближает карту к курсору, `Home` показывает сцену целиком. Перетаскивайте карту средней кнопкой, левой с `Alt` или левой в режиме **Рука** (`H`). `G` управляет его сеткой. Мини-карта показывает рамки обоих видов. Чтобы работать с клетками под ней, нажмите **Свернуть**. Вернуть прежний режим можно кнопкой **Развернуть мини-карту** на верхней линейке.
 
@@ -121,7 +121,7 @@
 
 ### Сохранения и диагностика
 
-Перед обновлением закройте игру и скопируйте всю выбранную папку данных. Версия 8.2.1a читает сцены и кампании 8.1.0a и 8.2.0a. При сохранении, включая автосохранение, используются формат 18 для сцен и 23 для кампаний. Чтобы вернуться к 8.1.0a, используйте копию данных, сделанную до обновления.
+Перед обновлением закройте игру и скопируйте всю выбранную папку данных. Версия 8.3.0a читает сцены и кампании из 8.1.0a, 8.2.0a и 8.2.1a. При сохранении, включая автосохранение, используются формат 18 для сцен и 23 для кампаний. Чтобы вернуться к 8.1.0a, используйте копию данных, сделанную до обновления.
 
 - `Ctrl+S` или **Файл → Сохранить сцену** сохраняет изменения. Приложение автосохраняет правки и пытается сохранить сцену при выходе. `Ctrl+Z` отменяет до 30 завершённых правок текущей сцены. Движение кисти с зажатой кнопкой считается одной правкой.
 - В папке **Документы → DnD Table** каталог `Сцены` хранит сцены RON, `Сцены/trash` — удалённые сцены, `Сцены/palette-favorites.txt` — избранное, `Кампании` — кампании. Для переноса или резервной копии закройте приложение и скопируйте папку `DnD Table`.
@@ -130,7 +130,7 @@
 
 ## English
 
-[Install](#installation) · [Displays](#two-displays-and-calibration) · [Scenes](#scene-library) · [Editor](#map-editor) · [Play](#run-a-session) · [Images](#player-image) · [Campaigns](#campaigns-and-sessions) · [Saves](#saves-and-diagnostics)
+[Install](#installation) · [Displays](#two-displays-and-calibration) · [Scenes](#scene-library) · [Generator](#scene-generator) · [Editor](#map-editor) · [Play](#run-a-session) · [Images](#player-image) · [Campaigns](#campaigns-and-sessions) · [Saves](#saves-and-diagnostics)
 
 Choose English or Russian in the main menu settings. This guide includes the Russian labels alongside their English equivalents.
 
@@ -147,7 +147,7 @@ The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 
 1. Connect the TV and select **Extend** with `Win+P`. The player table opens fullscreen on the extra display. With one display, it opens in a regular window so the GM can prepare a scene without the TV.
 2. In the GM window open **Редактор сцен** (Scene Editor) and choose **Copper Bell Tavern** in the default library. The table shows the curtain with the logo whenever you open a scene.
-3. Place a miniature on the TV. Adjust grid size with `+` and `−` or the minimap buttons. One cell represents 5 feet. Grid size starts at 64 physical pixels and changes in 16-pixel steps. Scrolling over the GM map changes the GM zoom.
+3. Place a miniature on the TV. Adjust grid size with `+` and `−` or the minimap buttons. One cell represents 5 feet. Cell size starts at 64 physical pixels and changes in 4-pixel steps from 16 to 256. Scrolling over the GM map changes the GM zoom.
 4. Use arrow keys to pan the table and `,` or `.` to rotate it in quarter turns. Drag the minimap with the left button to move the table view and with the right button to move the GM view. Enable **Рамка** (Frame) to move the table view from the main map by dragging the frame label with the left button.
 5. Press `Space` or **Шторка** (Curtain) to show the scene. The player screen shows revealed cells and their contents. Closing the curtain preserves the fog mask.
 
@@ -155,7 +155,7 @@ The application requires a Vulkan-capable GPU with a Vulkan driver installed.
 
 A new default library includes 37 maps. You get 32 maps across eight biomes and five three-level keeps. Search for `#Keeps` to find the latter. Old Well Keep starts with all floors revealed. Close the curtain before opening it if you want to set up fog first.
 
-Updating preserves your scenes and earlier starter maps. Upgrading from 8.2.0a does not duplicate starter maps or restore deleted ones. Custom data folders do not receive the collection automatically. To transfer a map, select **Default folder** in settings, restart the game and copy its `.ron` file from the `Сцены` directory. Switch back to your library and choose **Import…**.
+Updating preserves your scenes and earlier starter maps. Upgrading from 8.2.0a or 8.2.1a does not duplicate starter maps or restore deleted ones. Custom data folders do not receive the collection automatically. To transfer a map, select **Default folder** in settings, restart the game and copy its `.ron` file from the `Сцены` directory. Switch back to your library and choose **Import…**.
 
 - **Continue** opens the last scene used in the registry editor. Use the controls beside search to sort by name or creation date in either direction. The initial order is newest first. The library remembers your choice.
 - Click **Folders +** to create a folder. Drag a card onto a folder or right-click it, select **Move to…**, and choose a destination in the card menu. Choose **Unfiled** to remove the folder assignment. **All scenes** shows the entire collection. Right-click a custom folder to rename or delete it. Confirming deletion moves its scenes to **Unfiled**.
@@ -186,7 +186,7 @@ Pick a tool on the ribbon, then choose its mode. The left panel contains tool se
 | **Предметы** / Props (`P`) | Place a palette item, scatter vegetation with Undergrowth or remove objects within a brush area. |
 | **Эффекты** / Effects (`E`) | Click to place the selected effect or use the brush to remove effects. |
 | **Свет** / Light (`L`) | Place a source, paint bright light, dim light or darkness, or clear sources and zones with Remove Light. |
-| **Туман войны** / Fog (`F`) | Reveal by brush or room. Hold `Shift` to hide using the same mode. The ribbon's eye buttons reveal or hide the entire map. |
+| **Туман войны** / Fog (`F`) | Choose the brush for individual cells or room mode for a connected area. The eye buttons on the ribbon switch between revealing and hiding. Hold `Shift` to temporarily reverse the action. |
 | **Заклинания** / Spells (`Z`) | Select Cast to aim an area, or Remove Spell to clear the area under the cursor. The trash button clears every active spell. |
 
 In the **Light** tool, the Scene button shows the current ambient light level. Click it or press `N` to cycle levels.
@@ -221,7 +221,7 @@ Press `Delete` to remove the selected item. Without a selection this removes one
 
 ### Run a session
 
-**Fog and doors.** Select **Fog of war** (`F`) and keep the curtain closed while preparing the initial reveal. Left-click to reveal, or hold `Shift` to hide. In Room mode, click inside the enclosed area. For scenes with named fog areas, such as Copper Bell Tavern, open **Карта** (Map) to toggle them by name. With the fog tool selected `1`–`3` toggle the first three named areas. Press `D` with the cursor over a door or gate, or use its context menu.
+**Fog and doors.** Select **Fog of war** (`F`) and keep the curtain closed while preparing the initial reveal. Choose Reveal or Hide on the ribbon and left-click the map. For the entire current floor, click **Reveal floor…** or **Hide floor…** at the bottom of the palette and confirm. You can also toggle named areas individually in the palette. With the fog tool selected, `1`–`3` toggle the first three named areas. Press `D` with the cursor over a door or gate, or use its context menu.
 
 **Lighting and effects.** `N` cycles daylight, dusk and darkness outdoors. Light from a source reaches around obstacles within its radius. Outdoor light enters through windows, open doors, open gates and breaches. Campfires, fireplaces and lamps give off light. Smoke, flies, birds and wind add animation. Paint a light zone where you need to set the light level explicitly.
 
@@ -229,7 +229,7 @@ Press `Delete` to remove the selected item. Without a selection this removes one
 
 Templates include Fireball, Darkness, Fog Cloud, Stinking Cloud, Spirit Guardians, Ice Storm, Burning Hands, Cone of Cold, Lightning Bolt, Gust of Wind, Wall of Fire, Wall of Force, Thunderwave and Web.
 
-**Routes, notes and pointer.** In Route mode, click waypoints in order. The route avoids obstacles and diagonal steps alternate between 5 and 10 feet. Clear it with `Esc` or the Route trash button. In Pointer mode, click a revealed cell to mark it on the player display. Use the cell menu to add, edit or remove a private GM note. Choose a note under **Заметки** (Notes) to center the GM map on it.
+**Routes, notes and pointer.** In Route mode, click waypoints in order. The route avoids obstacles and diagonal steps alternate between 5 and 10 feet. The tooltip at the cursor shows the total distance in feet, including stairs. Right-click a staircase to continue on another floor. Choose **Undo point** to remove the last waypoint. Press `Esc` or click the trash button to clear the route. In Pointer mode, click a revealed cell to mark it on the player display. Use the cell menu to add, edit or remove a private GM note. Choose a note under **Scene notes** to center the GM map on it.
 
 **GM view.** Scroll to zoom toward the cursor and use `Home` to fit the map. Pan with the middle button, `Alt` + left drag or left drag in Hand mode (`H`). `G` toggles the GM grid. The minimap shows the frames of the GM and table views. Use **Collapse** to edit cells underneath it and **Expand minimap** on the top ruler to restore the previous view.
 
@@ -249,7 +249,7 @@ Templates include Fireball, Darkness, Fog Cloud, Stinking Cloud, Spirit Guardian
 
 ### Saves and diagnostics
 
-Before updating, close the game and back up the entire data folder selected in settings. Version 8.2.1a reads scenes and campaigns from 8.1.0a and 8.2.0a. Saving, including autosave, writes scene format 18 and campaign format 23. To go back to 8.1.0a, use the backup made before updating.
+Before updating, close the game and back up the entire data folder selected in settings. Version 8.3.0a reads scenes and campaigns from 8.1.0a, 8.2.0a and 8.2.1a. Saving, including autosave, writes scene format 18 and campaign format 23. To go back to 8.1.0a, use the backup made before updating.
 
 - Save with `Ctrl+S` or **Файл → Сохранить сцену** (File → Save Scene). The editor autosaves and attempts to save on exit. `Ctrl+Z` undoes up to 30 completed edits in the current scene. One held-button brush stroke counts as one edit.
 - The **Documents → DnD Table** folder contains `Сцены` (RON scenes), `Сцены/trash` (deleted scenes), `Сцены/palette-favorites.txt` (favorites) and `Кампании` (campaigns). Close the app and copy the `DnD Table` folder to back up or move all of this data.
