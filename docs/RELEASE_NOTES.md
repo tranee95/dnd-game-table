@@ -12,12 +12,13 @@ D&D Game Table превращает телевизор в игровой сто�
 
 - Генератор создаёт залы с освещёнными колоннами, боковые крылья, развилки и обходные пути. В пещерах появились неровные проходы, а на просторных картах «Дороги и переправы» — извилистые реки с деревянными или каменными мостами.
 - В больших домах и замках генератор может добавить верхний этаж, а в подземельях, пещерах и склепах — нижний. Этажи соединяют две лестницы. Переключайте уровни прямо в [предпросмотре](USER_GUIDE.md#генератор-сцен).
-- Нажмите `Ctrl+F`, чтобы найти инструмент или элемент палитры. При прокладке маршрута подсказка у курсора показывает полную длину пути в футах, включая лестницы.
+- Нажмите `Ctrl+F`, чтобы найти инструмент или элемент палитры. При прокладке маршрута подсказка у курсора показывает полную длину пути в футах, включая лестницы. Чтобы продолжить путь на другом этаже, щёлкните по лестнице правой кнопкой. **Убрать точку** удаляет последнюю отметку.
 
 #### Изменено
 
 - Инструменты мастера собраны в семь разделов на ленте. Настройки и палитра находятся слева, сворачиваемая мини-карта — справа вверху. Размер клетки на столе меняется с шагом 4 пикселя.
 - Двойной щелчок начинает перенос предмета, эффекта или источника света. `R` поворачивает объект, `Delete` удаляет его, а колесо меняет масштаб карты мастера.
+- В режиме тумана войны кнопки с глазами переключают показ и скрытие для кисти или комнаты. Действие для всего этажа требует подтверждения в палитре.
 - Уличный свет заполняет всю область, связанную с открытым краем карты или проломом. Открытые двери и ворота пропускают свет локально. Свет от нарисованной зоны виден снаружи через окно и ослабевает с расстоянием.
 
 #### Исправлено
@@ -42,12 +43,13 @@ D&D Game Table turns a TV into a battle map for in-person tabletop sessions. The
 
 - The generator creates halls with lit columns, side wings, branching paths and shortcuts. Caves have irregular passages. Larger Roads and crossings maps feature winding rivers with wooden or stone bridges.
 - Larger houses and castles can gain an upper floor, while dungeons, caves and crypts can gain a basement. Two staircases connect the floors. Switch levels directly in the [preview](USER_GUIDE.md#scene-generator).
-- Press `Ctrl+F` to find a tool or palette item. When plotting a route, the tooltip at the cursor shows the total distance in feet, including stairs.
+- Press `Ctrl+F` to find a tool or palette item. When plotting a route, the tooltip at the cursor shows the total distance in feet, including stairs. Right-click a staircase to continue on another floor. Choose **Undo point** to remove the last waypoint.
 
 #### Changed
 
 - The GM ribbon groups tools into seven sections. Settings and the palette sit on the left, with a collapsible minimap at the top right. Table cell size changes in 4-pixel steps.
 - Double-click a prop, effect or light to move it. Press `R` to rotate, `Delete` to remove it and scroll to zoom the GM map.
+- In Fog of war, the eye buttons switch between revealing and hiding cells or rooms. Revealing or hiding an entire floor now requires confirmation in the palette.
 - Outdoor light fills the area connected to an open map edge or a breach. Open doors and gates admit light locally. Light from a painted zone shines out through windows and fades with distance.
 
 #### Fixed
