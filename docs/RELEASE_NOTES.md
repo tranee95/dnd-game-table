@@ -1,57 +1,63 @@
-[Русский](#русский) · [English](#english) · [8.2.0a](https://github.com/tranee95/dnd-game-table/releases/tag/8.2.0a)
+[Русский](#русский) · [English](#english) · [8.2.1a](https://github.com/tranee95/dnd-game-table/releases/tag/8.2.1a)
 
 ![Мастер раскрывает комнаты таверны, и они становятся видны на столе / The GM reveals tavern rooms on the player display](media/demo.gif)
 
 ## Русский
 
-D&D Game Table превращает телевизор в игровой стол для очной партии. Мастер редактирует карту на своём компьютере, а игроки видят сцену под миниатюрами на отдельном экране. В приложении есть 37 редактируемых карт, генератор с 13 планировками, туман войны, освещение, шаблоны заклинаний, кампании, раздаточные материалы и звук. [Руководство](USER_GUIDE.md#русский)
+D&D Game Table превращает телевизор в игровой стол для очной партии. Мастер редактирует карту на своём компьютере, а игроки видят сцену под миниатюрами на отдельном экране. В приложении есть 37 редактируемых карт, генератор с 13 темами, туман войны, освещение, шаблоны заклинаний, кампании, раздаточные материалы и звук. [Руководство](USER_GUIDE.md#русский)
 
-### Что нового в 8.2.1a
+### Что нового в 8.3.0a
 
 #### Добавлено
 
-- Галочка **Убирать стены при пересечении** включена по умолчанию для всех форм комнат. Снимите её перед рисованием, чтобы оставить перегородки.
-- При построении коридора мастер видит полную ширину прохода, в том числе на существующем полу. Игроки видят только готовую постройку с учётом тумана войны.
+- Генератор создаёт залы с освещёнными колоннами, боковые крылья, развилки и обходные пути. В пещерах появились неровные проходы, а на просторных картах «Дороги и переправы» — извилистые реки с деревянными или каменными мостами.
+- В больших домах и замках генератор может добавить верхний этаж, а в подземельях, пещерах и склепах — нижний. Этажи соединяют две лестницы. Переключайте уровни прямо в [предпросмотре](USER_GUIDE.md#генератор-сцен).
+- Нажмите `Ctrl+F`, чтобы найти инструмент или элемент палитры. При прокладке маршрута подсказка у курсора показывает полную длину пути в футах, включая лестницы.
 
 #### Изменено
 
-- На панели рисования появились значки с подсказками при наведении. Отдельные кнопки «Построить», «Объединить» и «Вычесть» убраны. Для соединения раздельных комнат выберите **Коридор**, для проёма на этаж ниже — **Убрать пол**.
+- Инструменты мастера собраны в семь разделов на ленте. Настройки и палитра находятся слева, сворачиваемая мини-карта — справа вверху. Размер клетки на столе меняется с шагом 4 пикселя.
+- Двойной щелчок начинает перенос предмета, эффекта или источника света. `R` поворачивает объект, `Delete` удаляет его, а колесо меняет масштаб карты мастера.
+- Уличный свет заполняет всю область, связанную с открытым краем карты или проломом. Открытые двери и ворота пропускают свет локально. Свет от нарисованной зоны виден снаружи через окно и ослабевает с расстоянием.
 
 #### Исправлено
 
-- На мощении коридор прокладывает пол и достраивает боковые стены между комнатами. На поворотах проход остаётся свободным.
-- Внутри комнат коридор сохраняет существующий пол и не ставит боковые стены, даже если первый отрезок уже открыл комнату наружу. Это работает и при расширении карты.
-- При объединении комнат корректно убираются внутренние участки диагональных и круглых стен.
+- Щелчки по мини-карте больше не оставляют следов кисти. После изменения размера окна мастер видит актуальное изображение игроков.
+- При выборе объекта в стопке учитывается видимость слоёв. Установка крупного предмета поверх эффекта у края карты расширяет карту. Оба действия можно отменить за один шаг.
+- Под окном сохраняются направление и текстура стены. Если изменить текстуру и убрать окно, восстановленная стена получит выбранный материал.
 
 #### Установка и обновление
 
-**Перед обновлением закройте игру и сделайте копию всей папки данных.** Форматы сцен (18) и кампаний (23) остались такими же, как в 8.2.0a. Существующие карты не перестраиваются автоматически.
+**Перед обновлением закройте игру и сделайте копию всей папки данных.** Форматы сцен (18) и кампаний (23) не изменились с 8.2.1a. Сохранённые карты останутся прежними. При повторной генерации с тем же зерном планировка может отличаться от старой.
 
-В версиях 8.2.0a и 8.1.0a дождитесь загрузки обновления в главном меню. Для перехода с 7.x запустите `dnd-table-setup-windows-x64.exe`. Для переносной установки распакуйте весь архив `dnd-table-windows-x64.zip` в отдельную папку. Требуется видеодрайвер с поддержкой Vulkan. [Инструкция по установке](USER_GUIDE.md#установка) · [Реестр сцен](USER_GUIDE.md#реестр-сцен)
+В версиях 8.1.0a, 8.2.0a и 8.2.1a дождитесь загрузки обновления в главном меню. Для перехода с 7.x запустите `dnd-table-setup-windows-x64.exe`. Для переносной установки распакуйте весь архив `dnd-table-windows-x64.zip` в отдельную папку. Требуется видеодрайвер с поддержкой Vulkan. [Инструкция по установке](USER_GUIDE.md#установка) · [Реестр сцен](USER_GUIDE.md#реестр-сцен)
 
 ## English
 
-D&D Game Table turns a TV into a battle map for in-person tabletop sessions. The GM edits on their computer while the players see the scene beneath their miniatures on a separate display. The app includes 37 editable maps, 13 generator layouts, fog of war, lighting, spell templates, campaigns, handouts and audio. [User guide](USER_GUIDE.md#english)
+D&D Game Table turns a TV into a battle map for in-person tabletop sessions. The GM edits on their computer while the players see the scene beneath their miniatures on a separate display. The app includes 37 editable maps, 13 generator themes, fog of war, lighting, spell templates, campaigns, handouts and audio. [User guide](USER_GUIDE.md#english)
 
-### What's new in 8.2.1a
+### What's new in 8.3.0a
 
 #### Added
 
-- **Remove walls where rooms overlap** is on by default for every room shape. Clear the checkbox before drawing to keep partitions.
-- The GM can preview the full width of a corridor even over an existing floor. Players see only the finished passage, subject to fog of war.
+- The generator creates halls with lit columns, side wings, branching paths and shortcuts. Caves have irregular passages. Larger Roads and crossings maps feature winding rivers with wooden or stone bridges.
+- Larger houses and castles can gain an upper floor, while dungeons, caves and crypts can gain a basement. Two staircases connect the floors. Switch levels directly in the [preview](USER_GUIDE.md#scene-generator).
+- Press `Ctrl+F` to find a tool or palette item. When plotting a route, the tooltip at the cursor shows the total distance in feet, including stairs.
 
 #### Changed
 
-- Drawing tools now have icons with hover descriptions. The separate Build, Merge and Subtract buttons are gone. Choose **Corridor** to connect separate rooms or **Cut floor** to open a hole to the floor below.
+- The GM ribbon groups tools into seven sections. Settings and the palette sit on the left, with a collapsible minimap at the top right. Table cell size changes in 4-pixel steps.
+- Double-click a prop, effect or light to move it. Press `R` to rotate, `Delete` to remove it and scroll to zoom the GM map.
+- Outdoor light fills the area connected to an open map edge or a breach. Open doors and gates admit light locally. Light from a painted zone shines out through windows and fades with distance.
 
 #### Fixed
 
-- Corridors now lay flooring and build side walls between rooms even over paved terrain. Turns stay open.
-- Corridors preserve existing floors and leave room interiors free of side walls, even when an earlier segment opened the room to the outside. This also works when the map expands.
-- Joining rooms now removes interior sections of diagonal and circular walls correctly.
+- Clicks on the minimap no longer leave brush marks. The GM preview stays in sync with the player display after resizing.
+- Selecting a stacked item respects layer visibility. Placing a large prop over an effect at the map edge expands the map. A single undo reverses both actions.
+- Windows preserve the orientation and texture of the wall beneath them. If you change the texture and remove the window, the restored wall uses the chosen material.
 
 #### Installing and updating
 
-**Close the game and back up your entire data folder before updating.** Scene format 18 and campaign format 23 are unchanged from 8.2.0a. Existing maps are not rebuilt automatically.
+**Close the game and back up your entire data folder before updating.** Scene format 18 and campaign format 23 are unchanged from 8.2.1a. Saved maps stay as they are. Generating a new map with an old seed may produce a different layout.
 
-From 8.2.0a or 8.1.0a, let the update download in the main menu. From 7.x, run `dnd-table-setup-windows-x64.exe`. For a portable installation, extract the entire `dnd-table-windows-x64.zip` archive to a separate folder. A Vulkan-capable graphics driver is required. [Setup instructions](USER_GUIDE.md#installation) · [Scene library](USER_GUIDE.md#scene-library)
+From 8.1.0a, 8.2.0a or 8.2.1a, let the update download in the main menu. From 7.x, run `dnd-table-setup-windows-x64.exe`. For a portable installation, extract the entire `dnd-table-windows-x64.zip` archive to a separate folder. A Vulkan-capable graphics driver is required. [Setup instructions](USER_GUIDE.md#installation) · [Scene library](USER_GUIDE.md#scene-library)
